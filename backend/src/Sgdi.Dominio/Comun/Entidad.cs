@@ -12,10 +12,15 @@ public abstract class Entidad
 /// </summary>
 public interface IAuditable;
 
-/// <summary>Entidades con fechas de creación y modificación mantenidas por la infraestructura.</summary>
-public interface IConFechas
+/// <summary>Entidades con fecha de creación mantenida por la infraestructura.</summary>
+public interface IConCreacion
 {
     DateTimeOffset CreadoEn { get; set; }
+}
+
+/// <summary>Entidades con fechas de creación y modificación mantenidas por la infraestructura.</summary>
+public interface IConFechas : IConCreacion
+{
     DateTimeOffset? ModificadoEn { get; set; }
 }
 

@@ -40,6 +40,7 @@ public static class Respuestas
         403 => "Acceso denegado",
         404 => "No encontrado",
         409 => "Conflicto",
+        410 => "Ya no existe",
         423 => "Bloqueado",
         429 => "Demasiadas solicitudes",
         _ => "Error",

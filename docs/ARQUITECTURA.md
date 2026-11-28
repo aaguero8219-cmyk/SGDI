@@ -1,4 +1,4 @@
-# SGDI — Arquitectura de la base (fase 1: cimientos)
+# SGDI — Arquitectura
 
 ## Visión general
 
@@ -78,6 +78,40 @@ Navegador (Angular 22)  ──HTTPS──▶  nginx  ──/api──▶  API .N
 
 > SharePoint está implementado pero **no se ha probado contra un inquilino real**: requiere registrar la aplicación en Entra ID.
 
+## Archivo: clasificación, retención, préstamos y distribución (fase 3)
+
+- **Cuadro de clasificación** (`clasificacion`): secciones, series y subseries con jerarquía validada (sección › serie › subserie,
+  sin ciclos). Cada serie o subserie lleva su **tabla de retención**: años en el archivo de gestión, años en el central, disposición
+  final (conservación, eliminación o selección), nivel de acceso sugerido y justificación. Se exporta en CSV. Los expedientes se
+  clasifican con el código de una serie activa (sustituye al antiguo catálogo `serie_documental`, cuyas entradas se importaron).
+- **Ciclo de vida** (`Expediente.Fase`): gestión → central → histórico o eliminado. El plazo de gestión corre desde el cierre; el
+  central, desde la transferencia (o desde el vencimiento de gestión si se transfirió antes). Las reglas viven en `Retencion`
+  (probadas con pruebas unitarias). Fuera del archivo de gestión un expediente no se reabre ni se modifica.
+- **Actas de disposición** (`actas_disposicion`): transferencia, conservación o eliminación de uno o varios expedientes a los que
+  hoy corresponda esa acción. Flujo: propuesta (`disposicion.gestionar`) → aprobación o rechazo por **otra persona**
+  (`disposicion.aprobar`; la autoaprobación se rechaza y queda en la bitácora) → ejecución. Se revalida en cada paso (bloqueos,
+  otras actas, préstamos físicos pendientes). El acta guarda un resumen de cada expediente (código, título, documentos, versiones,
+  bytes) como evidencia permanente.
+- **Eliminación criptográfica**: ejecutar una eliminación descarta la DEK de cada versión y borra el objeto cifrado del proveedor.
+  Aunque quedaran copias (versionado de S3, respaldos, WORM) el contenido es irrecuperable. Se conservan los metadatos, el acta y
+  la bitácora; las descargas responden 410.
+- **Bloqueo legal** (`expedientes.bloqueo_legal`): suspende la transferencia y la eliminación mientras dure; activarlo y levantarlo
+  exige motivo y queda en la bitácora con severidad alta.
+- **Préstamos**: digital o físico, con días parametrizables (por defecto y máximo). Lo aprueba quien gestiona préstamos, nunca quien
+  lo pidió, y solo si él mismo puede ver el expediente. El préstamo **digital** vigente concede lectura del expediente y sus
+  documentos (incluidos confidenciales y restringidos) sin permitir modificarlos; al vencer o devolverse, el acceso desaparece.
+  El **físico** controla entrega y devolución; una carpeta no se presta dos veces a la vez. Buscar un expediente reservado por su
+  código no revela el título.
+- **Recepción y distribución**: la correspondencia entrante se registra con canal y remitente obligatorios y se distribuye en el
+  mismo paso a unidades o personas, para trámite (con fecha límite sugerida parametrizable) o como copia. La distribución concede
+  lectura del documento confidencial a quien lo recibe (los restringidos siguen exigiendo su permiso). **Mi bandeja** muestra lo
+  recibido por la persona o su unidad: acuse de recibo, atención con respuesta o devolución; todo queda en la trazabilidad del
+  documento y en la bitácora.
+- **Permisos nuevos**: `clasificacion.gestionar`, `disposicion.gestionar`, `disposicion.aprobar`, `expedientes.bloqueo_legal`,
+  `prestamos.solicitar`, `prestamos.gestionar`, `recepcion.gestionar`. Roles nuevos: **Archivista** y **Comité de disposición**.
+- **Parámetros nuevos** (grupo Archivo): prefijos de actas (`ACD`) y préstamos (`PRE`), dígitos, días de préstamo por defecto y
+  máximo, días para atender un trámite distribuido.
+
 ## Desarrollo local
 
 ```powershell
@@ -93,5 +127,5 @@ con `weed shell` → `s3.bucket.create -name sgdi`.
 
 ## Próximas fases
 
-Cuadro de clasificación y tablas de retención, disposición, préstamos, recepción y distribución, redacción con plantillas,
-firma digital, búsqueda de texto completo (OCR) y reportes: los módulos ya figuran en el menú con la marca «en desarrollo».
+Redacción con plantillas, firma digital, búsqueda de texto completo (OCR) y reportes: los módulos ya figuran en el menú con la
+marca «en desarrollo».

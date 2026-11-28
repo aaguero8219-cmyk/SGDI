@@ -48,8 +48,32 @@ public sealed class ServicioAlmacenamiento(IEnumerable<IProveedorAlmacenamiento>
     /// <summary>Descifra una versión hacia la salida y devuelve la huella calculada (para comparar con la registrada).</summary>
     public async Task<string> LeerAsync(VersionDocumento v, Stream salida, CancellationToken ct)
     {
+        if (v.DestruidaEn is not null) throw new InvalidOperationException("La versión fue destruida por disposición documental.");
         await using var origen = await Proveedor(v.Proveedor).AbrirAsync(v.Ubicacion, ct);
         return await cifrado.DescifrarAsync(origen, salida, v.DekEnvuelta, v.KekId, ct);
+    }
+
+    /// <summary>
+    /// Destrucción criptográfica: se descarta la clave (DEK) de la versión y se borra el objeto cifrado.
+    /// Aunque el proveedor conserve copias (versionado, respaldos, WORM), sin la DEK el contenido es irrecuperable.
+    /// Devuelve null si todo se borró, o el motivo por el que el objeto no se pudo borrar (la DEK se descarta igual).
+    /// </summary>
+    public async Task<string?> DestruirAsync(VersionDocumento v, CancellationToken ct)
+    {
+        string? aviso = null;
+        try
+        {
+            var p = Proveedor(v.Proveedor);
+            if (p.Configurado) await p.EliminarAsync(v.Ubicacion, ct);
+            else aviso = $"El proveedor «{p.Nombre}» no está configurado; el objeto cifrado queda sin clave.";
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            aviso = $"No se pudo borrar el objeto cifrado ({ex.GetType().Name}); queda inservible al descartar su clave.";
+        }
+        v.DekEnvuelta = "destruida";
+        v.DestruidaEn = reloj.GetUtcNow();
+        return aviso;
     }
 }
 

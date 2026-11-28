@@ -1,10 +1,11 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, input, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { ConfiguracionService } from '@core/configuracion.service';
-import { CatalogosService, ExpedienteDetalle, ExpedienteLista } from '@core/documentos';
+import { NOMBRE_DISPOSICION, NOMBRE_FASE, OpcionSerie, SeriesService, clasePastillaFase } from '@core/archivo';
+import { CatalogosService, ExpedienteDetalle, ExpedienteLista, FaseArchivo } from '@core/documentos';
 import { erroresCampo, mensajeError } from '@core/interceptor';
 import { ElementoCatalogo, Pagina, Unidad } from '@core/modelos';
 import { NotificacionesService } from '@core/notificaciones.service';
@@ -21,7 +22,7 @@ abstract class ConFormulario {
   protected readonly avisos = inject(NotificacionesService);
   protected readonly catalogos = inject(CatalogosService);
   protected readonly sesion = inject(SesionService);
-  protected readonly series = signal<ElementoCatalogo[]>([]);
+  protected readonly series = signal<OpcionSerie[]>([]);
   protected readonly niveles = signal<ElementoCatalogo[]>([]);
   protected readonly unidades = signal<Unidad[]>([]);
   protected readonly form = signal<FormExpediente | null>(null);
@@ -29,7 +30,7 @@ abstract class ConFormulario {
   protected abstract readonly dlg: () => ElementRef<HTMLDialogElement> | undefined;
 
   constructor() {
-    void this.catalogos.lista('serie_documental').then((l) => this.series.set(l));
+    void inject(SeriesService).lista().then((l) => this.series.set(l)).catch(() => undefined);
     void this.catalogos.lista('nivel_acceso').then((l) => this.niveles.set(l.filter((n) => n.codigo !== 'RES' || this.sesion.tiene('documentos.restringidos'))));
     void firstValueFrom(this.http.get<Unidad[]>('/api/unidades')).then((u) => this.unidades.set(u.filter((x) => x.activa)));
   }
@@ -40,7 +41,15 @@ abstract class ConFormulario {
 
   protected campo<K extends keyof FormExpediente>(k: K, v: FormExpediente[K]): void {
     this.form.update((f) => (f ? { ...f, [k]: v } : f));
+    // Al elegir la serie de un expediente nuevo, se propone el nivel de acceso que sugiere su tabla.
+    if (k === 'serie' && !this.form()?.id) {
+      const s = this.series().find((x) => x.codigo === v);
+      if (s && this.niveles().some((n) => n.codigo === s.nivelAccesoSugerido)) this.form.update((f) => (f ? { ...f, nivelAcceso: s.nivelAccesoSugerido } : f));
+    }
   }
+
+  protected nombreFase = (f: FaseArchivo) => NOMBRE_FASE[f];
+  protected claseFase = clasePastillaFase;
 
   protected abrirFormulario(f: FormExpediente): void {
     this.errores.set({});
@@ -83,8 +92,9 @@ const PLANTILLA_FORM = `
           @if (errores()['titulo']) { <small class="error-campo">{{ errores()['titulo'] }}</small> }</label>
         <div class="rejilla-campos">
           <label class="campo"><span>Serie documental</span>
-            <select name="serie" [ngModel]="f.serie" (ngModelChange)="campo('serie', $event)"><option value="">Sin serie</option>
-              @for (s of series(); track s.codigo) { <option [value]="s.codigo">{{ s.nombre }}</option> }</select></label>
+            <select name="serie" [ngModel]="f.serie" (ngModelChange)="campo('serie', $event)"><option value="">Sin serie (no se le aplica retención)</option>
+              @for (s of series(); track s.codigo) { <option [value]="s.codigo">{{ s.codigo }} · {{ s.ruta }}</option> }</select>
+            @if (errores()['serie']) { <small class="error-campo">{{ errores()['serie'] }}</small> }</label>
           <label class="campo"><span>Nivel de acceso <em>*</em></span>
             <select name="nivel" [ngModel]="f.nivelAcceso" (ngModelChange)="campo('nivelAcceso', $event)">
               @for (n of niveles(); track n.codigo) { <option [value]="n.codigo">{{ n.nombre }}</option> }</select>
@@ -120,7 +130,10 @@ const PLANTILLA_FORM = `
           <select [ngModel]="estado()" (ngModelChange)="estado.set($event); pagina.set(1)"><option value="">Todos</option><option value="Abierto">Abiertos</option><option value="Cerrado">Cerrados</option></select></label>
         <label class="campo"><span>Serie</span>
           <select [ngModel]="serie()" (ngModelChange)="serie.set($event); pagina.set(1)"><option value="">Todas</option>
-            @for (s of series(); track s.codigo) { <option [value]="s.codigo">{{ s.nombre }}</option> }</select></label>
+            @for (s of series(); track s.codigo) { <option [value]="s.codigo">{{ s.codigo }} · {{ s.nombre }}</option> }</select></label>
+        <label class="campo"><span>Archivo</span>
+          <select [ngModel]="fase()" (ngModelChange)="fase.set($event); pagina.set(1)"><option value="">Todos</option>
+            <option value="Gestion">De gestión</option><option value="Central">Central</option><option value="Historico">Histórico</option><option value="Eliminado">Eliminados</option></select></label>
       </div>
       <div class="tabla-envoltura" [class.cargando]="cargando()">
         <table class="tabla">
@@ -132,7 +145,9 @@ const PLANTILLA_FORM = `
                 <td class="ocultar-movil">{{ nombreSerie(e.serie) }}</td>
                 <td><app-nivel [codigo]="e.nivelAcceso" /></td>
                 <td>{{ e.documentos }}</td>
-                <td>@if (e.estado === 'Abierto') { <span class="pastilla ok">Abierto</span> } @else { <span class="pastilla"><app-icono nombre="lock" [tam]="12" />Cerrado</span> }</td>
+                <td>@if (e.fase !== 'Gestion') { <span [class]="'pastilla ' + claseFase(e.fase)">{{ nombreFase(e.fase) }}</span> }
+                  @else if (e.estado === 'Abierto') { <span class="pastilla ok">Abierto</span> } @else { <span class="pastilla"><app-icono nombre="lock" [tam]="12" />Cerrado</span> }
+                  @if (e.bloqueoLegal) { <span class="pastilla error" title="Bloqueo legal"><app-icono nombre="gavel" [tam]="12" /></span> }</td>
                 <td class="ocultar-movil pequeno">{{ e.creadoEn | fecha: false }}</td>
               </tr>
             } @empty {
@@ -152,7 +167,8 @@ export class Expedientes extends ConFormulario {
   protected readonly dlg = viewChild<ElementRef<HTMLDialogElement>>('dlg');
   protected readonly texto = signal('');
   protected readonly estado = signal('');
-  protected readonly serie = signal('');
+  protected readonly serie = signal(inject(ActivatedRoute).snapshot.queryParamMap.get('serie') ?? '');
+  protected readonly fase = signal('');
   protected readonly pagina = signal(1);
   protected readonly tamano = computed(() => this.config.filasPorPagina());
   protected readonly datos = signal<Pagina<ExpedienteLista> | null>(null);
@@ -163,7 +179,7 @@ export class Expedientes extends ConFormulario {
     super();
     effect(() => {
       const t = this.texto();
-      [this.estado(), this.serie(), this.pagina(), this.tamano()].forEach(() => undefined);
+      [this.estado(), this.serie(), this.fase(), this.pagina(), this.tamano()].forEach(() => undefined);
       clearTimeout(this.espera);
       this.espera = setTimeout(() => void this.cargar(), t ? 300 : 0);
     });
@@ -175,6 +191,7 @@ export class Expedientes extends ConFormulario {
     if (this.texto().trim()) p = p.set('texto', this.texto().trim());
     if (this.estado()) p = p.set('estado', this.estado());
     if (this.serie()) p = p.set('serie', this.serie());
+    if (this.fase()) p = p.set('fase', this.fase());
     try {
       this.datos.set(await firstValueFrom(this.http.get<Pagina<ExpedienteLista>>('/api/expedientes', { params: p })));
     } finally {
@@ -208,22 +225,39 @@ export class Expedientes extends ConFormulario {
       <div class="pagina-cab">
         <div>
           <a class="btn fantasma chico" routerLink="/expedientes" style="margin-left:-.6rem"><app-icono nombre="arrow-left" [tam]="14" />Expedientes</a>
-          <div class="ceja">{{ nombreSerie(e.serie) }} · <span class="mono">{{ e.codigo }}</span></div>
+          <div class="ceja">{{ e.nombreSerie ?? 'Sin serie' }} · <span class="mono">{{ e.codigo }}</span></div>
           <h1>{{ e.titulo }}</h1>
           <div class="fila-btn" style="margin-top:6px"><app-nivel [codigo]="e.nivelAcceso" />
-            @if (e.estado === 'Abierto') { <span class="pastilla ok">Abierto</span> } @else { <span class="pastilla"><app-icono nombre="lock" [tam]="12" />Cerrado {{ e.cerradoEn | fecha: false }}</span> }</div>
+            @if (e.estado === 'Abierto') { <span class="pastilla ok">Abierto</span> } @else { <span class="pastilla"><app-icono nombre="lock" [tam]="12" />Cerrado {{ e.cerradoEn | fecha: false }}</span> }
+            @if (e.fase !== 'Gestion') { <span [class]="'pastilla ' + claseFase(e.fase)">{{ nombreFase(e.fase) }}</span> }
+            @if (e.bloqueoLegal) { <span class="pastilla error"><app-icono nombre="gavel" [tam]="12" />Bloqueo legal</span> }</div>
         </div>
         <div class="fila-btn">
-          @if (e.estado === 'Abierto' && sesion.tiene('documentos.crear')) {
-            <a class="btn" routerLink="/captura" [queryParams]="{ expediente: e.id }"><app-icono nombre="file-plus-2" [tam]="16" />Agregar documento</a> }
-          @if (sesion.tiene('expedientes.gestionar')) {
-            @if (e.estado === 'Abierto') {
-              <button class="btn sec" type="button" (click)="editar(e)"><app-icono nombre="pen-line" [tam]="16" />Editar</button>
-              <button class="btn sec" type="button" (click)="estado(true)"><app-icono nombre="lock" [tam]="16" />Cerrar</button>
-            } @else { <button class="btn sec" type="button" (click)="estado(false)"><app-icono nombre="unlock" [tam]="16" />Reabrir</button> }
+          @if (!e.porPrestamo && e.fase === 'Gestion') {
+            @if (e.estado === 'Abierto' && sesion.tiene('documentos.crear')) {
+              <a class="btn" routerLink="/captura" [queryParams]="{ expediente: e.id }"><app-icono nombre="file-plus-2" [tam]="16" />Agregar documento</a> }
+            @if (sesion.tiene('expedientes.gestionar')) {
+              @if (e.estado === 'Abierto') {
+                <button class="btn sec" type="button" (click)="editar(e)"><app-icono nombre="pen-line" [tam]="16" />Editar</button>
+                <button class="btn sec" type="button" (click)="estado(true)"><app-icono nombre="lock" [tam]="16" />Cerrar</button>
+              } @else { <button class="btn sec" type="button" (click)="estado(false)"><app-icono nombre="unlock" [tam]="16" />Reabrir</button> }
+            }
           }
+          @if (sesion.tiene('prestamos.solicitar') && e.fase !== 'Eliminado') {
+            <a class="btn sec" routerLink="/prestamos" [queryParams]="{ expediente: e.codigo }"><app-icono nombre="book-open" [tam]="16" />Pedir carpeta física</a> }
+          @if (sesion.tiene('expedientes.bloqueo_legal') && e.fase !== 'Eliminado') {
+            <button class="btn sec" type="button" (click)="bloqueo(e)"><app-icono nombre="gavel" [tam]="16" />{{ e.bloqueoLegal ? 'Levantar bloqueo' : 'Bloqueo legal' }}</button> }
         </div>
       </div>
+      @if (e.porPrestamo) {
+        <div class="aviso-banda info" style="margin-bottom:1rem"><app-icono nombre="book-open" />
+          <div><b>Consulta por préstamo.</b> Tiene acceso de solo lectura mientras su préstamo esté vigente; cada consulta queda en la bitácora.</div></div> }
+      @if (e.bloqueoLegal) {
+        <div class="aviso-banda error" style="margin-bottom:1rem"><app-icono nombre="gavel" />
+          <div><b>Bloqueo legal activo.</b> {{ e.motivoBloqueo }} No se transferirá ni eliminará mientras dure.</div></div> }
+      @if (e.fase === 'Eliminado') {
+        <div class="aviso-banda aviso" style="margin-bottom:1rem"><app-icono nombre="trash-2" />
+          <div><b>Expediente eliminado por disposición documental.</b> Se conservan sus metadatos y la evidencia en la bitácora; el contenido de sus documentos ya no existe.</div></div> }
       <div class="rejilla r-principal">
         <section class="tarjeta">
           <div class="tarjeta-cab"><h2>Documentos ({{ e.documentos.length }})</h2></div>
@@ -231,7 +265,7 @@ export class Expedientes extends ConFormulario {
             @for (d of e.documentos; track d.id) {
               <li class="fila-click" tabindex="0" [routerLink]="['/documentos', d.id]">
                 <span class="ico-c"><app-icono nombre="file-text" /></span>
-                <span class="txt"><b>{{ d.titulo }} @if (d.estado === 'Anulado') { <span class="pastilla error">Anulado</span> }</b>
+                <span class="txt"><b>{{ d.titulo }} @if (d.estado !== 'Registrado') { <span class="pastilla error">{{ d.estado }}</span> }</b>
                   <small><span class="mono">{{ d.codigo }}</span> · {{ d.creadoEn | fecha }} · {{ d.versiones }} {{ d.versiones === 1 ? 'versión' : 'versiones' }}</small></span>
                 <app-nivel [codigo]="d.nivelAcceso" />
               </li>
@@ -245,7 +279,20 @@ export class Expedientes extends ConFormulario {
             <dt>Unidad</dt><dd>{{ e.unidad ?? '—' }}</dd>
             <dt>Responsable</dt><dd>{{ e.responsable ?? '—' }}</dd>
             <dt>Apertura</dt><dd>{{ e.creadoEn | fecha }}</dd>
+            @if (e.transferidoEn) { <dt>Transferido</dt><dd>{{ e.transferidoEn | fecha }}</dd> }
           </dl>
+          @if (e.retencion; as r) {
+            <div class="tarjeta-cab" style="margin:1.2rem 0 .6rem"><h2>Retención</h2></div>
+            <dl class="dl">
+              <dt>Serie</dt><dd><a routerLink="/clasificacion">{{ e.nombreSerie }}</a> <span class="mono tenue">{{ e.serie }}</span></dd>
+              <dt>Plazos</dt><dd>{{ r.plazoGestionAnios }} años en gestión + {{ r.plazoCentralAnios }} en central</dd>
+              <dt>Disposición</dt><dd>{{ disposicion(r.disposicion) }}</dd>
+              <dt>Vence gestión</dt><dd>{{ r.venceGestion ? (r.venceGestion | fecha: false) : 'Al cerrarse' }}</dd>
+              <dt>Vence central</dt><dd>{{ r.venceCentral ? (r.venceCentral | fecha: false) : '—' }}</dd>
+            </dl>
+          } @else if (e.fase !== 'Eliminado') {
+            <div class="aviso-banda aviso pequeno" style="margin-top:1rem"><app-icono nombre="hourglass" /><div>Sin serie documental: no se le puede aplicar la tabla de retención.</div></div>
+          }
         </section>
       </div>
       ${PLANTILLA_FORM}
@@ -278,6 +325,21 @@ export class Expediente extends ConFormulario {
     if (await this.guardar()) {
       this.avisos.ok('Expediente actualizado.');
       await this.cargar();
+    }
+  }
+
+  protected disposicion = (d: keyof typeof NOMBRE_DISPOSICION) => NOMBRE_DISPOSICION[d];
+
+  protected async bloqueo(e: ExpedienteDetalle): Promise<void> {
+    const motivo = prompt(e.bloqueoLegal ? 'Motivo para levantar el bloqueo legal (mínimo 10 caracteres):' : 'Motivo del bloqueo legal (orden judicial, auditoría…; mínimo 10 caracteres):');
+    if (motivo === null) return;
+    try {
+      await firstValueFrom(this.http.post(`/api/expedientes/${e.id}/bloqueo`, { activo: !e.bloqueoLegal, motivo }));
+      this.avisos.ok(e.bloqueoLegal ? 'Bloqueo legal levantado.' : 'Bloqueo legal activado.');
+      await this.cargar();
+    } catch (err) {
+      const c = erroresCampo(err);
+      this.avisos.error(c['motivo'] ?? mensajeError(err));
     }
   }
 

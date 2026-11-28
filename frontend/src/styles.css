@@ -161,3 +161,16 @@ label.btn.deshabilitado { opacity: .6; pointer-events: none; }
 .tostada.ok { border-left-color: var(--ok); }
 .tostada.aviso { border-left-color: var(--aviso); }
 .tostada.error { border-left-color: var(--error); }
+
+/* Fase 3 · Archivo */
+.grupo-campos { border: 1px solid var(--borde-suave); border-radius: var(--r-md); padding: .9rem 1rem 1rem; margin: .4rem 0 .8rem; display: grid; gap: 12px; }
+.grupo-campos legend { font-size: .78rem; font-weight: 700; color: var(--texto-suave); padding: 0 .4rem; }
+.kpi.compacto .val { font-size: 1.35rem; }
+.tabla td.sel, .tabla th.sel { width: 36px; }
+.barra-accion { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: .7rem 1rem; margin-bottom: 1rem;
+  border-radius: var(--r-md); background: var(--realce); border: 1px solid color-mix(in srgb, var(--azul) 22%, transparent); font-size: .85rem; }
+.destinos { display: grid; gap: 10px; }
+.destino { display: grid; grid-template-columns: minmax(0,1.2fr) minmax(0,1.2fr) minmax(0,.8fr) minmax(0,.9fr) auto; gap: 10px; align-items: end;
+  padding: .7rem; border: 1px solid var(--borde-suave); border-radius: var(--r-md); }
+.destino .ancho { grid-column: 1 / -1; }
+@media (max-width: 760px) { .destino { grid-template-columns: minmax(0,1fr); } .r-lateral-izq { grid-template-columns: minmax(0,1fr); } }@media (max-width: 760px) { .rejilla.r-4.kpis { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; } .kpis .kpi { padding: .8rem; } .kpis .kpi .val { font-size: 1.4rem; } }

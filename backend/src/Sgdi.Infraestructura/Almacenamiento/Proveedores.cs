@@ -20,6 +20,8 @@ public interface IProveedorAlmacenamiento
     bool Configurado { get; }
     Task GuardarAsync(string ubicacion, Stream contenido, long largo, CancellationToken ct);
     Task<Stream> AbrirAsync(string ubicacion, CancellationToken ct);
+    /// <summary>Borra el objeto cifrado. Si ya no existe, no es error.</summary>
+    Task EliminarAsync(string ubicacion, CancellationToken ct);
     Task<EstadoProveedor> ProbarAsync(CancellationToken ct);
 }
 
@@ -61,6 +63,17 @@ public sealed class ProveedorSistemaArchivos(IConfiguration config) : IProveedor
 
     public Task<Stream> AbrirAsync(string ubicacion, CancellationToken ct)
         => Task.FromResult<Stream>(new FileStream(Ruta(ubicacion), FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.Asynchronous | FileOptions.SequentialScan));
+
+    public Task EliminarAsync(string ubicacion, CancellationToken ct)
+    {
+        var ruta = Ruta(ubicacion);
+        if (File.Exists(ruta))
+        {
+            File.SetAttributes(ruta, FileAttributes.Normal);
+            File.Delete(ruta);
+        }
+        return Task.CompletedTask;
+    }
 
     public async Task<EstadoProveedor> ProbarAsync(CancellationToken ct)
     {
@@ -126,6 +139,9 @@ public sealed class ProveedorS3 : IProveedorAlmacenamiento, IDisposable
         var r = await _cliente!.GetObjectAsync(_bucket, Clave(ubicacion), ct);
         return r.ResponseStream;
     }
+
+    public async Task EliminarAsync(string ubicacion, CancellationToken ct)
+        => await _cliente!.DeleteObjectAsync(_bucket, Clave(ubicacion), ct);
 
     public async Task<EstadoProveedor> ProbarAsync(CancellationToken ct)
     {
@@ -210,6 +226,13 @@ public sealed class ProveedorSharePoint(IConfiguration config, IHttpClientFactor
         var r = await c.GetAsync($"{Base}/root:/{Ruta(ubicacion)}:/content", HttpCompletionOption.ResponseHeadersRead, ct);
         r.EnsureSuccessStatusCode();
         return await r.Content.ReadAsStreamAsync(ct);
+    }
+
+    public async Task EliminarAsync(string ubicacion, CancellationToken ct)
+    {
+        var c = await ClienteAsync(ct);
+        using var r = await c.DeleteAsync($"{Base}/root:/{Ruta(ubicacion)}", ct);
+        if (r.StatusCode != System.Net.HttpStatusCode.NotFound) r.EnsureSuccessStatusCode();
     }
 
     public async Task<EstadoProveedor> ProbarAsync(CancellationToken ct)

@@ -1,0 +1,211 @@
+using System.ComponentModel.DataAnnotations;
+using Microsoft.EntityFrameworkCore;
+using Sgdi.Api.Web;
+using Sgdi.Dominio.Archivo;
+using Sgdi.Dominio.Bitacora;
+using Sgdi.Dominio.Documentos;
+using Sgdi.Dominio.Seguridad;
+using Sgdi.Infraestructura.Bitacora;
+using Sgdi.Infraestructura.Datos;
+using Sgdi.Infraestructura.Documentos;
+
+namespace Sgdi.Api.Funciones;
+
+public sealed record DistribucionDto(Guid Id, Guid DocumentoId, string Documento, string? TituloDocumento, string? Remitente, string NivelAcceso, Guid UnidadDestinoId,
+    string? UnidadDestino, Guid? UsuarioDestinoId, string? UsuarioDestino, TipoDistribucion Tipo, string? Instruccion, DateOnly? FechaLimite, EstadoDistribucion Estado,
+    bool Vencida, string? EnviadoPor, string? AtendidoPor, DateTimeOffset? RecibidoEn, DateTimeOffset? AtendidoEn, string? Respuesta, DateTimeOffset CreadoEn);
+public sealed record DestinoDistribucion(Guid UnidadId, Guid? UsuarioId, TipoDistribucion Tipo, [MaxLength(1000)] string? Instruccion, DateOnly? FechaLimite);
+public sealed record SolicitudDistribuir([Required, MinLength(1), MaxLength(50)] DestinoDistribucion[] Destinos);
+public sealed record SolicitudAtender([Required, MinLength(3), MaxLength(2000)] string Respuesta);
+public sealed record Destinatario(Guid Id, string Nombre, string? Cargo, Guid? UnidadId);
+public sealed record ResumenBandeja(int Pendientes, int Recibidas, int Vencidas, int PorVencer);
+public sealed record RecepcionDto(Guid Id, string Codigo, string Titulo, string? Remitente, string? CanalRecepcion, string NivelAcceso, DateOnly? FechaDocumento,
+    DateTimeOffset CreadoEn, int Distribuciones, int Pendientes);
+
+/// <summary>Recepción de correspondencia, distribución a unidades o personas y bandeja de trabajo de cada quien.</summary>
+public static class RecepcionDistribucion
+{
+    public static void Mapear(IEndpointRouteBuilder app)
+    {
+        var d = app.MapGroup("/api/documentos/{id:guid}/distribuciones").WithTags("Recepción y distribución");
+        d.MapGet("/", DeDocumento).RequierePermiso(Permisos.DocumentosVer);
+        d.MapPost("/", Distribuir).RequiereAlgunPermiso(Permisos.RecepcionGestionar, Permisos.DocumentosCrear);
+
+        var r = app.MapGroup("/api/recepcion").WithTags("Recepción y distribución");
+        r.MapGet("/", Recibidos).RequierePermiso(Permisos.RecepcionGestionar);
+        r.MapGet("/destinatarios", Destinatarios).RequiereAlgunPermiso(Permisos.RecepcionGestionar, Permisos.DocumentosCrear);
+
+        var b = app.MapGroup("/api/bandeja").WithTags("Recepción y distribución");
+        b.MapGet("/", Bandeja).RequierePermiso(Permisos.DocumentosVer);
+        b.MapGet("/resumen", Resumen).RequierePermiso(Permisos.DocumentosVer);
+        b.MapPost("/{id:guid}/recibir", Recibir).RequierePermiso(Permisos.DocumentosVer);
+        b.MapPost("/{id:guid}/atender", Atender).RequierePermiso(Permisos.DocumentosVer);
+        b.MapPost("/{id:guid}/devolver", Devolver).RequierePermiso(Permisos.DocumentosVer);
+    }
+
+    private static IQueryable<DistribucionDto> Proyectar(SgdiDbContext db, IQueryable<Dominio.Archivo.Distribucion> q, DateOnly hoy) => q.Select(x => new DistribucionDto(x.Id, x.DocumentoId,
+        x.Documento!.Codigo, x.Documento.Titulo, x.Documento.Remitente, x.Documento.NivelAcceso, x.UnidadDestinoId, x.UnidadDestino != null ? x.UnidadDestino.Nombre : null,
+        x.UsuarioDestinoId, x.UsuarioDestino != null ? x.UsuarioDestino.NombreCompleto : null, x.Tipo, x.Instruccion, x.FechaLimite, x.Estado,
+        x.FechaLimite != null && x.FechaLimite < hoy && (x.Estado == EstadoDistribucion.Pendiente || x.Estado == EstadoDistribucion.Recibida),
+        x.Remitente != null ? x.Remitente.NombreCompleto : null, db.Usuarios.Where(u => u.Id == x.AtendidoPor).Select(u => u.NombreCompleto).FirstOrDefault(),
+        x.RecibidoEn, x.AtendidoEn, x.Respuesta, x.CreadoEn));
+
+    /// <summary>Distribuciones dirigidas a la persona o, sin persona, a su unidad.</summary>
+    private static IQueryable<Dominio.Archivo.Distribucion> Mias(SgdiDbContext db, Solicitante s)
+        => db.Distribuciones.AsNoTracking().Where(x => x.UsuarioDestinoId == s.UsuarioId || (x.UsuarioDestinoId == null && s.UnidadId != null && x.UnidadDestinoId == s.UnidadId));
+
+    private static DateOnly Hoy(TimeProvider reloj) => DateOnly.FromDateTime(reloj.GetUtcNow().UtcDateTime);
+
+    private static async Task<IResult> DeDocumento(Guid id, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, TimeProvider reloj, CancellationToken ct)
+    {
+        var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
+        if (!await ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), sol).AnyAsync(d => d.Id == id, ct)) return Respuestas.NoEncontrado("El documento");
+        return Results.Ok(await Proyectar(db, db.Distribuciones.AsNoTracking().Where(x => x.DocumentoId == id).OrderBy(x => x.CreadoEn), Hoy(reloj)).ToListAsync(ct));
+    }
+
+    private static async Task<IResult> Distribuir(Guid id, SolicitudDistribuir s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora,
+        CancellationToken ct)
+    {
+        var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
+        var doc = await ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), sol).Where(d => d.Id == id).Select(d => new { d.Codigo, d.Estado, d.NivelAcceso }).FirstOrDefaultAsync(ct);
+        if (doc is null) return await Documentos.NoVisibleAsync(bitacora, "Documento", id, ct);
+        if (doc.Estado != EstadoDocumento.Registrado) return Respuestas.Error("Solo se distribuyen documentos vigentes.", 409);
+
+        var unidades = s.Destinos.Select(x => x.UnidadId).Distinct().ToArray();
+        var usuarios = s.Destinos.Where(x => x.UsuarioId != null).Select(x => x.UsuarioId!.Value).Distinct().ToArray();
+        var unidadesValidas = await db.Unidades.Where(u => unidades.Contains(u.Id) && u.Activa).Select(u => u.Id).ToListAsync(ct);
+        var usuariosValidos = await db.Usuarios.Where(u => usuarios.Contains(u.Id) && u.Activo).Select(u => new { u.Id, u.UnidadId }).ToListAsync(ct);
+        var errores = new List<string>();
+        foreach (var x in s.Destinos)
+        {
+            if (!unidadesValidas.Contains(x.UnidadId)) errores.Add("Una de las unidades destino no existe o está inactiva.");
+            else if (x.UsuarioId is { } uid && usuariosValidos.FirstOrDefault(u => u.Id == uid) is not { } u) errores.Add("Una de las personas destino no existe o está inactiva.");
+            else if (x.UsuarioId is { } uid2 && usuariosValidos.First(u => u.Id == uid2).UnidadId != x.UnidadId) errores.Add("La persona destino no pertenece a la unidad indicada.");
+        }
+        if (s.Destinos.GroupBy(x => (x.UnidadId, x.UsuarioId)).Any(g => g.Count() > 1)) errores.Add("Hay destinos repetidos.");
+        var yaEnviados = await db.Distribuciones.Where(x => x.DocumentoId == id && x.Estado != EstadoDistribucion.Devuelta).Select(x => new { x.UnidadDestinoId, x.UsuarioDestinoId }).ToListAsync(ct);
+        if (s.Destinos.Any(x => yaEnviados.Any(y => y.UnidadDestinoId == x.UnidadId && y.UsuarioDestinoId == x.UsuarioId))) errores.Add("El documento ya se envió a uno de esos destinos.");
+        if (errores.Count > 0) return Results.ValidationProblem(new Dictionary<string, string[]> { ["destinos"] = [.. errores.Distinct()] }, title: "Hay destinos por corregir.");
+
+        var nuevas = s.Destinos.Select(x => new Dominio.Archivo.Distribucion
+        {
+            DocumentoId = id, UnidadDestinoId = x.UnidadId, UsuarioDestinoId = x.UsuarioId, Tipo = x.Tipo, Instruccion = x.Instruccion?.Trim(),
+            FechaLimite = x.Tipo == TipoDistribucion.Tramite ? x.FechaLimite : null, EnviadoPor = sol.UsuarioId,
+        }).ToList();
+        db.Distribuciones.AddRange(nuevas);
+        await db.SaveChangesAsync(ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "documento.distribucion", Severidad: doc.NivelAcceso is "CON" or "RES" ? SeveridadEvento.Media : SeveridadEvento.Info,
+            Descripcion: $"Distribución de {doc.Codigo} a {nuevas.Count} destino(s).", EntidadTipo: "Documento", EntidadId: id.ToString(),
+            Detalle: nuevas.Select(n => new { n.UnidadDestinoId, n.UsuarioDestinoId, tipo = n.Tipo.ToString(), n.FechaLimite })), ct);
+        return Results.Ok(new { distribuidas = nuevas.Count });
+    }
+
+    private static async Task<IResult> Recibidos(HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, CancellationToken ct, string? texto = null, int pagina = 1, int tamano = 25)
+    {
+        tamano = Math.Clamp(tamano, 5, 200);
+        pagina = Math.Max(1, pagina);
+        var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
+        var q = ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), sol).Where(d => d.CanalRecepcion != null);
+        if (!string.IsNullOrWhiteSpace(texto))
+        {
+            var t = $"%{texto.Trim()}%";
+            q = db.Database.IsNpgsql()
+                ? q.Where(d => EF.Functions.ILike(d.Titulo, t) || EF.Functions.ILike(d.Codigo, t) || EF.Functions.ILike(d.Remitente!, t))
+                : q.Where(d => d.Titulo.Contains(texto) || d.Codigo.Contains(texto));
+        }
+        var total = await q.CountAsync(ct);
+        var lista = await q.OrderByDescending(d => d.CreadoEn).Skip((pagina - 1) * tamano).Take(tamano)
+            .Select(d => new RecepcionDto(d.Id, d.Codigo, d.Titulo, d.Remitente, d.CanalRecepcion, d.NivelAcceso, d.FechaDocumento, d.CreadoEn,
+                d.Distribuciones.Count(x => x.Estado != EstadoDistribucion.Devuelta),
+                d.Distribuciones.Count(x => x.Estado == EstadoDistribucion.Pendiente || x.Estado == EstadoDistribucion.Recibida)))
+            .ToListAsync(ct);
+        return Results.Ok(new Pagina<RecepcionDto>(lista, total, pagina, tamano));
+    }
+
+    private static async Task<IResult> Destinatarios(SgdiDbContext db, CancellationToken ct)
+        => Results.Ok(await db.Usuarios.AsNoTracking().Where(u => u.Activo).OrderBy(u => u.NombreCompleto)
+            .Select(u => new Destinatario(u.Id, u.NombreCompleto, u.Cargo, u.UnidadId)).ToListAsync(ct));
+
+    /// <summary>estado: pendientes (pendiente o recibida), atendidas, devueltas o todas.</summary>
+    private static async Task<IResult> Bandeja(HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, TimeProvider reloj, CancellationToken ct,
+        string estado = "pendientes", int pagina = 1, int tamano = 25)
+    {
+        tamano = Math.Clamp(tamano, 5, 200);
+        pagina = Math.Max(1, pagina);
+        var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
+        var q = Mias(db, sol);
+        q = estado switch
+        {
+            "atendidas" => q.Where(x => x.Estado == EstadoDistribucion.Atendida),
+            "devueltas" => q.Where(x => x.Estado == EstadoDistribucion.Devuelta),
+            "todas" => q,
+            _ => q.Where(x => x.Estado == EstadoDistribucion.Pendiente || x.Estado == EstadoDistribucion.Recibida),
+        };
+        var total = await q.CountAsync(ct);
+        var lista = await Proyectar(db, q.OrderBy(x => x.FechaLimite == null).ThenBy(x => x.FechaLimite).ThenByDescending(x => x.CreadoEn)
+            .Skip((pagina - 1) * tamano).Take(tamano), Hoy(reloj)).ToListAsync(ct);
+        return Results.Ok(new Pagina<DistribucionDto>(lista, total, pagina, tamano));
+    }
+
+    private static async Task<IResult> Resumen(HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, TimeProvider reloj, CancellationToken ct)
+    {
+        var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
+        var hoy = Hoy(reloj);
+        var abiertas = Mias(db, sol).Where(x => x.Estado == EstadoDistribucion.Pendiente || x.Estado == EstadoDistribucion.Recibida);
+        return Results.Ok(new ResumenBandeja(
+            await abiertas.CountAsync(x => x.Estado == EstadoDistribucion.Pendiente, ct),
+            await abiertas.CountAsync(x => x.Estado == EstadoDistribucion.Recibida, ct),
+            await abiertas.CountAsync(x => x.FechaLimite != null && x.FechaLimite < hoy, ct),
+            await abiertas.CountAsync(x => x.FechaLimite != null && x.FechaLimite >= hoy && x.FechaLimite <= hoy.AddDays(2), ct)));
+    }
+
+    private static async Task<(Dominio.Archivo.Distribucion? D, Solicitante S)> PropiaAsync(Guid id, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, CancellationToken ct)
+    {
+        var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
+        var d = await db.Distribuciones.Include(x => x.Documento)
+            .FirstOrDefaultAsync(x => x.Id == id && (x.UsuarioDestinoId == sol.UsuarioId || (x.UsuarioDestinoId == null && sol.UnidadId != null && x.UnidadDestinoId == sol.UnidadId)), ct);
+        return (d, sol);
+    }
+
+    private static async Task<IResult> Recibir(Guid id, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora, TimeProvider reloj, CancellationToken ct)
+    {
+        var (d, _) = await PropiaAsync(id, http, db, acceso, ct);
+        if (d is null) return Respuestas.NoEncontrado("La distribución");
+        if (d.Estado != EstadoDistribucion.Pendiente) return Results.NoContent();
+        d.Estado = EstadoDistribucion.Recibida; d.RecibidoEn = reloj.GetUtcNow();
+        await db.SaveChangesAsync(ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "distribucion.recibo", Descripcion: $"Acuse de recibo de {d.Documento!.Codigo}.",
+            EntidadTipo: "Documento", EntidadId: d.DocumentoId.ToString()), ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> Atender(Guid id, SolicitudAtender s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora,
+        TimeProvider reloj, CancellationToken ct)
+    {
+        var (d, sol) = await PropiaAsync(id, http, db, acceso, ct);
+        if (d is null) return Respuestas.NoEncontrado("La distribución");
+        if (d.Estado is EstadoDistribucion.Atendida or EstadoDistribucion.Devuelta) return Respuestas.Error("La distribución ya se cerró.", 409);
+        var ahora = reloj.GetUtcNow();
+        d.RecibidoEn ??= ahora;
+        d.Estado = EstadoDistribucion.Atendida; d.AtendidoEn = ahora; d.AtendidoPor = sol.UsuarioId; d.Respuesta = s.Respuesta.Trim();
+        await db.SaveChangesAsync(ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "distribucion.atencion", Descripcion: $"Atención de {d.Documento!.Codigo}: {Recortar(d.Respuesta, 200)}",
+            EntidadTipo: "Documento", EntidadId: d.DocumentoId.ToString()), ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> Devolver(Guid id, SolicitudMotivo s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora,
+        TimeProvider reloj, CancellationToken ct)
+    {
+        var (d, sol) = await PropiaAsync(id, http, db, acceso, ct);
+        if (d is null) return Respuestas.NoEncontrado("La distribución");
+        if (d.Estado is EstadoDistribucion.Atendida or EstadoDistribucion.Devuelta) return Respuestas.Error("La distribución ya se cerró.", 409);
+        d.Estado = EstadoDistribucion.Devuelta; d.AtendidoEn = reloj.GetUtcNow(); d.AtendidoPor = sol.UsuarioId; d.Respuesta = s.Motivo.Trim();
+        await db.SaveChangesAsync(ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "distribucion.devolucion", Severidad: SeveridadEvento.Media,
+            Descripcion: $"Devolución de {d.Documento!.Codigo} a quien lo distribuyó: {Recortar(d.Respuesta, 200)}", EntidadTipo: "Documento", EntidadId: d.DocumentoId.ToString()), ct);
+        return Results.NoContent();
+    }
+
+    private static string Recortar(string t, int n) => t.Length <= n ? t : t[..n] + "…";
+}

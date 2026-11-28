@@ -1,9 +1,11 @@
 using System.ComponentModel.DataAnnotations;
 using Microsoft.EntityFrameworkCore;
 using Sgdi.Api.Web;
+using Sgdi.Dominio.Archivo;
 using Sgdi.Dominio.Bitacora;
 using Sgdi.Dominio.Documentos;
 using Sgdi.Dominio.Seguridad;
+using Sgdi.Infraestructura.Archivo;
 using Sgdi.Infraestructura.Bitacora;
 using Sgdi.Infraestructura.Datos;
 using Sgdi.Infraestructura.Documentos;
@@ -11,9 +13,11 @@ using Sgdi.Infraestructura.Documentos;
 namespace Sgdi.Api.Funciones;
 
 public sealed record ExpedienteListaDto(Guid Id, string Codigo, string Titulo, string? Serie, string NivelAcceso, string? Unidad, string? Responsable,
-    EstadoExpediente Estado, int Documentos, DateTimeOffset CreadoEn, DateTimeOffset? CerradoEn);
+    EstadoExpediente Estado, int Documentos, DateTimeOffset CreadoEn, DateTimeOffset? CerradoEn, FaseArchivo Fase, bool BloqueoLegal);
 public sealed record ExpedienteDetalleDto(Guid Id, string Codigo, string Titulo, string? Descripcion, string? Serie, string NivelAcceso, Guid? UnidadId, string? Unidad,
-    Guid? ResponsableId, string? Responsable, EstadoExpediente Estado, DateTimeOffset CreadoEn, DateTimeOffset? CerradoEn, IReadOnlyList<DocumentoListaDto> Documentos);
+    Guid? ResponsableId, string? Responsable, EstadoExpediente Estado, DateTimeOffset CreadoEn, DateTimeOffset? CerradoEn, FaseArchivo Fase, DateTimeOffset? TransferidoEn,
+    bool BloqueoLegal, string? MotivoBloqueo, string? NombreSerie, RetencionExpedienteDto? Retencion, bool PorPrestamo, IReadOnlyList<DocumentoListaDto> Documentos);
+public sealed record RetencionExpedienteDto(int PlazoGestionAnios, int PlazoCentralAnios, DisposicionFinal Disposicion, DateTimeOffset? VenceGestion, DateTimeOffset? VenceCentral);
 public sealed record SolicitudExpediente([Required, MaxLength(250)] string Titulo, [MaxLength(2000)] string? Descripcion, [MaxLength(60)] string? Serie,
     [Required, MaxLength(10)] string NivelAcceso, Guid? UnidadId, Guid? ResponsableId);
 public sealed record OpcionExpediente(Guid Id, string Codigo, string Titulo, string NivelAcceso);
@@ -33,7 +37,7 @@ public static class Expedientes
     }
 
     private static async Task<IResult> Listar(HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, CancellationToken ct,
-        string? texto = null, EstadoExpediente? estado = null, string? serie = null, int pagina = 1, int tamano = 25)
+        string? texto = null, EstadoExpediente? estado = null, string? serie = null, FaseArchivo? fase = null, int pagina = 1, int tamano = 25)
     {
         tamano = Math.Clamp(tamano, 5, 200);
         pagina = Math.Max(1, pagina);
@@ -48,10 +52,11 @@ public static class Expedientes
         }
         if (estado is not null) q = q.Where(e => e.Estado == estado);
         if (!string.IsNullOrWhiteSpace(serie)) q = q.Where(e => e.Serie == serie);
+        if (fase is not null) q = q.Where(e => e.Fase == fase);
         var total = await q.CountAsync(ct);
         var lista = await q.OrderByDescending(e => e.CreadoEn).Skip((pagina - 1) * tamano).Take(tamano)
             .Select(e => new ExpedienteListaDto(e.Id, e.Codigo, e.Titulo, e.Serie, e.NivelAcceso, e.Unidad != null ? e.Unidad.Nombre : null,
-                e.Responsable != null ? e.Responsable.NombreCompleto : null, e.Estado, e.Documentos.Count, e.CreadoEn, e.CerradoEn))
+                e.Responsable != null ? e.Responsable.NombreCompleto : null, e.Estado, e.Documentos.Count, e.CreadoEn, e.CerradoEn, e.Fase, e.BloqueoLegal))
             .ToListAsync(ct);
         return Results.Ok(new Pagina<ExpedienteListaDto>(lista, total, pagina, tamano));
     }
@@ -73,10 +78,16 @@ public static class Expedientes
         if (e is null) return await Documentos.NoVisibleAsync(bitacora, "Expediente", id, ct);
         var docs = await Documentos.ProyectarLista(ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), s).Where(d => d.ExpedienteId == id)
             .OrderBy(d => d.CreadoEn)).ToListAsync(ct);
-        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "expediente.consulta", Descripcion: $"Consulta del expediente {e.x.Codigo}.",
-            EntidadTipo: "Expediente", EntidadId: id.ToString()), ct);
+        var porPrestamo = s.Prestados.Contains(id) && !await ControlAccesoDocumentos.Filtrar(db.Expedientes.AsNoTracking(), s.SinPrestamos()).AnyAsync(x => x.Id == id, ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "expediente.consulta",
+            Descripcion: $"Consulta del expediente {e.x.Codigo}{(porPrestamo ? " (por préstamo)" : "")}.", EntidadTipo: "Expediente", EntidadId: id.ToString()), ct);
+        var serie = e.x.Serie is null ? null : await db.Clasificacion.AsNoTracking().FirstOrDefaultAsync(n => n.Codigo == e.x.Serie, ct);
+        var retencion = serie is { LlevaRetencion: true }
+            ? new RetencionExpedienteDto(serie.PlazoGestionAnios, serie.PlazoCentralAnios, serie.Disposicion, Retencion.VenceGestion(e.x, serie), Retencion.VenceCentral(e.x, serie))
+            : null;
         return Results.Ok(new ExpedienteDetalleDto(e.x.Id, e.x.Codigo, e.x.Titulo, e.x.Descripcion, e.x.Serie, e.x.NivelAcceso, e.x.UnidadId, e.Unidad,
-            e.x.ResponsableId, e.Responsable, e.x.Estado, e.x.CreadoEn, e.x.CerradoEn, docs));
+            e.x.ResponsableId, e.Responsable, e.x.Estado, e.x.CreadoEn, e.x.CerradoEn, e.x.Fase, e.x.TransferidoEn, e.x.BloqueoLegal, e.x.MotivoBloqueo, serie?.Nombre,
+            retencion, porPrestamo, docs));
     }
 
     private static async Task<IResult?> ValidarAsync(SolicitudExpediente s, SgdiDbContext db, Solicitante sol, CancellationToken ct)
@@ -85,8 +96,8 @@ public static class Expedientes
             return Respuestas.Validacion("nivelAcceso", "Nivel de acceso no válido.");
         if (!ControlAccesoDocumentos.PuedeClasificar(s.NivelAcceso, sol))
             return Respuestas.Validacion("nivelAcceso", "No puede clasificar como restringido sin el permiso correspondiente.");
-        if (s.Serie is not null && !await db.Catalogos.AnyAsync(c => c.Catalogo == "serie_documental" && c.Codigo == s.Serie && c.Activo, ct))
-            return Respuestas.Validacion("serie", "Serie documental no válida.");
+        if (s.Serie is not null && !await db.Clasificacion.AnyAsync(n => n.Codigo == s.Serie && n.Activo && n.Tipo != TipoNodoClasificacion.Seccion, ct))
+            return Respuestas.Validacion("serie", "Elija una serie o subserie activa del cuadro de clasificación.");
         return null;
     }
 
@@ -111,7 +122,7 @@ public static class Expedientes
     private static async Task<IResult> Editar(Guid id, SolicitudExpediente s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora, CancellationToken ct)
     {
         var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
-        var e = await ControlAccesoDocumentos.Filtrar(db.Expedientes, sol).FirstOrDefaultAsync(x => x.Id == id, ct);
+        var e = await ControlAccesoDocumentos.Filtrar(db.Expedientes, sol.SinPrestamos()).FirstOrDefaultAsync(x => x.Id == id, ct);
         if (e is null) return await Documentos.NoVisibleAsync(bitacora, "Expediente", id, ct);
         if (e.Estado == EstadoExpediente.Cerrado) return Respuestas.Error("El expediente está cerrado. Reábralo para modificarlo.", 409);
         if (await ValidarAsync(s, db, sol, ct) is { } error) return error;
@@ -125,8 +136,11 @@ public static class Expedientes
         TimeProvider reloj, CancellationToken ct)
     {
         var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
-        var e = await ControlAccesoDocumentos.Filtrar(db.Expedientes, sol).FirstOrDefaultAsync(x => x.Id == id, ct);
+        var e = await ControlAccesoDocumentos.Filtrar(db.Expedientes, sol.SinPrestamos()).FirstOrDefaultAsync(x => x.Id == id, ct);
         if (e is null) return await Documentos.NoVisibleAsync(bitacora, "Expediente", id, ct);
+        if (e.Fase != FaseArchivo.Gestion) return Respuestas.Error("El expediente ya salió del archivo de gestión; no se puede reabrir ni cerrar.", 409);
+        if (!cerrar && await db.ActasExpedientes.AnyAsync(x => x.ExpedienteId == id && (x.Acta!.Estado == EstadoActa.PorAprobar || x.Acta.Estado == EstadoActa.Aprobada), ct))
+            return Respuestas.Error("El expediente está en un acta de disposición en curso.", 409);
         e.Estado = cerrar ? EstadoExpediente.Cerrado : EstadoExpediente.Abierto;
         e.CerradoEn = cerrar ? reloj.GetUtcNow() : null;
         await db.SaveChangesAsync(ct);

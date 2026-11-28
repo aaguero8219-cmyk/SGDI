@@ -11,10 +11,12 @@ import { SesionService } from '@core/sesion.service';
 import { FechaPipe, HacePipe } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { Nivel } from '@shared/nivel';
+import { Distribucion } from '@core/archivo';
+import { Distribuir } from '../recepcion/distribuir';
 
 @Component({
   selector: 'app-documento',
-  imports: [FormsModule, RouterLink, Icono, FechaPipe, HacePipe, Nivel],
+  imports: [FormsModule, RouterLink, Icono, FechaPipe, HacePipe, Nivel, Distribuir],
   templateUrl: './documento.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -32,6 +34,9 @@ export class Documento {
   protected readonly doc = signal<DocumentoDetalle | null>(null);
   protected readonly error = signal('');
   protected readonly historial = signal<EventoHistorial[]>([]);
+  protected readonly distribuciones = signal<Distribucion[]>([]);
+  protected readonly dist = viewChild(Distribuir);
+  protected readonly puedeDistribuir = this.sesion.tiene('recepcion.gestionar') || this.sesion.tiene('documentos.crear');
   protected readonly verificaciones = signal<Record<number, ResultadoIntegridad>>({});
   protected readonly verificando = signal<number | null>(null);
   protected readonly subiendo = signal(false);
@@ -58,6 +63,7 @@ export class Documento {
     try {
       this.doc.set(await firstValueFrom(this.http.get<DocumentoDetalle>(`/api/documentos/${this.id()}`)));
       this.historial.set(await firstValueFrom(this.http.get<EventoHistorial[]>(`/api/documentos/${this.id()}/historial`)));
+      this.distribuciones.set(await firstValueFrom(this.http.get<Distribucion[]>(`/api/documentos/${this.id()}/distribuciones`)).catch(() => []));
     } catch (e) {
       this.error.set(mensajeError(e, 'No se pudo cargar el documento.'));
     }
@@ -128,7 +134,13 @@ export class Documento {
     this.historial.set(await firstValueFrom(this.http.get<EventoHistorial[]>(`/api/documentos/${this.id()}/historial`)));
   }
 
+  protected distribuido(n: number): void {
+    this.avisos.ok(`Distribuido a ${n} destino(s).`);
+    void this.cargar();
+  }
+
   protected icono(accion: string): string {
+    if (accion.includes('distribucion') || accion.includes('recibo') || accion.includes('atencion')) return 'send';
     if (accion.includes('descarga') || accion.includes('visualizacion')) return 'download';
     if (accion.includes('verificacion')) return 'shield-check';
     if (accion.includes('anulacion')) return 'circle-alert';

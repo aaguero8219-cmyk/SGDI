@@ -1,8 +1,9 @@
 <div class="pagina-cab">
   <div>
-    <div class="ceja">Trabajo</div>
-    <h1>Registrar documento</h1>
-    <p>El archivo se cifra con una clave propia antes de guardarse; el sistema le asigna un consecutivo y deja constancia en la bitácora.</p>
+    <div class="ceja">{{ recepcion ? 'Recepción y distribución' : 'Trabajo' }}</div>
+    <h1>{{ recepcion ? 'Registrar correspondencia entrante' : 'Registrar documento' }}</h1>
+    <p>@if (recepcion) { Registre lo recibido (escaneado o electrónico) y distribúyalo en el mismo paso; cada destino lo verá en su bandeja. }
+      @else { El archivo se cifra con una clave propia antes de guardarse; el sistema le asigna un consecutivo y deja constancia en la bitácora. }</p>
   </div>
 </div>
 
@@ -31,8 +32,9 @@
         @if (errores()['nivelAcceso']) { <small class="error-campo">{{ errores()['nivelAcceso'] }}</small> }
         @else { <small class="ayuda">Define quién podrá verlo y dónde se almacena.</small> }
       </label>
-      <label class="campo"><span>Remitente</span>
-        <input name="remitente" maxlength="250" [ngModel]="datos().remitente" (ngModelChange)="campo('remitente', $event)" />
+      <label class="campo"><span>Remitente @if (recepcion) { <em>*</em> }</span>
+        <input name="remitente" maxlength="250" [ngModel]="datos().remitente" (ngModelChange)="campo('remitente', $event)" [attr.aria-invalid]="!!errores()['remitente']" />
+        @if (errores()['remitente']) { <small class="error-campo">{{ errores()['remitente'] }}</small> }
       </label>
       <label class="campo"><span>Destinatario</span>
         <input name="destinatario" maxlength="250" [ngModel]="datos().destinatario" (ngModelChange)="campo('destinatario', $event)" />
@@ -40,11 +42,12 @@
       <label class="campo"><span>Fecha del documento</span>
         <input name="fecha" type="date" [ngModel]="datos().fechaDocumento" (ngModelChange)="campo('fechaDocumento', $event)" />
       </label>
-      <label class="campo"><span>Canal de recepción</span>
-        <select name="canal" [ngModel]="datos().canalRecepcion" (ngModelChange)="campo('canalRecepcion', $event)">
-          <option value="">No aplica</option>
+      <label class="campo"><span>Canal de recepción @if (recepcion) { <em>*</em> }</span>
+        <select name="canal" [ngModel]="datos().canalRecepcion" (ngModelChange)="campo('canalRecepcion', $event)" [attr.aria-invalid]="!!errores()['canalRecepcion']">
+          <option value="">{{ recepcion ? 'Elija…' : 'No aplica' }}</option>
           @for (c of canales(); track c.codigo) { <option [value]="c.codigo">{{ c.nombre }}</option> }
         </select>
+        @if (errores()['canalRecepcion']) { <small class="error-campo">{{ errores()['canalRecepcion'] }}</small> }
       </label>
       <label class="campo"><span>Soporte</span>
         <select name="soporte" [ngModel]="datos().soporte" (ngModelChange)="campo('soporte', $event)">
@@ -62,6 +65,10 @@
     <label class="campo"><span>Palabras clave</span>
       <input name="claves" maxlength="500" placeholder="Separadas por coma" [ngModel]="datos().palabrasClave" (ngModelChange)="campo('palabrasClave', $event)" />
     </label>
+    @if (recepcion) {
+      <div class="tarjeta-cab" style="margin:.6rem 0 0"><div><h2>Distribuir a</h2><p>Opcional: también puede distribuirlo después desde la ficha del documento.</p></div></div>
+      <app-destinos />
+    }
   </section>
 
   <section class="pila">
@@ -88,7 +95,7 @@
         <small class="tenue">{{ progreso()! < 100 ? 'Enviando ' + progreso() + ' %…' : 'Cifrando y guardando…' }}</small>
       }
       @if (errores()['general']) { <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ errores()['general'] }}</div></div> }
-      <button class="btn" type="submit" [disabled]="progreso() !== null"><app-icono nombre="save" [tam]="16" />Registrar documento</button>
+      <button class="btn" type="submit" [disabled]="progreso() !== null"><app-icono [nombre]="recepcion ? 'send' : 'save'" [tam]="16" />{{ recepcion ? 'Registrar y distribuir' : 'Registrar documento' }}</button>
     </div>
   </section>
 </form>

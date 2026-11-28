@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Sgdi.Dominio.Archivo;
 using Sgdi.Dominio.Bitacora;
 using Sgdi.Dominio.Documentos;
 using Sgdi.Dominio.Parametrizacion;
@@ -24,6 +25,11 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<Expediente> Expedientes => Set<Expediente>();
     public DbSet<Documento> Documentos => Set<Documento>();
     public DbSet<VersionDocumento> Versiones => Set<VersionDocumento>();
+    public DbSet<NodoClasificacion> Clasificacion => Set<NodoClasificacion>();
+    public DbSet<ActaDisposicion> Actas => Set<ActaDisposicion>();
+    public DbSet<ActaExpediente> ActasExpedientes => Set<ActaExpediente>();
+    public DbSet<Prestamo> Prestamos => Set<Prestamo>();
+    public DbSet<Distribucion> Distribuciones => Set<Distribucion>();
 
     protected override void OnModelCreating(ModelBuilder m)
     {
@@ -174,8 +180,11 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.Serie).HasMaxLength(60);
             e.Property(x => x.NivelAcceso).HasMaxLength(10);
             e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(12);
+            e.Property(x => x.Fase).HasConversion<string>().HasMaxLength(12);
+            e.Property(x => x.MotivoBloqueo).HasMaxLength(500);
             e.HasIndex(x => x.Codigo).IsUnique();
             e.HasIndex(x => new { x.Estado, x.CreadoEn });
+            e.HasIndex(x => new { x.Fase, x.Estado });
             e.HasOne(x => x.Unidad).WithMany().HasForeignKey(x => x.UnidadId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne(x => x.Responsable).WithMany().HasForeignKey(x => x.ResponsableId).OnDelete(DeleteBehavior.SetNull);
         });
@@ -218,6 +227,77 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.Comentario).HasMaxLength(500);
             e.HasIndex(x => new { x.DocumentoId, x.Numero }).IsUnique();
             e.HasOne(x => x.Documento).WithMany(d => d.Versiones).HasForeignKey(x => x.DocumentoId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        m.Entity<NodoClasificacion>(e =>
+        {
+            e.ToTable("clasificacion");
+            e.Property(x => x.Codigo).HasMaxLength(60);
+            e.Property(x => x.Nombre).HasMaxLength(200);
+            e.Property(x => x.Descripcion).HasMaxLength(1000);
+            e.Property(x => x.Justificacion).HasMaxLength(1000);
+            e.Property(x => x.NivelAccesoSugerido).HasMaxLength(10);
+            e.Property(x => x.Tipo).HasConversion<string>().HasMaxLength(12);
+            e.Property(x => x.Disposicion).HasConversion<string>().HasMaxLength(14);
+            e.Ignore(x => x.LlevaRetencion);
+            e.HasIndex(x => x.Codigo).IsUnique();
+            e.HasOne(x => x.Padre).WithMany(x => x.Hijos).HasForeignKey(x => x.PadreId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Unidad).WithMany().HasForeignKey(x => x.UnidadId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        m.Entity<ActaDisposicion>(e =>
+        {
+            e.ToTable("actas_disposicion");
+            e.Property(x => x.Codigo).HasMaxLength(30);
+            e.Property(x => x.Tipo).HasConversion<string>().HasMaxLength(14);
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(12);
+            e.Property(x => x.Justificacion).HasMaxLength(2000);
+            e.Property(x => x.MotivoRechazo).HasMaxLength(500);
+            e.HasIndex(x => x.Codigo).IsUnique();
+            e.HasIndex(x => new { x.Estado, x.CreadoEn });
+            e.HasOne(x => x.Creador).WithMany().HasForeignKey(x => x.CreadoPor).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Aprobador).WithMany().HasForeignKey(x => x.AprobadoPor).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        m.Entity<ActaExpediente>(e =>
+        {
+            e.ToTable("actas_expedientes");
+            e.HasKey(x => new { x.ActaId, x.ExpedienteId });
+            e.Property(x => x.Codigo).HasMaxLength(30);
+            e.Property(x => x.Titulo).HasMaxLength(250);
+            e.HasOne(x => x.Acta).WithMany(a => a.Expedientes).HasForeignKey(x => x.ActaId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Expediente).WithMany().HasForeignKey(x => x.ExpedienteId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        m.Entity<Prestamo>(e =>
+        {
+            e.ToTable("prestamos");
+            e.Property(x => x.Codigo).HasMaxLength(30);
+            e.Property(x => x.Tipo).HasConversion<string>().HasMaxLength(10);
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(12);
+            e.Property(x => x.Motivo).HasMaxLength(1000);
+            e.Property(x => x.Observaciones).HasMaxLength(1000);
+            e.HasIndex(x => x.Codigo).IsUnique();
+            e.HasIndex(x => new { x.SolicitanteId, x.Estado });
+            e.HasIndex(x => new { x.Estado, x.CreadoEn });
+            e.HasOne(x => x.Expediente).WithMany().HasForeignKey(x => x.ExpedienteId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Solicitante).WithMany().HasForeignKey(x => x.SolicitanteId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Gestor).WithMany().HasForeignKey(x => x.GestionadoPor).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        m.Entity<Distribucion>(e =>
+        {
+            e.ToTable("distribuciones");
+            e.Property(x => x.Tipo).HasConversion<string>().HasMaxLength(10);
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(12);
+            e.Property(x => x.Instruccion).HasMaxLength(1000);
+            e.Property(x => x.Respuesta).HasMaxLength(2000);
+            e.HasIndex(x => new { x.UnidadDestinoId, x.Estado });
+            e.HasIndex(x => new { x.UsuarioDestinoId, x.Estado });
+            e.HasOne(x => x.Documento).WithMany(d => d.Distribuciones).HasForeignKey(x => x.DocumentoId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.UnidadDestino).WithMany().HasForeignKey(x => x.UnidadDestinoId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.UsuarioDestino).WithMany().HasForeignKey(x => x.UsuarioDestinoId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Remitente).WithMany().HasForeignKey(x => x.EnviadoPor).OnDelete(DeleteBehavior.Restrict);
         });
 
         m.Entity<Consecutivo>(e =>

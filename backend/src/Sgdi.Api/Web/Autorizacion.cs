@@ -15,6 +15,10 @@ public static class ExtensionesAutorizacion
     public const string Prefijo = "permiso:";
     public static TBuilder RequierePermiso<TBuilder>(this TBuilder b, string permiso) where TBuilder : IEndpointConventionBuilder
         => b.RequireAuthorization(Prefijo + permiso);
+
+    /// <summary>Basta con tener uno de los permisos indicados.</summary>
+    public static TBuilder RequiereAlgunPermiso<TBuilder>(this TBuilder b, params string[] permisos) where TBuilder : IEndpointConventionBuilder
+        => b.RequireAuthorization(Prefijo + string.Join('|', permisos));
 }
 
 /// <summary>Crea al vuelo la política «permiso:xxx» para cualquier permiso del catálogo.</summary>
@@ -37,7 +41,7 @@ public sealed class ManejadorPermiso(ServicioPermisos permisos) : AuthorizationH
         var id = ctx.User.UsuarioId();
         if (id is null) return;
         var estado = await permisos.EstadoAsync(id.Value);
-        if (estado.Activo && estado.Permisos.Contains(req.Permiso)) ctx.Succeed(req);
+        if (estado.Activo && req.Permiso.Split('|').Any(estado.Permisos.Contains)) ctx.Succeed(req);
     }
 }
 

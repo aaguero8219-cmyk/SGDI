@@ -4,11 +4,13 @@ import { firstValueFrom } from 'rxjs';
 import { ElementoCatalogo } from './modelos';
 
 export type EstadoExpediente = 'Abierto' | 'Cerrado';
-export type EstadoDocumento = 'Registrado' | 'Anulado';
+export type EstadoDocumento = 'Registrado' | 'Anulado' | 'Eliminado';
+export type FaseArchivo = 'Gestion' | 'Central' | 'Historico' | 'Eliminado';
+export type DisposicionFinal = 'Conservacion' | 'Eliminacion' | 'Seleccion';
 
 export interface ExpedienteLista {
   id: string; codigo: string; titulo: string; serie: string | null; nivelAcceso: string; unidad: string | null; responsable: string | null;
-  estado: EstadoExpediente; documentos: number; creadoEn: string; cerradoEn: string | null;
+  estado: EstadoExpediente; documentos: number; creadoEn: string; cerradoEn: string | null; fase: FaseArchivo; bloqueoLegal: boolean;
 }
 export interface DocumentoLista {
   id: string; codigo: string; titulo: string; tipoDocumental: string; nivelAcceso: string; estado: EstadoDocumento; remitente: string | null;
@@ -18,11 +20,13 @@ export interface DocumentoLista {
 export interface ExpedienteDetalle {
   id: string; codigo: string; titulo: string; descripcion: string | null; serie: string | null; nivelAcceso: string; unidadId: string | null;
   unidad: string | null; responsableId: string | null; responsable: string | null; estado: EstadoExpediente; creadoEn: string; cerradoEn: string | null;
+  fase: FaseArchivo; transferidoEn: string | null; bloqueoLegal: boolean; motivoBloqueo: string | null; nombreSerie: string | null; porPrestamo: boolean;
+  retencion: { plazoGestionAnios: number; plazoCentralAnios: number; disposicion: DisposicionFinal; venceGestion: string | null; venceCentral: string | null } | null;
   documentos: DocumentoLista[];
 }
 export interface VersionDocumento {
   numero: number; nombreArchivo: string; tipoContenido: string; tamano: number; huellaSha256: string; proveedor: string; kekId: string;
-  algoritmo: string; comentario: string | null; creadoPor: string | null; creadoEn: string;
+  algoritmo: string; comentario: string | null; creadoPor: string | null; creadoEn: string; destruidaEn: string | null;
 }
 export interface DocumentoDetalle {
   id: string; codigo: string; titulo: string; asunto: string | null; tipoDocumental: string; nivelAcceso: string; soporte: string;

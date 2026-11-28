@@ -1,0 +1,63 @@
+using Sgdi.Dominio.Archivo;
+using Sgdi.Dominio.Documentos;
+
+namespace Sgdi.Infraestructura.Archivo;
+
+/// <summary>
+/// Reglas de la tabla de retención. Los plazos corren desde el cierre del expediente (archivo de gestión) y desde la
+/// transferencia (archivo central); si se transfirió antes de vencer, el plazo central corre desde el vencimiento de gestión.
+/// </summary>
+public static class Retencion
+{
+    public static DateTimeOffset? VenceGestion(Expediente e, NodoClasificacion? serie)
+        => serie is null || e.CerradoEn is null ? null : e.CerradoEn.Value.AddYears(serie.PlazoGestionAnios);
+
+    public static DateTimeOffset? VenceCentral(Expediente e, NodoClasificacion? serie)
+    {
+        var gestion = VenceGestion(e, serie);
+        if (gestion is null) return null;
+        var inicio = e.TransferidoEn is { } t && t > gestion ? t : gestion.Value;
+        return inicio.AddYears(serie!.PlazoCentralAnios);
+    }
+
+    /// <summary>Tipos de acta que admite hoy el expediente (vacío si no le corresponde ninguna).</summary>
+    public static IReadOnlyList<TipoActa> AccionesAdmitidas(Expediente e, NodoClasificacion? serie, DateTimeOffset ahora)
+    {
+        if (serie is null || !serie.LlevaRetencion || e.Estado != EstadoExpediente.Cerrado || e.BloqueoLegal) return [];
+        return e.Fase switch
+        {
+            FaseArchivo.Gestion when VenceGestion(e, serie) <= ahora => [TipoActa.Transferencia],
+            FaseArchivo.Central when VenceCentral(e, serie) <= ahora => serie.Disposicion switch
+            {
+                DisposicionFinal.Conservacion => [TipoActa.Conservacion],
+                DisposicionFinal.Eliminacion => [TipoActa.Eliminacion],
+                _ => [TipoActa.Conservacion, TipoActa.Eliminacion],
+            },
+            _ => [],
+        };
+    }
+
+    /// <summary>Próximo vencimiento relevante según la fase (para mostrar «vence en…»).</summary>
+    public static DateTimeOffset? ProximoVencimiento(Expediente e, NodoClasificacion? serie) => e.Fase switch
+    {
+        FaseArchivo.Gestion => VenceGestion(e, serie),
+        FaseArchivo.Central => VenceCentral(e, serie),
+        _ => null,
+    };
+
+    /// <summary>Fase que resulta de ejecutar un acta.</summary>
+    public static FaseArchivo FaseResultante(TipoActa tipo) => tipo switch
+    {
+        TipoActa.Transferencia => FaseArchivo.Central,
+        TipoActa.Conservacion => FaseArchivo.Historico,
+        _ => FaseArchivo.Eliminado,
+    };
+
+    /// <summary>Reglas de jerarquía del cuadro: sección bajo sección (o raíz), serie bajo sección, subserie bajo serie.</summary>
+    public static bool PadreValido(TipoNodoClasificacion tipo, TipoNodoClasificacion? padre) => tipo switch
+    {
+        TipoNodoClasificacion.Seccion => padre is null or TipoNodoClasificacion.Seccion,
+        TipoNodoClasificacion.Serie => padre is TipoNodoClasificacion.Seccion,
+        _ => padre is TipoNodoClasificacion.Serie,
+    };
+}

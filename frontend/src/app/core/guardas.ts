@@ -16,11 +16,12 @@ export const autenticado: CanActivateFn = async (_ruta, estado) => {
   return true;
 };
 
-/** Exige el permiso indicado en data.permiso de la ruta. */
+/** Exige el permiso indicado en data.permiso de la ruta («a|b» = basta con uno de ellos). */
 export const conPermiso: CanActivateFn = (ruta) => {
   const sesion = inject(SesionService);
   const permiso = ruta.data['permiso'] as string | undefined;
-  return sesion.tiene(permiso) ? true : inject(Router).createUrlTree(['/sin-permiso']);
+  const ok = !permiso || permiso.split('|').some((p) => sesion.tiene(p));
+  return ok ? true : inject(Router).createUrlTree(['/sin-permiso']);
 };
 
 export const soloAnonimo: CanActivateFn = async () => {

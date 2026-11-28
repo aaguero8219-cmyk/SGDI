@@ -10,7 +10,8 @@ y con bitácora encadenada e inalterable.
 | Prototipo | 26 pantallas navegables (`prototipo/`) | Listo |
 | 1 · Cimientos | Ingreso con MFA, sesiones, usuarios, roles y permisos, bitácora encadenada, parametrización, shell responsivo | Listo |
 | 2 · Documentos | Registro, versiones, expedientes, acceso por nivel y unidad, almacenamiento cifrado (NAS, S3, SharePoint) | Listo |
-| 3 · Archivo | Clasificación, retención y disposición, préstamos, recepción, firma digital, búsqueda de texto completo | Pendiente |
+| 3 · Archivo | Cuadro de clasificación y tablas de retención, actas de disposición con eliminación criptográfica, bloqueo legal, préstamos, recepción, distribución y bandeja | Listo |
+| 4 · Producción documental | Redacción con plantillas, firma digital, búsqueda de texto completo (OCR), reportes | Pendiente |
 
 ## Estructura
 

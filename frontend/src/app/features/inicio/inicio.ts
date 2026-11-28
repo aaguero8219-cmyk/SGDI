@@ -4,6 +4,7 @@ import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { ConfiguracionService } from '@core/configuracion.service';
 import { ResumenBitacora } from '@core/modelos';
+import { ResumenBandeja } from '@core/archivo';
 import { SesionService } from '@core/sesion.service';
 import { FechaPipe } from '@shared/comunes';
 import { Icono } from '@shared/icono';
@@ -26,6 +27,16 @@ import { Icono } from '@shared/icono';
         <app-icono nombre="shield-alert" />
         <div><b>Proteja su cuenta.</b> Active la verificación en dos pasos desde <a routerLink="/perfil">Mi perfil</a>; toma menos de un minuto.</div>
       </div>
+    }
+
+    @if (bandeja(); as b) {
+      @if (b.pendientes + b.recibidas > 0) {
+        <a class="aviso-banda" [class.error]="b.vencidas > 0" [class.info]="!b.vencidas" routerLink="/bandeja" style="margin-bottom:1.2rem;text-decoration:none">
+          <app-icono nombre="inbox" />
+          <div><b>Tiene {{ b.pendientes + b.recibidas }} {{ b.pendientes + b.recibidas === 1 ? 'documento' : 'documentos' }} en su bandeja</b>
+            @if (b.pendientes) { · {{ b.pendientes }} sin leer }@if (b.vencidas) { · <b>{{ b.vencidas }} vencidos</b> }@if (b.porVencer) { · {{ b.porVencer }} vencen pronto }</div>
+        </a>
+      }
     }
 
     @if (resumen(); as r) {
@@ -66,6 +77,7 @@ export class Inicio {
   private readonly http = inject(HttpClient);
 
   protected readonly resumen = signal<ResumenBitacora | null>(null);
+  protected readonly bandeja = signal<ResumenBandeja | null>(null);
   protected readonly nombre = computed(() => this.sesion.usuario()?.nombreCompleto.split(' ')[0] ?? '');
   protected readonly accesos = computed(() => this.sesion.menu().filter((o) => o.codigo !== 'inicio'));
   protected readonly saludo = computed(() => {
@@ -74,6 +86,8 @@ export class Inicio {
   });
 
   constructor() {
+    if (this.sesion.tiene('documentos.ver'))
+      firstValueFrom(this.http.get<ResumenBandeja>('/api/bandeja/resumen')).then((r) => this.bandeja.set(r)).catch(() => undefined);
     if (this.sesion.tiene('bitacora.ver'))
       firstValueFrom(this.http.get<ResumenBitacora>('/api/bitacora/resumen')).then((r) => this.resumen.set(r)).catch(() => undefined);
   }

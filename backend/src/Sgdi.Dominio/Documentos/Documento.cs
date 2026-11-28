@@ -1,3 +1,4 @@
+using Sgdi.Dominio.Archivo;
 using Sgdi.Dominio.Comun;
 using Sgdi.Dominio.Seguridad;
 
@@ -5,7 +6,7 @@ namespace Sgdi.Dominio.Documentos;
 
 public enum EstadoExpediente { Abierto, Cerrado }
 
-public enum EstadoDocumento { Registrado, Anulado }
+public enum EstadoDocumento { Registrado, Anulado, Eliminado }
 
 /// <summary>Niveles de acceso (códigos del catálogo «nivel_acceso»). Definen quién puede ver un documento.</summary>
 public static class NivelesAcceso
@@ -31,6 +32,12 @@ public sealed class Expediente : Entidad, IAuditable, IConFechas
     public Usuario? Responsable { get; set; }
     public EstadoExpediente Estado { get; set; } = EstadoExpediente.Abierto;
     public DateTimeOffset? CerradoEn { get; set; }
+    /// <summary>Fase del ciclo de vida según la tabla de retención de su serie.</summary>
+    public FaseArchivo Fase { get; set; } = FaseArchivo.Gestion;
+    public DateTimeOffset? TransferidoEn { get; set; }
+    /// <summary>Retención por orden legal o administrativa: impide transferirlo o eliminarlo mientras esté activa.</summary>
+    public bool BloqueoLegal { get; set; }
+    public string? MotivoBloqueo { get; set; }
     public Guid CreadoPor { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }
@@ -63,13 +70,14 @@ public sealed class Documento : Entidad, IAuditable, IConFechas
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }
     public List<VersionDocumento> Versiones { get; set; } = [];
+    public List<Distribucion> Distribuciones { get; set; } = [];
 }
 
 /// <summary>
 /// Una versión del archivo. Se guarda cifrada con su propia clave (DEK), que a su vez se guarda envuelta con la
 /// clave maestra (KEK) indicada en <see cref="KekId"/>: rotar la KEK no obliga a recifrar los archivos.
 /// </summary>
-public sealed class VersionDocumento : Entidad, IAuditable
+public sealed class VersionDocumento : Entidad, IAuditable, IConCreacion
 {
     public Guid DocumentoId { get; set; }
     public Documento? Documento { get; set; }
@@ -85,6 +93,8 @@ public sealed class VersionDocumento : Entidad, IAuditable
     public required string KekId { get; set; }
     public string Algoritmo { get; set; } = "AES-256-GCM/1MiB";
     public string? Comentario { get; set; }
+    /// <summary>Destrucción criptográfica: se borró el objeto cifrado y su clave (DEK). El contenido es irrecuperable.</summary>
+    public DateTimeOffset? DestruidaEn { get; set; }
     public Guid CreadoPor { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
 }

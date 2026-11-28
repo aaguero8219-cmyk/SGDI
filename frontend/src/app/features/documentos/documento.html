@@ -14,16 +14,24 @@
       <div class="fila-btn" style="margin-top:6px">
         <app-nivel [codigo]="d.nivelAcceso" />
         @if (d.estado === 'Anulado') { <span class="pastilla error"><app-icono nombre="circle-alert" [tam]="12" />Anulado</span> }
+        @else if (d.estado === 'Eliminado') { <span class="pastilla error"><app-icono nombre="trash-2" [tam]="12" />Eliminado</span> }
         @else { <span class="pastilla ok">Registrado</span> }
       </div>
     </div>
-    @if (editable() && sesion.tiene('documentos.anular')) {
-      <button class="btn peligro" type="button" (click)="abrirAnular()"><app-icono nombre="circle-alert" [tam]="16" />Anular</button>
-    }
+    <div class="fila-btn">
+      @if (editable() && puedeDistribuir) {
+        <button class="btn sec" type="button" (click)="dist()?.abrir(d.id, d.codigo)"><app-icono nombre="send" [tam]="16" />Distribuir</button> }
+      @if (editable() && sesion.tiene('documentos.anular')) {
+        <button class="btn peligro" type="button" (click)="abrirAnular()"><app-icono nombre="circle-alert" [tam]="16" />Anular</button> }
+    </div>
   </div>
 
   @if (d.estado === 'Anulado') {
     <div class="aviso-banda error" style="margin-bottom:1.2rem"><app-icono nombre="circle-alert" /><div><b>Documento anulado.</b> {{ d.motivoAnulacion }}</div></div>
+  }
+  @if (d.estado === 'Eliminado') {
+    <div class="aviso-banda aviso" style="margin-bottom:1.2rem"><app-icono nombre="trash-2" />
+      <div><b>Eliminado por disposición documental.</b> Se destruyeron las claves de cifrado y los archivos de sus versiones; se conservan la ficha y el historial como evidencia.</div></div>
   }
 
   <div class="rejilla r-principal">
@@ -49,7 +57,7 @@
         <ul class="lista versiones">
           @for (v of d.versiones; track v.numero) {
             <li>
-              <span class="ico-c" [class.ok]="v.numero === d.versiones[0].numero"><b>v{{ v.numero }}</b></span>
+              <span class="ico-c" [class.ok]="v.numero === d.versiones[0].numero && !v.destruidaEn" [class.error]="v.destruidaEn"><b>v{{ v.numero }}</b></span>
               <span class="txt">
                 <b>{{ v.nombreArchivo }}</b>
                 <small>{{ tamano(v.tamano) }} · {{ v.creadoPor }} · {{ v.creadoEn | fecha }}@if (v.comentario) { · «{{ v.comentario }}» }</small>
@@ -60,6 +68,9 @@
                     <app-icono [nombre]="r.integro ? 'shield-check' : 'shield-alert'" /><span>{{ r.detalle }}</span></span>
                 }
               </span>
+              @if (v.destruidaEn) {
+                <span class="pastilla error" style="align-self:center"><app-icono nombre="trash-2" [tam]="12" />Destruida {{ v.destruidaEn | fecha: false }}</span>
+              } @else {
               <span class="fila-btn acciones-version">
                 @if (sesion.tiene('documentos.descargar')) {
                   @if (v.tipoContenido === 'application/pdf' || v.tipoContenido.startsWith('image/')) {
@@ -70,6 +81,7 @@
                 <button class="btn fantasma chico" type="button" (click)="verificar(v)" [disabled]="verificando() === v.numero">
                   <app-icono [nombre]="verificando() === v.numero ? 'refresh-cw' : 'shield-check'" [tam]="14" [class.giro]="verificando() === v.numero" />Verificar</button>
               </span>
+              }
             </li>
           }
         </ul>
@@ -86,6 +98,23 @@
       </section>
     </div>
 
+    <div class="pila">
+    @if (distribuciones().length) {
+      <section class="tarjeta">
+        <div class="tarjeta-cab"><h2>Distribución</h2><p>A quién se envió y cómo lo atendió.</p></div>
+        <ul class="lista">
+          @for (x of distribuciones(); track x.id) {
+            <li>
+              <span class="ico-c" [class.ok]="x.estado === 'Atendida'" [class.error]="x.vencida"><app-icono [nombre]="x.estado === 'Atendida' ? 'circle-check' : x.estado === 'Devuelta' ? 'undo-2' : 'send'" /></span>
+              <span class="txt"><b>{{ x.usuarioDestino ?? x.unidadDestino }} @if (x.usuarioDestino) { <small class="tenue">· {{ x.unidadDestino }}</small> }</b>
+                <small>{{ x.tipo === 'Tramite' ? 'Trámite' : 'Copia' }} · {{ x.estado }}@if (x.vencida) { · <b style="color:var(--error)">vencida</b> }@if (x.fechaLimite) { · límite {{ x.fechaLimite | fecha: false }} }</small>
+                @if (x.instruccion) { <small>«{{ x.instruccion }}»</small> }
+                @if (x.respuesta) { <small><b>{{ x.atendidoPor }}:</b> {{ x.respuesta }}</small> }</span>
+            </li>
+          }
+        </ul>
+      </section>
+    }
     <section class="tarjeta">
       <div class="tarjeta-cab"><h2>Historial</h2><p>Quién hizo qué con este documento (desde la bitácora).</p></div>
       <ol class="linea-tiempo">
@@ -97,7 +126,9 @@
         } @empty { <li class="tenue pequeno">Sin eventos.</li> }
       </ol>
     </section>
+    </div>
   </div>
+  <app-distribuir (distribuido)="distribuido($event)" />
 
   <dialog #dlgAnular aria-labelledby="tit-anular">
     <form (ngSubmit)="anular()" novalidate>

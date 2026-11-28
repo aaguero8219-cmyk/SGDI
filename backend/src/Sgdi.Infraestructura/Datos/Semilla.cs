@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Sgdi.Dominio.Archivo;
+using Sgdi.Dominio.Documentos;
 using Sgdi.Dominio.Parametrizacion;
 using Sgdi.Dominio.Seguridad;
 using Sgdi.Infraestructura.Parametrizacion;
@@ -21,6 +23,7 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         await UnidadesAsync(ct);
         await ParametrosAsync(ct);
         await CatalogosAsync(ct);
+        await CuadroAsync(ct);
         await MenuAsync(ct);
         await AdministradorAsync(ct);
     }
@@ -52,9 +55,15 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
             [Permisos.BitacoraVer, Permisos.BitacoraExportar, Permisos.BitacoraVerificar, Permisos.UsuariosVer, Permisos.RolesVer, Permisos.ParametrosVer]),
         ("gestor_documental", "Gestor documental", "Administra series, catálogos, expedientes y documentos.",
             [Permisos.DocumentosVer, Permisos.DocumentosCrear, Permisos.DocumentosDescargar, Permisos.DocumentosAnular, Permisos.DocumentosConfidenciales,
-             Permisos.ExpedientesVer, Permisos.ExpedientesGestionar, Permisos.CatalogosGestionar, Permisos.ParametrosVer, Permisos.AlmacenamientoVer]),
+             Permisos.ExpedientesVer, Permisos.ExpedientesGestionar, Permisos.CatalogosGestionar, Permisos.ParametrosVer, Permisos.AlmacenamientoVer,
+             Permisos.ClasificacionGestionar, Permisos.DisposicionGestionar, Permisos.PrestamosSolicitar, Permisos.PrestamosGestionar, Permisos.RecepcionGestionar]),
         ("colaborador", "Colaborador", "Registra y consulta documentos de su unidad.",
-            [Permisos.DocumentosVer, Permisos.DocumentosCrear, Permisos.DocumentosDescargar, Permisos.ExpedientesVer, Permisos.ExpedientesGestionar]),
+            [Permisos.DocumentosVer, Permisos.DocumentosCrear, Permisos.DocumentosDescargar, Permisos.ExpedientesVer, Permisos.ExpedientesGestionar, Permisos.PrestamosSolicitar]),
+        ("archivista", "Archivista", "Administra el cuadro de clasificación, la retención, los préstamos y la recepción.",
+            [Permisos.DocumentosVer, Permisos.DocumentosCrear, Permisos.DocumentosDescargar, Permisos.ExpedientesVer, Permisos.ExpedientesGestionar,
+             Permisos.ClasificacionGestionar, Permisos.DisposicionGestionar, Permisos.PrestamosSolicitar, Permisos.PrestamosGestionar, Permisos.RecepcionGestionar]),
+        ("comite_disposicion", "Comité de disposición", "Aprueba o rechaza las actas de transferencia y eliminación; puede ordenar bloqueos legales.",
+            [Permisos.DocumentosVer, Permisos.ExpedientesVer, Permisos.DisposicionAprobar, Permisos.BloqueoLegal]),
     ];
 
     private async Task RolesAsync(HashSet<string> nuevos, CancellationToken ct)
@@ -143,6 +152,13 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         P(ClavesParametro.TamanoMaximoMb, "Almacenamiento", 4, "Tamaño máximo por archivo (MB)", TipoParametro.Entero, "50", min: 1, max: 2048, publico: true),
         P(ClavesParametro.ExtensionesPermitidas, "Almacenamiento", 5, "Extensiones permitidas", TipoParametro.Texto, "pdf,docx,doc,xlsx,xls,pptx,odt,ods,txt,csv,png,jpg,jpeg,tif,tiff,xml,zip,msg,eml", "Separadas por coma, sin punto.", max: 1000, publico: true),
 
+        P(ClavesParametro.PrefijoActa, "Archivo", 1, "Prefijo de las actas de disposición", TipoParametro.Texto, "ACD", "Ejemplo: ACD-2026-0001.", max: 10),
+        P(ClavesParametro.PrefijoPrestamo, "Archivo", 2, "Prefijo de los préstamos", TipoParametro.Texto, "PRE", max: 10),
+        P(ClavesParametro.DigitosArchivo, "Archivo", 3, "Dígitos de actas y préstamos", TipoParametro.Entero, "4", min: 3, max: 10),
+        P(ClavesParametro.PrestamoDiasDefecto, "Archivo", 4, "Días de préstamo por defecto", TipoParametro.Entero, "5", min: 1, max: 365, publico: true),
+        P(ClavesParametro.PrestamoDiasMaximo, "Archivo", 5, "Días máximos de préstamo", TipoParametro.Entero, "30", "Quien aprueba puede acortarlos, nunca superar este máximo.", min: 1, max: 365, publico: true),
+        P(ClavesParametro.DistribucionDiasAtencion, "Archivo", 6, "Días para atender un trámite distribuido", TipoParametro.Entero, "5", "Fecha límite sugerida al distribuir para trámite.", min: 1, max: 90, publico: true),
+
         P(ClavesParametro.FilasPorPagina, "Interfaz", 1, "Filas por página", TipoParametro.Lista, "25", opciones: "10|25|50|100", publico: true),
         P(ClavesParametro.FormatoFecha, "Interfaz", 2, "Formato de fecha", TipoParametro.Lista, "dd/MM/yyyy", opciones: "dd/MM/yyyy|yyyy-MM-dd|MM/dd/yyyy", publico: true),
     ];
@@ -175,12 +191,6 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
             ("canal_recepcion", "COR", "Correo electrónico", null),
             ("canal_recepcion", "POR", "Portal externo", null),
             ("canal_recepcion", "MEN", "Mensajería", null),
-            ("serie_documental", "CORR", "Correspondencia", null),
-            ("serie_documental", "CONT", "Contratos", null),
-            ("serie_documental", "ACTA", "Actas de órganos colegiados", null),
-            ("serie_documental", "RRHH", "Expedientes de personal", null),
-            ("serie_documental", "FINA", "Documentos financieros", null),
-            ("serie_documental", "LEGA", "Asuntos legales", null),
         ];
         var existentes = await db.Catalogos.Select(c => c.Catalogo + "/" + c.Codigo).ToListAsync(ct);
         var orden = 0;
@@ -193,17 +203,60 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>
+    /// Cuadro de clasificación inicial (solo si está vacío). Las series conservan los códigos del antiguo catálogo
+    /// «serie_documental», así los expedientes existentes quedan clasificados; las que la empresa agregó se importan.
+    /// </summary>
+    private async Task CuadroAsync(CancellationToken ct)
+    {
+        if (await db.Clasificacion.AnyAsync(ct)) return;
+        var unidades = await db.Unidades.ToDictionaryAsync(u => u.Codigo, u => u.Id, ct);
+        Guid? U(string c) => unidades.TryGetValue(c, out var id) ? id : null;
+        var orden = 0;
+        NodoClasificacion N(string codigo, string nombre, TipoNodoClasificacion tipo, NodoClasificacion? padre = null, int gestion = 0, int central = 0,
+            DisposicionFinal disp = DisposicionFinal.Conservacion, string nivel = NivelesAcceso.Interno, string? unidad = null, string? justificacion = null)
+        {
+            var n = new NodoClasificacion
+            {
+                Codigo = codigo, Nombre = nombre, Tipo = tipo, PadreId = padre?.Id, UnidadId = unidad is null ? padre?.UnidadId : U(unidad),
+                PlazoGestionAnios = gestion, PlazoCentralAnios = central, Disposicion = disp, NivelAccesoSugerido = nivel, Justificacion = justificacion, Orden = ++orden,
+            };
+            db.Clasificacion.Add(n);
+            return n;
+        }
+        var dir = N("DIR", "Dirección y órganos colegiados", TipoNodoClasificacion.Seccion, unidad: "GG");
+        var adm = N("ADM", "Administración general", TipoNodoClasificacion.Seccion, unidad: "GG");
+        var jur = N("JUR", "Gestión jurídica", TipoNodoClasificacion.Seccion, unidad: "LEG");
+        var fin = N("FIN", "Gestión financiera", TipoNodoClasificacion.Seccion, unidad: "FIN");
+        var thu = N("THU", "Talento humano", TipoNodoClasificacion.Seccion);
+        N("ACTA", "Actas de órganos colegiados", TipoNodoClasificacion.Serie, dir, 5, 10, DisposicionFinal.Conservacion, justificacion: "Valor histórico y legal permanente.");
+        N("CORR", "Correspondencia", TipoNodoClasificacion.Serie, adm, 2, 3, DisposicionFinal.Seleccion, justificacion: "Valor administrativo; se conserva una muestra representativa.");
+        N("CONT", "Contratos", TipoNodoClasificacion.Serie, jur, 5, 10, DisposicionFinal.Seleccion, NivelesAcceso.Confidencial, justificacion: "Plazo de prescripción de obligaciones contractuales.");
+        N("LEGA", "Asuntos legales", TipoNodoClasificacion.Serie, jur, 5, 15, DisposicionFinal.Conservacion, NivelesAcceso.Confidencial);
+        var fina = N("FINA", "Documentos financieros", TipoNodoClasificacion.Serie, fin, 5, 5, DisposicionFinal.Eliminacion, justificacion: "Plazo de prescripción fiscal.");
+        N("FINA.01", "Facturas y comprobantes", TipoNodoClasificacion.Subserie, fina, 5, 5, DisposicionFinal.Eliminacion);
+        N("FINA.02", "Presupuestos y liquidaciones", TipoNodoClasificacion.Subserie, fina, 5, 10, DisposicionFinal.Conservacion);
+        N("RRHH", "Expedientes de personal", TipoNodoClasificacion.Serie, thu, 5, 45, DisposicionFinal.Seleccion, NivelesAcceso.Confidencial, justificacion: "Derechos laborales y de pensión.");
+
+        var existentes = new HashSet<string>(["DIR", "ADM", "JUR", "FIN", "THU", "ACTA", "CORR", "CONT", "LEGA", "FINA", "FINA.01", "FINA.02", "RRHH"]);
+        var importar = await db.Catalogos.Where(c => c.Catalogo == "serie_documental" && c.Activo).OrderBy(c => c.Orden).ToListAsync(ct);
+        foreach (var c in importar.Where(c => !existentes.Contains(c.Codigo)))
+            N(c.Codigo, c.Nombre, TipoNodoClasificacion.Serie, adm, 2, 3, DisposicionFinal.Conservacion);
+        await db.SaveChangesAsync(ct);
+    }
+
     public static readonly (string Codigo, string Titulo, string Grupo, string Ruta, string Icono, string? Permiso, bool EnConstruccion)[] MenuBase =
     [
         ("inicio", "Inicio", "Trabajo", "/inicio", "house", null, false),
         ("redactar", "Redactar documento", "Trabajo", "/redactar", "pen-line", Permisos.DocumentosCrear, true),
         ("captura", "Registrar documento", "Trabajo", "/captura", "file-plus-2", Permisos.DocumentosCrear, false),
-        ("recepcion", "Recepción y distribución", "Trabajo", "/recepcion", "inbox", Permisos.DocumentosCrear, true),
+        ("bandeja", "Mi bandeja", "Trabajo", "/bandeja", "inbox", Permisos.DocumentosVer, false),
+        ("recepcion", "Recepción y distribución", "Trabajo", "/recepcion", "mail-plus", Permisos.RecepcionGestionar, false),
         ("expedientes", "Expedientes", "Trabajo", "/expedientes", "folder-open", Permisos.ExpedientesVer, false),
         ("buscar", "Documentos", "Trabajo", "/buscar", "search", Permisos.DocumentosVer, false),
-        ("clasificacion", "Cuadro de clasificación", "Archivo", "/clasificacion", "network", Permisos.CatalogosGestionar, true),
-        ("retencion", "Retención y disposición", "Archivo", "/retencion", "hourglass", Permisos.CatalogosGestionar, true),
-        ("prestamos", "Préstamos", "Archivo", "/prestamos", "book-open", Permisos.ExpedientesVer, true),
+        ("clasificacion", "Cuadro de clasificación", "Archivo", "/clasificacion", "network", Permisos.ExpedientesVer, false),
+        ("retencion", "Retención y disposición", "Archivo", "/retencion", "hourglass", Permisos.DisposicionGestionar, false),
+        ("prestamos", "Préstamos", "Archivo", "/prestamos", "book-open", Permisos.PrestamosSolicitar, false),
         ("usuarios", "Usuarios", "Seguridad y auditoría", "/usuarios", "users", Permisos.UsuariosVer, false),
         ("roles", "Roles y permisos", "Seguridad y auditoría", "/roles", "shield-check", Permisos.RolesVer, false),
         ("bitacora", "Bitácora y auditoría", "Seguridad y auditoría", "/bitacora", "scroll-text", Permisos.BitacoraVer, false),
@@ -224,6 +277,7 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
             {
                 // Lo que define el código (ruta y si el módulo ya existe) se sincroniza; lo parametrizado no se toca.
                 actual.Ruta = ruta;
+                if (actual.EnConstruccion && !enConstruccion) { actual.Permiso = permiso; actual.Icono = icono; }
                 actual.EnConstruccion = enConstruccion;
                 if (!enConstruccion && actual.Permiso == Permisos.ParametrosGestionar && permiso != actual.Permiso) actual.Permiso = permiso;
                 continue;

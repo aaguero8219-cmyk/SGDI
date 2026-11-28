@@ -29,6 +29,11 @@ export class ConfiguracionService {
 
   readonly tema = signal<Tema>('sistema');
 
+  /** Valor de un parámetro público cualquiera (los marcados «público» en Parametrización). */
+  parametro(clave: string): string | null {
+    return this.parametros()[clave] ?? null;
+  }
+
   async cargar(): Promise<void> {
     try {
       const c = await firstValueFrom(this.http.get<ConfiguracionPublica>('/api/publico/configuracion'));

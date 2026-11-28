@@ -150,6 +150,10 @@ Parametrizacion.Mapear(app);
 BitacoraApi.Mapear(app);
 Expedientes.Mapear(app);
 Documentos.Mapear(app);
+Clasificacion.Mapear(app);
+Disposicion.Mapear(app);
+Prestamos.Mapear(app);
+RecepcionDistribucion.Mapear(app);
 Publico.Mapear(app);
 
 app.Run();

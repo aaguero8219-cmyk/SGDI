@@ -39,10 +39,10 @@ public sealed class InterceptorAuditoria(IContextoUsuario contexto, TimeProvider
         var eventos = new List<EventoBitacora>();
         foreach (var e in db.ChangeTracker.Entries().ToList())
         {
+            if (e.Entity is IConCreacion c && e.State == EntityState.Added) c.CreadoEn = ahora;
             if (e.Entity is IConFechas f)
             {
-                if (e.State == EntityState.Added) f.CreadoEn = ahora;
-                else if (e.State == EntityState.Modified) f.ModificadoEn = ahora;
+                if (e.State == EntityState.Modified) f.ModificadoEn = ahora;
             }
 
             if (e.Entity is not IAuditable) continue;

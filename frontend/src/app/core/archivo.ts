@@ -1,0 +1,86 @@
+import { HttpClient } from '@angular/common/http';
+import { Injectable, inject } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import { DisposicionFinal, EstadoExpediente, FaseArchivo } from './documentos';
+
+export type TipoNodo = 'Seccion' | 'Serie' | 'Subserie';
+export type TipoActa = 'Transferencia' | 'Conservacion' | 'Eliminacion';
+export type EstadoActa = 'PorAprobar' | 'Aprobada' | 'Rechazada' | 'Ejecutada';
+export type TipoPrestamo = 'Digital' | 'Fisico';
+export type EstadoPrestamo = 'Solicitado' | 'Aprobado' | 'Rechazado' | 'Entregado' | 'Devuelto' | 'Cancelado';
+export type TipoDistribucion = 'Tramite' | 'Copia';
+export type EstadoDistribucion = 'Pendiente' | 'Recibida' | 'Atendida' | 'Devuelta';
+
+export interface Nodo {
+  id: string; codigo: string; nombre: string; descripcion: string | null; tipo: TipoNodo; padreId: string | null; unidadId: string | null; unidad: string | null;
+  plazoGestionAnios: number; plazoCentralAnios: number; disposicion: DisposicionFinal; nivelAccesoSugerido: string; justificacion: string | null;
+  orden: number; activo: boolean; expedientes: number;
+}
+export interface OpcionSerie { codigo: string; nombre: string; tipo: TipoNodo; ruta: string; nivelAccesoSugerido: string; }
+
+export interface ExpedienteRetencion {
+  id: string; codigo: string; titulo: string; serie: string | null; nombreSerie: string | null; nivelAcceso: string; unidad: string | null; fase: FaseArchivo;
+  estado: EstadoExpediente; cerradoEn: string | null; transferidoEn: string | null; vence: string | null; disposicion: DisposicionFinal | null;
+  acciones: TipoActa[]; bloqueoLegal: boolean; motivoBloqueo: string | null; actaEnCurso: string | null;
+}
+export interface ResumenRetencion {
+  gestion: number; central: number; historico: number; eliminados: number; porTransferir: number; porDisponer: number; proximosNoventaDias: number;
+  bloqueados: number; sinSerie: number; actasPorAprobar: number; actasPorEjecutar: number;
+}
+export interface ActaLista {
+  id: string; codigo: string; tipo: TipoActa; estado: EstadoActa; justificacion: string; creador: string | null; creadoEn: string; aprobador: string | null;
+  aprobadoEn: string | null; ejecutadoEn: string | null; expedientes: number;
+}
+export interface ActaDetalle {
+  id: string; codigo: string; tipo: TipoActa; estado: EstadoActa; justificacion: string; creador: string | null; creadoPor: string; creadoEn: string;
+  aprobador: string | null; aprobadoEn: string | null; motivoRechazo: string | null; ejecutor: string | null; ejecutadoEn: string | null;
+  expedientes: { expedienteId: string; codigo: string; titulo: string; documentos: number; versiones: number; bytes: number }[];
+}
+export interface Prestamo {
+  id: string; codigo: string; expedienteId: string; expediente: string; tituloExpediente: string | null; nivelAcceso: string; solicitanteId: string;
+  solicitante: string | null; unidadSolicitante: string | null; tipo: TipoPrestamo; motivo: string; dias: number; estado: EstadoPrestamo; vencido: boolean;
+  gestor: string | null; aprobadoEn: string | null; venceEn: string | null; entregadoEn: string | null; devueltoEn: string | null; observaciones: string | null; creadoEn: string;
+}
+export interface ExpedienteParaPrestamo { id: string; codigo: string; titulo: string | null; nivelAcceso: string; fase: FaseArchivo; visible: boolean; }
+export interface Distribucion {
+  id: string; documentoId: string; documento: string; tituloDocumento: string | null; remitente: string | null; nivelAcceso: string; unidadDestinoId: string;
+  unidadDestino: string | null; usuarioDestinoId: string | null; usuarioDestino: string | null; tipo: TipoDistribucion; instruccion: string | null;
+  fechaLimite: string | null; estado: EstadoDistribucion; vencida: boolean; enviadoPor: string | null; atendidoPor: string | null; recibidoEn: string | null;
+  atendidoEn: string | null; respuesta: string | null; creadoEn: string;
+}
+export interface Destinatario { id: string; nombre: string; cargo: string | null; unidadId: string | null; }
+export interface ResumenBandeja { pendientes: number; recibidas: number; vencidas: number; porVencer: number; }
+export interface Recepcion {
+  id: string; codigo: string; titulo: string; remitente: string | null; canalRecepcion: string | null; nivelAcceso: string; fechaDocumento: string | null;
+  creadoEn: string; distribuciones: number; pendientes: number;
+}
+
+export const NOMBRE_FASE: Record<FaseArchivo, string> = { Gestion: 'Archivo de gestión', Central: 'Archivo central', Historico: 'Archivo histórico', Eliminado: 'Eliminado' };
+export const NOMBRE_DISPOSICION: Record<DisposicionFinal, string> = { Conservacion: 'Conservación total', Eliminacion: 'Eliminación', Seleccion: 'Selección (muestreo)' };
+export const NOMBRE_ACTA: Record<TipoActa, string> = { Transferencia: 'Transferencia al central', Conservacion: 'Conservación permanente', Eliminacion: 'Eliminación' };
+export const NOMBRE_ESTADO_ACTA: Record<EstadoActa, string> = { PorAprobar: 'Por aprobar', Aprobada: 'Aprobada', Rechazada: 'Rechazada', Ejecutada: 'Ejecutada' };
+export const NOMBRE_TIPO_NODO: Record<TipoNodo, string> = { Seccion: 'Sección', Serie: 'Serie', Subserie: 'Subserie' };
+export const NOMBRE_ESTADO_PRESTAMO: Record<EstadoPrestamo, string> = {
+  Solicitado: 'Solicitado', Aprobado: 'Aprobado', Rechazado: 'Rechazado', Entregado: 'Entregado', Devuelto: 'Devuelto', Cancelado: 'Cancelado',
+};
+
+/** Clase de pastilla según la fase del expediente. */
+export function clasePastillaFase(f: FaseArchivo): string {
+  return f === 'Gestion' ? 'info' : f === 'Central' ? 'oro' : f === 'Historico' ? 'ok' : 'error';
+}
+
+/** Series y subseries activas del cuadro de clasificación (caché por sesión de página). */
+@Injectable({ providedIn: 'root' })
+export class SeriesService {
+  private readonly http = inject(HttpClient);
+  private cache: Promise<OpcionSerie[]> | null = null;
+
+  lista(): Promise<OpcionSerie[]> {
+    this.cache ??= firstValueFrom(this.http.get<OpcionSerie[]>('/api/clasificacion/series')).catch((e) => { this.cache = null; throw e; });
+    return this.cache;
+  }
+
+  invalidar(): void {
+    this.cache = null;
+  }
+}

@@ -29,6 +29,13 @@ public static class Permisos
     public const string DocumentosConfidenciales = "documentos.confidenciales";
     public const string DocumentosRestringidos = "documentos.restringidos";
     public const string AlmacenamientoVer = "almacenamiento.ver";
+    public const string ClasificacionGestionar = "clasificacion.gestionar";
+    public const string DisposicionGestionar = "disposicion.gestionar";
+    public const string DisposicionAprobar = "disposicion.aprobar";
+    public const string BloqueoLegal = "expedientes.bloqueo_legal";
+    public const string PrestamosSolicitar = "prestamos.solicitar";
+    public const string PrestamosGestionar = "prestamos.gestionar";
+    public const string RecepcionGestionar = "recepcion.gestionar";
 
     public sealed record Definicion(string Codigo, string Modulo, string Nombre, string Descripcion, bool Critico = false);
 
@@ -57,5 +64,12 @@ public static class Permisos
         new(DocumentosConfidenciales, "Documentos", "Ver confidenciales de otras unidades", "Sin este permiso, los confidenciales solo los ve la propia unidad.", true),
         new(DocumentosRestringidos, "Documentos", "Ver restringidos", "Los restringidos exigen este permiso y pertenecer a la unidad.", true),
         new(AlmacenamientoVer, "Almacenamiento", "Ver almacenamiento", "Consultar el estado de los proveedores y del cifrado."),
+        new(ClasificacionGestionar, "Archivo", "Gestionar cuadro de clasificación", "Crear y modificar secciones, series, subseries y sus tablas de retención.", true),
+        new(DisposicionGestionar, "Archivo", "Gestionar disposición", "Proponer y ejecutar actas de transferencia, conservación y eliminación."),
+        new(DisposicionAprobar, "Archivo", "Aprobar disposición", "Aprobar o rechazar actas propuestas por otra persona (la eliminación es irreversible).", true),
+        new(BloqueoLegal, "Archivo", "Bloqueo legal", "Activar o levantar la retención legal de un expediente.", true),
+        new(PrestamosSolicitar, "Archivo", "Solicitar préstamos", "Pedir en préstamo expedientes digitales o físicos."),
+        new(PrestamosGestionar, "Archivo", "Gestionar préstamos", "Aprobar, rechazar, entregar y recibir préstamos.", true),
+        new(RecepcionGestionar, "Documentos", "Recepción y distribución", "Registrar correspondencia entrante y distribuirla a unidades o personas."),
     ];
 }

@@ -1,7 +1,8 @@
 import { HttpClient, HttpEventType } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
+import { firstValueFrom } from 'rxjs';
 import { ConfiguracionService } from '@core/configuracion.service';
 import { CatalogosService, OpcionExpediente, tamanoLegible } from '@core/documentos';
 import { erroresCampo, mensajeError } from '@core/interceptor';
@@ -9,6 +10,7 @@ import { ElementoCatalogo } from '@core/modelos';
 import { NotificacionesService } from '@core/notificaciones.service';
 import { SesionService } from '@core/sesion.service';
 import { Icono } from '@shared/icono';
+import { Destinos } from '../recepcion/distribuir';
 
 interface Datos {
   titulo: string; asunto: string; tipoDocumental: string; nivelAcceso: string; soporte: string; canalRecepcion: string;
@@ -17,7 +19,7 @@ interface Datos {
 
 @Component({
   selector: 'app-captura',
-  imports: [FormsModule, Icono],
+  imports: [FormsModule, Icono, Destinos],
   templateUrl: './captura.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -28,6 +30,10 @@ export class Captura {
   private readonly catalogos = inject(CatalogosService);
   protected readonly config = inject(ConfiguracionService);
   private readonly sesion = inject(SesionService);
+  private readonly ruta = inject(ActivatedRoute).snapshot.queryParamMap;
+  /** Modo recepción: correspondencia entrante con canal y remitente obligatorios, y distribución inmediata. */
+  protected readonly recepcion = this.ruta.get('recepcion') === '1';
+  protected readonly destinos = viewChild(Destinos);
 
   protected readonly tipos = signal<ElementoCatalogo[]>([]);
   protected readonly niveles = signal<ElementoCatalogo[]>([]);
@@ -37,7 +43,7 @@ export class Captura {
 
   protected readonly datos = signal<Datos>({
     titulo: '', asunto: '', tipoDocumental: '', nivelAcceso: 'INT', soporte: 'ELE', canalRecepcion: '', remitente: '', destinatario: '',
-    fechaDocumento: new Date().toISOString().slice(0, 10), palabrasClave: '', expedienteId: inject(ActivatedRoute).snapshot.queryParamMap.get('expediente') ?? '',
+    fechaDocumento: new Date().toISOString().slice(0, 10), palabrasClave: '', expedienteId: this.ruta.get('expediente') ?? '',
   });
   protected readonly archivo = signal<File | null>(null);
   protected readonly encima = signal(false);
@@ -96,6 +102,8 @@ export class Captura {
     if (!d.titulo.trim()) errores['titulo'] = 'Escriba el título.';
     if (!d.tipoDocumental) errores['tipoDocumental'] = 'Elija el tipo documental.';
     if (this.exigirExpediente() && !d.expedienteId) errores['expedienteId'] = 'La empresa exige asociar el documento a un expediente.';
+    if (this.recepcion && !d.canalRecepcion) errores['canalRecepcion'] = 'Indique por qué canal llegó.';
+    if (this.recepcion && !d.remitente.trim()) errores['remitente'] = 'Indique quién lo envía.';
     this.errores.set(errores);
     if (Object.keys(errores).length) return;
 
@@ -110,10 +118,7 @@ export class Captura {
     this.http.post<{ id: string; codigo: string }>('/api/documentos', form, { reportProgress: true, observe: 'events' }).subscribe({
       next: (ev) => {
         if (ev.type === HttpEventType.UploadProgress && ev.total) this.progreso.set(Math.round((ev.loaded / ev.total) * 100));
-        if (ev.type === HttpEventType.Response && ev.body) {
-          this.avisos.ok(`Documento ${ev.body.codigo} registrado y cifrado.`);
-          void this.router.navigate(['/documentos', ev.body.id]);
-        }
+        if (ev.type === HttpEventType.Response && ev.body) void this.terminar(ev.body);
       },
       error: (e: unknown) => {
         this.progreso.set(null);
@@ -121,5 +126,20 @@ export class Captura {
         this.errores.set(Object.keys(c).length ? c : { general: mensajeError(e) });
       },
     });
+  }
+
+  private async terminar(r: { id: string; codigo: string }): Promise<void> {
+    const destinos = this.destinos()?.destinos() ?? [];
+    if (this.recepcion && destinos.length) {
+      try {
+        await firstValueFrom(this.http.post(`/api/documentos/${r.id}/distribuciones`, { destinos }));
+        this.avisos.ok(`Correspondencia ${r.codigo} registrada y distribuida a ${destinos.length} destino(s).`);
+        void this.router.navigate(['/recepcion']);
+        return;
+      } catch (e) {
+        this.avisos.error(`${r.codigo} quedó registrado, pero la distribución falló: ${mensajeError(e)} Distribúyalo desde su ficha.`);
+      }
+    } else this.avisos.ok(`Documento ${r.codigo} registrado y cifrado.`);
+    void this.router.navigate(['/documentos', r.id]);
   }
 }

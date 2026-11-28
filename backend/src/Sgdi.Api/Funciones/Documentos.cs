@@ -17,7 +17,7 @@ namespace Sgdi.Api.Funciones;
 public sealed record DocumentoListaDto(Guid Id, string Codigo, string Titulo, string TipoDocumental, string NivelAcceso, EstadoDocumento Estado,
     string? Remitente, string? Destinatario, DateOnly? FechaDocumento, string? Expediente, Guid? ExpedienteId, string? Unidad, int Versiones, DateTimeOffset CreadoEn);
 public sealed record VersionDto(int Numero, string NombreArchivo, string TipoContenido, long Tamano, string HuellaSha256, string Proveedor, string KekId,
-    string Algoritmo, string? Comentario, string? CreadoPor, DateTimeOffset CreadoEn);
+    string Algoritmo, string? Comentario, string? CreadoPor, DateTimeOffset CreadoEn, DateTimeOffset? DestruidaEn);
 public sealed record DocumentoDetalleDto(Guid Id, string Codigo, string Titulo, string? Asunto, string TipoDocumental, string NivelAcceso, string Soporte,
     string? CanalRecepcion, string? Remitente, string? Destinatario, DateOnly? FechaDocumento, string? PalabrasClave, Guid? ExpedienteId, string? Expediente,
     Guid? UnidadId, string? Unidad, EstadoDocumento Estado, string? MotivoAnulacion, string? CreadoPor, DateTimeOffset CreadoEn, IReadOnlyList<VersionDto> Versiones);
@@ -96,7 +96,7 @@ public static class Documentos
             x.PalabrasClave, x.ExpedienteId, x.Expediente != null ? x.Expediente.Codigo + " · " + x.Expediente.Titulo : null, x.UnidadId,
             x.Unidad != null ? x.Unidad.Nombre : null, x.Estado, x.MotivoAnulacion, x.Creador != null ? x.Creador.NombreCompleto : null, x.CreadoEn,
             x.Versiones.OrderByDescending(v => v.Numero).Select(v => new VersionDto(v.Numero, v.NombreArchivo, v.TipoContenido, v.Tamano, v.HuellaSha256,
-                v.Proveedor, v.KekId, v.Algoritmo, v.Comentario, db.Usuarios.Where(u => u.Id == v.CreadoPor).Select(u => u.NombreCompleto).FirstOrDefault(), v.CreadoEn)).ToList()))
+                v.Proveedor, v.KekId, v.Algoritmo, v.Comentario, db.Usuarios.Where(u => u.Id == v.CreadoPor).Select(u => u.NombreCompleto).FirstOrDefault(), v.CreadoEn, v.DestruidaEn)).ToList()))
             .FirstOrDefaultAsync(ct);
         if (d is null) return await NoVisibleAsync(bitacora, "Documento", id, ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "documento.consulta", Descripcion: $"Consulta de la ficha de {d.Codigo}.",
@@ -221,9 +221,9 @@ public static class Documentos
         var archivo = form.Files["archivo"];
         if (await ValidarArchivoAsync(archivo, parametros, ct) is { } err) return err;
         var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
-        var doc = await ControlAccesoDocumentos.Filtrar(db.Documentos, sol).Include(d => d.Expediente).FirstOrDefaultAsync(d => d.Id == id, ct);
+        var doc = await ControlAccesoDocumentos.Filtrar(db.Documentos, sol.SinPrestamos()).Include(d => d.Expediente).FirstOrDefaultAsync(d => d.Id == id, ct);
         if (doc is null) return await NoVisibleAsync(bitacora, "Documento", id, ct);
-        if (doc.Estado == EstadoDocumento.Anulado) return Respuestas.Error("El documento está anulado.", 409);
+        if (doc.Estado != EstadoDocumento.Registrado) return Respuestas.Error(doc.Estado == EstadoDocumento.Anulado ? "El documento está anulado." : "El documento fue eliminado por disposición.", 409);
         if (doc.Expediente?.Estado == EstadoExpediente.Cerrado) return Respuestas.Error("El expediente del documento está cerrado.", 409);
 
         ArchivoGuardado guardado;
@@ -246,6 +246,7 @@ public static class Documentos
             .Where(x => x.DocumentoId == id && x.Numero == numero && ControlAccesoDocumentos.Filtrar(db.Documentos, sol).Any(d => d.Id == x.DocumentoId))
             .FirstOrDefaultAsync(ct);
         if (v is null) return await NoVisibleAsync(bitacora, "Documento", id, ct);
+        if (v.DestruidaEn is not null) return Destruida(v);
 
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, enLinea ? "documento.visualizacion" : "documento.descarga",
             Descripcion: $"{(enLinea ? "Visualización" : "Descarga")} de {v.Documento!.Codigo} versión {numero} ({v.NombreArchivo}).",
@@ -276,6 +277,7 @@ public static class Documentos
             .Where(x => x.DocumentoId == id && x.Numero == numero && ControlAccesoDocumentos.Filtrar(db.Documentos, sol).Any(d => d.Id == x.DocumentoId))
             .FirstOrDefaultAsync(ct);
         if (v is null) return await NoVisibleAsync(bitacora, "Documento", id, ct);
+        if (v.DestruidaEn is not null) return Destruida(v);
         ResultadoIntegridad r;
         try
         {
@@ -294,12 +296,16 @@ public static class Documentos
         return Results.Ok(r);
     }
 
+    private static IResult Destruida(VersionDocumento v)
+        => Respuestas.Error($"Esta versión se destruyó el {v.DestruidaEn:yyyy-MM-dd} por disposición documental; su contenido ya no existe.", StatusCodes.Status410Gone);
+
     private static async Task<IResult> Anular(Guid id, SolicitudAnular s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora, CancellationToken ct)
     {
         var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
-        var doc = await ControlAccesoDocumentos.Filtrar(db.Documentos, sol).FirstOrDefaultAsync(d => d.Id == id, ct);
+        var doc = await ControlAccesoDocumentos.Filtrar(db.Documentos, sol.SinPrestamos()).FirstOrDefaultAsync(d => d.Id == id, ct);
         if (doc is null) return await NoVisibleAsync(bitacora, "Documento", id, ct);
         if (doc.Estado == EstadoDocumento.Anulado) return Results.NoContent();
+        if (doc.Estado == EstadoDocumento.Eliminado) return Respuestas.Error("El documento fue eliminado por disposición.", 409);
         doc.Estado = EstadoDocumento.Anulado;
         doc.MotivoAnulacion = s.Motivo.Trim();
         await db.SaveChangesAsync(ct);

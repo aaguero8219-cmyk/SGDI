@@ -1,0 +1,146 @@
+using Sgdi.Dominio.Comun;
+using Sgdi.Dominio.Documentos;
+using Sgdi.Dominio.Seguridad;
+
+namespace Sgdi.Dominio.Archivo;
+
+public enum TipoNodoClasificacion { Seccion, Serie, Subserie }
+
+/// <summary>Disposición final al vencer los plazos de la tabla de retención.</summary>
+public enum DisposicionFinal { Conservacion, Eliminacion, Seleccion }
+
+/// <summary>Fase del ciclo de vida de un expediente (archivo de gestión → central → histórico, o eliminado).</summary>
+public enum FaseArchivo { Gestion, Central, Historico, Eliminado }
+
+/// <summary>
+/// Nodo del cuadro de clasificación: sección (unidad productora o función), serie o subserie documental.
+/// Las series y subseries llevan la tabla de retención (plazos y disposición final).
+/// </summary>
+public sealed class NodoClasificacion : Entidad, IAuditable, IConFechas
+{
+    public required string Codigo { get; set; }
+    public required string Nombre { get; set; }
+    public string? Descripcion { get; set; }
+    public TipoNodoClasificacion Tipo { get; set; }
+    public Guid? PadreId { get; set; }
+    public NodoClasificacion? Padre { get; set; }
+    public List<NodoClasificacion> Hijos { get; set; } = [];
+    public Guid? UnidadId { get; set; }
+    public Unidad? Unidad { get; set; }
+    /// <summary>Años en el archivo de gestión, contados desde el cierre del expediente.</summary>
+    public int PlazoGestionAnios { get; set; }
+    /// <summary>Años en el archivo central, contados desde la transferencia.</summary>
+    public int PlazoCentralAnios { get; set; }
+    public DisposicionFinal Disposicion { get; set; } = DisposicionFinal.Conservacion;
+    public string NivelAccesoSugerido { get; set; } = NivelesAcceso.Interno;
+    /// <summary>Normativa o criterio que justifica los plazos (valor administrativo, legal, fiscal, histórico).</summary>
+    public string? Justificacion { get; set; }
+    public int Orden { get; set; }
+    public bool Activo { get; set; } = true;
+    public DateTimeOffset CreadoEn { get; set; }
+    public DateTimeOffset? ModificadoEn { get; set; }
+
+    public bool LlevaRetencion => Tipo != TipoNodoClasificacion.Seccion;
+}
+
+public enum TipoActa { Transferencia, Conservacion, Eliminacion }
+
+public enum EstadoActa { PorAprobar, Aprobada, Rechazada, Ejecutada }
+
+/// <summary>
+/// Acta de disposición documental: transferencia al archivo central, paso al histórico o eliminación.
+/// La propone quien gestiona el archivo y la aprueba otra persona (segregación de funciones).
+/// </summary>
+public sealed class ActaDisposicion : Entidad, IAuditable, IConFechas
+{
+    public required string Codigo { get; set; }
+    public TipoActa Tipo { get; set; }
+    public EstadoActa Estado { get; set; } = EstadoActa.PorAprobar;
+    public required string Justificacion { get; set; }
+    public Guid CreadoPor { get; set; }
+    public Usuario? Creador { get; set; }
+    public Guid? AprobadoPor { get; set; }
+    public Usuario? Aprobador { get; set; }
+    public DateTimeOffset? AprobadoEn { get; set; }
+    public string? MotivoRechazo { get; set; }
+    public Guid? EjecutadoPor { get; set; }
+    public DateTimeOffset? EjecutadoEn { get; set; }
+    public DateTimeOffset CreadoEn { get; set; }
+    public DateTimeOffset? ModificadoEn { get; set; }
+    public List<ActaExpediente> Expedientes { get; set; } = [];
+}
+
+public sealed class ActaExpediente
+{
+    public Guid ActaId { get; set; }
+    public ActaDisposicion? Acta { get; set; }
+    public Guid ExpedienteId { get; set; }
+    public Expediente? Expediente { get; set; }
+    /// <summary>Resumen al momento de la propuesta: el acta sigue siendo evidencia aunque el expediente se elimine.</summary>
+    public required string Codigo { get; set; }
+    public required string Titulo { get; set; }
+    public int Documentos { get; set; }
+    public int Versiones { get; set; }
+    public long Bytes { get; set; }
+}
+
+public enum TipoPrestamo { Digital, Fisico }
+
+public enum EstadoPrestamo { Solicitado, Aprobado, Rechazado, Entregado, Devuelto, Cancelado }
+
+/// <summary>
+/// Préstamo de un expediente. El digital aprobado concede, mientras esté vigente, acceso de lectura al expediente y sus
+/// documentos aunque su nivel no lo permita; el físico controla la salida y devolución de la carpeta.
+/// </summary>
+public sealed class Prestamo : Entidad, IAuditable, IConFechas
+{
+    public required string Codigo { get; set; }
+    public Guid ExpedienteId { get; set; }
+    public Expediente? Expediente { get; set; }
+    public Guid SolicitanteId { get; set; }
+    public Usuario? Solicitante { get; set; }
+    public TipoPrestamo Tipo { get; set; }
+    public required string Motivo { get; set; }
+    public int Dias { get; set; }
+    public EstadoPrestamo Estado { get; set; } = EstadoPrestamo.Solicitado;
+    public Guid? GestionadoPor { get; set; }
+    public Usuario? Gestor { get; set; }
+    public DateTimeOffset? AprobadoEn { get; set; }
+    public DateTimeOffset? VenceEn { get; set; }
+    public DateTimeOffset? EntregadoEn { get; set; }
+    public DateTimeOffset? DevueltoEn { get; set; }
+    public string? Observaciones { get; set; }
+    public DateTimeOffset CreadoEn { get; set; }
+    public DateTimeOffset? ModificadoEn { get; set; }
+}
+
+public enum TipoDistribucion { Tramite, Copia }
+
+public enum EstadoDistribucion { Pendiente, Recibida, Atendida, Devuelta }
+
+/// <summary>
+/// Envío de un documento a una unidad o persona, para trámite o como copia informativa. Concede a quien lo recibe
+/// acceso de lectura al documento (los restringidos siguen exigiendo su permiso).
+/// </summary>
+public sealed class Distribucion : Entidad, IAuditable, IConFechas
+{
+    public Guid DocumentoId { get; set; }
+    public Documento? Documento { get; set; }
+    public Guid UnidadDestinoId { get; set; }
+    public Unidad? UnidadDestino { get; set; }
+    /// <summary>Vacío = a toda la unidad (lo atiende cualquiera de sus integrantes).</summary>
+    public Guid? UsuarioDestinoId { get; set; }
+    public Usuario? UsuarioDestino { get; set; }
+    public TipoDistribucion Tipo { get; set; }
+    public string? Instruccion { get; set; }
+    public DateOnly? FechaLimite { get; set; }
+    public EstadoDistribucion Estado { get; set; } = EstadoDistribucion.Pendiente;
+    public Guid EnviadoPor { get; set; }
+    public Usuario? Remitente { get; set; }
+    public Guid? AtendidoPor { get; set; }
+    public DateTimeOffset? RecibidoEn { get; set; }
+    public DateTimeOffset? AtendidoEn { get; set; }
+    public string? Respuesta { get; set; }
+    public DateTimeOffset CreadoEn { get; set; }
+    public DateTimeOffset? ModificadoEn { get; set; }
+}
