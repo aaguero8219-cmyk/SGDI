@@ -1,0 +1,6 @@
+node_modules/
+*.bak*
+*.broken*
+.claude/settings.local.json
+Thumbs.db
+.DS_Store

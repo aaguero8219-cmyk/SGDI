@@ -1,0 +1,14 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "sgdi-prototipo",
+      "runtimeExecutable": "C:/proyectos/herramientas/node/node.exe",
+      "runtimeArgs": [
+        "-e",
+        "require('http').createServer((q,r)=>{r.setHeader('content-type','text/html; charset=utf-8');r.setHeader('cache-control','no-store');r.end(require('fs').readFileSync('C:/PROYECTO/SGDI/index.html'))}).listen(4395,'127.0.0.1')"
+      ],
+      "port": 4395
+    }
+  ]
+}

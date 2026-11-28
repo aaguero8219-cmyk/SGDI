@@ -1,0 +1,205 @@
+<title>SGDI Empresa</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<style>
+/*@@CSS@@*/
+</style>
+
+<a class="salto" href="#contenido-principal">Saltar al contenido</a>
+
+<!-- ═══════════ INICIO DE SESIÓN ═══════════ -->
+<div id="pantalla-login" class="login" hidden>
+  <section class="login-arte" aria-label="Presentación del sistema">
+    <div style="display:flex;align-items:center;gap:12px">
+      <svg class="marca-logo" viewBox="0 0 40 40" aria-hidden="true"><rect x="3" y="3" width="28" height="34" rx="5" fill="none" stroke="#c9d3e6" stroke-width="2"/><path d="M11 3h20v8" fill="none" stroke="#a48bff" stroke-width="2"/><rect x="9" y="9" width="28" height="28" rx="5" fill="#ffffff" fill-opacity=".1" stroke="#fff" stroke-width="2"/><path d="M15 19h16M15 24h16M15 29h10" stroke="#c9bfff" stroke-width="2" stroke-linecap="round"/></svg>
+      <div><b style="font-size:1.1rem;letter-spacing:.03em">SGDI</b><div style="font-size:.75rem;color:#b8c3d6">Sistema de Gestión Documental · Empresa</div></div>
+    </div>
+    <div>
+      <h2>Cada documento de la Empresa, cifrado, íntegro y localizable durante toda su vida.</h2>
+      <p>Registro, expediente electrónico, firma digital, retención y preservación en un solo lugar. Los documentos se cifran antes de guardarse en SharePoint Online, Amazon S3 o el NAS de la Empresa.</p>
+    </div>
+    <div class="folios" aria-hidden="true">
+      <div class="folio"><i data-lucide="lock-keyhole"></i><span>AES-256-GCM · clave única por versión · <b>KEK en HSM</b></span></div>
+      <div class="folio"><i data-lucide="hash"></i><span>Bitácora encadenada · <b>bloque 48.212</b> sellado 06:00</span></div>
+      <div class="folio"><i data-lucide="key-round"></i><span>Acceso por rol y atributos · <b>sin privilegios permanentes</b> de administración</span></div>
+    </div>
+  </section>
+  <section class="login-panel">
+    <div class="tarjeta login-tarjeta" id="login-paso-1">
+      <div>
+        <span class="pastilla info"><i data-lucide="building-2"></i>Uso interno · personal autorizado</span>
+        <h1 style="margin-top:14px">Ingresar al SGDI</h1>
+        <p class="tenue" style="margin-top:6px">Use su cuenta corporativa. El segundo factor resistente a phishing es obligatorio.</p>
+      </div>
+      <button class="btn btn-ms" id="btn-entra" type="button">
+        <svg width="18" height="18" viewBox="0 0 21 21" aria-hidden="true"><rect x="1" y="1" width="9" height="9" fill="#f25022"/><rect x="11" y="1" width="9" height="9" fill="#7fba00"/><rect x="1" y="11" width="9" height="9" fill="#00a4ef"/><rect x="11" y="11" width="9" height="9" fill="#ffb900"/></svg>
+        Continuar con Microsoft Entra ID
+      </button>
+      <button class="btn sec btn-ms" type="button" data-toast="Inicio con passkey (FIDO2) del dispositivo (simulado)"><i data-lucide="fingerprint"></i>Usar una passkey</button>
+      <div class="aviso-banda info pequeno"><i data-lucide="shield-check"></i><div>Acceso condicional: dispositivo administrado, país permitido y riesgo de inicio de sesión bajo. Las cuentas de proveedores externos entran como invitadas con acceso temporal.</div></div>
+      <p class="pequeno tenue">Toda actividad queda registrada en la bitácora del sistema. Sus datos se tratan conforme a la Ley 8968. <a href="#" data-dlg="dlg-privacidad">Aviso de privacidad</a> · <a href="#verificar">Verificar un documento</a></p>
+    </div>
+    <div class="tarjeta login-tarjeta" id="login-paso-2" hidden>
+      <div>
+        <span class="pastilla info"><i data-lucide="smartphone"></i>Paso 2 de 2 · Doble factor</span>
+        <h1 style="margin-top:14px">Apruebe el inicio de sesión</h1>
+        <p class="tenue" style="margin-top:6px">Abra Microsoft Authenticator y escriba este número:</p>
+      </div>
+      <div class="mfa-num" aria-label="Número de verificación 47">47</div>
+      <button class="btn btn-ms" id="btn-mfa" type="button"><i data-lucide="check"></i>Simular aprobación en el teléfono</button>
+      <div class="opciones-mfa">
+        <span class="pequeno tenue">Otras formas de verificar</span>
+        <button type="button" data-toast="Toque su llave de seguridad FIDO2 (simulado)"><i data-lucide="key-round"></i>Llave de seguridad FIDO2</button>
+        <button type="button" data-toast="Los códigos por SMS no están permitidos para cuentas con privilegios" data-toast-tipo="aviso"><i data-lucide="message-square"></i>Código por SMS</button>
+      </div>
+      <p class="pequeno tenue">Tras 5 intentos fallidos la cuenta se bloquea 15 minutos. <a href="#" id="volver-login">Usar otra cuenta</a></p>
+    </div>
+  </section>
+</div>
+
+<!-- ═══════════ APLICACIÓN ═══════════ -->
+<div class="app" id="app">
+  <header class="encabezado">
+    <button class="btn-icono btn-menu" id="btn-menu" type="button" aria-label="Abrir menú" aria-expanded="false"><i data-lucide="menu"></i></button>
+    <a class="marca" href="#inicio" aria-label="SGDI, ir al inicio">
+      <svg class="marca-logo" viewBox="0 0 40 40" aria-hidden="true"><rect x="3" y="3" width="28" height="34" rx="5" fill="none" stroke="var(--borde-campo)" stroke-width="2"/><path d="M11 3h20v8" fill="none" stroke="var(--oro)" stroke-width="2"/><rect x="9" y="9" width="28" height="28" rx="5" fill="var(--marino)"/><path d="M15 19h16M15 24h16M15 29h10" stroke="var(--blanco)" stroke-width="2" stroke-linecap="round"/><circle cx="31" cy="30" r="3" fill="var(--oro)"/></svg>
+      <span><b>SGDI</b><small>Gestión Documental · Empresa</small></span>
+    </a>
+    <div class="migas" id="migas"></div>
+    <div class="derecha">
+      <form class="buscador" role="search" id="form-buscar-rapido">
+        <i data-lucide="search"></i>
+        <label for="buscar-rapido" class="sr">Buscar documentos</label>
+        <input id="buscar-rapido" type="search" placeholder="Buscar documentos, expedientes…">
+      </form>
+      <div class="chip-hora" title="Hora sincronizada por NTP"><span>Hora · NTP</span><b id="reloj">--:--:--</b></div>
+      <div class="chip-hora" title="La sesión se cierra tras 15 minutos de inactividad"><span>Sesión</span><b id="sesion-reloj">15:00</b></div>
+      <button class="btn-icono btn-acc" id="btn-acc" type="button" aria-label="Opciones de accesibilidad" aria-expanded="false"><i data-lucide="accessibility"></i></button>
+      <button class="btn-icono notif" type="button" aria-label="Notificaciones, 5 sin leer" data-dlg="dlg-notif"><i data-lucide="bell"></i><span class="punto"></span></button>
+      <div class="usuario">
+        <a class="avatar" id="avatar" href="#perfil" title="Mi perfil" style="text-decoration:none">RP</a>
+        <div class="datos">
+          <b id="usuario-nombre">Ana Lucía Vargas</b>
+          <label for="rol" class="sr">Ver el prototipo como</label>
+          <select id="rol" title="Cambie de rol para ver qué pantallas habilita cada perfil">
+            <option value="revision">Todas las pantallas (revisión)</option>
+            <option value="colaborador">Colaboradora</option>
+            <option value="recepcion">Recepción de documentos</option>
+            <option value="jefatura">Jefatura de área</option>
+            <option value="gestor">Gestora documental</option>
+            <option value="seguridad">Oficial de seguridad</option>
+            <option value="admin">Administradora de plataforma</option>
+            <option value="auditor">Auditoría (solo lectura)</option>
+          </select>
+        </div>
+      </div>
+      <button class="btn-icono" type="button" aria-label="Cerrar sesión" id="btn-salir"><i data-lucide="log-out"></i></button>
+    </div>
+    <div class="tarjeta pop" id="pop-acc" hidden role="dialog" aria-label="Accesibilidad">
+      <div><h3>Accesibilidad</h3><p class="pequeno tenue">WCAG 2.2 AA · Ley 7600</p></div>
+      <div class="campo"><span>Tamaño del texto</span><div class="seg" id="seg-escala"><button type="button" data-escala="1" aria-pressed="true">100 %</button><button type="button" data-escala="1.12" aria-pressed="false">112 %</button><button type="button" data-escala="1.25" aria-pressed="false">125 %</button></div></div>
+      <div class="campo"><span>Tema</span><div class="seg" id="seg-tema"><button type="button" data-tema="" aria-pressed="true">Sistema</button><button type="button" data-tema="light" aria-pressed="false">Claro</button><button type="button" data-tema="dark" aria-pressed="false">Oscuro</button></div></div>
+      <label class="interruptor">Alto contraste<input type="checkbox" id="acc-contraste"></label>
+      <label class="interruptor">Reducir animaciones<input type="checkbox" id="acc-movimiento"></label>
+    </div>
+  </header>
+
+  <div class="cuerpo" id="cuerpo">
+    <nav class="menu" id="menu" aria-label="Menú principal"></nav>
+    <main class="contenido" id="contenido-principal" tabindex="-1"></main>
+    <footer class="pie">
+      <div><strong>Empresa</strong><br>SGDI · prototipo navegable v0.2 · noviembre de 2026 · datos ficticios</div>
+      <nav aria-label="Información legal">
+        <a href="#" data-dlg="dlg-privacidad">Aviso de privacidad (Ley 8968)</a>
+        <a href="#" data-dlg="dlg-accesibilidad">Declaración de accesibilidad</a>
+        <a href="#verificar">Verificar documento</a>
+      </nav>
+    </footer>
+  </div>
+</div>
+
+<div id="cajon-raiz"></div>
+<button class="mapa-btn" type="button" data-dlg="dlg-mapa"><i data-lucide="map"></i><span>Mapa de pantallas</span></button>
+<div class="tostadas" id="tostadas" aria-live="polite"></div>
+
+<!-- ═══════════ DIÁLOGOS ═══════════ -->
+<dialog id="dlg-firma" aria-labelledby="firma-tit">
+  <div class="dlg-cab"><div><h2 id="firma-tit">Firmar digitalmente</h2><p>Certificado de firma digital (Ley 8454)</p></div><button class="cerrar" type="button" data-cerrar aria-label="Cerrar"><i data-lucide="x"></i></button></div>
+  <div id="firma-paso-1">
+    <div class="dlg-cuerpo">
+      <div id="firma-docs"></div>
+      <div class="rejilla r-2" style="gap:12px">
+        <div class="tarjeta plana" style="padding:.9rem"><span class="pequeno tenue">Certificado</span><b style="display:block" id="firma-titular">Ana Lucía Vargas Rojas</b><span class="pequeno">Persona física · vence 14/03/2028</span><div class="pequeno tenue" style="margin-top:6px">CA Raíz Nacional › CA Política Persona Física › CA SINPE</div></div>
+        <div class="tarjeta plana" style="padding:.9rem"><span class="pequeno tenue">Formato</span><b style="display:block">PAdES · perfil LT</b><span class="pequeno">Sello de tiempo TSA · evidencias de validación embebidas</span></div>
+      </div>
+      <label class="campo"><span>Escenario de prueba (prototipo)</span><select id="firma-escenario"><option value="ok">Firma exitosa</option><option value="revocado">Certificado revocado</option><option value="tsa">TSA no disponible</option></select></label>
+      <label class="interruptor" style="justify-content:flex-start;gap:10px"><input type="checkbox" id="firma-consiento">Revisé el contenido y consiento firmarlo con mi certificado.</label>
+    </div>
+    <div class="dlg-pie"><button class="btn sec" type="button" data-cerrar>Cancelar</button><button class="btn" type="button" id="btn-firma-sig" disabled>Continuar</button></div>
+  </div>
+  <div id="firma-paso-2" hidden>
+    <div class="dlg-cuerpo">
+      <div class="aviso-banda info pequeno"><i data-lucide="credit-card"></i><div>El PIN se ingresa en el componente oficial de firma de su equipo. El SGDI nunca lo recibe.</div></div>
+      <div class="proceso" id="firma-proceso"></div>
+      <div id="firma-final"></div>
+    </div>
+    <div class="dlg-pie"><button class="btn" type="button" data-cerrar id="btn-firma-cerrar">Listo</button></div>
+  </div>
+</dialog>
+
+<dialog id="dlg-generico" aria-labelledby="gen-tit">
+  <div class="dlg-cab"><div><h2 id="gen-tit"></h2><p id="gen-sub"></p></div><button class="cerrar" type="button" data-cerrar aria-label="Cerrar"><i data-lucide="x"></i></button></div>
+  <div class="dlg-cuerpo" id="gen-cuerpo"></div>
+  <div class="dlg-pie" id="gen-pie"></div>
+</dialog>
+
+<dialog id="dlg-notif" aria-labelledby="notif-tit">
+  <div class="dlg-cab"><div><h2 id="notif-tit">Notificaciones</h2><p>Agrupadas · también por correo según sus preferencias</p></div><button class="cerrar" type="button" data-cerrar aria-label="Cerrar"><i data-lucide="x"></i></button></div>
+  <div class="dlg-cuerpo"><div class="lista">
+    <div><span class="ico-c"><i data-lucide="pen-tool"></i></span><div class="txt"><b>4 documentos esperan su firma</b><small>Hace 12 min</small></div></div>
+    <div><span class="ico-c aviso"><i data-lucide="undo-2"></i></span><div class="txt"><b>Carlos Jiménez devolvió LEG-MEM-0240-2026</b><small>«Ajustar la cláusula de penalidades» · hace 1 h</small></div></div>
+    <div><span class="ico-c"><i data-lucide="user-check"></i></span><div class="txt"><b>Su acceso temporal a Finanzas vence mañana</b><small>Concedido por la jefatura de Finanzas hasta el 29/11</small></div></div>
+    <div><span class="ico-c oro"><i data-lucide="stamp"></i></span><div class="txt"><b>Resello completado en 2.904 documentos</b><small>01/11/2026</small></div></div>
+  </div></div>
+  <div class="dlg-pie"><button class="btn" type="button" data-cerrar>Cerrar</button></div>
+</dialog>
+
+<dialog id="dlg-privacidad" aria-labelledby="priv-tit">
+  <div class="dlg-cab"><div><h2 id="priv-tit">Aviso de privacidad</h2><p>Ley 8968 de Protección de la Persona frente al Tratamiento de sus Datos Personales</p></div><button class="cerrar" type="button" data-cerrar aria-label="Cerrar"><i data-lucide="x"></i></button></div>
+  <div class="dlg-cuerpo pequeno suave">
+    <p><b>Responsable:</b> Empresa.</p>
+    <p><b>Finalidad:</b> gestionar los documentos de la Empresa, sus trámites y su conservación. Se registra su actividad en el sistema con fines de seguridad, control interno y auditoría.</p>
+    <p><b>Datos tratados:</b> identidad corporativa, área, rol, dispositivo, dirección IP y acciones sobre documentos. Los datos personales dentro de los documentos se protegen según su nivel de confidencialidad.</p>
+    <p><b>Derechos:</b> puede ejercer sus derechos de acceso, rectificación y supresión ante el área responsable, sin afectar la integridad de los documentos de archivo ni las obligaciones legales de conservación.</p>
+    <p><b>Inteligencia artificial:</b> opera en la instancia autorizada de la Empresa y no usa sus datos para entrenar modelos de terceros.</p>
+  </div>
+  <div class="dlg-pie"><button class="btn" type="button" data-cerrar>Entendido</button></div>
+</dialog>
+
+<dialog id="dlg-accesibilidad" aria-labelledby="acc-tit">
+  <div class="dlg-cab"><div><h2 id="acc-tit">Declaración de accesibilidad</h2><p>Ley 7600 · Ley 8661 · WCAG 2.2 nivel AA</p></div><button class="cerrar" type="button" data-cerrar aria-label="Cerrar"><i data-lucide="x"></i></button></div>
+  <div class="dlg-cuerpo pequeno suave"><div class="lista">
+    <div><span class="ico-c ok"><i data-lucide="check"></i></span><div class="txt">Navegación completa con teclado, enlace para saltar al contenido y foco siempre visible.</div></div>
+    <div><span class="ico-c ok"><i data-lucide="check"></i></span><div class="txt">Contraste mínimo de 4,5:1, modo de alto contraste y tema oscuro.</div></div>
+    <div><span class="ico-c ok"><i data-lucide="check"></i></span><div class="txt">Texto ampliable hasta 125 % y diseño adaptable a móvil.</div></div>
+    <div><span class="ico-c ok"><i data-lucide="check"></i></span><div class="txt">Los estados llevan texto e ícono; nunca dependen solo del color.</div></div>
+    <div><span class="ico-c ok"><i data-lucide="check"></i></span><div class="txt">Objetivos táctiles de 24 px o más y autenticación sin pruebas cognitivas (WCAG 2.2).</div></div>
+  </div></div>
+  <div class="dlg-pie"><button class="btn" type="button" data-cerrar>Cerrar</button></div>
+</dialog>
+
+<dialog id="dlg-mapa" aria-labelledby="mapa-tit" style="width:min(900px, calc(100vw - 32px))">
+  <div class="dlg-cab"><div><h2 id="mapa-tit">Mapa de pantallas del prototipo</h2><p>Cada pantalla indica las historias de usuario que cubre</p></div><button class="cerrar" type="button" data-cerrar aria-label="Cerrar"><i data-lucide="x"></i></button></div>
+  <div class="dlg-cuerpo">
+    <div class="mapa" id="mapa-lista"></div>
+    <div class="aviso-banda info pequeno"><i data-lucide="users"></i><div>Cambie el rol en el encabezado (debajo del nombre) para ver cómo el menú se ajusta al mínimo privilegio de cada perfil.</div></div>
+  </div>
+</dialog>
+
+<script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+<script>
+/*@@JS@@*/
+</script>
