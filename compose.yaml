@@ -55,6 +55,9 @@ services:
       Almacenamiento__Claves__Activa: principal
       Almacenamiento__Claves__Lista__principal: ${SGDI_KEK:?Defina SGDI_KEK en .env (32 bytes en Base64)}
       Almacenamiento__SistemaArchivos__Ruta: /datos/archivos
+      # Clave de sello de las firmas (ECDSA P-256, PKCS#8 en Base64). Vacía = no se puede emitir ni firmar.
+      Firma__Claves__Activa: principal
+      Firma__Claves__Lista__principal: ${SGDI_FIRMA:-}
     volumes:
       - sgdi-archivos:/datos/archivos
 

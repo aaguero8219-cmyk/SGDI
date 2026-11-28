@@ -13,6 +13,10 @@
     <PackageReference Include="AWSSDK.S3" />
     <PackageReference Include="Azure.Identity" />
     <PackageReference Include="QRCoder" />
+    <!-- Emisión de documentos en PDF (licencia Community: ver docs/ARQUITECTURA.md). -->
+    <PackageReference Include="QuestPDF" />
+    <!-- Extracción de texto de PDF para la búsqueda de contenido. -->
+    <PackageReference Include="PdfPig" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Sgdi.Dominio\Sgdi.Dominio.csproj" />

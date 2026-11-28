@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Sgdi.Dominio.Archivo;
 using Sgdi.Dominio.Documentos;
 using Sgdi.Dominio.Parametrizacion;
+using Sgdi.Dominio.Produccion;
 using Sgdi.Dominio.Seguridad;
 using Sgdi.Infraestructura.Parametrizacion;
 using Sgdi.Infraestructura.Seguridad;
@@ -24,6 +25,7 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         await ParametrosAsync(ct);
         await CatalogosAsync(ct);
         await CuadroAsync(ct);
+        await PlantillasAsync(ct);
         await MenuAsync(ct);
         await AdministradorAsync(ct);
     }
@@ -52,16 +54,20 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         ("seguridad", "Oficial de seguridad", "Gestiona usuarios, roles y sesiones; consulta la bitácora.",
             [Permisos.UsuariosVer, Permisos.UsuariosGestionar, Permisos.UsuariosRestablecer, Permisos.SesionesRevocar, Permisos.RolesVer, Permisos.RolesGestionar, Permisos.UnidadesGestionar, Permisos.BitacoraVer]),
         ("auditor", "Auditor", "Consulta y verifica la bitácora y la configuración, sin modificar nada.",
-            [Permisos.BitacoraVer, Permisos.BitacoraExportar, Permisos.BitacoraVerificar, Permisos.UsuariosVer, Permisos.RolesVer, Permisos.ParametrosVer]),
+            [Permisos.BitacoraVer, Permisos.BitacoraExportar, Permisos.BitacoraVerificar, Permisos.UsuariosVer, Permisos.RolesVer, Permisos.ParametrosVer, Permisos.ReportesVer]),
         ("gestor_documental", "Gestor documental", "Administra series, catálogos, expedientes y documentos.",
             [Permisos.DocumentosVer, Permisos.DocumentosCrear, Permisos.DocumentosDescargar, Permisos.DocumentosAnular, Permisos.DocumentosConfidenciales,
              Permisos.ExpedientesVer, Permisos.ExpedientesGestionar, Permisos.CatalogosGestionar, Permisos.ParametrosVer, Permisos.AlmacenamientoVer,
-             Permisos.ClasificacionGestionar, Permisos.DisposicionGestionar, Permisos.PrestamosSolicitar, Permisos.PrestamosGestionar, Permisos.RecepcionGestionar]),
+             Permisos.ClasificacionGestionar, Permisos.DisposicionGestionar, Permisos.PrestamosSolicitar, Permisos.PrestamosGestionar, Permisos.RecepcionGestionar,
+             Permisos.PlantillasGestionar, Permisos.DocumentosRevisar, Permisos.DocumentosFirmar, Permisos.ReportesVer]),
+        ("jefatura", "Jefatura", "Revisa y firma los documentos de su unidad; consulta reportes.",
+            [Permisos.DocumentosVer, Permisos.DocumentosCrear, Permisos.DocumentosDescargar, Permisos.ExpedientesVer, Permisos.ExpedientesGestionar,
+             Permisos.PrestamosSolicitar, Permisos.DocumentosRevisar, Permisos.DocumentosFirmar, Permisos.ReportesVer]),
         ("colaborador", "Colaborador", "Registra y consulta documentos de su unidad.",
             [Permisos.DocumentosVer, Permisos.DocumentosCrear, Permisos.DocumentosDescargar, Permisos.ExpedientesVer, Permisos.ExpedientesGestionar, Permisos.PrestamosSolicitar]),
         ("archivista", "Archivista", "Administra el cuadro de clasificación, la retención, los préstamos y la recepción.",
             [Permisos.DocumentosVer, Permisos.DocumentosCrear, Permisos.DocumentosDescargar, Permisos.ExpedientesVer, Permisos.ExpedientesGestionar,
-             Permisos.ClasificacionGestionar, Permisos.DisposicionGestionar, Permisos.PrestamosSolicitar, Permisos.PrestamosGestionar, Permisos.RecepcionGestionar]),
+             Permisos.ClasificacionGestionar, Permisos.DisposicionGestionar, Permisos.PrestamosSolicitar, Permisos.PrestamosGestionar, Permisos.RecepcionGestionar, Permisos.ReportesVer]),
         ("comite_disposicion", "Comité de disposición", "Aprueba o rechaza las actas de transferencia y eliminación; puede ordenar bloqueos legales.",
             [Permisos.DocumentosVer, Permisos.ExpedientesVer, Permisos.DisposicionAprobar, Permisos.BloqueoLegal]),
     ];
@@ -159,6 +165,14 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         P(ClavesParametro.PrestamoDiasMaximo, "Archivo", 5, "Días máximos de préstamo", TipoParametro.Entero, "30", "Quien aprueba puede acortarlos, nunca superar este máximo.", min: 1, max: 365, publico: true),
         P(ClavesParametro.DistribucionDiasAtencion, "Archivo", 6, "Días para atender un trámite distribuido", TipoParametro.Entero, "5", "Fecha límite sugerida al distribuir para trámite.", min: 1, max: 90, publico: true),
 
+        P(ClavesParametro.ExigirRevision, "Producción documental", 1, "Exigir revisión antes de emitir", TipoParametro.Booleano, "true", "Si está activo, un borrador solo se emite después de que otra persona lo apruebe.", publico: true),
+        P(ClavesParametro.LugarEmision, "Producción documental", 4, "Lugar de emisión", TipoParametro.Texto, "San José", "Variable {{lugar}} de las plantillas.", max: 120),
+        P(ClavesParametro.FirmaExigirMfa, "Producción documental", 2, "Firmar solo con verificación en dos pasos", TipoParametro.Booleano, "false", "Si está activo, quien no tenga MFA no puede firmar (sin él se pide la contraseña)."),
+        P(ClavesParametro.UrlVerificacion, "Producción documental", 3, "URL pública de verificación", TipoParametro.Url, null, "Se imprime en cada documento firmado; vacío = la dirección desde la que se emite."),
+        P(ClavesParametro.NivelesIndexados, "Búsqueda", 1, "Niveles con búsqueda de contenido", TipoParametro.Texto, "PUB,INT", "Códigos separados por coma. El texto extraído se guarda sin cifrar para poder buscarlo: no incluya CON ni RES salvo que la base esté cifrada en reposo.", max: 40),
+        P(ClavesParametro.BusquedaTamanoMaximoMb, "Búsqueda", 2, "Tamaño máximo a indexar (MB)", TipoParametro.Entero, "25", min: 1, max: 500),
+        P(ClavesParametro.BusquedaOcr, "Búsqueda", 3, "Reconocer texto en imágenes (OCR)", TipoParametro.Booleano, "true", "Requiere Tesseract en el servidor (incluido en la imagen Docker)."),
+
         P(ClavesParametro.FilasPorPagina, "Interfaz", 1, "Filas por página", TipoParametro.Lista, "25", opciones: "10|25|50|100", publico: true),
         P(ClavesParametro.FormatoFecha, "Interfaz", 2, "Formato de fecha", TipoParametro.Lista, "dd/MM/yyyy", opciones: "dd/MM/yyyy|yyyy-MM-dd|MM/dd/yyyy", publico: true),
     ];
@@ -245,10 +259,66 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>Plantillas iniciales de redacción (solo si no hay ninguna).</summary>
+    private async Task PlantillasAsync(CancellationToken ct)
+    {
+        if (await db.Plantillas.AnyAsync(ct)) return;
+        db.Plantillas.AddRange(
+            new Plantilla
+            {
+                Codigo = "OFICIO", Nombre = "Oficio", TipoDocumental = "OFI", Descripcion = "Comunicación formal dirigida a personas u organizaciones externas.",
+                AsuntoSugerido = "", Cuerpo = """
+                    {{lugar}}, {{fecha}}
+
+                    {{destinatario}}
+
+                    Estimado(a) señor(a):
+
+                    Reciba un cordial saludo. Por este medio me permito comunicarle lo siguiente:
+
+                    [Desarrolle aquí el contenido del oficio.]
+
+                    Sin otro particular, se despide atentamente,
+                    """,
+            },
+            new Plantilla
+            {
+                Codigo = "MEMORANDO", Nombre = "Memorando", TipoDocumental = "MEM", Descripcion = "Comunicación interna entre unidades.",
+                Cuerpo = """
+                    PARA: {{destinatario}}
+                    DE: {{autor}}, {{unidad}}
+                    FECHA: {{fecha}}
+
+                    [Desarrolle aquí el contenido del memorando.]
+
+                    - Punto 1
+                    - Punto 2
+                    """,
+            },
+            new Plantilla
+            {
+                Codigo = "ACTA", Nombre = "Acta de reunión", TipoDocumental = "ACT", Descripcion = "Registro de acuerdos de una reunión.",
+                Cuerpo = """
+                    En {{lugar}}, a las [hora] del {{fecha}}, se reúnen las siguientes personas:
+
+                    - [Nombre y cargo]
+
+                    **Agenda**
+
+                    - [Tema]
+
+                    **Acuerdos**
+
+                    - [Acuerdo, responsable y plazo]
+                    """,
+            });
+        await db.SaveChangesAsync(ct);
+    }
+
     public static readonly (string Codigo, string Titulo, string Grupo, string Ruta, string Icono, string? Permiso, bool EnConstruccion)[] MenuBase =
     [
         ("inicio", "Inicio", "Trabajo", "/inicio", "house", null, false),
-        ("redactar", "Redactar documento", "Trabajo", "/redactar", "pen-line", Permisos.DocumentosCrear, true),
+        ("redactar", "Redactar documento", "Trabajo", "/redactar", "pen-line", Permisos.DocumentosCrear, false),
         ("captura", "Registrar documento", "Trabajo", "/captura", "file-plus-2", Permisos.DocumentosCrear, false),
         ("bandeja", "Mi bandeja", "Trabajo", "/bandeja", "inbox", Permisos.DocumentosVer, false),
         ("recepcion", "Recepción y distribución", "Trabajo", "/recepcion", "mail-plus", Permisos.RecepcionGestionar, false),
@@ -262,7 +332,8 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         ("bitacora", "Bitácora y auditoría", "Seguridad y auditoría", "/bitacora", "scroll-text", Permisos.BitacoraVer, false),
         ("almacenamiento", "Almacenamiento y cifrado", "Seguridad y auditoría", "/almacenamiento", "hard-drive", Permisos.AlmacenamientoVer, false),
         ("parametros", "Parametrización", "Administración", "/parametros", "sliders-horizontal", Permisos.ParametrosVer, false),
-        ("reportes", "Reportes", "Administración", "/reportes", "chart-column", Permisos.BitacoraVer, true),
+        ("plantillas", "Plantillas", "Administración", "/plantillas", "file-text", Permisos.PlantillasGestionar, false),
+        ("reportes", "Reportes", "Administración", "/reportes", "chart-column", Permisos.ReportesVer, false),
         ("perfil", "Mi perfil", "Mi cuenta", "/perfil", "circle-user", null, false),
     ];
 

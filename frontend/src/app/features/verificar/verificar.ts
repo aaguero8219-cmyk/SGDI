@@ -1,0 +1,102 @@
+import { HttpClient } from '@angular/common/http';
+import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
+import { firstValueFrom } from 'rxjs';
+import { ConfiguracionService } from '@core/configuracion.service';
+import { mensajeError } from '@core/interceptor';
+import { VerificacionPublica } from '@core/produccion';
+import { FechaPipe } from '@shared/comunes';
+import { Icono } from '@shared/icono';
+
+/** Página pública (sin sesión) para verificar la firma de un documento con su código y, opcionalmente, el archivo. */
+@Component({
+  selector: 'app-verificar',
+  imports: [FormsModule, Icono, FechaPipe],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <main class="verificar">
+      <header class="verificar-cab">
+        <span class="ico-c"><app-icono nombre="shield-check" [tam]="22" /></span>
+        <div><b>{{ config.nombreSistema() }} · {{ config.empresa() }}</b><small>Verificación de documentos firmados</small></div>
+      </header>
+      <section class="tarjeta pila">
+        <h1 style="font-size:1.35rem">Verificar un documento</h1>
+        <p class="tenue">Escriba el código impreso en el bloque de firma (formato XXXX-XXXX-XXXX).</p>
+        <form class="fila-form" (ngSubmit)="buscar()" novalidate>
+          <label class="campo" style="flex:1"><span class="sr">Código</span>
+            <input name="codigo" class="mono" autocomplete="off" placeholder="ABCD-EFGH-JKLM" maxlength="14" [ngModel]="texto()" (ngModelChange)="texto.set($event.toUpperCase())" /></label>
+          <button class="btn" type="submit" [disabled]="buscando() || texto().trim().length < 14"><app-icono nombre="search" [tam]="16" />Verificar</button>
+        </form>
+        @if (error()) { <div class="aviso-banda error" role="alert"><app-icono nombre="circle-alert" /><div>{{ error() }}</div></div> }
+        @if (r(); as r) {
+          <div class="aviso-banda" [class.ok]="r.valida && r.integra && r.estadoDocumento === 'Registrado'" [class.aviso]="r.valida && (!r.integra || r.estadoDocumento !== 'Registrado')" [class.error]="!r.valida" role="status">
+            <app-icono [nombre]="r.valida ? 'shield-check' : 'shield-alert'" /><div><b>{{ r.mensaje }}</b></div></div>
+          <dl class="dl">
+            <dt>Documento</dt><dd><span class="mono">{{ r.documento }}</span> · versión {{ r.version }}@if (r.titulo) { · {{ r.titulo }} }</dd>
+            <dt>{{ r.calidad }}</dt><dd>{{ r.firmante }}@if (r.cargo) { — {{ r.cargo }} }</dd>
+            <dt>Fecha</dt><dd>{{ r.firmadoEn | fecha }}</dd>
+            <dt>Autenticación</dt><dd>{{ r.metodoAutenticacion === 'TOTP' ? 'Verificación en dos pasos' : 'Contraseña' }}</dd>
+            <dt>Sello</dt><dd>{{ r.algoritmo }} · clave {{ r.claveId }}</dd>
+            <dt>Huella SHA-256</dt><dd class="mono hash">{{ r.huellaSha256 }}</dd>
+          </dl>
+          <div class="tarjeta plana pila" style="background:var(--sup-2)">
+            <b>¿Tiene el archivo? Compruebe que es idéntico al firmado</b>
+            <small class="tenue">El archivo no se envía a ninguna parte para guardarse: solo se calcula su huella.</small>
+            <label class="btn sec" style="justify-self:start">
+              <input type="file" class="sr" (change)="comparar($any($event.target).files?.[0]); $any($event.target).value = ''" />
+              <app-icono nombre="file-plus-2" [tam]="16" />Elegir archivo</label>
+            @if (comparacion(); as c) {
+              <div class="aviso-banda pequeno" [class.ok]="c.coincide" [class.error]="!c.coincide">
+                <app-icono [nombre]="c.coincide ? 'circle-check' : 'circle-x'" />
+                <div>{{ c.coincide ? 'El archivo es idéntico al firmado.' : 'El archivo NO coincide con el firmado: fue modificado o es otro documento.' }}</div></div>
+            }
+          </div>
+        }
+      </section>
+    </main>
+  `,
+})
+export class Verificar {
+  readonly codigo = input<string>();
+  private readonly http = inject(HttpClient);
+  private readonly router = inject(Router);
+  protected readonly config = inject(ConfiguracionService);
+  protected readonly texto = signal('');
+  protected readonly r = signal<VerificacionPublica | null>(null);
+  protected readonly error = signal('');
+  protected readonly buscando = signal(false);
+  protected readonly comparacion = signal<{ coincide: boolean } | null>(null);
+
+  ngOnInit(): void {
+    const c = this.codigo();
+    if (c) { this.texto.set(c.toUpperCase()); void this.buscar(false); }
+  }
+
+  protected async buscar(navegar = true): Promise<void> {
+    const c = this.texto().trim();
+    this.buscando.set(true);
+    this.error.set('');
+    this.r.set(null);
+    this.comparacion.set(null);
+    try {
+      this.r.set(await firstValueFrom(this.http.get<VerificacionPublica>(`/api/publico/verificar/${encodeURIComponent(c)}`)));
+      if (navegar) void this.router.navigate(['/verificar', c], { replaceUrl: true });
+    } catch (e) {
+      this.error.set(mensajeError(e, 'No se encontró ese código.'));
+    } finally {
+      this.buscando.set(false);
+    }
+  }
+
+  protected async comparar(f: File | undefined): Promise<void> {
+    if (!f) return;
+    const form = new FormData();
+    form.append('archivo', f, f.name);
+    try {
+      this.comparacion.set(await firstValueFrom(this.http.post<{ coincide: boolean }>(`/api/publico/verificar/${encodeURIComponent(this.texto().trim())}/archivo`, form)));
+    } catch (e) {
+      this.error.set(mensajeError(e));
+    }
+  }
+}

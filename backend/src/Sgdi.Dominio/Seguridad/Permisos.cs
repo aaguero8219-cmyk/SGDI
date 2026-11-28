@@ -36,6 +36,10 @@ public static class Permisos
     public const string PrestamosSolicitar = "prestamos.solicitar";
     public const string PrestamosGestionar = "prestamos.gestionar";
     public const string RecepcionGestionar = "recepcion.gestionar";
+    public const string PlantillasGestionar = "plantillas.gestionar";
+    public const string DocumentosRevisar = "documentos.revisar";
+    public const string DocumentosFirmar = "documentos.firmar";
+    public const string ReportesVer = "reportes.ver";
 
     public sealed record Definicion(string Codigo, string Modulo, string Nombre, string Descripcion, bool Critico = false);
 
@@ -71,5 +75,9 @@ public static class Permisos
         new(PrestamosSolicitar, "Archivo", "Solicitar préstamos", "Pedir en préstamo expedientes digitales o físicos."),
         new(PrestamosGestionar, "Archivo", "Gestionar préstamos", "Aprobar, rechazar, entregar y recibir préstamos.", true),
         new(RecepcionGestionar, "Documentos", "Recepción y distribución", "Registrar correspondencia entrante y distribuirla a unidades o personas."),
+        new(PlantillasGestionar, "Producción documental", "Gestionar plantillas", "Crear y modificar las plantillas de redacción."),
+        new(DocumentosRevisar, "Producción documental", "Revisar borradores", "Aprobar o devolver borradores enviados a revisión."),
+        new(DocumentosFirmar, "Producción documental", "Firmar documentos", "Emitir y firmar documentos, y dar visto bueno a versiones existentes.", true),
+        new(ReportesVer, "Reportes", "Ver reportes", "Consultar indicadores agregados y exportarlos (la exportación queda registrada)."),
     ];
 }

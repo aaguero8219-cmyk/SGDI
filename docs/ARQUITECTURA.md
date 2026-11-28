@@ -112,6 +112,42 @@ Navegador (Angular 22)  ──HTTPS──▶  nginx  ──/api──▶  API .N
 - **Parámetros nuevos** (grupo Archivo): prefijos de actas (`ACD`) y préstamos (`PRE`), dígitos, días de préstamo por defecto y
   máximo, días para atender un trámite distribuido.
 
+## Producción documental (fase 4)
+
+- **Plantillas** (`plantillas`): oficio, memorando y acta de base; el cuerpo usa un marcado mínimo (párrafos, viñetas «- »,
+  **negrita**) y variables `{{empresa}}`, `{{lugar}}`, `{{fecha}}`, `{{autor}}`, `{{cargo_autor}}`, `{{unidad}}`,
+  `{{destinatario}}`, `{{asunto}}` (al crear o guardar) y `{{consecutivo}}`, `{{fecha_emision}}` (al emitir). Una variable
+  desconocida se rechaza al guardar la plantilla; no se emite con variables sin completar.
+- **Borradores** (`borradores`): los ven solo su autor, su revisor y su firmante. Circuito: redacción → revisión por otra
+  persona (`documentos.revisar`; aprobar o devolver con observación) → emisión por el firmante (`documentos.firmar`). La revisión
+  es obligatoria por parámetro (`redaccion.exigir_revision`). Guardado automático con control de concurrencia optimista
+  (`revision`), vista previa en PDF con marca de agua.
+- **Emisión**: en una sola transacción se asigna el consecutivo (sin huecos aunque falle), se genera el PDF con QuestPDF (bloque
+  de firma con nombre, cargo, fecha y código de verificación, y pie con la URL de verificación), se calcula su SHA-256, se cifra
+  y guarda como versión 1 del documento y se registra la firma.
+- **Firma electrónica** (`firmas`): sella con ECDSA P-256 (`IProveedorSello`) un texto canónico con documento, versión, huella,
+  firmante, calidad (firma o visto bueno), método de autenticación y fecha. Antes de firmar se vuelve a autenticar a la persona
+  (código TOTP si tiene MFA; si no, contraseña, salvo que `firma.exigir_mfa` lo prohíba). También se firman o visan versiones
+  ya registradas sin modificar el archivo (firma separada). Las claves rotan sin invalidar firmas antiguas y sus claves públicas se
+  publican en `/api/publico/firma/claves`.
+  > Es una firma electrónica avanzada del sistema, no la firma digital certificada con certificado personal de una autoridad
+  > certificadora. Para esa, se implementa `IProveedorSello` con el proveedor correspondiente (tarjeta o token PKCS#11, HSM o
+  > servicio de firma remota) y PAdES en el PDF.
+- **Verificación pública** (`/verificar/{código}`, sin sesión y con límite de solicitudes): confirma la autenticidad del sello,
+  que la versión registrada sigue íntegra y el estado del documento (anulado o eliminado); permite comparar un archivo con la
+  huella firmada (solo se calcula el SHA-256, no se guarda). Muestra el título únicamente de los documentos públicos.
+- **Búsqueda en el contenido** (`contenidos_texto`): un servicio en segundo plano descifra en memoria cada versión nueva y extrae
+  su texto (PDF con PdfPig, Word/Excel/PowerPoint/OpenDocument, texto; imágenes con Tesseract `spa+eng`). Índice GIN sobre un
+  `tsvector` generado con la configuración `sgdi_es` (español con raíces y sin distinguir tildes). Las consultas aceptan sintaxis
+  de buscador web, aplican el control de acceso de los documentos y devuelven fragmentos resaltados.
+  **El texto extraído no está cifrado**: por eso solo se indexan los niveles de `busqueda.niveles_indexados` (por defecto PUB e
+  INT) y el texto se borra con la eliminación criptográfica.
+- **Reportes** (`reportes.ver`): producción por mes (registrados y emitidos), documentos por tipo, nivel y unidad, expedientes
+  por fase, préstamos, atención de distribuciones por unidad (vencidas y tiempo medio), almacenamiento, indexación y bitácora.
+  Solo agregados; cada sección se exporta en CSV y la exportación queda en la bitácora.
+- **Licencias de terceros**: QuestPDF se usa con licencia Community (gratuita para organizaciones con ingresos anuales menores
+  a 1 millón de dólares; por encima se requiere licencia comercial). PdfPig: Apache 2.0. Tesseract: Apache 2.0.
+
 ## Desarrollo local
 
 ```powershell
@@ -127,5 +163,5 @@ con `weed shell` → `s3.bucket.create -name sgdi`.
 
 ## Próximas fases
 
-Redacción con plantillas, firma digital, búsqueda de texto completo (OCR) y reportes: los módulos ya figuran en el menú con la
-marca «en desarrollo».
+Firma digital certificada (PAdES con certificado personal), OIDC o SAML para el ingreso y notificaciones por correo de las
+bandejas y vencimientos.

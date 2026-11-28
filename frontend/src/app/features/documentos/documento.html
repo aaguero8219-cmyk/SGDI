@@ -63,6 +63,13 @@
                 <small>{{ tamano(v.tamano) }} · {{ v.creadoPor }} · {{ v.creadoEn | fecha }}@if (v.comentario) { · «{{ v.comentario }}» }</small>
                 <small class="tenue"><app-icono nombre="lock-keyhole" [tam]="12" /> {{ proveedor(v.proveedor) }} · {{ v.algoritmo }} · clave maestra {{ v.kekId }}</small>
                 <small class="mono hash" title="SHA-256 del original">SHA-256 {{ v.huellaSha256 }}</small>
+                @for (fi of firmasDe(v.numero); track fi.id) {
+                  <span class="firma-linea" [class.invalida]="!fi.valida || !fi.coincideVersion">
+                    <app-icono [nombre]="fi.valida && fi.coincideVersion ? 'shield-check' : 'shield-alert'" [tam]="13" />
+                    <b>{{ fi.calidad }}</b> de {{ fi.nombreFirmante }} · {{ fi.firmadoEn | fecha }} · <span class="mono">{{ fi.codigoVerificacion }}</span>
+                    @if (!fi.valida) { · <b>sello inválido</b> } @else if (!fi.coincideVersion) { · <b>la versión no coincide</b> }
+                  </span>
+                }
                 @if (verificaciones()[v.numero]; as r) {
                   <span class="aviso-banda pequeno" [class.ok]="r.integro" [class.error]="!r.integro" style="margin-top:6px">
                     <app-icono [nombre]="r.integro ? 'shield-check' : 'shield-alert'" /><span>{{ r.detalle }}</span></span>
@@ -77,6 +84,9 @@
                     <button class="btn sec chico" type="button" (click)="descargar(v, true)"><app-icono nombre="eye" [tam]="14" />Ver</button>
                   }
                   <button class="btn sec chico" type="button" (click)="descargar(v)"><app-icono nombre="download" [tam]="14" />Descargar</button>
+                }
+                @if (editable() && sesion.tiene('documentos.firmar') && !yaFirme(v.numero)) {
+                  <button class="btn sec chico" type="button" (click)="firmar(v, firmasDe(v.numero).length ? 'VistoBueno' : 'Firma')"><app-icono nombre="pen-line" [tam]="14" />{{ firmasDe(v.numero).length ? 'Visto bueno' : 'Firmar' }}</button>
                 }
                 <button class="btn fantasma chico" type="button" (click)="verificar(v)" [disabled]="verificando() === v.numero">
                   <app-icono [nombre]="verificando() === v.numero ? 'refresh-cw' : 'shield-check'" [tam]="14" [class.giro]="verificando() === v.numero" />Verificar</button>
@@ -129,6 +139,7 @@
     </div>
   </div>
   <app-distribuir (distribuido)="distribuido($event)" />
+  <app-reautenticar titulo="Firmar versión" accion="Firmar" />
 
   <dialog #dlgAnular aria-labelledby="tit-anular">
     <form (ngSubmit)="anular()" novalidate>

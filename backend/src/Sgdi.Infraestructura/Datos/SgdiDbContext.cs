@@ -4,6 +4,8 @@ using Sgdi.Dominio.Archivo;
 using Sgdi.Dominio.Bitacora;
 using Sgdi.Dominio.Documentos;
 using Sgdi.Dominio.Parametrizacion;
+using Sgdi.Dominio.Produccion;
+using Sgdi.Infraestructura.Busqueda;
 using Sgdi.Dominio.Seguridad;
 
 namespace Sgdi.Infraestructura.Datos;
@@ -30,6 +32,13 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<ActaExpediente> ActasExpedientes => Set<ActaExpediente>();
     public DbSet<Prestamo> Prestamos => Set<Prestamo>();
     public DbSet<Distribucion> Distribuciones => Set<Distribucion>();
+    public DbSet<Plantilla> Plantillas => Set<Plantilla>();
+    public DbSet<Borrador> Borradores => Set<Borrador>();
+    public DbSet<Firma> Firmas => Set<Firma>();
+    public DbSet<ContenidoTexto> Contenidos => Set<ContenidoTexto>();
+
+    /// <summary>Configuración de búsqueda: español con raíces y sin distinguir tildes (ver migración BusquedaSinTildes).</summary>
+    public const string ConfiguracionTexto = "sgdi_es";
 
     protected override void OnModelCreating(ModelBuilder m)
     {
@@ -298,6 +307,75 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.HasOne(x => x.UnidadDestino).WithMany().HasForeignKey(x => x.UnidadDestinoId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.UsuarioDestino).WithMany().HasForeignKey(x => x.UsuarioDestinoId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Remitente).WithMany().HasForeignKey(x => x.EnviadoPor).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        m.Entity<Plantilla>(e =>
+        {
+            e.ToTable("plantillas");
+            e.Property(x => x.Codigo).HasMaxLength(40);
+            e.Property(x => x.Nombre).HasMaxLength(160);
+            e.Property(x => x.Descripcion).HasMaxLength(500);
+            e.Property(x => x.TipoDocumental).HasMaxLength(60);
+            e.Property(x => x.NivelAccesoSugerido).HasMaxLength(10);
+            e.Property(x => x.AsuntoSugerido).HasMaxLength(500);
+            e.Property(x => x.Cuerpo).HasMaxLength(50000);
+            e.HasIndex(x => x.Codigo).IsUnique();
+        });
+
+        m.Entity<Borrador>(e =>
+        {
+            e.ToTable("borradores");
+            e.Property(x => x.Titulo).HasMaxLength(300);
+            e.Property(x => x.TipoDocumental).HasMaxLength(60);
+            e.Property(x => x.NivelAcceso).HasMaxLength(10);
+            e.Property(x => x.Destinatario).HasMaxLength(500);
+            e.Property(x => x.Asunto).HasMaxLength(500);
+            e.Property(x => x.Cuerpo).HasMaxLength(100000);
+            e.Property(x => x.ObservacionRevision).HasMaxLength(1000);
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(12);
+            e.Property(x => x.Revision).IsConcurrencyToken();
+            e.HasIndex(x => new { x.AutorId, x.Estado });
+            e.HasIndex(x => new { x.RevisorId, x.Estado });
+            e.HasOne(x => x.Plantilla).WithMany().HasForeignKey(x => x.PlantillaId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne(x => x.Expediente).WithMany().HasForeignKey(x => x.ExpedienteId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Autor).WithMany().HasForeignKey(x => x.AutorId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Revisor).WithMany().HasForeignKey(x => x.RevisorId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Firmante).WithMany().HasForeignKey(x => x.FirmanteId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Documento).WithMany().HasForeignKey(x => x.DocumentoId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        m.Entity<Firma>(e =>
+        {
+            e.ToTable("firmas");
+            e.Property(x => x.NombreFirmante).HasMaxLength(160);
+            e.Property(x => x.CargoFirmante).HasMaxLength(120);
+            e.Property(x => x.Calidad).HasMaxLength(20);
+            e.Property(x => x.HuellaSha256).HasMaxLength(64);
+            e.Property(x => x.CodigoVerificacion).HasMaxLength(20);
+            e.Property(x => x.MetodoAutenticacion).HasMaxLength(20);
+            e.Property(x => x.Algoritmo).HasMaxLength(40);
+            e.Property(x => x.ClaveId).HasMaxLength(60);
+            e.Property(x => x.Sello).HasMaxLength(200);
+            e.Property(x => x.Ip).HasMaxLength(64);
+            e.HasIndex(x => x.CodigoVerificacion).IsUnique();
+            e.HasIndex(x => new { x.DocumentoId, x.VersionNumero });
+            e.HasOne(x => x.Documento).WithMany().HasForeignKey(x => x.DocumentoId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        m.Entity<ContenidoTexto>(e =>
+        {
+            e.ToTable("contenidos_texto");
+            e.HasKey(x => x.VersionId);
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(10);
+            e.Property(x => x.Metodo).HasMaxLength(20);
+            e.Property(x => x.Detalle).HasMaxLength(500);
+            e.HasIndex(x => x.DocumentoId);
+            if (Database.IsNpgsql())
+            {
+                e.HasGeneratedTsVectorColumn(x => x.Vector!, ConfiguracionTexto, x => new { x.Texto });
+                e.HasIndex(x => x.Vector).HasMethod("GIN");
+            }
+            else e.Ignore(x => x.Vector);
         });
 
         m.Entity<Consecutivo>(e =>

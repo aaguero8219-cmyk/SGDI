@@ -7,6 +7,7 @@ import { ConfiguracionService } from '@core/configuracion.service';
 import { CatalogosService, DocumentoLista } from '@core/documentos';
 import { ElementoCatalogo, Pagina } from '@core/modelos';
 import { SesionService } from '@core/sesion.service';
+import { ResultadoBusqueda, partesResaltadas } from '@core/produccion';
 import { FechaPipe, Paginador, Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { Nivel } from '@shared/nivel';
@@ -22,9 +23,15 @@ import { Nivel } from '@shared/nivel';
       @if (sesion.tiene('documentos.crear')) { <a class="btn" routerLink="/captura"><app-icono nombre="file-plus-2" [tam]="16" />Registrar documento</a> }
     </div>
     <section class="tarjeta">
+      <div class="pestanas" role="tablist" style="margin-bottom:1rem">
+        <button type="button" role="tab" [attr.aria-selected]="modo() === 'datos'" (click)="filtrar(() => modo.set('datos'))"><app-icono nombre="tags" [tam]="14" />Datos del documento</button>
+        <button type="button" role="tab" [attr.aria-selected]="modo() === 'contenido'" (click)="filtrar(() => modo.set('contenido'))"><app-icono nombre="file-text" [tam]="14" />Dentro del archivo</button>
+      </div>
       <div class="filtros">
         <label class="campo buscar"><span class="sr">Buscar</span><app-icono nombre="search" [tam]="16" />
-          <input type="search" placeholder="Título, código, asunto, remitente o palabra clave" [ngModel]="texto()" (ngModelChange)="filtrar(() => texto.set($event))" /></label>
+          <input type="search" [placeholder]="modo() === 'contenido' ? 'Palabras o «frase exacta» dentro de PDF, Word, Excel, texto o imágenes' : 'Título, código, asunto, remitente o palabra clave'"
+            [ngModel]="texto()" (ngModelChange)="filtrar(() => texto.set($event))" /></label>
+        @if (modo() === 'datos') {
         <label class="campo"><span>Tipo</span>
           <select [ngModel]="tipo()" (ngModelChange)="filtrar(() => tipo.set($event))"><option value="">Todos</option>
             @for (t of tipos(); track t.codigo) { <option [value]="t.codigo">{{ t.nombre }}</option> }</select></label>
@@ -35,7 +42,25 @@ import { Nivel } from '@shared/nivel';
           <select [ngModel]="estado()" (ngModelChange)="filtrar(() => estado.set($event))"><option value="">Todos</option><option value="Registrado">Registrados</option><option value="Anulado">Anulados</option></select></label>
         <label class="campo"><span>Desde</span><input type="date" [ngModel]="desde()" (ngModelChange)="filtrar(() => desde.set($event))" /></label>
         <label class="campo"><span>Hasta</span><input type="date" [ngModel]="hasta()" (ngModelChange)="filtrar(() => hasta.set($event))" /></label>
+        }
       </div>
+      @if (modo() === 'contenido') {
+        <ul class="lista" [class.cargando]="cargando()">
+          @for (r of resultados()?.elementos; track r.documentoId) {
+            <li class="fila-click" tabindex="0" [routerLink]="['/documentos', r.documentoId]">
+              <span class="ico-c"><app-icono nombre="file-text" /></span>
+              <span class="txt"><b>{{ r.titulo }} @if (r.estado !== 'Registrado') { <span class="pastilla error">{{ r.estado }}</span> }</b>
+                <small><span class="mono">{{ r.codigo }}</span> · {{ nombreTipo(r.tipoDocumental) }} · versión {{ r.versionNumero }} · {{ r.creadoEn | fecha: false }}</small>
+                <small class="fragmento">@for (p of partes(r.fragmento); track $index) { @if (p.marca) { <mark>{{ p.texto }}</mark> } @else { {{ p.texto }} } }</small></span>
+              <app-nivel [codigo]="r.nivelAcceso" />
+            </li>
+          } @empty {
+            <li>@if (!cargando()) { <app-vacio icono="search" [titulo]="texto().trim().length < 2 ? 'Escriba lo que busca dentro de los archivos' : 'Sin coincidencias en el contenido'"
+              texto="Se buscan las variantes de cada palabra en español. Solo se indexan los niveles de acceso que la empresa habilitó." /> }</li>
+          }
+        </ul>
+        <app-paginador [pagina]="pagina()" (paginaChange)="pagina.set($event)" [total]="resultados()?.total ?? 0" [tamano]="20" />
+      } @else {
       <div class="tabla-envoltura" [class.cargando]="cargando()">
         <table class="tabla">
           <thead><tr><th>Documento</th><th class="ocultar-movil">Tipo</th><th>Nivel</th><th class="ocultar-movil">Expediente</th><th class="ocultar-movil">Registrado</th></tr></thead>
@@ -56,6 +81,7 @@ import { Nivel } from '@shared/nivel';
         </table>
       </div>
       <app-paginador [pagina]="pagina()" (paginaChange)="pagina.set($event)" [total]="datos()?.total ?? 0" [tamano]="tamano()" />
+      }
     </section>
   `,
 })
@@ -66,6 +92,9 @@ export class Documentos {
   private readonly config = inject(ConfiguracionService);
   protected readonly sesion = inject(SesionService);
 
+  protected readonly modo = signal<'datos' | 'contenido'>('datos');
+  protected readonly resultados = signal<Pagina<ResultadoBusqueda> | null>(null);
+  protected readonly partes = partesResaltadas;
   protected readonly texto = signal('');
   protected readonly tipo = signal('');
   protected readonly nivel = signal('');
@@ -85,7 +114,7 @@ export class Documentos {
     void this.catalogos.lista('nivel_acceso').then((l) => this.niveles.set(l));
     effect(() => {
       const t = this.texto();
-      [this.tipo(), this.nivel(), this.estado(), this.desde(), this.hasta(), this.pagina(), this.tamano()].forEach(() => undefined);
+      [this.modo(), this.tipo(), this.nivel(), this.estado(), this.desde(), this.hasta(), this.pagina(), this.tamano()].forEach(() => undefined);
       clearTimeout(this.espera);
       this.espera = setTimeout(() => void this.cargar(), t ? 300 : 0);
     });
@@ -105,12 +134,24 @@ export class Documentos {
   }
 
   private async cargar(): Promise<void> {
+    if (this.modo() === 'contenido') return this.buscarContenido();
     this.cargando.set(true);
     let p = new HttpParams().set('pagina', this.pagina()).set('tamano', this.tamano());
     for (const [k, v] of [['texto', this.texto().trim()], ['tipo', this.tipo()], ['nivel', this.nivel()], ['estado', this.estado()], ['desde', this.desde()], ['hasta', this.hasta()]])
       if (v) p = p.set(k, v);
     try {
       this.datos.set(await firstValueFrom(this.http.get<Pagina<DocumentoLista>>('/api/documentos', { params: p })));
+    } finally {
+      this.cargando.set(false);
+    }
+  }
+
+  private async buscarContenido(): Promise<void> {
+    const q = this.texto().trim();
+    if (q.length < 2) { this.resultados.set(null); return; }
+    this.cargando.set(true);
+    try {
+      this.resultados.set(await firstValueFrom(this.http.get<Pagina<ResultadoBusqueda>>('/api/busqueda', { params: { q, pagina: this.pagina(), tamano: 20 } })));
     } finally {
       this.cargando.set(false);
     }

@@ -261,6 +261,9 @@ public static class Disposicion
                 }
                 d.Estado = EstadoDocumento.Eliminado;
             }
+            // El texto indexado también es contenido: se borra con la versión.
+            var docIds = docs.Select(d => d.Id).ToArray();
+            db.Contenidos.RemoveRange(await db.Contenidos.Where(c => docIds.Contains(c.DocumentoId)).ToListAsync(ct));
             // Los préstamos digitales vigentes dejan de tener objeto.
             foreach (var p in await db.Prestamos.Where(p => ids.Contains(p.ExpedienteId) && (p.Estado == EstadoPrestamo.Solicitado || p.Estado == EstadoPrestamo.Aprobado)).ToListAsync(ct))
             {

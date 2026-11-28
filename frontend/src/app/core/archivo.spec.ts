@@ -1,5 +1,6 @@
 import { NOMBRE_ACTA, NOMBRE_FASE, clasePastillaFase } from './archivo';
 import { fechaEnDias } from '../features/recepcion/distribuir';
+import { partesResaltadas } from './produccion';
 
 describe('archivo', () => {
   it('asigna una pastilla distinta a cada fase', () => {
@@ -18,5 +19,11 @@ describe('archivo', () => {
     const esperado = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() + 5);
     const [a, m, d] = fechaEnDias(5).split('-').map(Number);
     expect(new Date(a, m - 1, d).getTime()).toBe(esperado.getTime());
+  });
+
+  it('separa las coincidencias resaltadas de la búsqueda', () => {
+    expect(partesResaltadas('el «contrato» de «arrendamiento»')).toEqual([
+      { texto: 'el ', marca: false }, { texto: 'contrato', marca: true }, { texto: ' de ', marca: false }, { texto: 'arrendamiento', marca: true },
+    ]);
   });
 });

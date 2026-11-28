@@ -154,6 +154,9 @@ Clasificacion.Mapear(app);
 Disposicion.Mapear(app);
 Prestamos.Mapear(app);
 RecepcionDistribucion.Mapear(app);
+Redaccion.Mapear(app);
+Firmas.Mapear(app);
+BusquedaReportes.Mapear(app);
 Publico.Mapear(app);
 
 app.Run();

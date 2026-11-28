@@ -9,6 +9,9 @@ export class FechaPipe implements PipeTransform {
 
   transform(valor: string | null | undefined, conHora = true): string {
     if (!valor) return '—';
+    // Fechas sin hora (yyyy-MM-dd) son de calendario: no se convierten de zona (si no, se correrían un día).
+    const soloFecha = /^(\d{4})-(\d{2})-(\d{2})$/.exec(valor);
+    if (soloFecha) return this.config.formatoFecha().replace('dd', soloFecha[3]).replace('MM', soloFecha[2]).replace('yyyy', soloFecha[1]);
     const d = new Date(valor);
     if (Number.isNaN(d.getTime())) return '—';
     const zona = this.config.zonaHoraria();

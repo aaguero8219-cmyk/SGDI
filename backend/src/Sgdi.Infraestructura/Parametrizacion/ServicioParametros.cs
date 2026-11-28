@@ -50,6 +50,13 @@ public static class ClavesParametro
     public const string PrestamoDiasDefecto = "archivo.prestamo_dias_defecto";
     public const string PrestamoDiasMaximo = "archivo.prestamo_dias_maximo";
     public const string DistribucionDiasAtencion = "archivo.distribucion_dias_atencion";
+    public const string ExigirRevision = "redaccion.exigir_revision";
+    public const string LugarEmision = "redaccion.lugar";
+    public const string FirmaExigirMfa = "firma.exigir_mfa";
+    public const string UrlVerificacion = "firma.url_verificacion";
+    public const string NivelesIndexados = "busqueda.niveles_indexados";
+    public const string BusquedaTamanoMaximoMb = "busqueda.tamano_maximo_mb";
+    public const string BusquedaOcr = "busqueda.ocr";
     public const string FilasPorPagina = "interfaz.filas_por_pagina";
     public const string FormatoFecha = "interfaz.formato_fecha";
 }

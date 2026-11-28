@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
+using NpgsqlTypes;
 using Sgdi.Infraestructura.Datos;
 
 #nullable disable
@@ -16,7 +17,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261128224333_Archivo";
+    public override string LastMigrationId => "20261128232756_BusquedaSinTildes";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1153,6 +1154,298 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("parametros");
             });
 
+        modelBuilder.Entity("Sgdi.Dominio.Produccion.Borrador", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("Asunto")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("asunto");
+
+                b.Property<Guid>("AutorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("autor_id");
+
+                b.Property<DateTimeOffset>("CreadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("creado_en");
+
+                b.Property<string>("Cuerpo")
+                    .IsRequired()
+                    .HasMaxLength(100000)
+                    .HasColumnType("character varying(100000)")
+                    .HasColumnName("cuerpo");
+
+                b.Property<string>("Destinatario")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("destinatario");
+
+                b.Property<Guid?>("DocumentoId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("documento_id");
+
+                b.Property<DateTimeOffset?>("EnviadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("enviado_en");
+
+                b.Property<string>("Estado")
+                    .IsRequired()
+                    .HasMaxLength(12)
+                    .HasColumnType("character varying(12)")
+                    .HasColumnName("estado");
+
+                b.Property<Guid?>("ExpedienteId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("expediente_id");
+
+                b.Property<Guid?>("FirmanteId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("firmante_id");
+
+                b.Property<DateTimeOffset?>("ModificadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("modificado_en");
+
+                b.Property<string>("NivelAcceso")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("nivel_acceso");
+
+                b.Property<string>("ObservacionRevision")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("observacion_revision");
+
+                b.Property<Guid?>("PlantillaId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("plantilla_id");
+
+                b.Property<DateTimeOffset?>("RevisadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("revisado_en");
+
+                b.Property<int>("Revision")
+                    .IsConcurrencyToken()
+                    .HasColumnType("integer")
+                    .HasColumnName("revision");
+
+                b.Property<Guid?>("RevisorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("revisor_id");
+
+                b.Property<string>("TipoDocumental")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("tipo_documental");
+
+                b.Property<string>("Titulo")
+                    .IsRequired()
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("titulo");
+
+                b.Property<Guid?>("UnidadId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("unidad_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_borradores");
+
+                b.HasIndex("DocumentoId")
+                    .HasDatabaseName("ix_borradores_documento_id");
+
+                b.HasIndex("ExpedienteId")
+                    .HasDatabaseName("ix_borradores_expediente_id");
+
+                b.HasIndex("FirmanteId")
+                    .HasDatabaseName("ix_borradores_firmante_id");
+
+                b.HasIndex("PlantillaId")
+                    .HasDatabaseName("ix_borradores_plantilla_id");
+
+                b.HasIndex("AutorId", "Estado")
+                    .HasDatabaseName("ix_borradores_autor_id_estado");
+
+                b.HasIndex("RevisorId", "Estado")
+                    .HasDatabaseName("ix_borradores_revisor_id_estado");
+
+                b.ToTable("borradores");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Produccion.Firma", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("Algoritmo")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("algoritmo");
+
+                b.Property<string>("Calidad")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("calidad");
+
+                b.Property<string>("CargoFirmante")
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)")
+                    .HasColumnName("cargo_firmante");
+
+                b.Property<string>("ClaveId")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("clave_id");
+
+                b.Property<string>("CodigoVerificacion")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("codigo_verificacion");
+
+                b.Property<DateTimeOffset>("CreadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("creado_en");
+
+                b.Property<Guid>("DocumentoId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("documento_id");
+
+                b.Property<DateTimeOffset>("FirmadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("firmado_en");
+
+                b.Property<Guid>("FirmanteId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("firmante_id");
+
+                b.Property<string>("HuellaSha256")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("huella_sha256");
+
+                b.Property<string>("Ip")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("ip");
+
+                b.Property<string>("MetodoAutenticacion")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("metodo_autenticacion");
+
+                b.Property<string>("NombreFirmante")
+                    .IsRequired()
+                    .HasMaxLength(160)
+                    .HasColumnType("character varying(160)")
+                    .HasColumnName("nombre_firmante");
+
+                b.Property<string>("Sello")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("sello");
+
+                b.Property<int>("VersionNumero")
+                    .HasColumnType("integer")
+                    .HasColumnName("version_numero");
+
+                b.HasKey("Id")
+                    .HasName("pk_firmas");
+
+                b.HasIndex("CodigoVerificacion")
+                    .IsUnique()
+                    .HasDatabaseName("ix_firmas_codigo_verificacion");
+
+                b.HasIndex("DocumentoId", "VersionNumero")
+                    .HasDatabaseName("ix_firmas_documento_id_version_numero");
+
+                b.ToTable("firmas");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Produccion.Plantilla", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<bool>("Activa")
+                    .HasColumnType("boolean")
+                    .HasColumnName("activa");
+
+                b.Property<string>("AsuntoSugerido")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("asunto_sugerido");
+
+                b.Property<string>("Codigo")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("codigo");
+
+                b.Property<DateTimeOffset>("CreadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("creado_en");
+
+                b.Property<string>("Cuerpo")
+                    .IsRequired()
+                    .HasMaxLength(50000)
+                    .HasColumnType("character varying(50000)")
+                    .HasColumnName("cuerpo");
+
+                b.Property<string>("Descripcion")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("descripcion");
+
+                b.Property<DateTimeOffset?>("ModificadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("modificado_en");
+
+                b.Property<string>("NivelAccesoSugerido")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("nivel_acceso_sugerido");
+
+                b.Property<string>("Nombre")
+                    .IsRequired()
+                    .HasMaxLength(160)
+                    .HasColumnType("character varying(160)")
+                    .HasColumnName("nombre");
+
+                b.Property<string>("TipoDocumental")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("tipo_documental");
+
+                b.HasKey("Id")
+                    .HasName("pk_plantillas");
+
+                b.HasIndex("Codigo")
+                    .IsUnique()
+                    .HasDatabaseName("ix_plantillas_codigo");
+
+                b.ToTable("plantillas");
+            });
+
         modelBuilder.Entity("Sgdi.Dominio.Seguridad.Permiso", b =>
             {
                 b.Property<string>("Codigo")
@@ -1507,6 +1800,70 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("usuarios_roles");
             });
 
+        modelBuilder.Entity("Sgdi.Infraestructura.Busqueda.ContenidoTexto", b =>
+            {
+                b.Property<Guid>("VersionId")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("version_id");
+
+                b.Property<int>("Caracteres")
+                    .HasColumnType("integer")
+                    .HasColumnName("caracteres");
+
+                b.Property<string>("Detalle")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("detalle");
+
+                b.Property<Guid>("DocumentoId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("documento_id");
+
+                b.Property<string>("Estado")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("estado");
+
+                b.Property<string>("Metodo")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("metodo");
+
+                b.Property<DateTimeOffset>("ProcesadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("procesado_en");
+
+                b.Property<string>("Texto")
+                    .HasColumnType("text")
+                    .HasColumnName("texto");
+
+                b.Property<NpgsqlTsVector>("Vector")
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("tsvector")
+                    .HasColumnName("vector")
+                    .HasAnnotation("Npgsql:TsVectorConfig", "sgdi_es")
+                    .HasAnnotation("Npgsql:TsVectorProperties", new[] { "Texto" });
+
+                b.Property<int>("VersionNumero")
+                    .HasColumnType("integer")
+                    .HasColumnName("version_numero");
+
+                b.HasKey("VersionId")
+                    .HasName("pk_contenidos_texto");
+
+                b.HasIndex("DocumentoId")
+                    .HasDatabaseName("ix_contenidos_texto_documento_id");
+
+                var index = b.HasIndex("Vector")
+                    .HasDatabaseName("ix_contenidos_texto_vector");
+
+                NpgsqlIndexBuilderExtensions.HasMethod(index, "GIN");
+
+                b.ToTable("contenidos_texto");
+            });
+
         modelBuilder.Entity("Sgdi.Dominio.Archivo.ActaDisposicion", b =>
             {
                 b.HasOne("Sgdi.Dominio.Seguridad.Usuario", "Aprobador")
@@ -1689,6 +2046,70 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired()
                     .HasConstraintName("fk_versiones_documento_documentos_documento_id");
+
+                b.Navigation("Documento");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Produccion.Borrador", b =>
+            {
+                b.HasOne("Sgdi.Dominio.Seguridad.Usuario", "Autor")
+                    .WithMany()
+                    .HasForeignKey("AutorId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_borradores_usuarios_autor_id");
+
+                b.HasOne("Sgdi.Dominio.Documentos.Documento", "Documento")
+                    .WithMany()
+                    .HasForeignKey("DocumentoId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_borradores_documentos_documento_id");
+
+                b.HasOne("Sgdi.Dominio.Documentos.Expediente", "Expediente")
+                    .WithMany()
+                    .HasForeignKey("ExpedienteId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_borradores_expedientes_expediente_id");
+
+                b.HasOne("Sgdi.Dominio.Seguridad.Usuario", "Firmante")
+                    .WithMany()
+                    .HasForeignKey("FirmanteId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_borradores_usuarios_firmante_id");
+
+                b.HasOne("Sgdi.Dominio.Produccion.Plantilla", "Plantilla")
+                    .WithMany()
+                    .HasForeignKey("PlantillaId")
+                    .OnDelete(DeleteBehavior.SetNull)
+                    .HasConstraintName("fk_borradores_plantillas_plantilla_id");
+
+                b.HasOne("Sgdi.Dominio.Seguridad.Usuario", "Revisor")
+                    .WithMany()
+                    .HasForeignKey("RevisorId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_borradores_usuarios_revisor_id");
+
+                b.Navigation("Autor");
+
+                b.Navigation("Documento");
+
+                b.Navigation("Expediente");
+
+                b.Navigation("Firmante");
+
+                b.Navigation("Plantilla");
+
+                b.Navigation("Revisor");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Produccion.Firma", b =>
+            {
+                b.HasOne("Sgdi.Dominio.Documentos.Documento", "Documento")
+                    .WithMany()
+                    .HasForeignKey("DocumentoId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_firmas_documentos_documento_id");
 
                 b.Navigation("Documento");
             });

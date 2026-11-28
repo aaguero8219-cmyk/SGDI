@@ -1,0 +1,414 @@
+using System.ComponentModel.DataAnnotations;
+using System.Security.Cryptography;
+using Microsoft.EntityFrameworkCore;
+using Sgdi.Api.Web;
+using Sgdi.Dominio.Bitacora;
+using Sgdi.Dominio.Documentos;
+using Sgdi.Dominio.Produccion;
+using Sgdi.Dominio.Seguridad;
+using Sgdi.Infraestructura.Almacenamiento;
+using Sgdi.Infraestructura.Bitacora;
+using Sgdi.Infraestructura.Datos;
+using Sgdi.Infraestructura.Documentos;
+using Sgdi.Infraestructura.Firmas;
+using Sgdi.Infraestructura.Parametrizacion;
+using Sgdi.Infraestructura.Produccion;
+using Sgdi.Infraestructura.Seguridad;
+
+namespace Sgdi.Api.Funciones;
+
+public sealed record PlantillaDto(Guid Id, string Codigo, string Nombre, string? Descripcion, string TipoDocumental, string NivelAccesoSugerido, string? AsuntoSugerido,
+    string Cuerpo, bool Activa, DateTimeOffset? ModificadoEn);
+public sealed record SolicitudPlantilla([Required, MaxLength(40), RegularExpression(@"^[A-Za-z0-9_-]+$")] string Codigo, [Required, MaxLength(160)] string Nombre,
+    [MaxLength(500)] string? Descripcion, [Required, MaxLength(60)] string TipoDocumental, [Required, MaxLength(10)] string NivelAccesoSugerido,
+    [MaxLength(500)] string? AsuntoSugerido, [Required, MaxLength(50000)] string Cuerpo, bool Activa);
+public sealed record BorradorListaDto(Guid Id, string Titulo, string TipoDocumental, string NivelAcceso, EstadoBorrador Estado, string? Autor, string? Revisor,
+    string? Plantilla, DateTimeOffset CreadoEn, DateTimeOffset? ModificadoEn, Guid? DocumentoId, string? CodigoDocumento);
+public sealed record BorradorDto(Guid Id, Guid? PlantillaId, string? Plantilla, string Titulo, string TipoDocumental, string NivelAcceso, string? Destinatario, string? Asunto,
+    string Cuerpo, Guid? ExpedienteId, string? Expediente, Guid AutorId, string? Autor, Guid? RevisorId, string? Revisor, Guid? FirmanteId, string? Firmante,
+    EstadoBorrador Estado, string? ObservacionRevision, DateTimeOffset? EnviadoEn, DateTimeOffset? RevisadoEn, Guid? DocumentoId, string? CodigoDocumento,
+    int Revision, DateTimeOffset CreadoEn, DateTimeOffset? ModificadoEn, IReadOnlyList<string> VariablesPendientes);
+public sealed record SolicitudNuevoBorrador(Guid? PlantillaId, [MaxLength(300)] string? Titulo, Guid? ExpedienteId);
+public sealed record SolicitudBorrador([Required, MaxLength(300)] string Titulo, [Required, MaxLength(60)] string TipoDocumental, [Required, MaxLength(10)] string NivelAcceso,
+    [MaxLength(500)] string? Destinatario, [MaxLength(500)] string? Asunto, [MaxLength(100000)] string Cuerpo, Guid? ExpedienteId, Guid? FirmanteId, int Revision);
+public sealed record SolicitudEnviar(Guid RevisorId);
+public sealed record SolicitudObservacionRevision([MaxLength(1000)] string? Observacion);
+public sealed record SolicitudReautenticar([MaxLength(10)] string? Codigo, [MaxLength(200)] string? Contrasena);
+public sealed record PersonaOpcion(Guid Id, string Nombre, string? Cargo, string? Unidad);
+
+/// <summary>Plantillas, borradores con flujo de revisión y emisión firmada en PDF.</summary>
+public static class Redaccion
+{
+    private static readonly string[] Reservadas = ["consecutivo", "fecha_emision"];
+
+    public static void Mapear(IEndpointRouteBuilder app)
+    {
+        var p = app.MapGroup("/api/plantillas").WithTags("Producción documental");
+        p.MapGet("/", ListarPlantillas).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.PlantillasGestionar);
+        p.MapGet("/variables", () => Results.Ok(VariablesPlantilla.Disponibles.Select(v => new { nombre = v.Nombre, descripcion = v.Descripcion })))
+            .RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.PlantillasGestionar);
+        p.MapPost("/", CrearPlantilla).RequierePermiso(Permisos.PlantillasGestionar);
+        p.MapPut("/{id:guid}", EditarPlantilla).RequierePermiso(Permisos.PlantillasGestionar);
+
+        var b = app.MapGroup("/api/borradores").WithTags("Producción documental");
+        b.MapGet("/", Listar).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.DocumentosRevisar);
+        b.MapGet("/personas", Personas).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.DocumentosRevisar);
+        b.MapGet("/{id:guid}", Obtener).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.DocumentosRevisar);
+        b.MapGet("/{id:guid}/vista-previa", VistaPrevia).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.DocumentosRevisar);
+        b.MapPost("/", Crear).RequierePermiso(Permisos.DocumentosCrear);
+        b.MapPut("/{id:guid}", Guardar).RequierePermiso(Permisos.DocumentosCrear);
+        b.MapPost("/{id:guid}/enviar", Enviar).RequierePermiso(Permisos.DocumentosCrear);
+        b.MapPost("/{id:guid}/aprobar", (Guid id, SolicitudObservacionRevision s, HttpContext h, SgdiDbContext db, IRegistroBitacora bit, TimeProvider r, CancellationToken ct)
+            => Revisar(id, true, s, h, db, bit, r, ct)).RequierePermiso(Permisos.DocumentosRevisar);
+        b.MapPost("/{id:guid}/devolver", (Guid id, SolicitudObservacionRevision s, HttpContext h, SgdiDbContext db, IRegistroBitacora bit, TimeProvider r, CancellationToken ct)
+            => Revisar(id, false, s, h, db, bit, r, ct)).RequierePermiso(Permisos.DocumentosRevisar);
+        b.MapPost("/{id:guid}/descartar", Descartar).RequierePermiso(Permisos.DocumentosCrear);
+        b.MapPost("/{id:guid}/emitir", Emitir).RequierePermiso(Permisos.DocumentosFirmar);
+    }
+
+    // ---------- Plantillas ----------
+
+    private static async Task<IResult> ListarPlantillas(SgdiDbContext db, CancellationToken ct, bool soloActivas = false)
+    {
+        var q = db.Plantillas.AsNoTracking();
+        if (soloActivas) q = q.Where(x => x.Activa);
+        return Results.Ok(await q.OrderBy(x => x.Nombre).Select(x => new PlantillaDto(x.Id, x.Codigo, x.Nombre, x.Descripcion, x.TipoDocumental, x.NivelAccesoSugerido,
+            x.AsuntoSugerido, x.Cuerpo, x.Activa, x.ModificadoEn)).ToListAsync(ct));
+    }
+
+    private static async Task<IResult?> ValidarPlantillaAsync(SolicitudPlantilla s, Guid? id, SgdiDbContext db, CancellationToken ct)
+    {
+        var codigo = s.Codigo.Trim().ToUpperInvariant();
+        if (await db.Plantillas.AnyAsync(x => x.Codigo == codigo && x.Id != id, ct)) return Respuestas.Validacion("codigo", "Ya existe una plantilla con ese código.");
+        if (!await db.Catalogos.AnyAsync(c => c.Catalogo == "tipo_documental" && c.Codigo == s.TipoDocumental && c.Activo, ct)) return Respuestas.Validacion("tipoDocumental", "Tipo documental no válido.");
+        if (!await db.Catalogos.AnyAsync(c => c.Catalogo == "nivel_acceso" && c.Codigo == s.NivelAccesoSugerido && c.Activo, ct)) return Respuestas.Validacion("nivelAccesoSugerido", "Nivel no válido.");
+        var desconocidas = VariablesPlantilla.Pendientes(s.Cuerpo).Where(v => VariablesPlantilla.Disponibles.All(d => d.Nombre != v.ToLowerInvariant())).ToList();
+        if (desconocidas.Count > 0) return Respuestas.Validacion("cuerpo", $"Variables desconocidas: {string.Join(", ", desconocidas.Select(v => "{{" + v + "}}"))}.");
+        return null;
+    }
+
+    private static async Task<IResult> CrearPlantilla(SolicitudPlantilla s, SgdiDbContext db, CancellationToken ct)
+    {
+        if (await ValidarPlantillaAsync(s, null, db, ct) is { } e) return e;
+        var p = new Plantilla
+        {
+            Codigo = s.Codigo.Trim().ToUpperInvariant(), Nombre = s.Nombre.Trim(), Descripcion = s.Descripcion?.Trim(), TipoDocumental = s.TipoDocumental,
+            NivelAccesoSugerido = s.NivelAccesoSugerido, AsuntoSugerido = s.AsuntoSugerido?.Trim(), Cuerpo = s.Cuerpo, Activa = s.Activa,
+        };
+        db.Plantillas.Add(p);
+        await db.SaveChangesAsync(ct);
+        return Results.Created($"/api/plantillas/{p.Id}", new { p.Id });
+    }
+
+    private static async Task<IResult> EditarPlantilla(Guid id, SolicitudPlantilla s, SgdiDbContext db, CancellationToken ct)
+    {
+        var p = await db.Plantillas.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (p is null) return Respuestas.NoEncontrado("La plantilla");
+        if (await ValidarPlantillaAsync(s, id, db, ct) is { } e) return e;
+        p.Codigo = s.Codigo.Trim().ToUpperInvariant(); p.Nombre = s.Nombre.Trim(); p.Descripcion = s.Descripcion?.Trim(); p.TipoDocumental = s.TipoDocumental;
+        p.NivelAccesoSugerido = s.NivelAccesoSugerido; p.AsuntoSugerido = s.AsuntoSugerido?.Trim(); p.Cuerpo = s.Cuerpo; p.Activa = s.Activa;
+        await db.SaveChangesAsync(ct);
+        return Results.NoContent();
+    }
+
+    // ---------- Borradores ----------
+
+    /// <summary>Un borrador lo ven su autor, su revisor y su firmante; nadie más (no es todavía un documento).</summary>
+    private static IQueryable<Borrador> Accesibles(SgdiDbContext db, Guid yo) => db.Borradores.Where(x => x.AutorId == yo || x.RevisorId == yo || x.FirmanteId == yo);
+
+    private static async Task<IResult> Listar(HttpContext http, SgdiDbContext db, CancellationToken ct, string bandeja = "mios")
+    {
+        var yo = http.User.IdObligatorio();
+        var q = bandeja switch
+        {
+            "revisar" => db.Borradores.Where(x => x.RevisorId == yo && x.Estado == EstadoBorrador.EnRevision),
+            "firmar" => db.Borradores.Where(x => (x.FirmanteId ?? x.AutorId) == yo && x.Estado == EstadoBorrador.Aprobado),
+            "emitidos" => Accesibles(db, yo).Where(x => x.Estado == EstadoBorrador.Emitido),
+            _ => db.Borradores.Where(x => x.AutorId == yo && x.Estado != EstadoBorrador.Emitido && x.Estado != EstadoBorrador.Descartado),
+        };
+        return Results.Ok(await q.AsNoTracking().OrderByDescending(x => x.ModificadoEn ?? x.CreadoEn).Take(300)
+            .Select(x => new BorradorListaDto(x.Id, x.Titulo, x.TipoDocumental, x.NivelAcceso, x.Estado, x.Autor!.NombreCompleto, x.Revisor != null ? x.Revisor.NombreCompleto : null,
+                x.Plantilla != null ? x.Plantilla.Nombre : null, x.CreadoEn, x.ModificadoEn, x.DocumentoId, x.Documento != null ? x.Documento.Codigo : null))
+            .ToListAsync(ct));
+    }
+
+    /// <summary>Personas activas que pueden revisar o firmar (para elegir en el borrador).</summary>
+    private static async Task<IResult> Personas(SgdiDbContext db, CancellationToken ct, string permiso = Permisos.DocumentosRevisar)
+    {
+        if (permiso != Permisos.DocumentosRevisar && permiso != Permisos.DocumentosFirmar) return Respuestas.Validacion("permiso", "Permiso no válido.");
+        return Results.Ok(await ConPermisoAsync(db, permiso, ct));
+    }
+
+    private static Task<List<PersonaOpcion>> ConPermisoAsync(SgdiDbContext db, string permiso, CancellationToken ct)
+    {
+        var ahora = DateTimeOffset.UtcNow;
+        return db.Usuarios.AsNoTracking()
+            .Where(u => u.Activo && u.Roles.Any(r => (r.VigenteHasta == null || r.VigenteHasta > ahora) && r.Rol!.Activo && r.Rol.Permisos.Any(p => p.PermisoCodigo == permiso)))
+            .OrderBy(u => u.NombreCompleto).Select(u => new PersonaOpcion(u.Id, u.NombreCompleto, u.Cargo, u.Unidad != null ? u.Unidad.Nombre : null)).ToListAsync(ct);
+    }
+
+    private static async Task<BorradorDto?> DtoAsync(SgdiDbContext db, Guid id, Guid yo, CancellationToken ct)
+    {
+        var x = await Accesibles(db, yo).AsNoTracking().Where(b => b.Id == id).Select(b => new
+        {
+            b, Plantilla = b.Plantilla != null ? b.Plantilla.Nombre : null, Expediente = b.Expediente != null ? b.Expediente.Codigo + " · " + b.Expediente.Titulo : null,
+            Autor = b.Autor!.NombreCompleto, Revisor = b.Revisor != null ? b.Revisor.NombreCompleto : null, Firmante = b.Firmante != null ? b.Firmante.NombreCompleto : null,
+            Codigo = b.Documento != null ? b.Documento.Codigo : null,
+        }).FirstOrDefaultAsync(ct);
+        if (x is null) return null;
+        var b = x.b;
+        var pendientes = VariablesPlantilla.Pendientes(b.Cuerpo).Where(v => !Reservadas.Contains(v.ToLowerInvariant())).ToList();
+        return new BorradorDto(b.Id, b.PlantillaId, x.Plantilla, b.Titulo, b.TipoDocumental, b.NivelAcceso, b.Destinatario, b.Asunto, b.Cuerpo, b.ExpedienteId, x.Expediente,
+            b.AutorId, x.Autor, b.RevisorId, x.Revisor, b.FirmanteId, x.Firmante, b.Estado, b.ObservacionRevision, b.EnviadoEn, b.RevisadoEn, b.DocumentoId, x.Codigo,
+            b.Revision, b.CreadoEn, b.ModificadoEn, pendientes);
+    }
+
+    private static async Task<IResult> Obtener(Guid id, HttpContext http, SgdiDbContext db, CancellationToken ct)
+        => await DtoAsync(db, id, http.User.IdObligatorio(), ct) is { } d ? Results.Ok(d) : Respuestas.NoEncontrado("El borrador");
+
+    private static async Task<Dictionary<string, string?>> VariablesAsync(SgdiDbContext db, IServicioParametros parametros, Guid autorId, string? destinatario, string? asunto,
+        TimeProvider reloj, CancellationToken ct)
+    {
+        var autor = await db.Usuarios.AsNoTracking().Where(u => u.Id == autorId).Select(u => new { u.NombreCompleto, u.Cargo, Unidad = u.Unidad != null ? u.Unidad.Nombre : null }).FirstAsync(ct);
+        var zona = await parametros.TextoAsync(ClavesParametro.ZonaHoraria, ct) ?? "UTC";
+        return new()
+        {
+            ["empresa"] = await parametros.TextoAsync(ClavesParametro.NombreEmpresa, ct),
+            ["lugar"] = await parametros.TextoAsync(ClavesParametro.LugarEmision, ct),
+            ["fecha"] = FechaLarga(reloj.GetUtcNow(), zona),
+            ["autor"] = autor.NombreCompleto, ["cargo_autor"] = autor.Cargo, ["unidad"] = autor.Unidad,
+            ["destinatario"] = string.IsNullOrWhiteSpace(destinatario) ? null : destinatario, ["asunto"] = string.IsNullOrWhiteSpace(asunto) ? null : asunto,
+        };
+    }
+
+    private static string FechaLarga(DateTimeOffset f, string zona)
+    {
+        TimeZoneInfo z;
+        try { z = TimeZoneInfo.FindSystemTimeZoneById(zona); } catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException) { z = TimeZoneInfo.Utc; }
+        return TimeZoneInfo.ConvertTime(f, z).ToString("d 'de' MMMM 'de' yyyy", new System.Globalization.CultureInfo("es-CR"));
+    }
+
+    private static DateOnly FechaLocal(DateTimeOffset f, string zona)
+    {
+        try { return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(f, TimeZoneInfo.FindSystemTimeZoneById(zona)).DateTime); }
+        catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException) { return DateOnly.FromDateTime(f.UtcDateTime); }
+    }
+
+    private static async Task<IResult> Crear(SolicitudNuevoBorrador s, HttpContext http, SgdiDbContext db, IServicioParametros parametros, TimeProvider reloj, CancellationToken ct)
+    {
+        var yo = http.User.IdObligatorio();
+        Plantilla? p = null;
+        if (s.PlantillaId is { } pid && (p = await db.Plantillas.AsNoTracking().FirstOrDefaultAsync(x => x.Id == pid && x.Activa, ct)) is null)
+            return Respuestas.Validacion("plantillaId", "La plantilla no existe o está inactiva.");
+        var vars = await VariablesAsync(db, parametros, yo, null, p?.AsuntoSugerido, reloj, ct);
+        var b = new Borrador
+        {
+            PlantillaId = p?.Id, Titulo = string.IsNullOrWhiteSpace(s.Titulo) ? (p is null ? "Documento sin título" : $"{p.Nombre} sin título") : s.Titulo.Trim(),
+            TipoDocumental = p?.TipoDocumental ?? "OFI", NivelAcceso = p?.NivelAccesoSugerido ?? NivelesAcceso.Interno, Asunto = p?.AsuntoSugerido,
+            Cuerpo = p is null ? "" : VariablesPlantilla.Aplicar(p.Cuerpo, vars), ExpedienteId = s.ExpedienteId, AutorId = yo,
+            UnidadId = await db.Usuarios.Where(u => u.Id == yo).Select(u => u.UnidadId).FirstAsync(ct),
+        };
+        db.Borradores.Add(b);
+        await db.SaveChangesAsync(ct);
+        return Results.Created($"/api/borradores/{b.Id}", new { b.Id });
+    }
+
+    private static async Task<IResult> Guardar(Guid id, SolicitudBorrador s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IServicioParametros parametros,
+        TimeProvider reloj, CancellationToken ct)
+    {
+        var yo = http.User.IdObligatorio();
+        var b = await db.Borradores.FirstOrDefaultAsync(x => x.Id == id && x.AutorId == yo, ct);
+        if (b is null) return Respuestas.NoEncontrado("El borrador");
+        if (b.Estado is not (EstadoBorrador.Borrador or EstadoBorrador.Devuelto))
+            return Respuestas.Error(b.Estado == EstadoBorrador.EnRevision ? "Está en revisión: espere a que se lo devuelvan." : "Este borrador ya no se puede modificar.", 409);
+        if (s.Revision != b.Revision) return Respuestas.Error("El borrador cambió en otra pestaña o por otra persona. Recárguelo.", 409);
+        var sol = await acceso.SolicitanteAsync(yo, ct);
+        if (!await db.Catalogos.AnyAsync(c => c.Catalogo == "tipo_documental" && c.Codigo == s.TipoDocumental && c.Activo, ct)) return Respuestas.Validacion("tipoDocumental", "Tipo documental no válido.");
+        if (!await db.Catalogos.AnyAsync(c => c.Catalogo == "nivel_acceso" && c.Codigo == s.NivelAcceso && c.Activo, ct)) return Respuestas.Validacion("nivelAcceso", "Nivel no válido.");
+        if (!ControlAccesoDocumentos.PuedeClasificar(s.NivelAcceso, sol)) return Respuestas.Validacion("nivelAcceso", "No puede clasificar como restringido.");
+        if (s.ExpedienteId is { } eid && !await ControlAccesoDocumentos.Filtrar(db.Expedientes.AsNoTracking(), sol.SinPrestamos()).AnyAsync(e => e.Id == eid && e.Estado == EstadoExpediente.Abierto, ct))
+            return Respuestas.Validacion("expedienteId", "El expediente no existe, no tiene acceso o está cerrado.");
+        if (s.FirmanteId is { } fid && fid != yo && (await ConPermisoAsync(db, Permisos.DocumentosFirmar, ct)).All(p => p.Id != fid))
+            return Respuestas.Validacion("firmanteId", "Esa persona no puede firmar documentos.");
+        // Lo que se escriba como destinatario o asunto completa esas variables si siguen en el cuerpo.
+        var vars = await VariablesAsync(db, parametros, b.AutorId, s.Destinatario, s.Asunto, reloj, ct);
+        b.Titulo = s.Titulo.Trim(); b.TipoDocumental = s.TipoDocumental; b.NivelAcceso = s.NivelAcceso; b.Destinatario = s.Destinatario?.Trim(); b.Asunto = s.Asunto?.Trim();
+        b.Cuerpo = VariablesPlantilla.Aplicar(s.Cuerpo ?? "", vars.Where(v => v.Key is "destinatario" or "asunto").ToDictionary());
+        b.ExpedienteId = s.ExpedienteId; b.FirmanteId = s.FirmanteId; b.Revision++;
+        await db.SaveChangesAsync(ct);
+        return Results.Ok(new { b.Revision });
+    }
+
+    private static async Task<IResult> Enviar(Guid id, SolicitudEnviar s, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora, TimeProvider reloj, CancellationToken ct)
+    {
+        var yo = http.User.IdObligatorio();
+        var b = await db.Borradores.FirstOrDefaultAsync(x => x.Id == id && x.AutorId == yo, ct);
+        if (b is null) return Respuestas.NoEncontrado("El borrador");
+        if (b.Estado is not (EstadoBorrador.Borrador or EstadoBorrador.Devuelto)) return Respuestas.Error("Solo se envían borradores en redacción.", 409);
+        if (s.RevisorId == yo) return Respuestas.Validacion("revisorId", "La revisión la hace otra persona.");
+        if ((await ConPermisoAsync(db, Permisos.DocumentosRevisar, ct)).All(r => r.Id != s.RevisorId)) return Respuestas.Validacion("revisorId", "Esa persona no puede revisar documentos.");
+        if (string.IsNullOrWhiteSpace(b.Cuerpo)) return Respuestas.Validacion("cuerpo", "El documento está vacío.");
+        b.RevisorId = s.RevisorId; b.Estado = EstadoBorrador.EnRevision; b.EnviadoEn = reloj.GetUtcNow(); b.ObservacionRevision = null; b.Revision++;
+        await db.SaveChangesAsync(ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "borrador.envio_revision", Descripcion: $"Envío a revisión del borrador «{b.Titulo}».",
+            EntidadTipo: "Borrador", EntidadId: id.ToString()), ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> Revisar(Guid id, bool aprobar, SolicitudObservacionRevision s, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora,
+        TimeProvider reloj, CancellationToken ct)
+    {
+        var yo = http.User.IdObligatorio();
+        var b = await db.Borradores.FirstOrDefaultAsync(x => x.Id == id && x.RevisorId == yo, ct);
+        if (b is null) return Respuestas.NoEncontrado("El borrador");
+        if (b.Estado != EstadoBorrador.EnRevision) return Respuestas.Error("El borrador no está pendiente de su revisión.", 409);
+        if (!aprobar && string.IsNullOrWhiteSpace(s.Observacion)) return Respuestas.Validacion("observacion", "Indique qué debe corregirse.");
+        b.Estado = aprobar ? EstadoBorrador.Aprobado : EstadoBorrador.Devuelto;
+        b.ObservacionRevision = s.Observacion?.Trim(); b.RevisadoEn = reloj.GetUtcNow(); b.Revision++;
+        await db.SaveChangesAsync(ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, aprobar ? "borrador.aprobacion" : "borrador.devolucion",
+            Descripcion: $"{(aprobar ? "Aprobación" : "Devolución")} del borrador «{b.Titulo}».", EntidadTipo: "Borrador", EntidadId: id.ToString()), ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> Descartar(Guid id, HttpContext http, SgdiDbContext db, CancellationToken ct)
+    {
+        var b = await db.Borradores.FirstOrDefaultAsync(x => x.Id == id && x.AutorId == http.User.IdObligatorio(), ct);
+        if (b is null) return Respuestas.NoEncontrado("El borrador");
+        if (b.Estado == EstadoBorrador.Emitido) return Respuestas.Error("Un documento emitido no se descarta; se anula.", 409);
+        b.Estado = EstadoBorrador.Descartado;
+        await db.SaveChangesAsync(ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<DatosPdf> DatosPdfAsync(Borrador b, string tipo, string? codigo, string cuerpo, DateTimeOffset fecha, bool borrador, IReadOnlyList<FirmaEnPdf> firmas,
+        string? url, IServicioParametros parametros, CancellationToken ct)
+        => new(await parametros.TextoAsync(ClavesParametro.NombreEmpresa, ct) ?? "Empresa", await parametros.TextoAsync(ClavesParametro.Lema, ct),
+            await parametros.TextoAsync(ClavesParametro.ColorPrimario, ct) ?? "#1e4fd8", b.Titulo, codigo, tipo, b.Destinatario, b.Asunto, cuerpo, fecha,
+            await parametros.TextoAsync(ClavesParametro.ZonaHoraria, ct) ?? "UTC", borrador, firmas, url);
+
+    private static async Task<string> NombreTipoAsync(SgdiDbContext db, string codigo, CancellationToken ct)
+        => await db.Catalogos.Where(c => c.Catalogo == "tipo_documental" && c.Codigo == codigo).Select(c => c.Nombre).FirstOrDefaultAsync(ct) ?? codigo;
+
+    private static async Task<IResult> VistaPrevia(Guid id, HttpContext http, SgdiDbContext db, IServicioParametros parametros, TimeProvider reloj, CancellationToken ct)
+    {
+        var b = await Accesibles(db, http.User.IdObligatorio()).AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (b is null) return Respuestas.NoEncontrado("El borrador");
+        var pdf = GeneradorPdf.Generar(await DatosPdfAsync(b, await NombreTipoAsync(db, b.TipoDocumental, ct), null, b.Cuerpo, reloj.GetUtcNow(), true, [], null, parametros, ct));
+        http.Response.Headers.CacheControl = "no-store";
+        return Results.File(pdf, "application/pdf", "vista-previa.pdf");
+    }
+
+    /// <summary>
+    /// Vuelve a autenticar a quien firma: con su código de verificación en dos pasos si lo tiene activo; si no, con su
+    /// contraseña (salvo que la empresa exija MFA para firmar). Devuelve el método usado, que queda sellado en la firma.
+    /// </summary>
+    internal static async Task<(string? Metodo, IResult? Error)> ReautenticarAsync(Usuario u, SolicitudReautenticar s, ServicioMfa mfa, ServicioContrasenas contrasenas,
+        IServicioParametros parametros, IRegistroBitacora bitacora, CancellationToken ct)
+    {
+        string? metodo = null;
+        if (u.MfaActivo && u.SecretoMfaCifrado is not null)
+        {
+            if (!string.IsNullOrWhiteSpace(s.Codigo) && mfa.VerificarCodigo(mfa.Descifrar(u.SecretoMfaCifrado), s.Codigo.Trim())) metodo = "TOTP";
+        }
+        else if (await parametros.BooleanoAsync(ClavesParametro.FirmaExigirMfa, false, ct))
+            return (null, Respuestas.Error("La empresa exige verificación en dos pasos para firmar. Actívela en Mi perfil.", 403));
+        else if (!string.IsNullOrWhiteSpace(s.Contrasena) && contrasenas.Verificar(u, s.Contrasena, out _)) metodo = "Contraseña";
+
+        if (metodo is not null) return (metodo, null);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Seguridad, "firma.autenticacion_fallida", ResultadoEvento.Fallo, SeveridadEvento.Alta,
+            "Intento de firma con un código o contraseña incorrectos."), ct);
+        return (null, Respuestas.Validacion(u.MfaActivo ? "codigo" : "contrasena", u.MfaActivo ? "Código de verificación incorrecto." : "Contraseña incorrecta."));
+    }
+
+    internal static async Task<string> UrlVerificacionAsync(HttpContext http, IServicioParametros parametros, CancellationToken ct)
+    {
+        var baseUrl = await parametros.TextoAsync(ClavesParametro.UrlVerificacion, ct);
+        if (string.IsNullOrWhiteSpace(baseUrl))
+        {
+            // Detrás de nginx, el origen de la interfaz llega en Origin o Referer; si no, el propio host.
+            var origen = http.Request.Headers.Origin.ToString();
+            if (string.IsNullOrWhiteSpace(origen) && Uri.TryCreate(http.Request.Headers.Referer.ToString(), UriKind.Absolute, out var r)) origen = r.GetLeftPart(UriPartial.Authority);
+            baseUrl = string.IsNullOrWhiteSpace(origen) ? $"{http.Request.Scheme}://{http.Request.Host}" : origen;
+        }
+        return baseUrl.TrimEnd('/') + "/verificar";
+    }
+
+    /// <summary>
+    /// Emite el borrador: asigna el consecutivo, genera el PDF con el bloque de firma y el código de verificación,
+    /// sella la firma sobre la huella del PDF, lo cifra y lo registra como documento. Todo o nada.
+    /// </summary>
+    private static async Task<IResult> Emitir(Guid id, SolicitudReautenticar s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso,
+        ServicioConsecutivos consecutivos, ServicioAlmacenamiento almacenamiento, ServicioFirma firmas, ServicioMfa mfa, ServicioContrasenas contrasenas,
+        IServicioParametros parametros, IRegistroBitacora bitacora, ILogger<Borrador> log, CancellationToken ct)
+    {
+        var yo = http.User.IdObligatorio();
+        var b = await db.Borradores.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (b is null || (b.FirmanteId ?? b.AutorId) != yo) return Respuestas.NoEncontrado("El borrador");
+        if (!firmas.Configurado) return Respuestas.Error("No hay clave de firma configurada en el servidor (Firma:Claves).", 503);
+        var exigeRevision = await parametros.BooleanoAsync(ClavesParametro.ExigirRevision, true, ct);
+        var listo = b.Estado == EstadoBorrador.Aprobado || (!exigeRevision && b.Estado is EstadoBorrador.Borrador or EstadoBorrador.Devuelto);
+        if (!listo) return Respuestas.Error(exigeRevision ? "El borrador debe estar aprobado por un revisor antes de emitirse." : "Este borrador no se puede emitir.", 409);
+        var pendientes = VariablesPlantilla.Pendientes(b.Cuerpo).Where(v => !Reservadas.Contains(v.ToLowerInvariant())).ToList();
+        if (pendientes.Count > 0) return Respuestas.Validacion("cuerpo", $"Complete las variables: {string.Join(", ", pendientes.Select(v => "{{" + v + "}}"))}.");
+        if (b.ExpedienteId is { } eid && !await db.Expedientes.AnyAsync(e => e.Id == eid && e.Estado == EstadoExpediente.Abierto, ct))
+            return Respuestas.Validacion("expedienteId", "El expediente ya no está abierto.");
+
+        var firmante = await db.Usuarios.FirstAsync(u => u.Id == yo, ct);
+        var (metodo, error) = await ReautenticarAsync(firmante, s, mfa, contrasenas, parametros, bitacora, ct);
+        if (error is not null) return error;
+
+        // Consecutivo, registro y firma en una sola transacción: si algo falla no se pierde el número (sin huecos).
+        var estrategia = db.Database.CreateExecutionStrategy();
+        var (docId, codigoDoc, verificacion, huellaPdf) = await estrategia.ExecuteAsync(async () =>
+        {
+            await using var tx = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(ct) : null;
+            var codigo = await consecutivos.SiguienteAsync("documento", ct);
+            var codigoVerif = await firmas.NuevoCodigoAsync(ct);
+            var fecha = firmas.Ahora();
+            var zona = await parametros.TextoAsync(ClavesParametro.ZonaHoraria, ct) ?? "UTC";
+            var cuerpo = VariablesPlantilla.Aplicar(b.Cuerpo, new Dictionary<string, string?> { ["consecutivo"] = codigo, ["fecha_emision"] = FechaLarga(fecha, zona) });
+            var url = await UrlVerificacionAsync(http, parametros, ct);
+            var pdf = GeneradorPdf.Generar(await DatosPdfAsync(b, await NombreTipoAsync(db, b.TipoDocumental, ct), codigo, cuerpo, fecha, false,
+                [new FirmaEnPdf(firmante.NombreCompleto, firmante.Cargo, "Firma", fecha, codigoVerif)], url, parametros, ct));
+            var huella = Convert.ToHexStringLower(SHA256.HashData(pdf));
+
+            ArchivoGuardado guardado;
+            await using (var flujo = new MemoryStream(pdf, writable: false))
+                guardado = await almacenamiento.GuardarAsync(flujo, b.NivelAcceso, ct);
+            var unidad = await db.Unidades.Where(u => u.Id == firmante.UnidadId).Select(u => u.Nombre).FirstOrDefaultAsync(ct);
+            var doc = new Documento
+            {
+                Codigo = codigo, Titulo = b.Titulo, Asunto = b.Asunto, TipoDocumental = b.TipoDocumental, NivelAcceso = b.NivelAcceso, Soporte = "ELE",
+                Remitente = unidad is null ? firmante.NombreCompleto : $"{firmante.NombreCompleto} ({unidad})", Destinatario = b.Destinatario,
+                FechaDocumento = FechaLocal(fecha, zona), ExpedienteId = b.ExpedienteId, UnidadId = b.UnidadId ?? firmante.UnidadId, CreadoPor = b.AutorId,
+            };
+            doc.Versiones.Add(new VersionDocumento
+            {
+                DocumentoId = doc.Id, Numero = 1, NombreArchivo = $"{codigo}.pdf", TipoContenido = "application/pdf", Tamano = guardado.Cifrado.Tamano,
+                HuellaSha256 = guardado.Cifrado.HuellaSha256, Proveedor = guardado.Proveedor, Ubicacion = guardado.Ubicacion, DekEnvuelta = guardado.Cifrado.DekEnvuelta,
+                KekId = guardado.Cifrado.KekId, Comentario = "Emitido y firmado", CreadoPor = yo,
+            });
+            if (guardado.Cifrado.HuellaSha256 != huella) throw new InvalidOperationException("La huella del PDF cifrado no coincide con la generada.");
+            var firma = firmas.Firmar(new SolicitudFirma(doc, 1, huella, firmante, "Firma", metodo!, http.Connection.RemoteIpAddress?.ToString()), codigoVerif, fecha);
+            db.Documentos.Add(doc);
+            db.Firmas.Add(firma);
+            b.Estado = EstadoBorrador.Emitido; b.DocumentoId = doc.Id; b.Cuerpo = cuerpo; b.Revision++;
+            try
+            {
+                await db.SaveChangesAsync(ct);
+                if (tx is not null) await tx.CommitAsync(ct);
+            }
+            catch
+            {
+                log.LogError("El PDF emitido {Codigo} quedó en {Proveedor}:{Ubicacion} sin registro.", codigo, guardado.Proveedor, guardado.Ubicacion);
+                throw;
+            }
+            return (doc.Id, codigo, codigoVerif, huella);
+        });
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "documento.emision", Severidad: SeveridadEvento.Media,
+            Descripcion: $"Emisión y firma de {codigoDoc} «{b.Titulo}» ({metodo}).", EntidadTipo: "Documento", EntidadId: docId.ToString(),
+            Detalle: new { codigo = codigoDoc, verificacion, sha256 = huellaPdf, metodo, borrador = id }), ct);
+        return Results.Ok(new { documentoId = docId, codigo = codigoDoc, codigoVerificacion = verificacion });
+    }
+}

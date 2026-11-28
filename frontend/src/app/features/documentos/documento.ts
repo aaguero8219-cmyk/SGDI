@@ -13,10 +13,12 @@ import { Icono } from '@shared/icono';
 import { Nivel } from '@shared/nivel';
 import { Distribucion } from '@core/archivo';
 import { Distribuir } from '../recepcion/distribuir';
+import { Firma } from '@core/produccion';
+import { CredencialFirma, Reautenticar } from '@shared/reautenticar';
 
 @Component({
   selector: 'app-documento',
-  imports: [FormsModule, RouterLink, Icono, FechaPipe, HacePipe, Nivel, Distribuir],
+  imports: [FormsModule, RouterLink, Icono, FechaPipe, HacePipe, Nivel, Distribuir, Reautenticar],
   templateUrl: './documento.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -35,6 +37,8 @@ export class Documento {
   protected readonly error = signal('');
   protected readonly historial = signal<EventoHistorial[]>([]);
   protected readonly distribuciones = signal<Distribucion[]>([]);
+  protected readonly firmas = signal<Firma[]>([]);
+  private readonly reaut = viewChild(Reautenticar);
   protected readonly dist = viewChild(Distribuir);
   protected readonly puedeDistribuir = this.sesion.tiene('recepcion.gestionar') || this.sesion.tiene('documentos.crear');
   protected readonly verificaciones = signal<Record<number, ResultadoIntegridad>>({});
@@ -64,6 +68,7 @@ export class Documento {
       this.doc.set(await firstValueFrom(this.http.get<DocumentoDetalle>(`/api/documentos/${this.id()}`)));
       this.historial.set(await firstValueFrom(this.http.get<EventoHistorial[]>(`/api/documentos/${this.id()}/historial`)));
       this.distribuciones.set(await firstValueFrom(this.http.get<Distribucion[]>(`/api/documentos/${this.id()}/distribuciones`)).catch(() => []));
+      this.firmas.set(await firstValueFrom(this.http.get<Firma[]>(`/api/documentos/${this.id()}/firmas`)).catch(() => []));
     } catch (e) {
       this.error.set(mensajeError(e, 'No se pudo cargar el documento.'));
     }
@@ -134,12 +139,31 @@ export class Documento {
     this.historial.set(await firstValueFrom(this.http.get<EventoHistorial[]>(`/api/documentos/${this.id()}/historial`)));
   }
 
+  protected firmasDe(numero: number): Firma[] {
+    return this.firmas().filter((f) => f.versionNumero === numero);
+  }
+
+  protected yaFirme(numero: number): boolean {
+    const yo = this.sesion.usuario()?.nombreCompleto;
+    return this.firmas().some((f) => f.versionNumero === numero && f.nombreFirmante === yo);
+  }
+
+  protected firmar(v: VersionDocumento, calidad: 'Firma' | 'VistoBueno'): void {
+    this.reaut()?.pedir(`${calidad === 'Firma' ? 'Firma' : 'Visto bueno'} de la versión ${v.numero} (${v.nombreArchivo}). El archivo no se modifica: se sella su huella.`,
+      async (c: CredencialFirma) => {
+        const r = await firstValueFrom(this.http.post<{ codigoVerificacion: string }>(`/api/documentos/${this.id()}/versiones/${v.numero}/firmar`, { calidad, ...c }));
+        this.avisos.ok(`Firmado. Código de verificación ${r.codigoVerificacion}.`);
+        await this.cargar();
+      });
+  }
+
   protected distribuido(n: number): void {
     this.avisos.ok(`Distribuido a ${n} destino(s).`);
     void this.cargar();
   }
 
   protected icono(accion: string): string {
+    if (accion.includes('firma') || accion.includes('emision')) return 'pen-line';
     if (accion.includes('distribucion') || accion.includes('recibo') || accion.includes('atencion')) return 'send';
     if (accion.includes('descarga') || accion.includes('visualizacion')) return 'download';
     if (accion.includes('verificacion')) return 'shield-check';

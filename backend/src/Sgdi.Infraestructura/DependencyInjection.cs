@@ -4,6 +4,8 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Sgdi.Infraestructura.Almacenamiento;
 using Sgdi.Infraestructura.Bitacora;
+using Sgdi.Infraestructura.Busqueda;
+using Sgdi.Infraestructura.Firmas;
 using Sgdi.Infraestructura.Documentos;
 using Sgdi.Infraestructura.Datos;
 using Sgdi.Infraestructura.Parametrizacion;
@@ -52,6 +54,12 @@ public static class DependencyInjection
         s.AddScoped<ServicioConsecutivos>();
         s.AddScoped<ControlAccesoDocumentos>();
         s.AddHostedService<SelladorBitacora>();
+
+        // Producción documental: sello de firma, firma y búsqueda de contenido.
+        s.AddSingleton<IProveedorSello, SelloEcdsaConfigurado>();
+        s.AddScoped<ServicioFirma>();
+        s.AddSingleton<IndexadorContenido>();
+        if (config.GetValue("Busqueda:Indexar", true)) s.AddHostedService(sp => sp.GetRequiredService<IndexadorContenido>());
         return s;
     }
 }

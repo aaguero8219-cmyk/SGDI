@@ -4,6 +4,9 @@ import { autenticado, conPermiso, soloAnonimo } from '@core/guardas';
 /** Pantallas con carga diferida: cada módulo se descarga solo cuando se usa. */
 export const routes: Routes = [
   { path: 'acceso', canActivate: [soloAnonimo], title: 'Ingresar', loadComponent: () => import('./features/acceso/acceso').then((m) => m.Acceso) },
+  // Verificación pública de firmas: sin sesión.
+  { path: 'verificar', title: 'Verificar documento', loadComponent: () => import('./features/verificar/verificar').then((m) => m.Verificar) },
+  { path: 'verificar/:codigo', title: 'Verificar documento', loadComponent: () => import('./features/verificar/verificar').then((m) => m.Verificar) },
   {
     path: '',
     canActivate: [autenticado],
@@ -27,11 +30,11 @@ export const routes: Routes = [
       { path: 'prestamos', title: 'Préstamos', canActivate: [conPermiso], data: { permiso: 'prestamos.solicitar|prestamos.gestionar' }, loadComponent: () => import('./features/prestamos/prestamos').then((m) => m.Prestamos) },
       { path: 'recepcion', title: 'Recepción y distribución', canActivate: [conPermiso], data: { permiso: 'recepcion.gestionar' }, loadComponent: () => import('./features/recepcion/recepcion').then((m) => m.Recepcion) },
       { path: 'bandeja', title: 'Mi bandeja', canActivate: [conPermiso], data: { permiso: 'documentos.ver' }, loadComponent: () => import('./features/recepcion/bandeja').then((m) => m.Bandeja) },
+      { path: 'redactar', title: 'Redactar documento', canActivate: [conPermiso], data: { permiso: 'documentos.crear|documentos.revisar|documentos.firmar' }, loadComponent: () => import('./features/redaccion/redaccion').then((m) => m.Redaccion) },
+      { path: 'redactar/:id', title: 'Borrador', canActivate: [conPermiso], data: { permiso: 'documentos.crear|documentos.revisar|documentos.firmar' }, loadComponent: () => import('./features/redaccion/borrador').then((m) => m.Borrador) },
+      { path: 'plantillas', title: 'Plantillas', canActivate: [conPermiso], data: { permiso: 'plantillas.gestionar' }, loadComponent: () => import('./features/redaccion/plantillas').then((m) => m.Plantillas) },
+      { path: 'reportes', title: 'Reportes', canActivate: [conPermiso], data: { permiso: 'reportes.ver' }, loadComponent: () => import('./features/reportes/reportes').then((m) => m.Reportes) },
       { path: 'sin-permiso', title: 'Sin acceso', loadComponent: () => import('./features/varios').then((m) => m.SinPermiso) },
-      // Módulos del menú aún en construcción.
-      ...['redactar', 'reportes'].map((path) => ({
-        path, loadComponent: () => import('./features/varios').then((m) => m.Proximamente),
-      })),
       { path: '**', title: 'No encontrado', loadComponent: () => import('./features/varios').then((m) => m.NoEncontrado) },
     ],
   },

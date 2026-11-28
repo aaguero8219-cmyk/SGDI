@@ -11,7 +11,7 @@ y con bitácora encadenada e inalterable.
 | 1 · Cimientos | Ingreso con MFA, sesiones, usuarios, roles y permisos, bitácora encadenada, parametrización, shell responsivo | Listo |
 | 2 · Documentos | Registro, versiones, expedientes, acceso por nivel y unidad, almacenamiento cifrado (NAS, S3, SharePoint) | Listo |
 | 3 · Archivo | Cuadro de clasificación y tablas de retención, actas de disposición con eliminación criptográfica, bloqueo legal, préstamos, recepción, distribución y bandeja | Listo |
-| 4 · Producción documental | Redacción con plantillas, firma digital, búsqueda de texto completo (OCR), reportes | Pendiente |
+| 4 · Producción documental | Plantillas y redacción con revisión, emisión en PDF con firma electrónica verificable, búsqueda en el contenido con OCR, reportes | Listo |
 
 ## Estructura
 
@@ -61,6 +61,18 @@ Requisitos: SDK de .NET 11, Node 24 y Docker.
    ```powershell
    dotnet user-secrets set "Almacenamiento:SistemaArchivos:Ruta" "C:/datos/sgdi" --project backend/src/Sgdi.Api
    ```
+
+   Para emitir y firmar documentos, una clave de sello ECDSA P-256 (PKCS#8 en Base64, sin encabezados PEM):
+
+   ```powershell
+   dotnet user-secrets set "Firma:Claves:Activa" "firma-1" --project backend/src/Sgdi.Api
+   ```
+
+   ```powershell
+   dotnet user-secrets set "Firma:Claves:Lista:firma-1" "<clave PKCS#8 en Base64>" --project backend/src/Sgdi.Api
+   ```
+
+   El OCR de imágenes usa Tesseract si está instalado (incluido en la imagen Docker de la API).
 
 4. API (aplica migraciones y datos base al iniciar en desarrollo), en http://localhost:5450:
 

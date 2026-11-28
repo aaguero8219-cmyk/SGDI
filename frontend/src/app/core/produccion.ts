@@ -1,0 +1,50 @@
+export type EstadoBorrador = 'Borrador' | 'EnRevision' | 'Devuelto' | 'Aprobado' | 'Emitido' | 'Descartado';
+
+export interface Plantilla {
+  id: string; codigo: string; nombre: string; descripcion: string | null; tipoDocumental: string; nivelAccesoSugerido: string;
+  asuntoSugerido: string | null; cuerpo: string; activa: boolean; modificadoEn: string | null;
+}
+export interface VariablePlantilla { nombre: string; descripcion: string; }
+export interface BorradorLista {
+  id: string; titulo: string; tipoDocumental: string; nivelAcceso: string; estado: EstadoBorrador; autor: string | null; revisor: string | null;
+  plantilla: string | null; creadoEn: string; modificadoEn: string | null; documentoId: string | null; codigoDocumento: string | null;
+}
+export interface Borrador {
+  id: string; plantillaId: string | null; plantilla: string | null; titulo: string; tipoDocumental: string; nivelAcceso: string; destinatario: string | null;
+  asunto: string | null; cuerpo: string; expedienteId: string | null; expediente: string | null; autorId: string; autor: string | null; revisorId: string | null;
+  revisor: string | null; firmanteId: string | null; firmante: string | null; estado: EstadoBorrador; observacionRevision: string | null; enviadoEn: string | null;
+  revisadoEn: string | null; documentoId: string | null; codigoDocumento: string | null; revision: number; creadoEn: string; modificadoEn: string | null;
+  variablesPendientes: string[];
+}
+export interface PersonaOpcion { id: string; nombre: string; cargo: string | null; unidad: string | null; }
+export interface Firma {
+  id: string; versionNumero: number; nombreFirmante: string; cargoFirmante: string | null; calidad: string; huellaSha256: string; codigoVerificacion: string;
+  metodoAutenticacion: string; algoritmo: string; claveId: string; firmadoEn: string; valida: boolean; coincideVersion: boolean;
+}
+export interface VerificacionPublica {
+  valida: boolean; integra: boolean; documento: string; titulo: string | null; estadoDocumento: string; version: number; firmante: string; cargo: string | null;
+  calidad: string; firmadoEn: string; huellaSha256: string; metodoAutenticacion: string; algoritmo: string; claveId: string; mensaje: string;
+}
+export interface ResultadoBusqueda {
+  documentoId: string; codigo: string; titulo: string; tipoDocumental: string; nivelAcceso: string; estado: string; versionNumero: number;
+  fragmento: string; relevancia: number; creadoEn: string;
+}
+export interface SerieDato { clave: string; etiqueta: string; valor: number; }
+export interface FilaUnidad { unidad: string; pendientes: number; vencidas: number; atendidas: number; horasPromedio: number | null; }
+export interface ResumenReportes {
+  documentosPorMes: SerieDato[]; emitidosPorMes: SerieDato[]; porTipo: SerieDato[]; porNivel: SerieDato[]; porUnidad: SerieDato[];
+  expedientesPorFase: SerieDato[]; prestamos: SerieDato[]; distribucion: FilaUnidad[]; almacenamiento: SerieDato[]; bitacora: SerieDato[];
+  indexacion: SerieDato[]; documentos: number; expedientes: number; firmas: number; bytes: number;
+}
+
+export const NOMBRE_ESTADO_BORRADOR: Record<EstadoBorrador, string> = {
+  Borrador: 'En redacción', EnRevision: 'En revisión', Devuelto: 'Devuelto', Aprobado: 'Aprobado', Emitido: 'Emitido', Descartado: 'Descartado',
+};
+export const CLASE_ESTADO_BORRADOR: Record<EstadoBorrador, string> = {
+  Borrador: '', EnRevision: 'info', Devuelto: 'aviso', Aprobado: 'ok', Emitido: 'ok', Descartado: 'error',
+};
+
+/** Divide un fragmento con «coincidencias» en partes para resaltarlas sin usar innerHTML. */
+export function partesResaltadas(fragmento: string): { texto: string; marca: boolean }[] {
+  return fragmento.split(/(«[^»]*»)/).filter(Boolean).map((p) => (p.startsWith('«') && p.endsWith('»') ? { texto: p.slice(1, -1), marca: true } : { texto: p, marca: false }));
+}

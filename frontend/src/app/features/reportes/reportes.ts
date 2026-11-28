@@ -1,0 +1,158 @@
+import { HttpClient } from '@angular/common/http';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { firstValueFrom } from 'rxjs';
+import { NOMBRES_PROVEEDOR, descargarProtegido, tamanoLegible } from '@core/documentos';
+import { mensajeError } from '@core/interceptor';
+import { NotificacionesService } from '@core/notificaciones.service';
+import { ResumenReportes, SerieDato } from '@core/produccion';
+import { Icono } from '@shared/icono';
+
+/** Barras horizontales accesibles (tabla con barra proporcional), sin librerías de gráficos. */
+@Component({
+  selector: 'app-barras',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <table class="barras">
+      <caption class="sr">{{ titulo() }}</caption>
+      <tbody>
+        @for (s of datos(); track s.clave) {
+          <tr><th scope="row">{{ s.etiqueta }}</th>
+            <td><span class="barra-h" [style.width.%]="max() ? (s.valor / max()) * 100 : 0"></span></td>
+            <td class="num">{{ formato()(s.valor) }}</td></tr>
+        } @empty { <tr><td class="tenue pequeno">Sin datos</td></tr> }
+      </tbody>
+    </table>
+  `,
+})
+export class Barras {
+  readonly datos = input<SerieDato[]>([]);
+  readonly titulo = input('');
+  readonly formato = input<(n: number) => string>((n) => n.toLocaleString('es-CR'));
+  protected readonly max = computed(() => Math.max(0, ...this.datos().map((d) => d.valor)));
+}
+
+/** Columnas por mes con dos series (registrados y emitidos con firma). */
+@Component({
+  selector: 'app-columnas',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <div class="columnas" role="img" [attr.aria-label]="resumen()">
+      @for (s of a(); track s.clave; let i = $index) {
+        <div class="col">
+          <div class="pila-col">
+            <span class="c1" [style.height.%]="max() ? (s.valor / max()) * 100 : 0" [title]="s.etiqueta + ': ' + s.valor + ' registrados'"></span>
+            <span class="c2" [style.height.%]="max() ? ((b()[i]?.valor ?? 0) / max()) * 100 : 0" [title]="s.etiqueta + ': ' + (b()[i]?.valor ?? 0) + ' emitidos'"></span>
+          </div>
+          <small>{{ s.etiqueta }}</small>
+        </div>
+      }
+    </div>
+    <div class="leyenda"><span><i class="c1"></i>Registrados</span><span><i class="c2"></i>Emitidos y firmados</span></div>
+  `,
+})
+export class Columnas {
+  readonly a = input<SerieDato[]>([]);
+  readonly b = input<SerieDato[]>([]);
+  protected readonly max = computed(() => Math.max(0, ...this.a().map((d) => d.valor), ...this.b().map((d) => d.valor)));
+  protected readonly resumen = computed(() => this.a().map((s, i) => `${s.etiqueta}: ${s.valor} registrados, ${this.b()[i]?.valor ?? 0} emitidos`).join('; '));
+}
+
+@Component({
+  selector: 'app-reportes',
+  imports: [FormsModule, Icono, Barras, Columnas],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <div class="pagina-cab">
+      <div><div class="ceja">Administración</div><h1>Reportes</h1><p>Indicadores agregados del sistema. Solo conteos: no exponen títulos ni contenido.</p></div>
+      <label class="campo"><span>Período</span>
+        <select [ngModel]="meses()" (ngModelChange)="meses.set(+$event)"><option [value]="6">6 meses</option><option [value]="12">12 meses</option><option [value]="24">24 meses</option></select></label>
+    </div>
+    @if (r(); as r) {
+      <section class="rejilla r-4 kpis" style="margin-bottom:1.2rem">
+        <div class="tarjeta kpi compacto"><span class="etq"><app-icono nombre="file-text" />Documentos</span><span class="val">{{ n(r.documentos) }}</span><small>registrados</small></div>
+        <div class="tarjeta kpi compacto"><span class="etq"><app-icono nombre="folder-open" />Expedientes</span><span class="val">{{ n(r.expedientes) }}</span><small>en todas las fases</small></div>
+        <div class="tarjeta kpi compacto ok"><span class="etq"><app-icono nombre="pen-line" />Firmas</span><span class="val">{{ n(r.firmas) }}</span><small>firmas y vistos buenos</small></div>
+        <div class="tarjeta kpi compacto"><span class="etq"><app-icono nombre="hard-drive" />Almacenado</span><span class="val">{{ tam(r.bytes) }}</span><small>cifrado</small></div>
+      </section>
+      <div class="rejilla r-principal" style="margin-bottom:1.2rem">
+        <section class="tarjeta">
+          <div class="tarjeta-cab"><h2>Producción documental por mes</h2><button class="btn fantasma chico" type="button" (click)="exportar('documentos')"><app-icono nombre="file-down" [tam]="14" />CSV</button></div>
+          <app-columnas [a]="r.documentosPorMes" [b]="r.emitidosPorMes" />
+        </section>
+        <section class="tarjeta">
+          <div class="tarjeta-cab"><h2>Expedientes por fase</h2><button class="btn fantasma chico" type="button" (click)="exportar('fases')"><app-icono nombre="file-down" [tam]="14" />CSV</button></div>
+          <app-barras titulo="Expedientes por fase" [datos]="r.expedientesPorFase" />
+          <div class="tarjeta-cab" style="margin-top:1.2rem"><h2>Préstamos</h2><button class="btn fantasma chico" type="button" (click)="exportar('prestamos')"><app-icono nombre="file-down" [tam]="14" />CSV</button></div>
+          <app-barras titulo="Préstamos" [datos]="r.prestamos" />
+        </section>
+      </div>
+      <div class="rejilla r-3" style="margin-bottom:1.2rem">
+        <section class="tarjeta"><div class="tarjeta-cab"><h2>Por tipo</h2><button class="btn fantasma chico" type="button" (click)="exportar('tipos')"><app-icono nombre="file-down" [tam]="14" />CSV</button></div>
+          <app-barras titulo="Documentos por tipo" [datos]="r.porTipo" /></section>
+        <section class="tarjeta"><div class="tarjeta-cab"><h2>Por nivel de acceso</h2><button class="btn fantasma chico" type="button" (click)="exportar('niveles')"><app-icono nombre="file-down" [tam]="14" />CSV</button></div>
+          <app-barras titulo="Documentos por nivel" [datos]="r.porNivel" /></section>
+        <section class="tarjeta"><div class="tarjeta-cab"><h2>Por unidad</h2><button class="btn fantasma chico" type="button" (click)="exportar('unidades')"><app-icono nombre="file-down" [tam]="14" />CSV</button></div>
+          <app-barras titulo="Documentos por unidad" [datos]="r.porUnidad" /></section>
+      </div>
+      <section class="tarjeta" style="margin-bottom:1.2rem">
+        <div class="tarjeta-cab"><div><h2>Atención de distribuciones por unidad</h2><p>Trámites y copias recibidos por cada unidad, ordenados por vencidos.</p></div>
+          <button class="btn fantasma chico" type="button" (click)="exportar('distribucion')"><app-icono nombre="file-down" [tam]="14" />CSV</button></div>
+        <div class="tabla-envoltura"><table class="tabla">
+          <thead><tr><th>Unidad</th><th>En trámite</th><th>Vencidas</th><th>Atendidas</th><th>Tiempo medio de atención</th></tr></thead>
+          <tbody>
+            @for (f of r.distribucion; track f.unidad) {
+              <tr><td>{{ f.unidad }}</td><td>{{ f.pendientes }}</td><td>@if (f.vencidas) { <span class="pastilla error">{{ f.vencidas }}</span> } @else { 0 }</td>
+                <td>{{ f.atendidas }}</td><td>{{ f.horasPromedio === null ? '—' : horas(f.horasPromedio) }}</td></tr>
+            } @empty { <tr><td colspan="5" class="tenue pequeno">Sin distribuciones.</td></tr> }
+          </tbody>
+        </table></div>
+      </section>
+      <div class="rejilla r-3">
+        <section class="tarjeta"><div class="tarjeta-cab"><h2>Almacenamiento</h2></div><app-barras titulo="Bytes por proveedor" [datos]="proveedores()" [formato]="tam" /></section>
+        <section class="tarjeta"><div class="tarjeta-cab"><h2>Búsqueda de contenido</h2></div><app-barras titulo="Estado de indexación" [datos]="indexacion()" /></section>
+        <section class="tarjeta"><div class="tarjeta-cab"><h2>Bitácora (30 días)</h2></div><app-barras titulo="Eventos por categoría" [datos]="r.bitacora" /></section>
+      </div>
+    } @else if (cargando()) { <section class="tarjeta"><p class="tenue">Calculando…</p></section> }
+  `,
+})
+export class Reportes {
+  private readonly http = inject(HttpClient);
+  private readonly avisos = inject(NotificacionesService);
+  protected readonly meses = signal(12);
+  protected readonly r = signal<ResumenReportes | null>(null);
+  protected readonly cargando = signal(false);
+  protected readonly n = (v: number) => v.toLocaleString('es-CR');
+  protected readonly tam = tamanoLegible;
+  protected readonly proveedores = computed(() => (this.r()?.almacenamiento ?? []).map((s) => ({ ...s, etiqueta: NOMBRES_PROVEEDOR[s.clave] ?? s.clave })));
+  protected readonly indexacion = computed(() => (this.r()?.indexacion ?? []).map((s) => ({ ...s, etiqueta: NOMBRES_INDEXACION[s.clave] ?? s.clave })));
+
+  constructor() {
+    effect(() => void this.cargar(this.meses()));
+  }
+
+  private async cargar(meses: number): Promise<void> {
+    this.cargando.set(true);
+    try {
+      this.r.set(await firstValueFrom(this.http.get<ResumenReportes>('/api/reportes/resumen', { params: { meses } })));
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    } finally {
+      this.cargando.set(false);
+    }
+  }
+
+  protected horas(h: number): string {
+    return h < 48 ? `${h.toLocaleString('es-CR')} h` : `${(h / 24).toLocaleString('es-CR', { maximumFractionDigits: 1 })} días`;
+  }
+
+  protected async exportar(seccion: string): Promise<void> {
+    try {
+      await descargarProtegido(this.http, `/api/reportes/exportar?seccion=${seccion}&meses=${this.meses()}`, `reporte-${seccion}.csv`);
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    }
+  }
+}
+
+const NOMBRES_INDEXACION: Record<string, string> = { Extraido: 'Indexados', SinTexto: 'Sin texto', Omitido: 'Omitidos por nivel o tamaño', Error: 'Con error', Pendiente: 'Pendientes' };
