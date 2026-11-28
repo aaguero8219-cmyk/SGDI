@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Sgdi.Dominio.Bitacora;
+using Sgdi.Dominio.Documentos;
 using Sgdi.Dominio.Parametrizacion;
 using Sgdi.Dominio.Seguridad;
 
@@ -20,6 +21,9 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<OpcionMenu> Menu => Set<OpcionMenu>();
     public DbSet<EventoBitacora> Bitacora => Set<EventoBitacora>();
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
+    public DbSet<Expediente> Expedientes => Set<Expediente>();
+    public DbSet<Documento> Documentos => Set<Documento>();
+    public DbSet<VersionDocumento> Versiones => Set<VersionDocumento>();
 
     protected override void OnModelCreating(ModelBuilder m)
     {
@@ -159,6 +163,68 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.HasIndex(x => x.Correlacion);
             // Índice parcial: el sellador solo busca eventos sin sellar.
             e.HasIndex(x => x.Id).HasFilter("huella IS NULL").HasDatabaseName("ix_bitacora_sin_sellar");
+        });
+
+        m.Entity<Expediente>(e =>
+        {
+            e.ToTable("expedientes");
+            e.Property(x => x.Codigo).HasMaxLength(30);
+            e.Property(x => x.Titulo).HasMaxLength(250);
+            e.Property(x => x.Descripcion).HasMaxLength(2000);
+            e.Property(x => x.Serie).HasMaxLength(60);
+            e.Property(x => x.NivelAcceso).HasMaxLength(10);
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(12);
+            e.HasIndex(x => x.Codigo).IsUnique();
+            e.HasIndex(x => new { x.Estado, x.CreadoEn });
+            e.HasOne(x => x.Unidad).WithMany().HasForeignKey(x => x.UnidadId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne(x => x.Responsable).WithMany().HasForeignKey(x => x.ResponsableId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        m.Entity<Documento>(e =>
+        {
+            e.ToTable("documentos");
+            e.Property(x => x.Codigo).HasMaxLength(30);
+            e.Property(x => x.Titulo).HasMaxLength(300);
+            e.Property(x => x.Asunto).HasMaxLength(2000);
+            e.Property(x => x.TipoDocumental).HasMaxLength(60);
+            e.Property(x => x.NivelAcceso).HasMaxLength(10);
+            e.Property(x => x.Soporte).HasMaxLength(10);
+            e.Property(x => x.CanalRecepcion).HasMaxLength(60);
+            e.Property(x => x.Remitente).HasMaxLength(250);
+            e.Property(x => x.Destinatario).HasMaxLength(250);
+            e.Property(x => x.PalabrasClave).HasMaxLength(500);
+            e.Property(x => x.MotivoAnulacion).HasMaxLength(500);
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(12);
+            e.HasIndex(x => x.Codigo).IsUnique();
+            e.HasIndex(x => x.CreadoEn).IsDescending();
+            e.HasIndex(x => new { x.NivelAcceso, x.UnidadId });
+            e.HasIndex(x => x.TipoDocumental);
+            e.HasOne(x => x.Expediente).WithMany(x => x.Documentos).HasForeignKey(x => x.ExpedienteId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Unidad).WithMany().HasForeignKey(x => x.UnidadId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne(x => x.Creador).WithMany().HasForeignKey(x => x.CreadoPor).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        m.Entity<VersionDocumento>(e =>
+        {
+            e.ToTable("versiones_documento");
+            e.Property(x => x.NombreArchivo).HasMaxLength(260);
+            e.Property(x => x.TipoContenido).HasMaxLength(150);
+            e.Property(x => x.HuellaSha256).HasMaxLength(64);
+            e.Property(x => x.Proveedor).HasMaxLength(30);
+            e.Property(x => x.Ubicacion).HasMaxLength(400);
+            e.Property(x => x.DekEnvuelta).HasMaxLength(200);
+            e.Property(x => x.KekId).HasMaxLength(60);
+            e.Property(x => x.Algoritmo).HasMaxLength(40);
+            e.Property(x => x.Comentario).HasMaxLength(500);
+            e.HasIndex(x => new { x.DocumentoId, x.Numero }).IsUnique();
+            e.HasOne(x => x.Documento).WithMany(d => d.Versiones).HasForeignKey(x => x.DocumentoId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        m.Entity<Consecutivo>(e =>
+        {
+            e.ToTable("consecutivos");
+            e.HasKey(x => new { x.Clave, x.Anio });
+            e.Property(x => x.Clave).HasMaxLength(40);
         });
 
         m.Entity<DataProtectionKey>().ToTable("claves_proteccion");

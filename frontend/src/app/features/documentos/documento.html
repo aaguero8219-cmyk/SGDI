@@ -1,0 +1,115 @@
+@if (error()) {
+  <section class="tarjeta vacio grande">
+    <span class="ico-c error"><app-icono nombre="file-text" [tam]="26" /></span>
+    <h1>{{ error() }}</h1>
+    <p class="tenue">Puede que no exista o que su nivel de acceso no le permita verlo.</p>
+    <a class="btn" routerLink="/buscar"><app-icono nombre="search" [tam]="16" />Ir a documentos</a>
+  </section>
+} @else if (doc(); as d) {
+  <div class="pagina-cab">
+    <div>
+      <button class="btn fantasma chico" type="button" (click)="volver()" style="margin-left:-.6rem"><app-icono nombre="arrow-left" [tam]="14" />Volver</button>
+      <div class="ceja">{{ tipo() }} · <span class="mono">{{ d.codigo }}</span></div>
+      <h1>{{ d.titulo }}</h1>
+      <div class="fila-btn" style="margin-top:6px">
+        <app-nivel [codigo]="d.nivelAcceso" />
+        @if (d.estado === 'Anulado') { <span class="pastilla error"><app-icono nombre="circle-alert" [tam]="12" />Anulado</span> }
+        @else { <span class="pastilla ok">Registrado</span> }
+      </div>
+    </div>
+    @if (editable() && sesion.tiene('documentos.anular')) {
+      <button class="btn peligro" type="button" (click)="abrirAnular()"><app-icono nombre="circle-alert" [tam]="16" />Anular</button>
+    }
+  </div>
+
+  @if (d.estado === 'Anulado') {
+    <div class="aviso-banda error" style="margin-bottom:1.2rem"><app-icono nombre="circle-alert" /><div><b>Documento anulado.</b> {{ d.motivoAnulacion }}</div></div>
+  }
+
+  <div class="rejilla r-principal">
+    <div class="pila">
+      <section class="tarjeta">
+        <div class="tarjeta-cab"><h2>Ficha</h2></div>
+        <dl class="dl">
+          @if (d.asunto) { <dt>Asunto</dt><dd>{{ d.asunto }}</dd> }
+          <dt>Remitente</dt><dd>{{ d.remitente ?? '—' }}</dd>
+          <dt>Destinatario</dt><dd>{{ d.destinatario ?? '—' }}</dd>
+          <dt>Fecha</dt><dd>{{ d.fechaDocumento ? (d.fechaDocumento | fecha: false) : '—' }}</dd>
+          <dt>Canal</dt><dd>{{ canal() }}</dd>
+          <dt>Soporte</dt><dd>{{ soporte() }}</dd>
+          <dt>Expediente</dt><dd>@if (d.expedienteId) { <a [routerLink]="['/expedientes', d.expedienteId]">{{ d.expediente }}</a> } @else { — }</dd>
+          <dt>Unidad</dt><dd>{{ d.unidad ?? '—' }}</dd>
+          @if (d.palabrasClave) { <dt>Palabras clave</dt><dd>{{ d.palabrasClave }}</dd> }
+          <dt>Registró</dt><dd>{{ d.creadoPor }} · {{ d.creadoEn | fecha }}</dd>
+        </dl>
+      </section>
+
+      <section class="tarjeta">
+        <div class="tarjeta-cab"><h2>Versiones</h2><p>Cada versión se cifra con su propia clave; la integridad se comprueba al descifrar.</p></div>
+        <ul class="lista versiones">
+          @for (v of d.versiones; track v.numero) {
+            <li>
+              <span class="ico-c" [class.ok]="v.numero === d.versiones[0].numero"><b>v{{ v.numero }}</b></span>
+              <span class="txt">
+                <b>{{ v.nombreArchivo }}</b>
+                <small>{{ tamano(v.tamano) }} · {{ v.creadoPor }} · {{ v.creadoEn | fecha }}@if (v.comentario) { · «{{ v.comentario }}» }</small>
+                <small class="tenue"><app-icono nombre="lock-keyhole" [tam]="12" /> {{ proveedor(v.proveedor) }} · {{ v.algoritmo }} · clave maestra {{ v.kekId }}</small>
+                <small class="mono hash" title="SHA-256 del original">SHA-256 {{ v.huellaSha256 }}</small>
+                @if (verificaciones()[v.numero]; as r) {
+                  <span class="aviso-banda pequeno" [class.ok]="r.integro" [class.error]="!r.integro" style="margin-top:6px">
+                    <app-icono [nombre]="r.integro ? 'shield-check' : 'shield-alert'" /><span>{{ r.detalle }}</span></span>
+                }
+              </span>
+              <span class="fila-btn acciones-version">
+                @if (sesion.tiene('documentos.descargar')) {
+                  @if (v.tipoContenido === 'application/pdf' || v.tipoContenido.startsWith('image/')) {
+                    <button class="btn sec chico" type="button" (click)="descargar(v, true)"><app-icono nombre="eye" [tam]="14" />Ver</button>
+                  }
+                  <button class="btn sec chico" type="button" (click)="descargar(v)"><app-icono nombre="download" [tam]="14" />Descargar</button>
+                }
+                <button class="btn fantasma chico" type="button" (click)="verificar(v)" [disabled]="verificando() === v.numero">
+                  <app-icono [nombre]="verificando() === v.numero ? 'refresh-cw' : 'shield-check'" [tam]="14" [class.giro]="verificando() === v.numero" />Verificar</button>
+              </span>
+            </li>
+          }
+        </ul>
+        @if (editable() && sesion.tiene('documentos.crear')) {
+          <div class="fila-form nueva-version">
+            <label class="campo" style="flex:1"><span>Comentario de la nueva versión</span>
+              <input maxlength="500" placeholder="Qué cambió" [ngModel]="comentario()" (ngModelChange)="comentario.set($event)" /></label>
+            <label class="btn sec" [class.deshabilitado]="subiendo()">
+              <input type="file" class="sr" [disabled]="subiendo()" (change)="nuevaVersion($any($event.target).files?.[0]); $any($event.target).value = ''" />
+              <app-icono [nombre]="subiendo() ? 'refresh-cw' : 'file-plus-2'" [tam]="16" [class.giro]="subiendo()" />{{ subiendo() ? 'Cifrando…' : 'Subir nueva versión' }}
+            </label>
+          </div>
+        }
+      </section>
+    </div>
+
+    <section class="tarjeta">
+      <div class="tarjeta-cab"><h2>Historial</h2><p>Quién hizo qué con este documento (desde la bitácora).</p></div>
+      <ol class="linea-tiempo">
+        @for (e of historial(); track e.id) {
+          <li [class.firma]="e.accion.includes('registro')">
+            <b><app-icono [nombre]="icono(e.accion)" [tam]="13" /> {{ e.descripcion ?? e.accion }}</b>
+            <small>{{ e.usuario ?? 'sistema' }} · {{ e.fecha | hace }} · {{ e.fecha | fecha }}</small>
+          </li>
+        } @empty { <li class="tenue pequeno">Sin eventos.</li> }
+      </ol>
+    </section>
+  </div>
+
+  <dialog #dlgAnular aria-labelledby="tit-anular">
+    <form (ngSubmit)="anular()" novalidate>
+      <div class="dlg-cab"><div><h2 id="tit-anular">Anular {{ d.codigo }}</h2><p>El documento no se borra: queda marcado como anulado, con su motivo, versiones e historial.</p></div>
+        <button class="cerrar" type="button" (click)="dlgAnular.close()" aria-label="Cerrar"><app-icono nombre="x" /></button></div>
+      <div class="dlg-cuerpo">
+        <label class="campo"><span>Motivo <em>*</em></span>
+          <textarea name="motivo" rows="3" maxlength="500" [ngModel]="motivo()" (ngModelChange)="motivo.set($event)"></textarea>
+          <small class="ayuda">Al menos 10 caracteres. Quedará en la bitácora.</small></label>
+      </div>
+      <div class="dlg-pie"><button class="btn sec" type="button" (click)="dlgAnular.close()">Cancelar</button>
+        <button class="btn peligro" type="submit" [disabled]="motivo().trim().length < 10">Anular documento</button></div>
+    </form>
+  </dialog>
+}

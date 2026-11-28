@@ -1,0 +1,94 @@
+<div class="pagina-cab">
+  <div>
+    <div class="ceja">Trabajo</div>
+    <h1>Registrar documento</h1>
+    <p>El archivo se cifra con una clave propia antes de guardarse; el sistema le asigna un consecutivo y deja constancia en la bitácora.</p>
+  </div>
+</div>
+
+<form class="rejilla r-lateral-der captura" (ngSubmit)="registrar()" novalidate>
+  <section class="tarjeta pila">
+    <div class="tarjeta-cab"><h2>Datos del documento</h2></div>
+    <label class="campo"><span>Título <em>*</em></span>
+      <input name="titulo" maxlength="300" [ngModel]="datos().titulo" (ngModelChange)="campo('titulo', $event)" [attr.aria-invalid]="!!errores()['titulo']" />
+      @if (errores()['titulo']) { <small class="error-campo">{{ errores()['titulo'] }}</small> }
+    </label>
+    <label class="campo"><span>Asunto</span>
+      <textarea name="asunto" rows="3" maxlength="2000" [ngModel]="datos().asunto" (ngModelChange)="campo('asunto', $event)"></textarea>
+    </label>
+    <div class="rejilla-campos">
+      <label class="campo"><span>Tipo documental <em>*</em></span>
+        <select name="tipo" [ngModel]="datos().tipoDocumental" (ngModelChange)="campo('tipoDocumental', $event)" [attr.aria-invalid]="!!errores()['tipoDocumental']">
+          <option value="">Elija…</option>
+          @for (t of tipos(); track t.codigo) { <option [value]="t.codigo">{{ t.nombre }}</option> }
+        </select>
+        @if (errores()['tipoDocumental']) { <small class="error-campo">{{ errores()['tipoDocumental'] }}</small> }
+      </label>
+      <label class="campo"><span>Nivel de acceso <em>*</em></span>
+        <select name="nivel" [ngModel]="datos().nivelAcceso" (ngModelChange)="campo('nivelAcceso', $event)" [attr.aria-invalid]="!!errores()['nivelAcceso']">
+          @for (n of nivelesPermitidos(); track n.codigo) { <option [value]="n.codigo">{{ n.nombre }}</option> }
+        </select>
+        @if (errores()['nivelAcceso']) { <small class="error-campo">{{ errores()['nivelAcceso'] }}</small> }
+        @else { <small class="ayuda">Define quién podrá verlo y dónde se almacena.</small> }
+      </label>
+      <label class="campo"><span>Remitente</span>
+        <input name="remitente" maxlength="250" [ngModel]="datos().remitente" (ngModelChange)="campo('remitente', $event)" />
+      </label>
+      <label class="campo"><span>Destinatario</span>
+        <input name="destinatario" maxlength="250" [ngModel]="datos().destinatario" (ngModelChange)="campo('destinatario', $event)" />
+      </label>
+      <label class="campo"><span>Fecha del documento</span>
+        <input name="fecha" type="date" [ngModel]="datos().fechaDocumento" (ngModelChange)="campo('fechaDocumento', $event)" />
+      </label>
+      <label class="campo"><span>Canal de recepción</span>
+        <select name="canal" [ngModel]="datos().canalRecepcion" (ngModelChange)="campo('canalRecepcion', $event)">
+          <option value="">No aplica</option>
+          @for (c of canales(); track c.codigo) { <option [value]="c.codigo">{{ c.nombre }}</option> }
+        </select>
+      </label>
+      <label class="campo"><span>Soporte</span>
+        <select name="soporte" [ngModel]="datos().soporte" (ngModelChange)="campo('soporte', $event)">
+          @for (s of soportes(); track s.codigo) { <option [value]="s.codigo">{{ s.nombre }}</option> }
+        </select>
+      </label>
+      <label class="campo"><span>Expediente @if (exigirExpediente()) { <em>*</em> }</span>
+        <select name="expediente" [ngModel]="datos().expedienteId" (ngModelChange)="campo('expedienteId', $event)" [attr.aria-invalid]="!!errores()['expedienteId']">
+          <option value="">{{ exigirExpediente() ? 'Elija…' : 'Sin expediente' }}</option>
+          @for (e of expedientes(); track e.id) { <option [value]="e.id">{{ e.codigo }} · {{ e.titulo }}</option> }
+        </select>
+        @if (errores()['expedienteId']) { <small class="error-campo">{{ errores()['expedienteId'] }}</small> }
+      </label>
+    </div>
+    <label class="campo"><span>Palabras clave</span>
+      <input name="claves" maxlength="500" placeholder="Separadas por coma" [ngModel]="datos().palabrasClave" (ngModelChange)="campo('palabrasClave', $event)" />
+    </label>
+  </section>
+
+  <section class="pila">
+    <div class="tarjeta">
+      <div class="tarjeta-cab"><h2>Archivo <em class="tenue">*</em></h2></div>
+      <label class="zona-carga" [class.encima]="encima()" (dragover)="$event.preventDefault(); encima.set(true)" (dragleave)="encima.set(false)" (drop)="soltar($event)">
+        <input type="file" class="sr" (change)="elegir($any($event.target).files?.[0])" [accept]="extensiones().map(e => '.' + e).join(',')" />
+        <span class="ico-c"><app-icono [nombre]="archivo() ? 'file-text' : 'file-plus-2'" [tam]="26" /></span>
+        @if (archivo(); as f) {
+          <b>{{ f.name }}</b><small class="tenue">{{ tamano(f.size) }} · haga clic para cambiarlo</small>
+        } @else {
+          <b>Arrastre el archivo aquí o haga clic para elegirlo</b>
+          <small class="tenue">Máximo {{ maxMb() }} MB · {{ extensiones().join(', ') }}</small>
+        }
+      </label>
+      @if (errores()['archivo']) { <small class="error-campo">{{ errores()['archivo'] }}</small> }
+    </div>
+
+    <div class="tarjeta pila">
+      <div class="aviso-banda info pequeno"><app-icono nombre="lock-keyhole" />
+        <div>Se cifra con <b>AES-256-GCM</b> y una clave única para esta versión. El almacenamiento nunca recibe el contenido en claro.</div></div>
+      @if (progreso() !== null) {
+        <div class="barra" role="progressbar" [attr.aria-valuenow]="progreso()" aria-valuemin="0" aria-valuemax="100"><span [style.width.%]="progreso()"></span></div>
+        <small class="tenue">{{ progreso()! < 100 ? 'Enviando ' + progreso() + ' %…' : 'Cifrando y guardando…' }}</small>
+      }
+      @if (errores()['general']) { <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ errores()['general'] }}</div></div> }
+      <button class="btn" type="submit" [disabled]="progreso() !== null"><app-icono nombre="save" [tam]="16" />Registrar documento</button>
+    </div>
+  </section>
+</form>

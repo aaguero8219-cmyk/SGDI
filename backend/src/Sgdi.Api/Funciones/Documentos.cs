@@ -1,0 +1,334 @@
+using System.ComponentModel.DataAnnotations;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Net.Http.Headers;
+using Sgdi.Api.Web;
+using Sgdi.Dominio.Bitacora;
+using Sgdi.Dominio.Documentos;
+using Sgdi.Dominio.Seguridad;
+using Sgdi.Infraestructura.Almacenamiento;
+using Sgdi.Infraestructura.Bitacora;
+using Sgdi.Infraestructura.Datos;
+using Sgdi.Infraestructura.Documentos;
+using Sgdi.Infraestructura.Parametrizacion;
+
+namespace Sgdi.Api.Funciones;
+
+public sealed record DocumentoListaDto(Guid Id, string Codigo, string Titulo, string TipoDocumental, string NivelAcceso, EstadoDocumento Estado,
+    string? Remitente, string? Destinatario, DateOnly? FechaDocumento, string? Expediente, Guid? ExpedienteId, string? Unidad, int Versiones, DateTimeOffset CreadoEn);
+public sealed record VersionDto(int Numero, string NombreArchivo, string TipoContenido, long Tamano, string HuellaSha256, string Proveedor, string KekId,
+    string Algoritmo, string? Comentario, string? CreadoPor, DateTimeOffset CreadoEn);
+public sealed record DocumentoDetalleDto(Guid Id, string Codigo, string Titulo, string? Asunto, string TipoDocumental, string NivelAcceso, string Soporte,
+    string? CanalRecepcion, string? Remitente, string? Destinatario, DateOnly? FechaDocumento, string? PalabrasClave, Guid? ExpedienteId, string? Expediente,
+    Guid? UnidadId, string? Unidad, EstadoDocumento Estado, string? MotivoAnulacion, string? CreadoPor, DateTimeOffset CreadoEn, IReadOnlyList<VersionDto> Versiones);
+public sealed record DatosDocumento(
+    [Required, MaxLength(300)] string Titulo, [MaxLength(2000)] string? Asunto, [Required, MaxLength(60)] string TipoDocumental,
+    [Required, MaxLength(10)] string NivelAcceso, [MaxLength(10)] string? Soporte, [MaxLength(60)] string? CanalRecepcion,
+    [MaxLength(250)] string? Remitente, [MaxLength(250)] string? Destinatario, DateOnly? FechaDocumento, [MaxLength(500)] string? PalabrasClave,
+    Guid? ExpedienteId, Guid? UnidadId);
+public sealed record SolicitudAnular([Required, MinLength(10), MaxLength(500)] string Motivo);
+public sealed record ResultadoIntegridad(bool Integro, string HuellaRegistrada, string? HuellaCalculada, string Detalle);
+
+public static class Documentos
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    public static void Mapear(IEndpointRouteBuilder app)
+    {
+        var g = app.MapGroup("/api/documentos").WithTags("Documentos");
+        g.MapGet("/", Listar).RequierePermiso(Permisos.DocumentosVer);
+        g.MapGet("/{id:guid}", Obtener).RequierePermiso(Permisos.DocumentosVer);
+        g.MapGet("/{id:guid}/historial", Historial).RequierePermiso(Permisos.DocumentosVer);
+        // Los formularios llevan token Bearer (no cookies): no aplica la protección antifalsificación de formularios.
+        g.MapPost("/", Registrar).RequierePermiso(Permisos.DocumentosCrear).DisableAntiforgery();
+        g.MapPost("/{id:guid}/versiones", NuevaVersion).RequierePermiso(Permisos.DocumentosCrear).DisableAntiforgery();
+        g.MapGet("/{id:guid}/versiones/{numero:int}/contenido", Descargar).RequierePermiso(Permisos.DocumentosDescargar);
+        g.MapPost("/{id:guid}/versiones/{numero:int}/verificar", Verificar).RequierePermiso(Permisos.DocumentosVer);
+        g.MapPost("/{id:guid}/anular", Anular).RequierePermiso(Permisos.DocumentosAnular);
+
+        app.MapGet("/api/almacenamiento/estado", Estado).WithTags("Almacenamiento").RequierePermiso(Permisos.AlmacenamientoVer);
+    }
+
+    internal static IQueryable<DocumentoListaDto> ProyectarLista(IQueryable<Documento> q) => q.Select(d => new DocumentoListaDto(
+        d.Id, d.Codigo, d.Titulo, d.TipoDocumental, d.NivelAcceso, d.Estado, d.Remitente, d.Destinatario, d.FechaDocumento,
+        d.Expediente != null ? d.Expediente.Codigo : null, d.ExpedienteId, d.Unidad != null ? d.Unidad.Nombre : null, d.Versiones.Count, d.CreadoEn));
+
+    /// <summary>Un recurso que la persona no puede ver responde 404 (no revela que existe) y deja rastro en la bitácora.</summary>
+    internal static async Task<IResult> NoVisibleAsync(IRegistroBitacora bitacora, string tipo, Guid id, CancellationToken ct)
+    {
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, $"{tipo.ToLowerInvariant()}.no_visible", ResultadoEvento.Denegado, SeveridadEvento.Media,
+            "Solicitud de un recurso inexistente o fuera del nivel de acceso de la persona.", tipo, id.ToString()), ct);
+        return Respuestas.NoEncontrado(tipo == "Expediente" ? "El expediente" : "El documento");
+    }
+
+    private static async Task<IResult> Listar(HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, CancellationToken ct,
+        string? texto = null, string? tipo = null, string? nivel = null, Guid? expedienteId = null, EstadoDocumento? estado = null,
+        DateOnly? desde = null, DateOnly? hasta = null, int pagina = 1, int tamano = 25)
+    {
+        tamano = Math.Clamp(tamano, 5, 200);
+        pagina = Math.Max(1, pagina);
+        var s = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
+        var q = ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), s);
+        if (!string.IsNullOrWhiteSpace(texto))
+        {
+            var t = $"%{texto.Trim()}%";
+            q = db.Database.IsNpgsql()
+                ? q.Where(d => EF.Functions.ILike(d.Titulo, t) || EF.Functions.ILike(d.Codigo, t) || EF.Functions.ILike(d.Asunto!, t)
+                    || EF.Functions.ILike(d.Remitente!, t) || EF.Functions.ILike(d.Destinatario!, t) || EF.Functions.ILike(d.PalabrasClave!, t))
+                : q.Where(d => d.Titulo.Contains(texto) || d.Codigo.Contains(texto) || (d.Asunto != null && d.Asunto.Contains(texto)));
+        }
+        if (!string.IsNullOrWhiteSpace(tipo)) q = q.Where(d => d.TipoDocumental == tipo);
+        if (!string.IsNullOrWhiteSpace(nivel)) q = q.Where(d => d.NivelAcceso == nivel);
+        if (expedienteId is not null) q = q.Where(d => d.ExpedienteId == expedienteId);
+        if (estado is not null) q = q.Where(d => d.Estado == estado);
+        if (desde is not null) q = q.Where(d => d.FechaDocumento >= desde);
+        if (hasta is not null) q = q.Where(d => d.FechaDocumento <= hasta);
+        var total = await q.CountAsync(ct);
+        var lista = await ProyectarLista(q.OrderByDescending(d => d.CreadoEn).Skip((pagina - 1) * tamano).Take(tamano)).ToListAsync(ct);
+        return Results.Ok(new Pagina<DocumentoListaDto>(lista, total, pagina, tamano));
+    }
+
+    private static async Task<IResult> Obtener(Guid id, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora, CancellationToken ct)
+    {
+        var s = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
+        var d = await ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), s).Where(x => x.Id == id).Select(x => new DocumentoDetalleDto(
+            x.Id, x.Codigo, x.Titulo, x.Asunto, x.TipoDocumental, x.NivelAcceso, x.Soporte, x.CanalRecepcion, x.Remitente, x.Destinatario, x.FechaDocumento,
+            x.PalabrasClave, x.ExpedienteId, x.Expediente != null ? x.Expediente.Codigo + " · " + x.Expediente.Titulo : null, x.UnidadId,
+            x.Unidad != null ? x.Unidad.Nombre : null, x.Estado, x.MotivoAnulacion, x.Creador != null ? x.Creador.NombreCompleto : null, x.CreadoEn,
+            x.Versiones.OrderByDescending(v => v.Numero).Select(v => new VersionDto(v.Numero, v.NombreArchivo, v.TipoContenido, v.Tamano, v.HuellaSha256,
+                v.Proveedor, v.KekId, v.Algoritmo, v.Comentario, db.Usuarios.Where(u => u.Id == v.CreadoPor).Select(u => u.NombreCompleto).FirstOrDefault(), v.CreadoEn)).ToList()))
+            .FirstOrDefaultAsync(ct);
+        if (d is null) return await NoVisibleAsync(bitacora, "Documento", id, ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "documento.consulta", Descripcion: $"Consulta de la ficha de {d.Codigo}.",
+            EntidadTipo: "Documento", EntidadId: id.ToString()), ct);
+        return Results.Ok(d);
+    }
+
+    private static async Task<IResult> Historial(Guid id, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, CancellationToken ct)
+    {
+        var s = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
+        if (!await ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), s).AnyAsync(x => x.Id == id, ct)) return Respuestas.NoEncontrado("El documento");
+        var versiones = await db.Versiones.Where(v => v.DocumentoId == id).Select(v => v.Id.ToString()).ToListAsync(ct);
+        var clave = id.ToString();
+        var eventos = await db.Bitacora.AsNoTracking()
+            .Where(e => (e.EntidadTipo == "Documento" && e.EntidadId == clave) || (e.EntidadTipo == "VersionDocumento" && versiones.Contains(e.EntidadId!)))
+            .OrderByDescending(e => e.Id).Take(200)
+            .Select(e => new { e.Id, e.Fecha, e.Accion, e.Resultado, e.Usuario, e.Descripcion, e.Ip })
+            .ToListAsync(ct);
+        return Results.Ok(eventos);
+    }
+
+    /// <summary>Valida el archivo contra el tamaño y las extensiones parametrizadas.</summary>
+    private static async Task<IResult?> ValidarArchivoAsync(IFormFile? archivo, IServicioParametros parametros, CancellationToken ct)
+    {
+        if (archivo is null || archivo.Length == 0) return Respuestas.Validacion("archivo", "Adjunte el archivo del documento.");
+        var maxMb = await parametros.EnteroAsync(ClavesParametro.TamanoMaximoMb, 50, ct);
+        if (archivo.Length > maxMb * 1024L * 1024L) return Respuestas.Validacion("archivo", $"El archivo supera el máximo de {maxMb} MB.");
+        var permitidas = (await parametros.TextoAsync(ClavesParametro.ExtensionesPermitidas, ct) ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var ext = Path.GetExtension(archivo.FileName).TrimStart('.').ToLowerInvariant();
+        if (permitidas.Length > 0 && !permitidas.Contains(ext, StringComparer.OrdinalIgnoreCase))
+            return Respuestas.Validacion("archivo", $"El tipo «.{ext}» no está permitido. Permitidos: {string.Join(", ", permitidas)}.");
+        return null;
+    }
+
+    private static string NombreSeguro(string nombre)
+    {
+        var n = Path.GetFileName(nombre.Replace('\\', '/'));
+        foreach (var c in Path.GetInvalidFileNameChars()) n = n.Replace(c, '_');
+        return n.Length > 200 ? n[^200..] : n;
+    }
+
+    private static async Task<IResult> Registrar(HttpRequest req, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, ServicioConsecutivos consecutivos,
+        ServicioAlmacenamiento almacenamiento, IServicioParametros parametros, IRegistroBitacora bitacora, ILogger<DocumentoListaDto> log, CancellationToken ct)
+    {
+        if (!req.HasFormContentType) return Respuestas.Error("Envíe el documento como formulario multipart.");
+        var form = await req.ReadFormAsync(ct);
+        DatosDocumento? datos;
+        try { datos = JsonSerializer.Deserialize<DatosDocumento>(form["datos"].ToString(), Json); }
+        catch (JsonException) { datos = null; }
+        if (datos is null) return Respuestas.Validacion("datos", "Faltan los datos del documento.");
+        var errores = new List<ValidationResult>();
+        if (!Validator.TryValidateObject(datos, new ValidationContext(datos), errores, true))
+            return Results.ValidationProblem(errores.GroupBy(e => e.MemberNames.FirstOrDefault() ?? "datos")
+                .ToDictionary(g => char.ToLowerInvariant(g.Key[0]) + g.Key[1..], g => g.Select(e => e.ErrorMessage ?? "Dato no válido.").ToArray()), title: "Hay datos por corregir.");
+        var archivo = form.Files["archivo"];
+        if (await ValidarArchivoAsync(archivo, parametros, ct) is { } errArchivo) return errArchivo;
+
+        var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
+        if (await ValidarDatosAsync(datos, db, sol, parametros, ct) is { } errDatos) return errDatos;
+
+        ArchivoGuardado guardado;
+        await using (var flujo = archivo!.OpenReadStream())
+            guardado = await almacenamiento.GuardarAsync(flujo, datos.NivelAcceso, ct);
+
+        var doc = new Documento
+        {
+            Codigo = await consecutivos.SiguienteAsync("documento", ct),
+            Titulo = datos.Titulo.Trim(), Asunto = datos.Asunto?.Trim(), TipoDocumental = datos.TipoDocumental, NivelAcceso = datos.NivelAcceso,
+            Soporte = datos.Soporte ?? "ELE", CanalRecepcion = datos.CanalRecepcion, Remitente = datos.Remitente?.Trim(), Destinatario = datos.Destinatario?.Trim(),
+            FechaDocumento = datos.FechaDocumento, PalabrasClave = datos.PalabrasClave?.Trim(), ExpedienteId = datos.ExpedienteId,
+            UnidadId = datos.UnidadId ?? sol.UnidadId, CreadoPor = sol.UsuarioId,
+        };
+        doc.Versiones.Add(NuevaVersionEntidad(doc.Id, 1, archivo, guardado, sol.UsuarioId, "Versión inicial"));
+        db.Documentos.Add(doc);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch
+        {
+            log.LogError("El archivo {Ubicacion} en {Proveedor} quedó sin registro por un error al guardar el documento.", guardado.Ubicacion, guardado.Proveedor);
+            throw;
+        }
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "documento.registro", Descripcion: $"Registro de {doc.Codigo} ({archivo.FileName}, {archivo.Length:N0} bytes).",
+            EntidadTipo: "Documento", EntidadId: doc.Id.ToString(),
+            Detalle: new { doc.Codigo, archivo = NombreSeguro(archivo.FileName), tamano = archivo.Length, guardado.Proveedor, sha256 = guardado.Cifrado.HuellaSha256, kek = guardado.Cifrado.KekId }), ct);
+        return Results.Created($"/api/documentos/{doc.Id}", new { doc.Id, doc.Codigo });
+    }
+
+    private static async Task<IResult?> ValidarDatosAsync(DatosDocumento d, SgdiDbContext db, Solicitante sol, IServicioParametros parametros, CancellationToken ct)
+    {
+        async Task<bool> EnCatalogo(string catalogo, string? codigo) => codigo is null || await db.Catalogos.AnyAsync(c => c.Catalogo == catalogo && c.Codigo == codigo && c.Activo, ct);
+        if (!await EnCatalogo("tipo_documental", d.TipoDocumental)) return Respuestas.Validacion("tipoDocumental", "Tipo documental no válido.");
+        if (!await EnCatalogo("nivel_acceso", d.NivelAcceso)) return Respuestas.Validacion("nivelAcceso", "Nivel de acceso no válido.");
+        if (!await EnCatalogo("soporte", d.Soporte)) return Respuestas.Validacion("soporte", "Soporte no válido.");
+        if (!await EnCatalogo("canal_recepcion", d.CanalRecepcion)) return Respuestas.Validacion("canalRecepcion", "Canal de recepción no válido.");
+        if (!ControlAccesoDocumentos.PuedeClasificar(d.NivelAcceso, sol)) return Respuestas.Validacion("nivelAcceso", "No puede clasificar como restringido sin el permiso correspondiente.");
+        if (d.ExpedienteId is { } eid)
+        {
+            var exp = await ControlAccesoDocumentos.Filtrar(db.Expedientes.AsNoTracking(), sol).Where(e => e.Id == eid).Select(e => new { e.Estado }).FirstOrDefaultAsync(ct);
+            if (exp is null) return Respuestas.Validacion("expedienteId", "El expediente no existe o no tiene acceso a él.");
+            if (exp.Estado == EstadoExpediente.Cerrado) return Respuestas.Validacion("expedienteId", "El expediente está cerrado.");
+        }
+        else if (await parametros.BooleanoAsync(ClavesParametro.ExigirExpediente, false, ct))
+            return Respuestas.Validacion("expedienteId", "La empresa exige asociar cada documento a un expediente.");
+        return null;
+    }
+
+    private static VersionDocumento NuevaVersionEntidad(Guid documentoId, int numero, IFormFile archivo, ArchivoGuardado g, Guid usuario, string? comentario) => new()
+    {
+        DocumentoId = documentoId, Numero = numero, NombreArchivo = NombreSeguro(archivo.FileName),
+        TipoContenido = string.IsNullOrWhiteSpace(archivo.ContentType) ? "application/octet-stream" : archivo.ContentType,
+        Tamano = g.Cifrado.Tamano, HuellaSha256 = g.Cifrado.HuellaSha256, Proveedor = g.Proveedor, Ubicacion = g.Ubicacion,
+        DekEnvuelta = g.Cifrado.DekEnvuelta, KekId = g.Cifrado.KekId, Comentario = comentario, CreadoPor = usuario,
+    };
+
+    private static async Task<IResult> NuevaVersion(Guid id, HttpRequest req, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso,
+        ServicioAlmacenamiento almacenamiento, IServicioParametros parametros, IRegistroBitacora bitacora, CancellationToken ct)
+    {
+        if (!req.HasFormContentType) return Respuestas.Error("Envíe la versión como formulario multipart.");
+        var form = await req.ReadFormAsync(ct);
+        var archivo = form.Files["archivo"];
+        if (await ValidarArchivoAsync(archivo, parametros, ct) is { } err) return err;
+        var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
+        var doc = await ControlAccesoDocumentos.Filtrar(db.Documentos, sol).Include(d => d.Expediente).FirstOrDefaultAsync(d => d.Id == id, ct);
+        if (doc is null) return await NoVisibleAsync(bitacora, "Documento", id, ct);
+        if (doc.Estado == EstadoDocumento.Anulado) return Respuestas.Error("El documento está anulado.", 409);
+        if (doc.Expediente?.Estado == EstadoExpediente.Cerrado) return Respuestas.Error("El expediente del documento está cerrado.", 409);
+
+        ArchivoGuardado guardado;
+        await using (var flujo = archivo!.OpenReadStream())
+            guardado = await almacenamiento.GuardarAsync(flujo, doc.NivelAcceso, ct);
+        var numero = (await db.Versiones.Where(v => v.DocumentoId == id).MaxAsync(v => (int?)v.Numero, ct) ?? 0) + 1;
+        var comentario = form["comentario"].ToString();
+        db.Versiones.Add(NuevaVersionEntidad(id, numero, archivo, guardado, sol.UsuarioId, string.IsNullOrWhiteSpace(comentario) ? null : comentario.Trim()[..Math.Min(500, comentario.Trim().Length)]));
+        await db.SaveChangesAsync(ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "documento.nueva_version", Descripcion: $"Versión {numero} de {doc.Codigo} ({archivo.FileName}).",
+            EntidadTipo: "Documento", EntidadId: id.ToString(), Detalle: new { numero, sha256 = guardado.Cifrado.HuellaSha256, guardado.Proveedor }), ct);
+        return Results.Ok(new { numero });
+    }
+
+    private static async Task<IResult> Descargar(Guid id, int numero, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, ServicioAlmacenamiento almacenamiento,
+        IRegistroBitacora bitacora, ILogger<DocumentoListaDto> log, CancellationToken ct, bool enLinea = false)
+    {
+        var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
+        var v = await db.Versiones.AsNoTracking().Include(x => x.Documento)
+            .Where(x => x.DocumentoId == id && x.Numero == numero && ControlAccesoDocumentos.Filtrar(db.Documentos, sol).Any(d => d.Id == x.DocumentoId))
+            .FirstOrDefaultAsync(ct);
+        if (v is null) return await NoVisibleAsync(bitacora, "Documento", id, ct);
+
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, enLinea ? "documento.visualizacion" : "documento.descarga",
+            Descripcion: $"{(enLinea ? "Visualización" : "Descarga")} de {v.Documento!.Codigo} versión {numero} ({v.NombreArchivo}).",
+            EntidadTipo: "Documento", EntidadId: id.ToString(), Detalle: new { numero, v.NombreArchivo, v.Tamano }), ct);
+
+        var disposicion = new ContentDispositionHeaderValue(enLinea ? "inline" : "attachment");
+        disposicion.SetHttpFileName(v.NombreArchivo);
+        http.Response.Headers.ContentDisposition = disposicion.ToString();
+        http.Response.ContentType = v.TipoContenido;
+        http.Response.ContentLength = v.Tamano;
+        http.Response.Headers.CacheControl = "no-store";
+        http.Response.Headers["X-Huella-Sha256"] = v.HuellaSha256;
+        var huella = await almacenamiento.LeerAsync(v, http.Response.Body, ct);
+        if (huella != v.HuellaSha256)
+        {
+            log.LogCritical("Integridad: la huella de {Codigo} v{Numero} no coincide.", v.Documento.Codigo, numero);
+            await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Seguridad, "documento.integridad_fallida", ResultadoEvento.Fallo, SeveridadEvento.Critica,
+                $"La huella de {v.Documento.Codigo} v{numero} no coincide con la registrada.", "Documento", id.ToString()), CancellationToken.None);
+        }
+        return Results.Empty;
+    }
+
+    private static async Task<IResult> Verificar(Guid id, int numero, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, ServicioAlmacenamiento almacenamiento,
+        IRegistroBitacora bitacora, CancellationToken ct)
+    {
+        var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
+        var v = await db.Versiones.AsNoTracking().Include(x => x.Documento)
+            .Where(x => x.DocumentoId == id && x.Numero == numero && ControlAccesoDocumentos.Filtrar(db.Documentos, sol).Any(d => d.Id == x.DocumentoId))
+            .FirstOrDefaultAsync(ct);
+        if (v is null) return await NoVisibleAsync(bitacora, "Documento", id, ct);
+        ResultadoIntegridad r;
+        try
+        {
+            var huella = await almacenamiento.LeerAsync(v, Stream.Null, ct);
+            r = huella == v.HuellaSha256
+                ? new(true, v.HuellaSha256, huella, "El archivo se descifró y autenticó por completo; su huella coincide con la registrada.")
+                : new(false, v.HuellaSha256, huella, "La huella calculada no coincide con la registrada.");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            r = new(false, v.HuellaSha256, null, $"No se pudo autenticar el archivo cifrado: {ex.Message}");
+        }
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Auditoria, "documento.verificacion", r.Integro ? ResultadoEvento.Exito : ResultadoEvento.Fallo,
+            r.Integro ? SeveridadEvento.Info : SeveridadEvento.Critica, $"Verificación de integridad de {v.Documento!.Codigo} v{numero}: {(r.Integro ? "íntegro" : "ALTERADO")}.",
+            "Documento", id.ToString(), r), ct);
+        return Results.Ok(r);
+    }
+
+    private static async Task<IResult> Anular(Guid id, SolicitudAnular s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora, CancellationToken ct)
+    {
+        var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
+        var doc = await ControlAccesoDocumentos.Filtrar(db.Documentos, sol).FirstOrDefaultAsync(d => d.Id == id, ct);
+        if (doc is null) return await NoVisibleAsync(bitacora, "Documento", id, ct);
+        if (doc.Estado == EstadoDocumento.Anulado) return Results.NoContent();
+        doc.Estado = EstadoDocumento.Anulado;
+        doc.MotivoAnulacion = s.Motivo.Trim();
+        await db.SaveChangesAsync(ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "documento.anulacion", Severidad: SeveridadEvento.Alta,
+            Descripcion: $"Anulación de {doc.Codigo}: {doc.MotivoAnulacion}", EntidadTipo: "Documento", EntidadId: id.ToString()), ct);
+        return Results.NoContent();
+    }
+
+    public sealed record ReglaProveedor(string Nivel, string Proveedor);
+    public sealed record EstadoAlmacenamiento(IReadOnlyList<EstadoProveedor> Proveedores, string KekActiva, bool KekConfigurada, IReadOnlyList<ReglaProveedor> Reglas,
+        IReadOnlyList<UsoProveedor> Uso, string Algoritmo);
+    public sealed record UsoProveedor(string Proveedor, int Versiones, long Bytes);
+
+    private static async Task<IResult> Estado(SgdiDbContext db, ServicioAlmacenamiento almacenamiento, KekConfigurada kek, IServicioParametros parametros,
+        IRegistroBitacora bitacora, CancellationToken ct)
+    {
+        var estados = await Task.WhenAll(almacenamiento.Proveedores.Select(p => p.ProbarAsync(ct)));
+        var predeterminado = await parametros.TextoAsync(ClavesParametro.ProveedorPredeterminado, ct) ?? CodigosProveedor.SistemaArchivos;
+        string Regla(string? v) => string.IsNullOrWhiteSpace(v) ? predeterminado : v;
+        var reglas = new List<ReglaProveedor>
+        {
+            new(NivelesAcceso.Publico, predeterminado), new(NivelesAcceso.Interno, predeterminado),
+            new(NivelesAcceso.Confidencial, Regla(await parametros.TextoAsync(ClavesParametro.ProveedorConfidencial, ct))),
+            new(NivelesAcceso.Restringido, Regla(await parametros.TextoAsync(ClavesParametro.ProveedorRestringido, ct))),
+        };
+        var uso = await db.Versiones.AsNoTracking().GroupBy(v => v.Proveedor)
+            .Select(g => new UsoProveedor(g.Key, g.Count(), g.Sum(v => v.Tamano))).ToListAsync(ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Auditoria, "almacenamiento.prueba", Descripcion: "Prueba de conexión de los proveedores de almacenamiento.",
+            Detalle: estados.Select(e => new { e.Codigo, e.Configurado, e.Disponible })), ct);
+        return Results.Ok(new EstadoAlmacenamiento(estados, kek.Activa, kek.Configurada, reglas, uso, "AES-256-GCM por segmentos de 1 MiB · clave por versión envuelta con KEK"));
+    }
+}

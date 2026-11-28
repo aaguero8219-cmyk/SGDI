@@ -23,6 +23,12 @@ public static class Permisos
     public const string DocumentosVer = "documentos.ver";
     public const string DocumentosCrear = "documentos.crear";
     public const string ExpedientesVer = "expedientes.ver";
+    public const string ExpedientesGestionar = "expedientes.gestionar";
+    public const string DocumentosDescargar = "documentos.descargar";
+    public const string DocumentosAnular = "documentos.anular";
+    public const string DocumentosConfidenciales = "documentos.confidenciales";
+    public const string DocumentosRestringidos = "documentos.restringidos";
+    public const string AlmacenamientoVer = "almacenamiento.ver";
 
     public sealed record Definicion(string Codigo, string Modulo, string Nombre, string Descripcion, bool Critico = false);
 
@@ -45,5 +51,11 @@ public static class Permisos
         new(DocumentosVer, "Documentos", "Ver documentos", "Consultar documentos según su nivel de acceso."),
         new(DocumentosCrear, "Documentos", "Crear documentos", "Registrar y capturar documentos."),
         new(ExpedientesVer, "Documentos", "Ver expedientes", "Consultar expedientes."),
+        new(ExpedientesGestionar, "Documentos", "Gestionar expedientes", "Abrir, editar, cerrar y reabrir expedientes."),
+        new(DocumentosDescargar, "Documentos", "Descargar documentos", "Descargar el archivo original (cada descarga queda en la bitácora)."),
+        new(DocumentosAnular, "Documentos", "Anular documentos", "Anular un registro con motivo; nunca se borra.", true),
+        new(DocumentosConfidenciales, "Documentos", "Ver confidenciales de otras unidades", "Sin este permiso, los confidenciales solo los ve la propia unidad.", true),
+        new(DocumentosRestringidos, "Documentos", "Ver restringidos", "Los restringidos exigen este permiso y pertenecer a la unidad.", true),
+        new(AlmacenamientoVer, "Almacenamiento", "Ver almacenamiento", "Consultar el estado de los proveedores y del cifrado."),
     ];
 }

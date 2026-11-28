@@ -9,7 +9,8 @@ y con bitácora encadenada e inalterable.
 | --- | --- | --- |
 | Prototipo | 26 pantallas navegables (`prototipo/`) | Listo |
 | 1 · Cimientos | Ingreso con MFA, sesiones, usuarios, roles y permisos, bitácora encadenada, parametrización, shell responsivo | Listo |
-| 2 · Documentos | Registro, captura, expedientes, almacenamiento cifrado (SharePoint, S3, NAS) | Pendiente |
+| 2 · Documentos | Registro, versiones, expedientes, acceso por nivel y unidad, almacenamiento cifrado (NAS, S3, SharePoint) | Listo |
+| 3 · Archivo | Clasificación, retención y disposición, préstamos, recepción, firma digital, búsqueda de texto completo | Pendiente |
 
 ## Estructura
 
@@ -44,6 +45,20 @@ Requisitos: SDK de .NET 11, Node 24 y Docker.
 
    ```powershell
    dotnet user-secrets set "Semilla:ContrasenaAdministrador" "<contraseña inicial de admin>" --project backend/src/Sgdi.Api
+   ```
+
+   Para guardar documentos defina también la clave maestra y al menos un proveedor:
+
+   ```powershell
+   dotnet user-secrets set "Almacenamiento:Claves:Activa" "kek-1" --project backend/src/Sgdi.Api
+   ```
+
+   ```powershell
+   dotnet user-secrets set "Almacenamiento:Claves:Lista:kek-1" "<32 bytes en Base64>" --project backend/src/Sgdi.Api
+   ```
+
+   ```powershell
+   dotnet user-secrets set "Almacenamiento:SistemaArchivos:Ruta" "C:/datos/sgdi" --project backend/src/Sgdi.Api
    ```
 
 4. API (aplica migraciones y datos base al iniciar en desarrollo), en http://localhost:5450:

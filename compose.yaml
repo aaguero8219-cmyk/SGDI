@@ -22,6 +22,20 @@ services:
       timeout: 3s
       retries: 20
 
+  # S3 compatible (SeaweedFS) para desarrollo y pruebas del proveedor S3:  docker compose --profile s3 up -d s3
+  s3:
+    profiles: [s3]
+    image: chrislusf/seaweedfs:4.55
+    command: server -dir=/data -s3 -s3.port=8333 -master.volumeSizeLimitMB=256 -volume.max=0
+    restart: unless-stopped
+    environment:
+      AWS_ACCESS_KEY_ID: sgdi
+      AWS_SECRET_ACCESS_KEY: ${SGDI_S3_CLAVE:-cambie-esta-clave}
+    ports:
+      - "127.0.0.1:9010:8333"
+    volumes:
+      - sgdi-objetos:/data
+
   api:
     profiles: [app]
     build:
@@ -37,6 +51,12 @@ services:
       Jwt__Clave: ${SGDI_JWT_CLAVE:?Defina SGDI_JWT_CLAVE en .env}
       Datos__MigrarAlIniciar: "true"
       Semilla__ContrasenaAdministrador: ${SGDI_ADMIN_CLAVE:-}
+      # Para rotar: agregue Almacenamiento__Claves__Lista__<nuevo-id> y cambie Activa; conserve las anteriores.
+      Almacenamiento__Claves__Activa: principal
+      Almacenamiento__Claves__Lista__principal: ${SGDI_KEK:?Defina SGDI_KEK en .env (32 bytes en Base64)}
+      Almacenamiento__SistemaArchivos__Ruta: /datos/archivos
+    volumes:
+      - sgdi-archivos:/datos/archivos
 
   web:
     profiles: [app]
@@ -50,3 +70,5 @@ services:
 
 volumes:
   sgdi-datos:
+  sgdi-objetos:
+  sgdi-archivos:

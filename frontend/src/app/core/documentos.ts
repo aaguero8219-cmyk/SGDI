@@ -1,0 +1,76 @@
+import { HttpClient } from '@angular/common/http';
+import { Injectable, inject } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import { ElementoCatalogo } from './modelos';
+
+export type EstadoExpediente = 'Abierto' | 'Cerrado';
+export type EstadoDocumento = 'Registrado' | 'Anulado';
+
+export interface ExpedienteLista {
+  id: string; codigo: string; titulo: string; serie: string | null; nivelAcceso: string; unidad: string | null; responsable: string | null;
+  estado: EstadoExpediente; documentos: number; creadoEn: string; cerradoEn: string | null;
+}
+export interface DocumentoLista {
+  id: string; codigo: string; titulo: string; tipoDocumental: string; nivelAcceso: string; estado: EstadoDocumento; remitente: string | null;
+  destinatario: string | null; fechaDocumento: string | null; expediente: string | null; expedienteId: string | null; unidad: string | null;
+  versiones: number; creadoEn: string;
+}
+export interface ExpedienteDetalle {
+  id: string; codigo: string; titulo: string; descripcion: string | null; serie: string | null; nivelAcceso: string; unidadId: string | null;
+  unidad: string | null; responsableId: string | null; responsable: string | null; estado: EstadoExpediente; creadoEn: string; cerradoEn: string | null;
+  documentos: DocumentoLista[];
+}
+export interface VersionDocumento {
+  numero: number; nombreArchivo: string; tipoContenido: string; tamano: number; huellaSha256: string; proveedor: string; kekId: string;
+  algoritmo: string; comentario: string | null; creadoPor: string | null; creadoEn: string;
+}
+export interface DocumentoDetalle {
+  id: string; codigo: string; titulo: string; asunto: string | null; tipoDocumental: string; nivelAcceso: string; soporte: string;
+  canalRecepcion: string | null; remitente: string | null; destinatario: string | null; fechaDocumento: string | null; palabrasClave: string | null;
+  expedienteId: string | null; expediente: string | null; unidadId: string | null; unidad: string | null; estado: EstadoDocumento;
+  motivoAnulacion: string | null; creadoPor: string | null; creadoEn: string; versiones: VersionDocumento[];
+}
+export interface OpcionExpediente { id: string; codigo: string; titulo: string; nivelAcceso: string; }
+export interface EventoHistorial { id: number; fecha: string; accion: string; resultado: string; usuario: string | null; descripcion: string | null; ip: string | null; }
+export interface ResultadoIntegridad { integro: boolean; huellaRegistrada: string; huellaCalculada: string | null; detalle: string; }
+export interface EstadoProveedor { codigo: string; nombre: string; configurado: boolean; disponible: boolean; detalle: string; milisegundosRespuesta: number | null; }
+export interface EstadoAlmacenamiento {
+  proveedores: EstadoProveedor[]; kekActiva: string; kekConfigurada: boolean; reglas: { nivel: string; proveedor: string }[];
+  uso: { proveedor: string; versiones: number; bytes: number }[]; algoritmo: string;
+}
+
+export const NOMBRES_PROVEEDOR: Record<string, string> = { sistema_archivos: 'Sistema de archivos / NAS', s3: 'Amazon S3', sharepoint: 'SharePoint Online' };
+
+/** Listas de valores parametrizadas, con caché por sesión de página. */
+@Injectable({ providedIn: 'root' })
+export class CatalogosService {
+  private readonly http = inject(HttpClient);
+  private readonly cache = new Map<string, Promise<ElementoCatalogo[]>>();
+
+  lista(catalogo: string): Promise<ElementoCatalogo[]> {
+    if (!this.cache.has(catalogo))
+      this.cache.set(catalogo, firstValueFrom(this.http.get<ElementoCatalogo[]>(`/api/catalogos/${catalogo}`, { params: { soloActivos: true } })));
+    return this.cache.get(catalogo)!;
+  }
+
+  async mapa(catalogo: string): Promise<Record<string, ElementoCatalogo>> {
+    return Object.fromEntries((await this.lista(catalogo)).map((e) => [e.codigo, e]));
+  }
+}
+
+export function tamanoLegible(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const u = ['KB', 'MB', 'GB', 'TB'];
+  let v = bytes / 1024, i = 0;
+  while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+  return `${v.toLocaleString('es-CR', { maximumFractionDigits: 1 })} ${u[i]}`;
+}
+
+/** Descarga un archivo protegido (con token) y lo guarda o lo abre en otra pestaña. */
+export async function descargarProtegido(http: HttpClient, url: string, nombre: string, abrir = false): Promise<void> {
+  const blob = await firstValueFrom(http.get(url, { responseType: 'blob', params: abrir ? { enLinea: true } : {} }));
+  const enlace = URL.createObjectURL(blob);
+  if (abrir) window.open(enlace, '_blank', 'noopener');
+  else Object.assign(document.createElement('a'), { href: enlace, download: nombre }).click();
+  setTimeout(() => URL.revokeObjectURL(enlace), 60_000);
+}

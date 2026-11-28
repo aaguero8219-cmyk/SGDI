@@ -34,6 +34,16 @@ public static class ClavesParametro
     public const string MfaEmisor = "seguridad.mfa.emisor";
     public const string BitacoraRetencionDias = "bitacora.retencion_dias";
     public const string BitacoraMaxExportacion = "bitacora.exportacion_maxima";
+    public const string ProveedorPredeterminado = "almacenamiento.proveedor_predeterminado";
+    public const string ProveedorConfidencial = "almacenamiento.proveedor_confidencial";
+    public const string ProveedorRestringido = "almacenamiento.proveedor_restringido";
+    public const string TamanoMaximoMb = "almacenamiento.tamano_maximo_mb";
+    public const string ExtensionesPermitidas = "almacenamiento.extensiones_permitidas";
+    public const string PrefijoDocumento = "documentos.prefijo";
+    public const string DigitosDocumento = "documentos.digitos";
+    public const string PrefijoExpediente = "expedientes.prefijo";
+    public const string DigitosExpediente = "expedientes.digitos";
+    public const string ExigirExpediente = "documentos.exigir_expediente";
     public const string FilasPorPagina = "interfaz.filas_por_pagina";
     public const string FormatoFecha = "interfaz.formato_fecha";
 }

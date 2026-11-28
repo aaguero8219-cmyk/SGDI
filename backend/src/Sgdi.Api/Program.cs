@@ -15,6 +15,11 @@ using Sgdi.Infraestructura.Seguridad;
 var builder = WebApplication.CreateBuilder(args);
 var config = builder.Configuration;
 
+// Archivos grandes: el límite real por archivo es un parámetro (almacenamiento.tamano_maximo_mb).
+const long LimiteCuerpo = 2L * 1024 * 1024 * 1024;
+builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = LimiteCuerpo);
+builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o => o.MultipartBodyLengthLimit = LimiteCuerpo);
+
 // ── Configuración obligatoria ─────────────────────────────────────────────
 var jwt = config.GetSection("Jwt").Get<OpcionesJwt>() ?? new OpcionesJwt();
 if (string.IsNullOrWhiteSpace(jwt.Clave) || System.Text.Encoding.UTF8.GetByteCount(jwt.Clave) < 32)
@@ -143,6 +148,8 @@ Usuarios.Mapear(app);
 Roles.Mapear(app);
 Parametrizacion.Mapear(app);
 BitacoraApi.Mapear(app);
+Expedientes.Mapear(app);
+Documentos.Mapear(app);
 Publico.Mapear(app);
 
 app.Run();

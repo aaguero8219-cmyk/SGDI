@@ -137,6 +137,26 @@ app-acceso.login { min-height: 100dvh; }
 .qr svg { width: 200px; height: 200px; }
 .pasos-mfa { margin: 0; padding-left: 1.1rem; font-size: .85rem; }
 
+/* Documentos */
+.pastilla.nivel { background: color-mix(in srgb, var(--c) 14%, var(--blanco)); color: color-mix(in srgb, var(--c) 80%, var(--texto)); }
+.pastilla.nivel::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--c); }
+tr.anulado td { color: var(--texto-tenue); }
+tr.anulado .doc b { text-decoration: line-through; text-decoration-color: var(--error); }
+.zona-carga { cursor: pointer; text-align: center; }
+.zona-carga b { overflow-wrap: anywhere; }
+.captura { align-items: start; }
+.versiones li { align-items: flex-start; flex-wrap: wrap; }
+.versiones .ico-c b { font-size: .78rem; }
+.versiones .txt { display: grid; gap: 2px; flex: 1 1 320px; min-width: 0; }
+.versiones .txt small { display: block; }
+.acciones-version { flex-wrap: wrap; }
+.nueva-version { border-top: 1px solid var(--borde-suave); padding-top: 1rem; margin-top: .5rem; }
+label.btn { cursor: pointer; }
+label.btn.deshabilitado { opacity: .6; pointer-events: none; }
+.lista li.fila-click:hover { background: var(--sup-2); border-radius: var(--r-md); }
+.proveedor h3 { font-size: 1rem; }
+.proveedor .medidor { font-size: .76rem; color: var(--texto-tenue); }
+
 /* Tostadas por tipo */
 .tostada.ok { border-left-color: var(--ok); }
 .tostada.aviso { border-left-color: var(--aviso); }

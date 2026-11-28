@@ -1,0 +1,98 @@
+using Sgdi.Dominio.Comun;
+using Sgdi.Dominio.Seguridad;
+
+namespace Sgdi.Dominio.Documentos;
+
+public enum EstadoExpediente { Abierto, Cerrado }
+
+public enum EstadoDocumento { Registrado, Anulado }
+
+/// <summary>Niveles de acceso (códigos del catálogo «nivel_acceso»). Definen quién puede ver un documento.</summary>
+public static class NivelesAcceso
+{
+    public const string Publico = "PUB";
+    public const string Interno = "INT";
+    public const string Confidencial = "CON";
+    public const string Restringido = "RES";
+}
+
+/// <summary>Agrupación de documentos de un mismo trámite o asunto.</summary>
+public sealed class Expediente : Entidad, IAuditable, IConFechas
+{
+    public required string Codigo { get; set; }
+    public required string Titulo { get; set; }
+    public string? Descripcion { get; set; }
+    /// <summary>Código de la serie documental (catálogo «serie_documental»).</summary>
+    public string? Serie { get; set; }
+    public string NivelAcceso { get; set; } = NivelesAcceso.Interno;
+    public Guid? UnidadId { get; set; }
+    public Unidad? Unidad { get; set; }
+    public Guid? ResponsableId { get; set; }
+    public Usuario? Responsable { get; set; }
+    public EstadoExpediente Estado { get; set; } = EstadoExpediente.Abierto;
+    public DateTimeOffset? CerradoEn { get; set; }
+    public Guid CreadoPor { get; set; }
+    public DateTimeOffset CreadoEn { get; set; }
+    public DateTimeOffset? ModificadoEn { get; set; }
+    public List<Documento> Documentos { get; set; } = [];
+}
+
+/// <summary>Documento registrado. Su contenido vive cifrado en el proveedor de almacenamiento, por versiones.</summary>
+public sealed class Documento : Entidad, IAuditable, IConFechas
+{
+    public required string Codigo { get; set; }
+    public required string Titulo { get; set; }
+    public string? Asunto { get; set; }
+    /// <summary>Códigos de catálogo: tipo_documental, nivel_acceso, soporte, canal_recepcion.</summary>
+    public required string TipoDocumental { get; set; }
+    public string NivelAcceso { get; set; } = NivelesAcceso.Interno;
+    public string Soporte { get; set; } = "ELE";
+    public string? CanalRecepcion { get; set; }
+    public string? Remitente { get; set; }
+    public string? Destinatario { get; set; }
+    public DateOnly? FechaDocumento { get; set; }
+    public string? PalabrasClave { get; set; }
+    public Guid? ExpedienteId { get; set; }
+    public Expediente? Expediente { get; set; }
+    public Guid? UnidadId { get; set; }
+    public Unidad? Unidad { get; set; }
+    public EstadoDocumento Estado { get; set; } = EstadoDocumento.Registrado;
+    public string? MotivoAnulacion { get; set; }
+    public Guid CreadoPor { get; set; }
+    public Usuario? Creador { get; set; }
+    public DateTimeOffset CreadoEn { get; set; }
+    public DateTimeOffset? ModificadoEn { get; set; }
+    public List<VersionDocumento> Versiones { get; set; } = [];
+}
+
+/// <summary>
+/// Una versión del archivo. Se guarda cifrada con su propia clave (DEK), que a su vez se guarda envuelta con la
+/// clave maestra (KEK) indicada en <see cref="KekId"/>: rotar la KEK no obliga a recifrar los archivos.
+/// </summary>
+public sealed class VersionDocumento : Entidad, IAuditable
+{
+    public Guid DocumentoId { get; set; }
+    public Documento? Documento { get; set; }
+    public int Numero { get; set; }
+    public required string NombreArchivo { get; set; }
+    public required string TipoContenido { get; set; }
+    public long Tamano { get; set; }
+    /// <summary>SHA-256 del contenido original (en claro): prueba de integridad al descargar.</summary>
+    public required string HuellaSha256 { get; set; }
+    public required string Proveedor { get; set; }
+    public required string Ubicacion { get; set; }
+    [Sensible] public required string DekEnvuelta { get; set; }
+    public required string KekId { get; set; }
+    public string Algoritmo { get; set; } = "AES-256-GCM/1MiB";
+    public string? Comentario { get; set; }
+    public Guid CreadoPor { get; set; }
+    public DateTimeOffset CreadoEn { get; set; }
+}
+
+/// <summary>Consecutivo atómico por clave y año (DOC-2026-000001, EXP-2026-0001).</summary>
+public sealed class Consecutivo
+{
+    public required string Clave { get; set; }
+    public int Anio { get; set; }
+    public long Ultimo { get; set; }
+}

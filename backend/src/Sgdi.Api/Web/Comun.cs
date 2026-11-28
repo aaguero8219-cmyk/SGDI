@@ -73,7 +73,8 @@ public sealed class ManejadorErrores(IProblemDetailsService problemas, IHostEnvi
         {
             UnauthorizedAccessException => (StatusCodes.Status401Unauthorized, "Sesión no válida."),
             Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException => (StatusCodes.Status409Conflict, "Otra persona modificó este registro. Recargue e intente de nuevo."),
-            BadHttpRequestException b => (b.StatusCode, "Solicitud no válida."),
+            BadHttpRequestException b => (b.StatusCode, b.StatusCode == 413 ? "El archivo es demasiado grande." : "Solicitud no válida."),
+            Sgdi.Infraestructura.Almacenamiento.AlmacenamientoNoDisponibleException a => (StatusCodes.Status503ServiceUnavailable, a.Message),
             _ => (StatusCodes.Status500InternalServerError, "Ocurrió un error inesperado. Ya quedó registrado; si persiste, comuníquese con soporte."),
         };
         if (estado >= 500) log.LogError(ex, "Error no controlado en {Ruta}", http.Request.Path);

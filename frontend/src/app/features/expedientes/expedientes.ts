@@ -1,0 +1,294 @@
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, input, signal, viewChild } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { Router, RouterLink } from '@angular/router';
+import { firstValueFrom } from 'rxjs';
+import { ConfiguracionService } from '@core/configuracion.service';
+import { CatalogosService, ExpedienteDetalle, ExpedienteLista } from '@core/documentos';
+import { erroresCampo, mensajeError } from '@core/interceptor';
+import { ElementoCatalogo, Pagina, Unidad } from '@core/modelos';
+import { NotificacionesService } from '@core/notificaciones.service';
+import { SesionService } from '@core/sesion.service';
+import { FechaPipe, Paginador, Vacio } from '@shared/comunes';
+import { Icono } from '@shared/icono';
+import { Nivel } from '@shared/nivel';
+
+interface FormExpediente { id: string | null; titulo: string; descripcion: string; serie: string; nivelAcceso: string; unidadId: string; }
+
+/** Formulario compartido por la lista y el detalle. */
+abstract class ConFormulario {
+  protected readonly http = inject(HttpClient);
+  protected readonly avisos = inject(NotificacionesService);
+  protected readonly catalogos = inject(CatalogosService);
+  protected readonly sesion = inject(SesionService);
+  protected readonly series = signal<ElementoCatalogo[]>([]);
+  protected readonly niveles = signal<ElementoCatalogo[]>([]);
+  protected readonly unidades = signal<Unidad[]>([]);
+  protected readonly form = signal<FormExpediente | null>(null);
+  protected readonly errores = signal<Record<string, string>>({});
+  protected abstract readonly dlg: () => ElementRef<HTMLDialogElement> | undefined;
+
+  constructor() {
+    void this.catalogos.lista('serie_documental').then((l) => this.series.set(l));
+    void this.catalogos.lista('nivel_acceso').then((l) => this.niveles.set(l.filter((n) => n.codigo !== 'RES' || this.sesion.tiene('documentos.restringidos'))));
+    void firstValueFrom(this.http.get<Unidad[]>('/api/unidades')).then((u) => this.unidades.set(u.filter((x) => x.activa)));
+  }
+
+  protected nombreSerie(c: string | null): string {
+    return c ? (this.series().find((s) => s.codigo === c)?.nombre ?? c) : '—';
+  }
+
+  protected campo<K extends keyof FormExpediente>(k: K, v: FormExpediente[K]): void {
+    this.form.update((f) => (f ? { ...f, [k]: v } : f));
+  }
+
+  protected abrirFormulario(f: FormExpediente): void {
+    this.errores.set({});
+    this.form.set(f);
+    this.dlg()?.nativeElement.showModal();
+  }
+
+  protected async guardar(): Promise<string | null> {
+    const f = this.form();
+    if (!f) return null;
+    const cuerpo = { titulo: f.titulo, descripcion: f.descripcion || null, serie: f.serie || null, nivelAcceso: f.nivelAcceso, unidadId: f.unidadId || null, responsableId: null };
+    try {
+      let id = f.id;
+      if (id) await firstValueFrom(this.http.put(`/api/expedientes/${id}`, cuerpo));
+      else {
+        const r = await firstValueFrom(this.http.post<{ id: string; codigo: string }>('/api/expedientes', cuerpo));
+        id = r.id;
+        this.avisos.ok(`Expediente ${r.codigo} abierto.`);
+      }
+      this.dlg()?.nativeElement.close();
+      return id;
+    } catch (e) {
+      const c = erroresCampo(e);
+      this.errores.set(Object.keys(c).length ? c : { general: mensajeError(e) });
+      return null;
+    }
+  }
+}
+
+const PLANTILLA_FORM = `
+<dialog #dlg aria-labelledby="tit-exp">
+  @if (form(); as f) {
+    <form (ngSubmit)="enviar()" novalidate>
+      <div class="dlg-cab"><div><h2 id="tit-exp">{{ f.id ? 'Editar expediente' : 'Abrir expediente' }}</h2>
+        <p>El código se asigna automáticamente con el consecutivo parametrizado.</p></div>
+        <button class="cerrar" type="button" (click)="dlg.close()" aria-label="Cerrar"><app-icono nombre="x" /></button></div>
+      <div class="dlg-cuerpo">
+        <label class="campo"><span>Título <em>*</em></span>
+          <input name="titulo" maxlength="250" [ngModel]="f.titulo" (ngModelChange)="campo('titulo', $event)" [attr.aria-invalid]="!!errores()['titulo']" />
+          @if (errores()['titulo']) { <small class="error-campo">{{ errores()['titulo'] }}</small> }</label>
+        <div class="rejilla-campos">
+          <label class="campo"><span>Serie documental</span>
+            <select name="serie" [ngModel]="f.serie" (ngModelChange)="campo('serie', $event)"><option value="">Sin serie</option>
+              @for (s of series(); track s.codigo) { <option [value]="s.codigo">{{ s.nombre }}</option> }</select></label>
+          <label class="campo"><span>Nivel de acceso <em>*</em></span>
+            <select name="nivel" [ngModel]="f.nivelAcceso" (ngModelChange)="campo('nivelAcceso', $event)">
+              @for (n of niveles(); track n.codigo) { <option [value]="n.codigo">{{ n.nombre }}</option> }</select>
+            @if (errores()['nivelAcceso']) { <small class="error-campo">{{ errores()['nivelAcceso'] }}</small> }</label>
+          <label class="campo"><span>Unidad</span>
+            <select name="unidad" [ngModel]="f.unidadId" (ngModelChange)="campo('unidadId', $event)"><option value="">La mía</option>
+              @for (u of unidades(); track u.id) { <option [value]="u.id">{{ u.nombre }}</option> }</select></label>
+        </div>
+        <label class="campo"><span>Descripción</span>
+          <textarea name="descripcion" rows="3" maxlength="2000" [ngModel]="f.descripcion" (ngModelChange)="campo('descripcion', $event)"></textarea></label>
+        @if (errores()['general']) { <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ errores()['general'] }}</div></div> }
+      </div>
+      <div class="dlg-pie"><button class="btn sec" type="button" (click)="dlg.close()">Cancelar</button>
+        <button class="btn" type="submit"><app-icono nombre="save" [tam]="16" />Guardar</button></div>
+    </form>
+  }
+</dialog>`;
+
+@Component({
+  selector: 'app-expedientes',
+  imports: [FormsModule, Icono, Paginador, Vacio, FechaPipe, Nivel],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <div class="pagina-cab">
+      <div><div class="ceja">Trabajo</div><h1>Expedientes</h1><p>Agrupan los documentos de un mismo trámite. Un expediente cerrado no admite documentos nuevos.</p></div>
+      @if (sesion.tiene('expedientes.gestionar')) { <button class="btn" type="button" (click)="nuevo()"><app-icono nombre="plus" [tam]="16" />Abrir expediente</button> }
+    </div>
+    <section class="tarjeta">
+      <div class="filtros">
+        <label class="campo buscar"><span class="sr">Buscar</span><app-icono nombre="search" [tam]="16" />
+          <input type="search" placeholder="Código, título o descripción" [ngModel]="texto()" (ngModelChange)="texto.set($event); pagina.set(1)" /></label>
+        <label class="campo"><span>Estado</span>
+          <select [ngModel]="estado()" (ngModelChange)="estado.set($event); pagina.set(1)"><option value="">Todos</option><option value="Abierto">Abiertos</option><option value="Cerrado">Cerrados</option></select></label>
+        <label class="campo"><span>Serie</span>
+          <select [ngModel]="serie()" (ngModelChange)="serie.set($event); pagina.set(1)"><option value="">Todas</option>
+            @for (s of series(); track s.codigo) { <option [value]="s.codigo">{{ s.nombre }}</option> }</select></label>
+      </div>
+      <div class="tabla-envoltura" [class.cargando]="cargando()">
+        <table class="tabla">
+          <thead><tr><th>Expediente</th><th class="ocultar-movil">Serie</th><th>Nivel</th><th>Documentos</th><th>Estado</th><th class="ocultar-movil">Apertura</th></tr></thead>
+          <tbody>
+            @for (e of datos()?.elementos; track e.id) {
+              <tr class="fila-click" tabindex="0" (click)="abrir(e)" (keydown.enter)="abrir(e)">
+                <td><div class="doc"><b>{{ e.titulo }}</b><small><span class="mono">{{ e.codigo }}</span>@if (e.unidad) { · {{ e.unidad }} }@if (e.responsable) { · {{ e.responsable }} }</small></div></td>
+                <td class="ocultar-movil">{{ nombreSerie(e.serie) }}</td>
+                <td><app-nivel [codigo]="e.nivelAcceso" /></td>
+                <td>{{ e.documentos }}</td>
+                <td>@if (e.estado === 'Abierto') { <span class="pastilla ok">Abierto</span> } @else { <span class="pastilla"><app-icono nombre="lock" [tam]="12" />Cerrado</span> }</td>
+                <td class="ocultar-movil pequeno">{{ e.creadoEn | fecha: false }}</td>
+              </tr>
+            } @empty {
+              <tr><td colspan="6">@if (!cargando()) { <app-vacio icono="folder-open" titulo="No hay expedientes con esos filtros" /> }</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <app-paginador [pagina]="pagina()" (paginaChange)="pagina.set($event)" [total]="datos()?.total ?? 0" [tamano]="tamano()" />
+    </section>
+    ${PLANTILLA_FORM}
+  `,
+})
+export class Expedientes extends ConFormulario {
+  private readonly router = inject(Router);
+  private readonly config = inject(ConfiguracionService);
+  protected readonly dlg = viewChild<ElementRef<HTMLDialogElement>>('dlg');
+  protected readonly texto = signal('');
+  protected readonly estado = signal('');
+  protected readonly serie = signal('');
+  protected readonly pagina = signal(1);
+  protected readonly tamano = computed(() => this.config.filasPorPagina());
+  protected readonly datos = signal<Pagina<ExpedienteLista> | null>(null);
+  protected readonly cargando = signal(false);
+  private espera: ReturnType<typeof setTimeout> | undefined;
+
+  constructor() {
+    super();
+    effect(() => {
+      const t = this.texto();
+      [this.estado(), this.serie(), this.pagina(), this.tamano()].forEach(() => undefined);
+      clearTimeout(this.espera);
+      this.espera = setTimeout(() => void this.cargar(), t ? 300 : 0);
+    });
+  }
+
+  private async cargar(): Promise<void> {
+    this.cargando.set(true);
+    let p = new HttpParams().set('pagina', this.pagina()).set('tamano', this.tamano());
+    if (this.texto().trim()) p = p.set('texto', this.texto().trim());
+    if (this.estado()) p = p.set('estado', this.estado());
+    if (this.serie()) p = p.set('serie', this.serie());
+    try {
+      this.datos.set(await firstValueFrom(this.http.get<Pagina<ExpedienteLista>>('/api/expedientes', { params: p })));
+    } finally {
+      this.cargando.set(false);
+    }
+  }
+
+  protected nuevo(): void {
+    this.abrirFormulario({ id: null, titulo: '', descripcion: '', serie: '', nivelAcceso: 'INT', unidadId: '' });
+  }
+
+  protected abrir(e: ExpedienteLista): void {
+    void this.router.navigate(['/expedientes', e.id]);
+  }
+
+  protected async enviar(): Promise<void> {
+    const id = await this.guardar();
+    if (id) void this.router.navigate(['/expedientes', id]);
+  }
+}
+
+@Component({
+  selector: 'app-expediente',
+  imports: [FormsModule, RouterLink, Icono, Vacio, FechaPipe, Nivel],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    @if (error()) {
+      <section class="tarjeta vacio grande"><span class="ico-c error"><app-icono nombre="folder-open" [tam]="26" /></span>
+        <h1>{{ error() }}</h1><a class="btn" routerLink="/expedientes">Ir a expedientes</a></section>
+    } @else if (exp(); as e) {
+      <div class="pagina-cab">
+        <div>
+          <a class="btn fantasma chico" routerLink="/expedientes" style="margin-left:-.6rem"><app-icono nombre="arrow-left" [tam]="14" />Expedientes</a>
+          <div class="ceja">{{ nombreSerie(e.serie) }} · <span class="mono">{{ e.codigo }}</span></div>
+          <h1>{{ e.titulo }}</h1>
+          <div class="fila-btn" style="margin-top:6px"><app-nivel [codigo]="e.nivelAcceso" />
+            @if (e.estado === 'Abierto') { <span class="pastilla ok">Abierto</span> } @else { <span class="pastilla"><app-icono nombre="lock" [tam]="12" />Cerrado {{ e.cerradoEn | fecha: false }}</span> }</div>
+        </div>
+        <div class="fila-btn">
+          @if (e.estado === 'Abierto' && sesion.tiene('documentos.crear')) {
+            <a class="btn" routerLink="/captura" [queryParams]="{ expediente: e.id }"><app-icono nombre="file-plus-2" [tam]="16" />Agregar documento</a> }
+          @if (sesion.tiene('expedientes.gestionar')) {
+            @if (e.estado === 'Abierto') {
+              <button class="btn sec" type="button" (click)="editar(e)"><app-icono nombre="pen-line" [tam]="16" />Editar</button>
+              <button class="btn sec" type="button" (click)="estado(true)"><app-icono nombre="lock" [tam]="16" />Cerrar</button>
+            } @else { <button class="btn sec" type="button" (click)="estado(false)"><app-icono nombre="unlock" [tam]="16" />Reabrir</button> }
+          }
+        </div>
+      </div>
+      <div class="rejilla r-principal">
+        <section class="tarjeta">
+          <div class="tarjeta-cab"><h2>Documentos ({{ e.documentos.length }})</h2></div>
+          <ul class="lista">
+            @for (d of e.documentos; track d.id) {
+              <li class="fila-click" tabindex="0" [routerLink]="['/documentos', d.id]">
+                <span class="ico-c"><app-icono nombre="file-text" /></span>
+                <span class="txt"><b>{{ d.titulo }} @if (d.estado === 'Anulado') { <span class="pastilla error">Anulado</span> }</b>
+                  <small><span class="mono">{{ d.codigo }}</span> · {{ d.creadoEn | fecha }} · {{ d.versiones }} {{ d.versiones === 1 ? 'versión' : 'versiones' }}</small></span>
+                <app-nivel [codigo]="d.nivelAcceso" />
+              </li>
+            } @empty { <li><app-vacio icono="file-text" titulo="Sin documentos visibles para usted" /></li> }
+          </ul>
+        </section>
+        <section class="tarjeta">
+          <div class="tarjeta-cab"><h2>Datos</h2></div>
+          <dl class="dl">
+            @if (e.descripcion) { <dt>Descripción</dt><dd>{{ e.descripcion }}</dd> }
+            <dt>Unidad</dt><dd>{{ e.unidad ?? '—' }}</dd>
+            <dt>Responsable</dt><dd>{{ e.responsable ?? '—' }}</dd>
+            <dt>Apertura</dt><dd>{{ e.creadoEn | fecha }}</dd>
+          </dl>
+        </section>
+      </div>
+      ${PLANTILLA_FORM}
+    }
+  `,
+})
+export class Expediente extends ConFormulario {
+  readonly id = input.required<string>();
+  protected readonly dlg = viewChild<ElementRef<HTMLDialogElement>>('dlg');
+  protected readonly exp = signal<ExpedienteDetalle | null>(null);
+  protected readonly error = signal('');
+
+  ngOnInit(): void {
+    void this.cargar();
+  }
+
+  private async cargar(): Promise<void> {
+    try {
+      this.exp.set(await firstValueFrom(this.http.get<ExpedienteDetalle>(`/api/expedientes/${this.id()}`)));
+    } catch (e) {
+      this.error.set(mensajeError(e, 'No se pudo cargar el expediente.'));
+    }
+  }
+
+  protected editar(e: ExpedienteDetalle): void {
+    this.abrirFormulario({ id: e.id, titulo: e.titulo, descripcion: e.descripcion ?? '', serie: e.serie ?? '', nivelAcceso: e.nivelAcceso, unidadId: e.unidadId ?? '' });
+  }
+
+  protected async enviar(): Promise<void> {
+    if (await this.guardar()) {
+      this.avisos.ok('Expediente actualizado.');
+      await this.cargar();
+    }
+  }
+
+  protected async estado(cerrar: boolean): Promise<void> {
+    if (cerrar && !confirm('¿Cerrar el expediente? No admitirá documentos ni versiones nuevas hasta reabrirlo.')) return;
+    try {
+      await firstValueFrom(this.http.post(`/api/expedientes/${this.id()}/${cerrar ? 'cerrar' : 'reabrir'}`, {}));
+      this.avisos.ok(cerrar ? 'Expediente cerrado.' : 'Expediente reabierto.');
+      await this.cargar();
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    }
+  }
+}

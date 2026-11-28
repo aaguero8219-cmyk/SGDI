@@ -16,9 +16,15 @@ export const routes: Routes = [
       { path: 'roles', title: 'Roles y permisos', canActivate: [conPermiso], data: { permiso: 'roles.ver' }, loadComponent: () => import('./features/roles/roles').then((m) => m.Roles) },
       { path: 'bitacora', title: 'Bitácora', canActivate: [conPermiso], data: { permiso: 'bitacora.ver' }, loadComponent: () => import('./features/bitacora/bitacora').then((m) => m.Bitacora) },
       { path: 'parametros', title: 'Parametrización', canActivate: [conPermiso], data: { permiso: 'parametros.ver' }, loadComponent: () => import('./features/parametros/parametros').then((m) => m.Parametros) },
+      { path: 'captura', title: 'Registrar documento', canActivate: [conPermiso], data: { permiso: 'documentos.crear' }, loadComponent: () => import('./features/documentos/captura').then((m) => m.Captura) },
+      { path: 'buscar', title: 'Documentos', canActivate: [conPermiso], data: { permiso: 'documentos.ver' }, loadComponent: () => import('./features/documentos/documentos').then((m) => m.Documentos) },
+      { path: 'documentos/:id', title: 'Documento', canActivate: [conPermiso], data: { permiso: 'documentos.ver' }, loadComponent: () => import('./features/documentos/documento').then((m) => m.Documento) },
+      { path: 'expedientes', title: 'Expedientes', canActivate: [conPermiso], data: { permiso: 'expedientes.ver' }, loadComponent: () => import('./features/expedientes/expedientes').then((m) => m.Expedientes) },
+      { path: 'expedientes/:id', title: 'Expediente', canActivate: [conPermiso], data: { permiso: 'expedientes.ver' }, loadComponent: () => import('./features/expedientes/expedientes').then((m) => m.Expediente) },
+      { path: 'almacenamiento', title: 'Almacenamiento', canActivate: [conPermiso], data: { permiso: 'almacenamiento.ver' }, loadComponent: () => import('./features/almacenamiento/almacenamiento').then((m) => m.Almacenamiento) },
       { path: 'sin-permiso', title: 'Sin acceso', loadComponent: () => import('./features/varios').then((m) => m.SinPermiso) },
       // Módulos del menú aún en construcción.
-      ...['redactar', 'captura', 'recepcion', 'expedientes', 'buscar', 'clasificacion', 'retencion', 'prestamos', 'almacenamiento', 'reportes'].map((path) => ({
+      ...['redactar', 'recepcion', 'clasificacion', 'retencion', 'prestamos', 'reportes'].map((path) => ({
         path, loadComponent: () => import('./features/varios').then((m) => m.Proximamente),
       })),
       { path: '**', title: 'No encontrado', loadComponent: () => import('./features/varios').then((m) => m.NoEncontrado) },

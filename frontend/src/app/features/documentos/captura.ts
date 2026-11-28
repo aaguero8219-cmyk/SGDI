@@ -1,0 +1,125 @@
+import { HttpClient, HttpEventType } from '@angular/common/http';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, Router } from '@angular/router';
+import { ConfiguracionService } from '@core/configuracion.service';
+import { CatalogosService, OpcionExpediente, tamanoLegible } from '@core/documentos';
+import { erroresCampo, mensajeError } from '@core/interceptor';
+import { ElementoCatalogo } from '@core/modelos';
+import { NotificacionesService } from '@core/notificaciones.service';
+import { SesionService } from '@core/sesion.service';
+import { Icono } from '@shared/icono';
+
+interface Datos {
+  titulo: string; asunto: string; tipoDocumental: string; nivelAcceso: string; soporte: string; canalRecepcion: string;
+  remitente: string; destinatario: string; fechaDocumento: string; palabrasClave: string; expedienteId: string;
+}
+
+@Component({
+  selector: 'app-captura',
+  imports: [FormsModule, Icono],
+  templateUrl: './captura.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class Captura {
+  private readonly http = inject(HttpClient);
+  private readonly router = inject(Router);
+  private readonly avisos = inject(NotificacionesService);
+  private readonly catalogos = inject(CatalogosService);
+  protected readonly config = inject(ConfiguracionService);
+  private readonly sesion = inject(SesionService);
+
+  protected readonly tipos = signal<ElementoCatalogo[]>([]);
+  protected readonly niveles = signal<ElementoCatalogo[]>([]);
+  protected readonly soportes = signal<ElementoCatalogo[]>([]);
+  protected readonly canales = signal<ElementoCatalogo[]>([]);
+  protected readonly expedientes = signal<OpcionExpediente[]>([]);
+
+  protected readonly datos = signal<Datos>({
+    titulo: '', asunto: '', tipoDocumental: '', nivelAcceso: 'INT', soporte: 'ELE', canalRecepcion: '', remitente: '', destinatario: '',
+    fechaDocumento: new Date().toISOString().slice(0, 10), palabrasClave: '', expedienteId: inject(ActivatedRoute).snapshot.queryParamMap.get('expediente') ?? '',
+  });
+  protected readonly archivo = signal<File | null>(null);
+  protected readonly encima = signal(false);
+  protected readonly progreso = signal<number | null>(null);
+  protected readonly errores = signal<Record<string, string>>({});
+  protected readonly tamano = tamanoLegible;
+
+  protected readonly maxMb = computed(() => Number(this.config.parametros()['almacenamiento.tamano_maximo_mb'] ?? 50));
+  protected readonly extensiones = computed(() => (this.config.parametros()['almacenamiento.extensiones_permitidas'] ?? '').split(',').map((e) => e.trim()).filter(Boolean));
+  protected readonly exigirExpediente = computed(() => this.config.parametros()['documentos.exigir_expediente'] === 'true');
+  protected readonly nivelesPermitidos = computed(() => this.niveles().filter((n) => n.codigo !== 'RES' || this.sesion.tiene('documentos.restringidos')));
+
+  constructor() {
+    void Promise.all([
+      this.catalogos.lista('tipo_documental').then((l) => this.tipos.set(l)),
+      this.catalogos.lista('nivel_acceso').then((l) => this.niveles.set(l)),
+      this.catalogos.lista('soporte').then((l) => this.soportes.set(l)),
+      this.catalogos.lista('canal_recepcion').then((l) => this.canales.set(l)),
+      this.http.get<OpcionExpediente[]>('/api/expedientes/abiertos').subscribe((l) => this.expedientes.set(l)),
+    ]);
+  }
+
+  protected campo<K extends keyof Datos>(k: K, v: Datos[K]): void {
+    this.datos.update((d) => ({ ...d, [k]: v }));
+    this.errores.update((e) => ({ ...e, [k]: '' }));
+  }
+
+  protected soltar(ev: DragEvent): void {
+    ev.preventDefault();
+    this.encima.set(false);
+    const f = ev.dataTransfer?.files?.[0];
+    if (f) this.elegir(f);
+  }
+
+  protected elegir(f: File | undefined | null): void {
+    if (!f) return;
+    const ext = f.name.split('.').pop()?.toLowerCase() ?? '';
+    if (this.extensiones().length && !this.extensiones().includes(ext)) {
+      this.errores.update((e) => ({ ...e, archivo: `El tipo «.${ext}» no está permitido.` }));
+      return;
+    }
+    if (f.size > this.maxMb() * 1024 * 1024) {
+      this.errores.update((e) => ({ ...e, archivo: `El archivo supera el máximo de ${this.maxMb()} MB.` }));
+      return;
+    }
+    this.errores.update((e) => ({ ...e, archivo: '' }));
+    this.archivo.set(f);
+    if (!this.datos().titulo) this.campo('titulo', f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' '));
+  }
+
+  protected registrar(): void {
+    const d = this.datos();
+    const f = this.archivo();
+    const errores: Record<string, string> = {};
+    if (!f) errores['archivo'] = 'Adjunte el archivo del documento.';
+    if (!d.titulo.trim()) errores['titulo'] = 'Escriba el título.';
+    if (!d.tipoDocumental) errores['tipoDocumental'] = 'Elija el tipo documental.';
+    if (this.exigirExpediente() && !d.expedienteId) errores['expedienteId'] = 'La empresa exige asociar el documento a un expediente.';
+    this.errores.set(errores);
+    if (Object.keys(errores).length) return;
+
+    const form = new FormData();
+    form.append('datos', JSON.stringify({
+      titulo: d.titulo, asunto: d.asunto || null, tipoDocumental: d.tipoDocumental, nivelAcceso: d.nivelAcceso, soporte: d.soporte || null,
+      canalRecepcion: d.canalRecepcion || null, remitente: d.remitente || null, destinatario: d.destinatario || null,
+      fechaDocumento: d.fechaDocumento || null, palabrasClave: d.palabrasClave || null, expedienteId: d.expedienteId || null,
+    }));
+    form.append('archivo', f!, f!.name);
+    this.progreso.set(0);
+    this.http.post<{ id: string; codigo: string }>('/api/documentos', form, { reportProgress: true, observe: 'events' }).subscribe({
+      next: (ev) => {
+        if (ev.type === HttpEventType.UploadProgress && ev.total) this.progreso.set(Math.round((ev.loaded / ev.total) * 100));
+        if (ev.type === HttpEventType.Response && ev.body) {
+          this.avisos.ok(`Documento ${ev.body.codigo} registrado y cifrado.`);
+          void this.router.navigate(['/documentos', ev.body.id]);
+        }
+      },
+      error: (e: unknown) => {
+        this.progreso.set(null);
+        const c = erroresCampo(e);
+        this.errores.set(Object.keys(c).length ? c : { general: mensajeError(e) });
+      },
+    });
+  }
+}

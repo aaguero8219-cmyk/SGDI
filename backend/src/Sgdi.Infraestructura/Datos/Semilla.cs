@@ -16,8 +16,8 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
 {
     public async Task EjecutarAsync(CancellationToken ct = default)
     {
-        await PermisosAsync(ct);
-        await RolesAsync(ct);
+        var nuevos = await PermisosAsync(ct);
+        await RolesAsync(nuevos, ct);
         await UnidadesAsync(ct);
         await ParametrosAsync(ct);
         await CatalogosAsync(ct);
@@ -25,9 +25,11 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         await AdministradorAsync(ct);
     }
 
-    private async Task PermisosAsync(CancellationToken ct)
+    /// <summary>Sincroniza el catálogo y devuelve los permisos que se crearon en esta ejecución.</summary>
+    private async Task<HashSet<string>> PermisosAsync(CancellationToken ct)
     {
         var existentes = await db.Permisos.ToDictionaryAsync(p => p.Codigo, ct);
+        var nuevos = Permisos.Todos.Select(p => p.Codigo).Where(c => !existentes.ContainsKey(c)).ToHashSet();
         foreach (var d in Permisos.Todos)
         {
             if (existentes.TryGetValue(d.Codigo, out var p))
@@ -38,6 +40,7 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
             else db.Permisos.Add(new Permiso { Codigo = d.Codigo, Modulo = d.Modulo, Nombre = d.Nombre, Descripcion = d.Descripcion, Critico = d.Critico });
         }
         await db.SaveChangesAsync(ct);
+        return nuevos;
     }
 
     private static readonly (string Codigo, string Nombre, string Descripcion, string[] Permisos)[] RolesBase =
@@ -47,26 +50,27 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
             [Permisos.UsuariosVer, Permisos.UsuariosGestionar, Permisos.UsuariosRestablecer, Permisos.SesionesRevocar, Permisos.RolesVer, Permisos.RolesGestionar, Permisos.UnidadesGestionar, Permisos.BitacoraVer]),
         ("auditor", "Auditor", "Consulta y verifica la bitácora y la configuración, sin modificar nada.",
             [Permisos.BitacoraVer, Permisos.BitacoraExportar, Permisos.BitacoraVerificar, Permisos.UsuariosVer, Permisos.RolesVer, Permisos.ParametrosVer]),
-        ("gestor_documental", "Gestor documental", "Administra series, catálogos y documentos.",
-            [Permisos.DocumentosVer, Permisos.DocumentosCrear, Permisos.ExpedientesVer, Permisos.CatalogosGestionar, Permisos.ParametrosVer]),
+        ("gestor_documental", "Gestor documental", "Administra series, catálogos, expedientes y documentos.",
+            [Permisos.DocumentosVer, Permisos.DocumentosCrear, Permisos.DocumentosDescargar, Permisos.DocumentosAnular, Permisos.DocumentosConfidenciales,
+             Permisos.ExpedientesVer, Permisos.ExpedientesGestionar, Permisos.CatalogosGestionar, Permisos.ParametrosVer, Permisos.AlmacenamientoVer]),
         ("colaborador", "Colaborador", "Registra y consulta documentos de su unidad.",
-            [Permisos.DocumentosVer, Permisos.DocumentosCrear, Permisos.ExpedientesVer]),
+            [Permisos.DocumentosVer, Permisos.DocumentosCrear, Permisos.DocumentosDescargar, Permisos.ExpedientesVer, Permisos.ExpedientesGestionar]),
     ];
 
-    private async Task RolesAsync(CancellationToken ct)
+    private async Task RolesAsync(HashSet<string> nuevos, CancellationToken ct)
     {
         var existentes = await db.Roles.Include(r => r.Permisos).ToDictionaryAsync(r => r.Codigo, ct);
         foreach (var (codigo, nombre, desc, permisos) in RolesBase)
         {
-            if (existentes.ContainsKey(codigo))
+            if (existentes.TryGetValue(codigo, out var rol))
             {
-                // El administrador siempre conserva todos los permisos (incluidos los nuevos).
-                if (codigo == "administrador")
-                {
-                    var rol = existentes[codigo];
-                    foreach (var p in Permisos.Todos.Where(p => rol.Permisos.All(x => x.PermisoCodigo != p.Codigo)))
-                        rol.Permisos.Add(new RolPermiso { RolId = rol.Id, PermisoCodigo = p.Codigo });
-                }
+                // El administrador siempre conserva todos los permisos. Los demás roles del sistema reciben solo los
+                // permisos recién creados que les correspondan: lo que la empresa ya parametrizó no se toca.
+                var agregar = codigo == "administrador"
+                    ? Permisos.Todos.Select(p => p.Codigo)
+                    : permisos.Where(nuevos.Contains);
+                foreach (var p in agregar.Where(p => rol.Permisos.All(x => x.PermisoCodigo != p)))
+                    rol.Permisos.Add(new RolPermiso { RolId = rol.Id, PermisoCodigo = p });
                 continue;
             }
             var nuevo = new Rol { Codigo = codigo, Nombre = nombre, Descripcion = desc, DelSistema = true };
@@ -127,6 +131,18 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         P(ClavesParametro.BitacoraRetencionDias, "Bitácora", 1, "Retención mínima (días)", TipoParametro.Entero, "3650", "Los eventos no se pueden borrar antes de este plazo.", min: 365, max: 36500),
         P(ClavesParametro.BitacoraMaxExportacion, "Bitácora", 2, "Máximo de eventos por exportación", TipoParametro.Entero, "50000", min: 100, max: 1000000),
 
+        P(ClavesParametro.PrefijoDocumento, "Documentos", 1, "Prefijo del consecutivo de documentos", TipoParametro.Texto, "DOC", "Ejemplo: DOC-2026-000123.", max: 10),
+        P(ClavesParametro.DigitosDocumento, "Documentos", 2, "Dígitos del consecutivo de documentos", TipoParametro.Entero, "6", min: 3, max: 10),
+        P(ClavesParametro.PrefijoExpediente, "Documentos", 3, "Prefijo del consecutivo de expedientes", TipoParametro.Texto, "EXP", max: 10),
+        P(ClavesParametro.DigitosExpediente, "Documentos", 4, "Dígitos del consecutivo de expedientes", TipoParametro.Entero, "4", min: 3, max: 10),
+        P(ClavesParametro.ExigirExpediente, "Documentos", 5, "Exigir expediente al registrar", TipoParametro.Booleano, "false", "Si está activo, todo documento debe pertenecer a un expediente abierto.", publico: true),
+
+        P(ClavesParametro.ProveedorPredeterminado, "Almacenamiento", 1, "Proveedor predeterminado", TipoParametro.Lista, "sistema_archivos", "Dónde se guardan los archivos cifrados de nivel público e interno.", opciones: "sistema_archivos|s3|sharepoint"),
+        P(ClavesParametro.ProveedorConfidencial, "Almacenamiento", 2, "Proveedor para confidenciales", TipoParametro.Lista, "", "Vacío = el predeterminado.", opciones: "|sistema_archivos|s3|sharepoint"),
+        P(ClavesParametro.ProveedorRestringido, "Almacenamiento", 3, "Proveedor para restringidos", TipoParametro.Lista, "sistema_archivos", "Recomendado: NAS propio, fuera de la nube.", opciones: "|sistema_archivos|s3|sharepoint"),
+        P(ClavesParametro.TamanoMaximoMb, "Almacenamiento", 4, "Tamaño máximo por archivo (MB)", TipoParametro.Entero, "50", min: 1, max: 2048, publico: true),
+        P(ClavesParametro.ExtensionesPermitidas, "Almacenamiento", 5, "Extensiones permitidas", TipoParametro.Texto, "pdf,docx,doc,xlsx,xls,pptx,odt,ods,txt,csv,png,jpg,jpeg,tif,tiff,xml,zip,msg,eml", "Separadas por coma, sin punto.", max: 1000, publico: true),
+
         P(ClavesParametro.FilasPorPagina, "Interfaz", 1, "Filas por página", TipoParametro.Lista, "25", opciones: "10|25|50|100", publico: true),
         P(ClavesParametro.FormatoFecha, "Interfaz", 2, "Formato de fecha", TipoParametro.Lista, "dd/MM/yyyy", opciones: "dd/MM/yyyy|yyyy-MM-dd|MM/dd/yyyy", publico: true),
     ];
@@ -159,6 +175,12 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
             ("canal_recepcion", "COR", "Correo electrónico", null),
             ("canal_recepcion", "POR", "Portal externo", null),
             ("canal_recepcion", "MEN", "Mensajería", null),
+            ("serie_documental", "CORR", "Correspondencia", null),
+            ("serie_documental", "CONT", "Contratos", null),
+            ("serie_documental", "ACTA", "Actas de órganos colegiados", null),
+            ("serie_documental", "RRHH", "Expedientes de personal", null),
+            ("serie_documental", "FINA", "Documentos financieros", null),
+            ("serie_documental", "LEGA", "Asuntos legales", null),
         ];
         var existentes = await db.Catalogos.Select(c => c.Catalogo + "/" + c.Codigo).ToListAsync(ct);
         var orden = 0;
@@ -175,17 +197,17 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
     [
         ("inicio", "Inicio", "Trabajo", "/inicio", "house", null, false),
         ("redactar", "Redactar documento", "Trabajo", "/redactar", "pen-line", Permisos.DocumentosCrear, true),
-        ("captura", "Registrar documento", "Trabajo", "/captura", "file-plus-2", Permisos.DocumentosCrear, true),
+        ("captura", "Registrar documento", "Trabajo", "/captura", "file-plus-2", Permisos.DocumentosCrear, false),
         ("recepcion", "Recepción y distribución", "Trabajo", "/recepcion", "inbox", Permisos.DocumentosCrear, true),
-        ("expedientes", "Expedientes", "Trabajo", "/expedientes", "folder-open", Permisos.ExpedientesVer, true),
-        ("buscar", "Búsqueda", "Trabajo", "/buscar", "search", Permisos.DocumentosVer, true),
+        ("expedientes", "Expedientes", "Trabajo", "/expedientes", "folder-open", Permisos.ExpedientesVer, false),
+        ("buscar", "Documentos", "Trabajo", "/buscar", "search", Permisos.DocumentosVer, false),
         ("clasificacion", "Cuadro de clasificación", "Archivo", "/clasificacion", "network", Permisos.CatalogosGestionar, true),
         ("retencion", "Retención y disposición", "Archivo", "/retencion", "hourglass", Permisos.CatalogosGestionar, true),
         ("prestamos", "Préstamos", "Archivo", "/prestamos", "book-open", Permisos.ExpedientesVer, true),
         ("usuarios", "Usuarios", "Seguridad y auditoría", "/usuarios", "users", Permisos.UsuariosVer, false),
         ("roles", "Roles y permisos", "Seguridad y auditoría", "/roles", "shield-check", Permisos.RolesVer, false),
         ("bitacora", "Bitácora y auditoría", "Seguridad y auditoría", "/bitacora", "scroll-text", Permisos.BitacoraVer, false),
-        ("almacenamiento", "Almacenamiento y cifrado", "Seguridad y auditoría", "/almacenamiento", "hard-drive", Permisos.ParametrosGestionar, true),
+        ("almacenamiento", "Almacenamiento y cifrado", "Seguridad y auditoría", "/almacenamiento", "hard-drive", Permisos.AlmacenamientoVer, false),
         ("parametros", "Parametrización", "Administración", "/parametros", "sliders-horizontal", Permisos.ParametrosVer, false),
         ("reportes", "Reportes", "Administración", "/reportes", "chart-column", Permisos.BitacoraVer, true),
         ("perfil", "Mi perfil", "Mi cuenta", "/perfil", "circle-user", null, false),
@@ -193,12 +215,19 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
 
     private async Task MenuAsync(CancellationToken ct)
     {
-        var existentes = await db.Menu.Select(m => m.Codigo).ToListAsync(ct);
+        var existentes = await db.Menu.ToDictionaryAsync(m => m.Codigo, ct);
         var orden = 0;
         foreach (var (codigo, titulo, grupo, ruta, icono, permiso, enConstruccion) in MenuBase)
         {
             orden += 10;
-            if (existentes.Contains(codigo)) continue;
+            if (existentes.TryGetValue(codigo, out var actual))
+            {
+                // Lo que define el código (ruta y si el módulo ya existe) se sincroniza; lo parametrizado no se toca.
+                actual.Ruta = ruta;
+                actual.EnConstruccion = enConstruccion;
+                if (!enConstruccion && actual.Permiso == Permisos.ParametrosGestionar && permiso != actual.Permiso) actual.Permiso = permiso;
+                continue;
+            }
             db.Menu.Add(new OpcionMenu { Codigo = codigo, Titulo = titulo, Grupo = grupo, Ruta = ruta, Icono = icono, Permiso = permiso, Orden = orden, EnConstruccion = enConstruccion });
         }
         await db.SaveChangesAsync(ct);

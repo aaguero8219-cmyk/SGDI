@@ -14,6 +14,8 @@ WORKDIR /app
 ENV ASPNETCORE_URLS=http://+:8080 \
     DOTNET_CLI_TELEMETRY_OPTOUT=1
 COPY --from=compilar /app .
+# Carpeta de archivos cifrados (o punto de montaje del NAS) propiedad del usuario sin privilegios.
+RUN mkdir -p /datos/archivos && chown $APP_UID /datos/archivos && chmod 700 /datos/archivos
 USER $APP_UID
 EXPOSE 8080
 # Salud: GET /salud (lo consulta el orquestador o el balanceador).

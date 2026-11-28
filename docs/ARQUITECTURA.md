@@ -55,6 +55,29 @@ Navegador (Angular 22)  ──HTTPS──▶  nginx  ──/api──▶  API .N
 - `menu`: título, grupo, ícono, orden, permiso exigido y visibilidad de cada opción. Cada persona ve solo lo que puede usar.
 - `unidades`: estructura organizacional jerárquica.
 
+## Documentos y almacenamiento cifrado (fase 2)
+
+- **Expedientes y documentos**: consecutivos atómicos parametrizables (`EXP-2026-0001`, `DOC-2026-000001`) con
+  `INSERT … ON CONFLICT … RETURNING`; metadatos validados contra los catálogos; versiones ilimitadas; anulación con motivo
+  (nunca se borra); un expediente cerrado no admite documentos ni versiones.
+- **Control de acceso por atributos (ABAC)** sobre nivel y unidad, aplicado en listas, fichas, descargas e historial:
+  público e interno → quien tenga `documentos.ver`; confidencial → su unidad, quien lo registró o `documentos.confidenciales`;
+  restringido → `documentos.restringidos` y su unidad o autoría. Lo que no se puede ver responde 404 y queda en la bitácora.
+- **Cifrado envolvente**: cada versión tiene su propia clave AES-256 (DEK); el archivo se cifra con AES-256-GCM en segmentos
+  de 1 MiB (formato `SGDI1`, nonce por segmento, índice y marca de último segmento autenticados: detecta alteración, reordenamiento
+  y truncado) y se procesa en flujo. La DEK se guarda envuelta con la clave maestra (KEK) activa; rotar la KEK no obliga a recifrar.
+  `IProveedorKek` permite pasar a Azure Key Vault o un HSM sin tocar el resto. La huella SHA-256 del original se registra y se
+  comprueba al descifrar.
+- **Proveedores**: sistema de archivos o NAS (UNC/SMB/NFS, escritura atómica y solo lectura), Amazon S3 o compatible
+  (probado con SeaweedFS; con Object Lock en el bucket queda en modo WORM) y SharePoint Online por Microsoft Graph
+  (aplicación de Entra ID con `Sites.Selected`, sesión de carga para archivos grandes). El proveedor solo recibe contenido cifrado.
+- **Reglas parametrizables**: proveedor predeterminado y proveedores para confidenciales y restringidos, tamaño máximo y
+  extensiones permitidas, exigir expediente.
+- **Bitácora**: registro, consulta de ficha, visualización, descarga, nueva versión, verificación, anulación, accesos no
+  visibles y pruebas de almacenamiento; el historial de cada documento se arma desde la bitácora.
+
+> SharePoint está implementado pero **no se ha probado contra un inquilino real**: requiere registrar la aplicación en Entra ID.
+
 ## Desarrollo local
 
 ```powershell
@@ -65,8 +88,10 @@ La API (`sgdi-api` en `.claude/launch.json`) corre en http://localhost:5450 y ap
 La web (`sgdi-web`) corre en http://localhost:4410 con proxy a la API. Los secretos de desarrollo van en user-secrets
 (`ConnectionStrings:Sgdi`, `Jwt:Clave`, `Semilla:ContrasenaAdministrador`).
 
+Para probar el proveedor S3 en local: `docker compose --profile s3 up -d s3` (SeaweedFS en el puerto 9010) y crear el bucket
+con `weed shell` → `s3.bucket.create -name sgdi`.
+
 ## Próximas fases
 
-Registro y captura de documentos, expedientes, almacenamiento cifrado (SharePoint Online, S3, NAS con cifrado envolvente),
-cuadro de clasificación, retención y disposición, préstamos, búsqueda, firma digital y reportes: los módulos ya figuran en el menú
-con la etiqueta «en desarrollo» y sus permisos están en el catálogo.
+Cuadro de clasificación y tablas de retención, disposición, préstamos, recepción y distribución, redacción con plantillas,
+firma digital, búsqueda de texto completo (OCR) y reportes: los módulos ya figuran en el menú con la marca «en desarrollo».

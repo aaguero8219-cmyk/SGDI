@@ -2,7 +2,9 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Sgdi.Infraestructura.Almacenamiento;
 using Sgdi.Infraestructura.Bitacora;
+using Sgdi.Infraestructura.Documentos;
 using Sgdi.Infraestructura.Datos;
 using Sgdi.Infraestructura.Parametrizacion;
 using Sgdi.Infraestructura.Seguridad;
@@ -37,6 +39,18 @@ public static class DependencyInjection
         s.AddScoped<ServicioMfa>();
         s.AddScoped<IRegistroBitacora, RegistroBitacora>();
         s.AddScoped<Semilla>();
+
+        // Almacenamiento cifrado: proveedores, claves maestras y servicios de documentos.
+        s.AddHttpClient("graph");
+        s.AddSingleton<KekConfigurada>();
+        s.AddSingleton<IProveedorKek>(sp => sp.GetRequiredService<KekConfigurada>());
+        s.AddSingleton<CifradoEnvolvente>();
+        s.AddSingleton<IProveedorAlmacenamiento, ProveedorSistemaArchivos>();
+        s.AddSingleton<IProveedorAlmacenamiento, ProveedorS3>();
+        s.AddSingleton<IProveedorAlmacenamiento, ProveedorSharePoint>();
+        s.AddSingleton<ServicioAlmacenamiento>();
+        s.AddScoped<ServicioConsecutivos>();
+        s.AddScoped<ControlAccesoDocumentos>();
         s.AddHostedService<SelladorBitacora>();
         return s;
     }
