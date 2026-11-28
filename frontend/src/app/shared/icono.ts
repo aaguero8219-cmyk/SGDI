@@ -1,0 +1,49 @@
+import { ChangeDetectionStrategy, Component, ElementRef, effect, inject, input } from '@angular/core';
+import {
+  Accessibility, ArrowLeft, Bell, BookOpen, Building2, Calendar, ChartColumn, Check, ChevronDown, ChevronLeft, ChevronRight, Circle,
+  CircleAlert, CircleCheck, CircleUser, Clock, Copy, Download, Eye, EyeOff, FilePlus2, FileText, Filter, Fingerprint, FolderOpen,
+  HardDrive, Hash, Hourglass, House, Inbox, Info, KeyRound, LayoutDashboard, ListChecks, Lock, LockKeyhole, LogIn, LogOut, Mail,
+  Menu, Monitor, Moon, Network, PenLine, Plus, RefreshCw, RotateCcw, Save, ScrollText, Search, Settings, ShieldAlert, ShieldCheck,
+  ShieldOff, SlidersHorizontal, Smartphone, Sun, Tags, Trash2, TriangleAlert, Unlock, UserCheck, UserPlus, UserX, Users, X,
+  createElement, type IconNode,
+} from 'lucide';
+
+/**
+ * Íconos disponibles. El menú es parametrizable, por eso la lista es explícita (y así el paquete
+ * solo incluye estos dibujos). Para ofrecer otro ícono en el menú, agréguelo aquí.
+ */
+export const ICONOS: Record<string, IconNode> = {
+  accessibility: Accessibility, 'arrow-left': ArrowLeft, bell: Bell, 'book-open': BookOpen, 'building-2': Building2, calendar: Calendar,
+  'chart-column': ChartColumn, check: Check, 'chevron-down': ChevronDown, 'chevron-left': ChevronLeft, 'chevron-right': ChevronRight,
+  circle: Circle, 'circle-alert': CircleAlert, 'circle-check': CircleCheck, 'circle-user': CircleUser, clock: Clock, copy: Copy,
+  download: Download, eye: Eye, 'eye-off': EyeOff, 'file-plus-2': FilePlus2, 'file-text': FileText, filter: Filter, fingerprint: Fingerprint,
+  'folder-open': FolderOpen, 'hard-drive': HardDrive, hash: Hash, hourglass: Hourglass, house: House, inbox: Inbox, info: Info,
+  'key-round': KeyRound, 'layout-dashboard': LayoutDashboard, 'list-checks': ListChecks, lock: Lock, 'lock-keyhole': LockKeyhole,
+  'log-in': LogIn, 'log-out': LogOut, mail: Mail, menu: Menu, monitor: Monitor, moon: Moon, network: Network, 'pen-line': PenLine,
+  plus: Plus, 'refresh-cw': RefreshCw, 'rotate-ccw': RotateCcw, save: Save, 'scroll-text': ScrollText, search: Search, settings: Settings,
+  'shield-alert': ShieldAlert, 'shield-check': ShieldCheck, 'shield-off': ShieldOff, 'sliders-horizontal': SlidersHorizontal,
+  smartphone: Smartphone, sun: Sun, tags: Tags, 'trash-2': Trash2, 'triangle-alert': TriangleAlert, unlock: Unlock,
+  'user-check': UserCheck, 'user-plus': UserPlus, 'user-x': UserX, users: Users, x: X,
+};
+
+export const NOMBRES_ICONOS = Object.keys(ICONOS).sort();
+
+@Component({
+  selector: 'app-icono',
+  template: '',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { 'aria-hidden': 'true', style: 'display:inline-flex;flex:none;line-height:0' },
+})
+export class Icono {
+  readonly nombre = input.required<string>();
+  readonly tam = input(18);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  constructor() {
+    effect(() => {
+      const svg = createElement(ICONOS[this.nombre()] ?? Circle, { width: this.tam(), height: this.tam(), 'stroke-width': 2 });
+      svg.setAttribute('focusable', 'false');
+      this.host.nativeElement.replaceChildren(svg);
+    });
+  }
+}

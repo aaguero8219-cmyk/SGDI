@@ -1,0 +1,209 @@
+<div class="pagina-cab">
+  <div>
+    <div class="ceja">Seguridad y auditoría</div>
+    <h1>Usuarios</h1>
+    <p>Directorio de cuentas, sus roles y su estado. Todo cambio queda en la bitácora con quién, cuándo y qué cambió.</p>
+  </div>
+  @if (puedeGestionar()) {
+    <button class="btn" type="button" (click)="nuevo()"><app-icono nombre="user-plus" [tam]="16" />Nuevo usuario</button>
+  }
+</div>
+
+<section class="tarjeta">
+  <div class="filtros">
+    <label class="campo buscar"><span class="sr">Buscar</span>
+      <app-icono nombre="search" [tam]="16" />
+      <input type="search" placeholder="Nombre, usuario o correo" [ngModel]="texto()" (ngModelChange)="filtrar(() => texto.set($event))" />
+    </label>
+    <label class="campo"><span>Estado</span>
+      <select [ngModel]="estado()" (ngModelChange)="filtrar(() => estado.set($event))">
+        <option value="">Todos</option><option value="true">Activos</option><option value="false">Inactivos</option>
+      </select>
+    </label>
+    @if (roles().length) {
+      <label class="campo"><span>Rol</span>
+        <select [ngModel]="rolId()" (ngModelChange)="filtrar(() => rolId.set($event))">
+          <option value="">Todos</option>
+          @for (r of roles(); track r.id) { <option [value]="r.id">{{ r.nombre }}</option> }
+        </select>
+      </label>
+    }
+    <label class="campo"><span>Unidad</span>
+      <select [ngModel]="unidadId()" (ngModelChange)="filtrar(() => unidadId.set($event))">
+        <option value="">Todas</option>
+        @for (u of unidades(); track u.id) { <option [value]="u.id">{{ u.nombre }}</option> }
+      </select>
+    </label>
+  </div>
+
+  <div class="tabla-envoltura" [class.cargando]="cargando()">
+    <table class="tabla">
+      <thead>
+        <tr><th>Persona</th><th class="ocultar-movil">Unidad</th><th>Roles</th><th>Estado</th><th class="ocultar-movil">Último ingreso</th></tr>
+      </thead>
+      <tbody>
+        @for (u of datos()?.elementos; track u.id) {
+          <tr class="fila-click" tabindex="0" (click)="abrir(u)" (keydown.enter)="abrir(u)">
+            <td><div class="doc"><b>{{ u.nombreCompleto }}</b><small class="mono">{{ u.nombreUsuario }} · {{ u.correo }}</small></div></td>
+            <td class="ocultar-movil">{{ u.unidad ?? '—' }}</td>
+            <td>
+              @for (r of u.roles; track r.rolId) {
+                <span class="pastilla" [class.oro]="r.vigenteHasta" [title]="r.vigenteHasta ? 'Temporal' : ''" style="margin:0 4px 4px 0">{{ r.nombre }}</span>
+              } @empty { <span class="tenue pequeno">Sin roles</span> }
+            </td>
+            <td>
+              @if (!u.activo) { <span class="pastilla">Inactivo</span> }
+              @else if (u.bloqueado) { <span class="pastilla error"><app-icono nombre="lock" [tam]="12" />Bloqueado</span> }
+              @else { <span class="pastilla ok">Activo</span> }
+              @if (u.mfaActivo) { <span class="pastilla info" title="Verificación en dos pasos"><app-icono nombre="shield-check" [tam]="12" />2FA</span> }
+            </td>
+            <td class="ocultar-movil pequeno">{{ u.ultimoIngreso | hace }}</td>
+          </tr>
+        } @empty {
+          <tr><td colspan="5">@if (!cargando()) { <app-vacio icono="users" titulo="No hay usuarios con esos filtros" /> }</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+  <app-paginador [pagina]="pagina()" (paginaChange)="pagina.set($event)" [total]="datos()?.total ?? 0" [tamano]="tamano()" />
+</section>
+
+<app-cajon [abierto]="!!detalle()" [titulo]="detalle()?.usuario?.nombreCompleto ?? ''" ceja="Usuario" (cerrar)="detalle.set(null)">
+  @if (detalle(); as d) {
+    <section>
+      <span class="etiqueta">Cuenta</span>
+      <dl class="dl">
+        <dt>Usuario</dt><dd class="mono">{{ d.usuario.nombreUsuario }}</dd>
+        <dt>Correo</dt><dd>{{ d.usuario.correo }}</dd>
+        <dt>Cargo</dt><dd>{{ d.usuario.cargo ?? '—' }}</dd>
+        <dt>Unidad</dt><dd>{{ d.usuario.unidad ?? '—' }}</dd>
+        <dt>Creado</dt><dd>{{ d.creadoEn | fecha }}</dd>
+        <dt>Contraseña</dt><dd>{{ d.debeCambiarContrasena ? 'Temporal (debe cambiarla)' : 'Cambiada ' + (d.contrasenaCambiadaEn | fecha) }}</dd>
+        <dt>Dos pasos</dt><dd>{{ d.usuario.mfaActivo ? 'Activa' : 'Inactiva' }}</dd>
+        <dt>Sesiones</dt><dd>{{ d.sesionesActivas }} activas</dd>
+      </dl>
+    </section>
+
+    <section>
+      <span class="etiqueta">Roles</span>
+      <div>
+        @for (r of d.usuario.roles; track r.rolId) {
+          <span class="pastilla info" style="margin:0 4px 4px 0">{{ r.nombre }}@if (r.vigenteHasta) { · hasta {{ r.vigenteHasta | fecha: false }} }</span>
+        } @empty { <span class="tenue pequeno">Sin roles asignados</span> }
+      </div>
+      <details>
+        <summary class="pequeno">Permisos efectivos ({{ d.permisosEfectivos.length }})</summary>
+        <div class="chips" style="margin-top:8px">
+          @for (p of d.permisosEfectivos; track p) { <code class="en-linea">{{ p }}</code> }
+        </div>
+      </details>
+    </section>
+
+    @if (puedeGestionar() || puedeRestablecer() || puedeRevocar()) {
+      <section>
+        <span class="etiqueta">Acciones</span>
+        <div class="fila-btn" style="flex-wrap:wrap">
+          @if (puedeGestionar()) {
+            <button class="btn sec chico" type="button" (click)="editar(d)"><app-icono nombre="pen-line" [tam]="14" />Editar</button>
+            @if (!esPropio(d.usuario.id)) {
+              @if (d.usuario.activo) { <button class="btn peligro chico" type="button" (click)="accion(d.usuario, 'desactivar')"><app-icono nombre="user-x" [tam]="14" />Desactivar</button> }
+              @else { <button class="btn sec chico" type="button" (click)="accion(d.usuario, 'activar')"><app-icono nombre="user-check" [tam]="14" />Reactivar</button> }
+            }
+          }
+          @if (puedeRestablecer() && !esPropio(d.usuario.id)) {
+            <button class="btn sec chico" type="button" (click)="accion(d.usuario, 'restablecer')"><app-icono nombre="key-round" [tam]="14" />Restablecer contraseña</button>
+            @if (d.usuario.bloqueado) { <button class="btn sec chico" type="button" (click)="accion(d.usuario, 'desbloquear')"><app-icono nombre="unlock" [tam]="14" />Desbloquear</button> }
+            @if (d.usuario.mfaActivo) { <button class="btn sec chico" type="button" (click)="accion(d.usuario, 'quitar-mfa')"><app-icono nombre="shield-off" [tam]="14" />Quitar 2FA</button> }
+          }
+          @if (puedeRevocar() && d.sesionesActivas > 0) {
+            <button class="btn sec chico" type="button" (click)="accion(d.usuario, 'revocar')"><app-icono nombre="log-out" [tam]="14" />Cerrar sesiones</button>
+          }
+        </div>
+      </section>
+    }
+
+    <section>
+      <span class="etiqueta">Sesiones recientes</span>
+      <ul class="lista">
+        @for (s of sesionesUsuario(); track s.id) {
+          <li>
+            <span class="ico-c" [class.ok]="s.activa"><app-icono nombre="monitor" /></span>
+            <span class="txt"><b>{{ s.ip ?? 'IP desconocida' }}</b><small>{{ s.creadaEn | fecha }} · {{ s.activa ? 'activa' : (s.motivoRevocacion ?? 'vencida') }}</small></span>
+          </li>
+        } @empty { <li class="tenue pequeno">Sin sesiones registradas.</li> }
+      </ul>
+    </section>
+  }
+</app-cajon>
+
+<dialog #dlgForm aria-labelledby="tit-form">
+  @if (form(); as f) {
+    <form (ngSubmit)="guardar()" novalidate>
+      <div class="dlg-cab">
+        <div><h2 id="tit-form">{{ f.id ? 'Editar usuario' : 'Nuevo usuario' }}</h2>
+          <p>{{ f.id ? 'Los cambios quedan en la bitácora con sus valores anteriores.' : 'Se generará una contraseña temporal que deberá cambiar al ingresar.' }}</p></div>
+        <button class="cerrar" type="button" (click)="dlgForm.close()" aria-label="Cerrar"><app-icono nombre="x" /></button>
+      </div>
+      <div class="dlg-cuerpo">
+        <div class="rejilla-campos">
+          <label class="campo"><span>Nombre completo <em>*</em></span>
+            <input name="nombreCompleto" required maxlength="160" [ngModel]="f.nombreCompleto" (ngModelChange)="campo('nombreCompleto', $event)" [attr.aria-invalid]="!!errores()['nombreCompleto']" />
+            @if (errores()['nombreCompleto']) { <small class="error-campo">{{ errores()['nombreCompleto'] }}</small> }
+          </label>
+          <label class="campo"><span>Usuario <em>*</em></span>
+            <input name="nombreUsuario" required maxlength="80" autocapitalize="none" spellcheck="false" [disabled]="!!f.id" [ngModel]="f.nombreUsuario" (ngModelChange)="campo('nombreUsuario', $event)" [attr.aria-invalid]="!!errores()['nombreUsuario']" />
+            @if (errores()['nombreUsuario']) { <small class="error-campo">{{ errores()['nombreUsuario'] }}</small> }
+          </label>
+          <label class="campo"><span>Correo <em>*</em></span>
+            <input name="correo" type="email" required maxlength="200" [ngModel]="f.correo" (ngModelChange)="campo('correo', $event)" [attr.aria-invalid]="!!errores()['correo']" />
+            @if (errores()['correo']) { <small class="error-campo">{{ errores()['correo'] }}</small> }
+          </label>
+          <label class="campo"><span>Cargo</span>
+            <input name="cargo" maxlength="120" [ngModel]="f.cargo" (ngModelChange)="campo('cargo', $event)" />
+          </label>
+          <label class="campo"><span>Unidad</span>
+            <select name="unidadId" [ngModel]="f.unidadId" (ngModelChange)="campo('unidadId', $event)">
+              <option value="">Sin unidad</option>
+              @for (u of unidades(); track u.id) { <option [value]="u.id">{{ u.nombre }}</option> }
+            </select>
+          </label>
+        </div>
+
+        <fieldset class="grupo-roles" [disabled]="esPropio(f.id)">
+          <legend>Roles @if (esPropio(f.id)) { <small class="tenue">· no puede modificar sus propios roles</small> }</legend>
+          @for (r of roles(); track r.id) {
+            <div class="fila-rol">
+              <label class="interruptor"><input type="checkbox" [checked]="rolMarcado(r.id)" (change)="marcarRol(r.id, $any($event.target).checked)" />
+                <span><b>{{ r.nombre }}</b><small class="tenue">{{ r.descripcion }}</small></span></label>
+              @if (rolMarcado(r.id)) {
+                <label class="campo vigencia"><span>Vigente hasta (opcional)</span>
+                  <input type="date" [min]="hoy" [value]="f.roles[r.id]?.vigenteHasta ?? ''" (change)="marcarRol(r.id, true, $any($event.target).value)" />
+                </label>
+              }
+            </div>
+          }
+          @if (errores()['roles']) { <small class="error-campo">{{ errores()['roles'] }}</small> }
+        </fieldset>
+        @if (errores()['general']) { <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ errores()['general'] }}</div></div> }
+      </div>
+      <div class="dlg-pie">
+        <button class="btn sec" type="button" (click)="dlgForm.close()">Cancelar</button>
+        <button class="btn" type="submit" [disabled]="guardando()"><app-icono nombre="save" [tam]="16" />Guardar</button>
+      </div>
+    </form>
+  }
+</dialog>
+
+<dialog #dlgClave aria-labelledby="tit-clave" (close)="temporal.set(null)">
+  @if (temporal(); as t) {
+    <div class="dlg-cab"><div><h2 id="tit-clave">Contraseña temporal</h2><p>Se muestra una sola vez. Entréguela por un canal seguro.</p></div></div>
+    <div class="dlg-cuerpo">
+      <dl class="dl"><dt>Usuario</dt><dd class="mono">{{ t.usuario }}</dd><dt>Contraseña</dt><dd><code class="en-linea clave">{{ t.clave }}</code></dd></dl>
+      <div class="aviso-banda info pequeno"><app-icono nombre="info" /><div>La persona deberá cambiarla en su primer ingreso. Ni el sistema ni la bitácora guardan esta contraseña.</div></div>
+    </div>
+    <div class="dlg-pie">
+      <button class="btn sec" type="button" (click)="copiarClave()"><app-icono nombre="copy" [tam]="16" />Copiar</button>
+      <button class="btn" type="button" (click)="cerrarClave()">Listo</button>
+    </div>
+  }
+</dialog>

@@ -1,0 +1,45 @@
+using Sgdi.Dominio.Comun;
+
+namespace Sgdi.Dominio.Seguridad;
+
+public sealed class Usuario : Entidad, IAuditable, IConFechas
+{
+    public required string NombreUsuario { get; set; }
+    public required string NombreCompleto { get; set; }
+    public required string Correo { get; set; }
+    public string? Cargo { get; set; }
+    public Guid? UnidadId { get; set; }
+    public Unidad? Unidad { get; set; }
+
+    [Sensible] public string? HashContrasena { get; set; }
+    public DateTimeOffset? ContrasenaCambiadaEn { get; set; }
+    /// <summary>Obliga a cambiar la contraseña en el próximo ingreso (alta o restablecimiento).</summary>
+    public bool DebeCambiarContrasena { get; set; } = true;
+
+    [Sensible] public string? SecretoMfaCifrado { get; set; }
+    public bool MfaActivo { get; set; }
+
+    public bool Activo { get; set; } = true;
+    public int IntentosFallidos { get; set; }
+    public DateTimeOffset? BloqueadoHasta { get; set; }
+    public DateTimeOffset? UltimoIngreso { get; set; }
+    /// <summary>Se incrementa al cambiar permisos, roles o credenciales: invalida cachés y sesiones.</summary>
+    public int SelloSeguridad { get; set; } = 1;
+
+    public DateTimeOffset CreadoEn { get; set; }
+    public DateTimeOffset? ModificadoEn { get; set; }
+
+    public List<UsuarioRol> Roles { get; set; } = [];
+
+    public bool EstaBloqueado(DateTimeOffset ahora) => BloqueadoHasta is { } b && b > ahora;
+}
+
+public sealed class Unidad : Entidad, IAuditable, IConFechas
+{
+    public required string Codigo { get; set; }
+    public required string Nombre { get; set; }
+    public Guid? UnidadPadreId { get; set; }
+    public bool Activa { get; set; } = true;
+    public DateTimeOffset CreadoEn { get; set; }
+    public DateTimeOffset? ModificadoEn { get; set; }
+}

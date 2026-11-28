@@ -1,0 +1,17 @@
+root = true
+
+[*]
+charset = utf-8
+indent_style = space
+insert_final_newline = true
+
+[*.cs]
+indent_size = 4
+
+[*.{csproj,props,json,xml,yaml,yml}]
+indent_size = 2
+
+# Migraciones generadas por EF Core: sin reglas de análisis.
+[**/Migraciones/*.cs]
+generated_code = true
+dotnet_analyzer_diagnostic.severity = none

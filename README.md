@@ -1,32 +1,79 @@
 # SGDI — Sistema de Gestión Documental
 
-Prototipos navegables del Sistema de Gestión Documental (SGDI) para «Empresa», genérico y sin datos de ninguna
-institución. Sirven de base para iniciar el desarrollo: 26 pantallas con roles de mínimo privilegio, bitácora
-encadenada, control de acceso RBAC + ABAC, almacenamiento en SharePoint Online, S3 o NAS y cifrado envolvente.
+Sistema de gestión documental genérico para «Empresa»: Angular 22, .NET 11 y PostgreSQL 17, adaptativo, 100 % parametrizable
+y con bitácora encadenada e inalterable.
+
+## Estado
+
+| Fase | Contenido | Estado |
+| --- | --- | --- |
+| Prototipo | 26 pantallas navegables (`prototipo/`) | Listo |
+| 1 · Cimientos | Ingreso con MFA, sesiones, usuarios, roles y permisos, bitácora encadenada, parametrización, shell responsivo | Listo |
+| 2 · Documentos | Registro, captura, expedientes, almacenamiento cifrado (SharePoint, S3, NAS) | Pendiente |
 
 ## Estructura
 
 | Ruta | Contenido |
 | --- | --- |
-| `src/shell.html` | Esqueleto: ingreso con MFA, encabezado, menú y diálogos |
-| `src/tokens.css`, `base.css`, `extra.css` | Paleta (temas claro y oscuro) y componentes |
-| `src/01-nucleo.js` | Utilidades, roles, menú, rutas por `#hash`, firma |
-| `src/02-trabajo.js` | Inicio, captura, expediente, visor, búsqueda |
-| `src/03-archivo.js` | Clasificación, retención, transferencias, preservación, verificación |
-| `src/04-seguridad.js` | Usuarios, roles y permisos, bitácora y auditoría, IA |
-| `src/05-admin.js` | Almacenamiento, parametrización, integraciones, reportes |
-| `src/06-complementos.js` | Redactar, recepción, digitalización, préstamos, perfil, operación, capacitación, portal |
-| `construir.js` | Une `src/` en un solo `index.html` |
-| `index.html` | Prototipo compilado (abrir directo en el navegador) |
+| `backend/` | Solución .NET 11 (`Sgdi.slnx`): Dominio, Infraestructura, Api y Pruebas |
+| `frontend/` | Aplicación Angular 22 (`sgdi-web`) |
+| `prototipo/` | Prototipo HTML aprobado (`node construir.js` genera `index.html`) |
+| `docs/ARQUITECTURA.md` | Decisiones de arquitectura, seguridad y bitácora |
+| `compose.yaml` | PostgreSQL para desarrollo; con `--profile app` también API y web |
 
-## Compilar y ver
+## Puesta en marcha (desarrollo)
+
+Requisitos: SDK de .NET 11, Node 24 y Docker.
+
+1. Copie `.env.ejemplo` a `.env` y defina las claves.
+2. Levante la base:
+
+   ```powershell
+   docker compose up -d postgres
+   ```
+
+3. Configure los secretos de la API (nunca en el repositorio):
+
+   ```powershell
+   dotnet user-secrets set "ConnectionStrings:Sgdi" "Host=localhost;Port=5440;Database=sgdi;Username=sgdi;Password=<clave>" --project backend/src/Sgdi.Api
+   ```
+
+   ```powershell
+   dotnet user-secrets set "Jwt:Clave" "<al menos 32 caracteres aleatorios>" --project backend/src/Sgdi.Api
+   ```
+
+   ```powershell
+   dotnet user-secrets set "Semilla:ContrasenaAdministrador" "<contraseña inicial de admin>" --project backend/src/Sgdi.Api
+   ```
+
+4. API (aplica migraciones y datos base al iniciar en desarrollo), en http://localhost:5450:
+
+   ```powershell
+   dotnet run --project backend/src/Sgdi.Api --no-launch-profile --urls http://localhost:5450
+   ```
+
+5. Web, en http://localhost:4410 con proxy a la API:
+
+   ```powershell
+   cd frontend; npm ci; npx ng serve --port 4410
+   ```
+
+Ingrese con el usuario `admin` y la contraseña inicial; el sistema pedirá cambiarla.
+
+## Pruebas
 
 ```powershell
-node construir.js
+dotnet test backend/Sgdi.slnx
 ```
 
-Para navegar con rutas `#pantalla` conviene servirlo por HTTP; en `.claude/launch.json` está la configuración
-`sgdi-prototipo` (http://127.0.0.1:4395).
+```powershell
+cd frontend; npx ng test --watch=false
+```
 
-El selector de rol del encabezado abre por omisión en «Todas las pantallas (revisión)»; los demás roles muestran
-solo lo que cada perfil puede ver.
+## Contenedores
+
+```powershell
+docker compose --profile app up -d --build
+```
+
+Publica la web en http://localhost:8096; nginx envía `/api` a la API en el mismo origen.

@@ -1,0 +1,232 @@
+import { HttpClient } from '@angular/common/http';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { firstValueFrom } from 'rxjs';
+import { ConfiguracionService } from '@core/configuracion.service';
+import { erroresCampo, mensajeError } from '@core/interceptor';
+import { CatalogoResumen, ElementoCatalogo, OpcionMenuAdmin, Parametro, Permiso, Unidad } from '@core/modelos';
+import { NotificacionesService } from '@core/notificaciones.service';
+import { SesionService } from '@core/sesion.service';
+import { FechaPipe } from '@shared/comunes';
+import { Icono, NOMBRES_ICONOS } from '@shared/icono';
+
+type Pestana = 'parametros' | 'catalogos' | 'menu' | 'unidades';
+
+const NOMBRES_CATALOGO: Record<string, string> = {
+  nivel_acceso: 'Niveles de acceso', tipo_documental: 'Tipos documentales', soporte: 'Soportes', canal_recepcion: 'Canales de recepción',
+};
+
+@Component({
+  selector: 'app-parametros',
+  imports: [FormsModule, Icono, FechaPipe],
+  templateUrl: './parametros.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class Parametros {
+  private readonly http = inject(HttpClient);
+  private readonly avisos = inject(NotificacionesService);
+  private readonly config = inject(ConfiguracionService);
+  protected readonly sesion = inject(SesionService);
+  protected readonly iconos = NOMBRES_ICONOS;
+  protected readonly nombreCatalogo = (c: string) => NOMBRES_CATALOGO[c] ?? c.replace(/_/g, ' ');
+
+  protected readonly pestanas = computed(() => [
+    { id: 'parametros' as Pestana, titulo: 'Parámetros', visible: this.sesion.tiene('parametros.ver') },
+    { id: 'catalogos' as Pestana, titulo: 'Catálogos', visible: true },
+    { id: 'menu' as Pestana, titulo: 'Menú', visible: this.sesion.tiene('menu.gestionar') },
+    { id: 'unidades' as Pestana, titulo: 'Unidades', visible: true },
+  ].filter((p) => p.visible));
+  protected readonly pestana = signal<Pestana>('parametros');
+
+  // ── Parámetros
+  protected readonly parametros = signal<Parametro[]>([]);
+  protected readonly borradores = signal<Record<string, string>>({});
+  protected readonly erroresParam = signal<Record<string, string>>({});
+  protected readonly grupos = computed(() => {
+    const m = new Map<string, Parametro[]>();
+    for (const p of this.parametros()) m.set(p.grupo, [...(m.get(p.grupo) ?? []), p]);
+    return [...m.entries()].map(([grupo, lista]) => ({ grupo, lista }));
+  });
+  protected readonly puedeParam = computed(() => this.sesion.tiene('parametros.gestionar'));
+
+  // ── Catálogos
+  protected readonly catalogos = signal<CatalogoResumen[]>([]);
+  protected readonly catalogo = signal('');
+  protected readonly elementos = signal<ElementoCatalogo[]>([]);
+  protected readonly puedeCatalogos = computed(() => this.sesion.tiene('catalogos.gestionar'));
+  protected readonly elemento = signal<(Partial<ElementoCatalogo> & { nuevoCatalogo?: string }) | null>(null);
+  protected readonly erroresEl = signal<Record<string, string>>({});
+  private readonly dlgElemento = viewChild<ElementRef<HTMLDialogElement>>('dlgElemento');
+
+  // ── Menú
+  protected readonly menu = signal<OpcionMenuAdmin[]>([]);
+  protected readonly permisos = signal<Permiso[]>([]);
+
+  // ── Unidades
+  protected readonly unidades = signal<Unidad[]>([]);
+  protected readonly unidad = signal<Partial<Unidad> | null>(null);
+  protected readonly erroresUni = signal<Record<string, string>>({});
+  protected readonly puedeUnidades = computed(() => this.sesion.tiene('unidades.gestionar'));
+  private readonly dlgUnidad = viewChild<ElementRef<HTMLDialogElement>>('dlgUnidad');
+
+  constructor() {
+    const primera = this.pestanas()[0]?.id ?? 'catalogos';
+    void this.ir(primera);
+  }
+
+  async ir(p: Pestana): Promise<void> {
+    this.pestana.set(p);
+    if (p === 'parametros') await this.cargarParametros();
+    if (p === 'catalogos') await this.cargarCatalogos();
+    if (p === 'menu') await this.cargarMenu();
+    if (p === 'unidades') this.unidades.set(await firstValueFrom(this.http.get<Unidad[]>('/api/unidades')));
+  }
+
+  // Parámetros ────────────────────────────────────────────
+  async cargarParametros(): Promise<void> {
+    const lista = await firstValueFrom(this.http.get<Parametro[]>('/api/parametros'));
+    this.parametros.set(lista);
+    this.borradores.set(Object.fromEntries(lista.map((p) => [p.clave, p.valor ?? ''])));
+  }
+
+  borrador(p: Parametro, v: string | boolean): void {
+    this.borradores.update((b) => ({ ...b, [p.clave]: String(v) }));
+    this.erroresParam.update((e) => ({ ...e, [p.clave]: '' }));
+  }
+
+  modificado(p: Parametro): boolean {
+    return (this.borradores()[p.clave] ?? '') !== (p.valor ?? '');
+  }
+
+  async guardarParametro(p: Parametro): Promise<void> {
+    try {
+      const r = await firstValueFrom(this.http.put<Parametro>(`/api/parametros/${encodeURIComponent(p.clave)}`, { valor: this.borradores()[p.clave] || null }));
+      this.parametros.update((l) => l.map((x) => (x.clave === r.clave ? r : x)));
+      this.avisos.ok(`«${p.nombre}» actualizado.`);
+      if (p.publico) await this.config.cargar();
+    } catch (e) {
+      this.erroresParam.update((x) => ({ ...x, [p.clave]: mensajeError(e) }));
+    }
+  }
+
+  async restablecer(p: Parametro): Promise<void> {
+    const r = await firstValueFrom(this.http.post<Parametro>(`/api/parametros/${encodeURIComponent(p.clave)}/restablecer`, {}));
+    this.parametros.update((l) => l.map((x) => (x.clave === r.clave ? r : x)));
+    this.borradores.update((b) => ({ ...b, [p.clave]: r.valor ?? '' }));
+    this.avisos.info(`«${p.nombre}» volvió a su valor por defecto.`);
+    if (p.publico) await this.config.cargar();
+  }
+
+  // Catálogos ─────────────────────────────────────────────
+  async cargarCatalogos(elegir?: string): Promise<void> {
+    const lista = await firstValueFrom(this.http.get<CatalogoResumen[]>('/api/catalogos'));
+    this.catalogos.set(lista);
+    const c = elegir ?? (this.catalogo() || lista[0]?.catalogo || '');
+    if (c) await this.elegirCatalogo(c);
+  }
+
+  async elegirCatalogo(c: string): Promise<void> {
+    this.catalogo.set(c);
+    this.elementos.set(await firstValueFrom(this.http.get<ElementoCatalogo[]>(`/api/catalogos/${c}`)));
+  }
+
+  nuevoElemento(catalogoNuevo = false): void {
+    this.erroresEl.set({});
+    const orden = (this.elementos().at(-1)?.orden ?? 0) + 1;
+    this.elemento.set({ codigo: '', nombre: '', descripcion: '', color: '', orden, activo: true, nuevoCatalogo: catalogoNuevo ? '' : undefined });
+    this.dlgElemento()?.nativeElement.showModal();
+  }
+
+  editarElemento(e: ElementoCatalogo): void {
+    this.erroresEl.set({});
+    this.elemento.set({ ...e });
+    this.dlgElemento()?.nativeElement.showModal();
+  }
+
+  campoEl(k: string, v: unknown): void {
+    this.elemento.update((e) => (e ? { ...e, [k]: v } : e));
+  }
+
+  async guardarElemento(): Promise<void> {
+    const e = this.elemento();
+    if (!e) return;
+    const cat = e.nuevoCatalogo !== undefined ? e.nuevoCatalogo.trim().toLowerCase().replace(/\s+/g, '_') : this.catalogo();
+    const cuerpo = { codigo: e.codigo, nombre: e.nombre, descripcion: e.descripcion || null, color: e.color || null, orden: Number(e.orden ?? 0), activo: e.activo ?? true };
+    try {
+      if (e.id) await firstValueFrom(this.http.put(`/api/catalogos/${cat}/${e.id}`, cuerpo));
+      else await firstValueFrom(this.http.post(`/api/catalogos/${cat}`, cuerpo));
+      this.dlgElemento()?.nativeElement.close();
+      this.avisos.ok('Catálogo actualizado.');
+      await this.cargarCatalogos(cat);
+    } catch (err) {
+      const c = erroresCampo(err);
+      this.erroresEl.set(Object.keys(c).length ? c : { general: mensajeError(err) });
+    }
+  }
+
+  async eliminarElemento(e: ElementoCatalogo): Promise<void> {
+    if (!confirm(`¿Eliminar «${e.nombre}»? Si ya se usa, mejor desactívelo.`)) return;
+    await firstValueFrom(this.http.delete(`/api/catalogos/${e.catalogo}/${e.id}`));
+    await this.cargarCatalogos(e.catalogo);
+  }
+
+  // Menú ──────────────────────────────────────────────────
+  async cargarMenu(): Promise<void> {
+    const [menu, permisos] = await Promise.all([
+      firstValueFrom(this.http.get<OpcionMenuAdmin[]>('/api/menu')),
+      this.sesion.tiene('roles.ver') ? firstValueFrom(this.http.get<Permiso[]>('/api/permisos')) : Promise.resolve([] as Permiso[]),
+    ]);
+    this.menu.set(menu);
+    this.permisos.set(permisos);
+  }
+
+  campoMenu(o: OpcionMenuAdmin, k: keyof OpcionMenuAdmin, v: unknown): void {
+    this.menu.update((l) => l.map((x) => (x.id === o.id ? { ...x, [k]: v } : x)));
+  }
+
+  async guardarMenu(o: OpcionMenuAdmin): Promise<void> {
+    try {
+      await firstValueFrom(this.http.put(`/api/menu/${o.id}`, { titulo: o.titulo, grupo: o.grupo, icono: o.icono, orden: Number(o.orden), permiso: o.permiso || null, activa: o.activa }));
+      this.avisos.ok(`Opción «${o.titulo}» guardada. Se verá al volver a ingresar o al recargar.`);
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    }
+  }
+
+  // Unidades ──────────────────────────────────────────────
+  nuevaUnidad(): void {
+    this.erroresUni.set({});
+    this.unidad.set({ codigo: '', nombre: '', unidadPadreId: null, activa: true });
+    this.dlgUnidad()?.nativeElement.showModal();
+  }
+
+  editarUnidad(u: Unidad): void {
+    this.erroresUni.set({});
+    this.unidad.set({ ...u });
+    this.dlgUnidad()?.nativeElement.showModal();
+  }
+
+  campoUni(k: string, v: unknown): void {
+    this.unidad.update((u) => (u ? { ...u, [k]: v } : u));
+  }
+
+  nombreUnidad(id: string | null): string {
+    return this.unidades().find((u) => u.id === id)?.nombre ?? '—';
+  }
+
+  async guardarUnidad(): Promise<void> {
+    const u = this.unidad();
+    if (!u) return;
+    const cuerpo = { codigo: u.codigo, nombre: u.nombre, unidadPadreId: u.unidadPadreId || null, activa: u.activa ?? true };
+    try {
+      if (u.id) await firstValueFrom(this.http.put(`/api/unidades/${u.id}`, cuerpo));
+      else await firstValueFrom(this.http.post('/api/unidades', cuerpo));
+      this.dlgUnidad()?.nativeElement.close();
+      this.avisos.ok('Unidad guardada.');
+      await this.ir('unidades');
+    } catch (e) {
+      const c = erroresCampo(e);
+      this.erroresUni.set(Object.keys(c).length ? c : { general: mensajeError(e) });
+    }
+  }
+}

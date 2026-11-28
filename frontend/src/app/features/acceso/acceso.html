@@ -1,0 +1,83 @@
+<section class="login-arte" aria-label="Presentación del sistema">
+  <div style="display:flex;align-items:center;gap:12px">
+    @if (config.logo(); as logo) {
+      <img class="marca-logo" [src]="logo" alt="" />
+    } @else {
+      <svg class="marca-logo" viewBox="0 0 40 40" aria-hidden="true"><rect x="3" y="3" width="28" height="34" rx="5" fill="none" stroke="#c9d3e6" stroke-width="2"/><path d="M11 3h20v8" fill="none" stroke="#a48bff" stroke-width="2"/><rect x="9" y="9" width="28" height="28" rx="5" fill="#ffffff" fill-opacity=".1" stroke="#fff" stroke-width="2"/><path d="M15 19h16M15 24h16M15 29h10" stroke="#c9bfff" stroke-width="2" stroke-linecap="round"/></svg>
+    }
+    <div>
+      <b style="font-size:1.1rem;letter-spacing:.03em">{{ config.nombreSistema() }}</b>
+      <div style="font-size:.75rem;color:#b8c3d6">{{ config.lema() }} · {{ config.empresa() }}</div>
+    </div>
+  </div>
+  <div>
+    <h2>Cada documento, íntegro y localizable durante toda su vida.</h2>
+    <p>Registro, expedientes, retención y preservación en un solo lugar, con control de acceso por permisos y bitácora inalterable.</p>
+  </div>
+  <div class="folios" aria-hidden="true">
+    <div class="folio"><app-icono nombre="hash" /><span>Bitácora encadenada con <b>huella SHA-256</b></span></div>
+    <div class="folio"><app-icono nombre="key-round" /><span>Acceso por permisos atómicos y <b>verificación en dos pasos</b></span></div>
+    <div class="folio"><app-icono nombre="lock-keyhole" /><span>Sesiones cortas, renovación rotativa y <b>cierre por inactividad</b></span></div>
+  </div>
+</section>
+
+<section class="login-panel">
+  <div class="tarjeta login-tarjeta">
+    @if (paso() === 'credenciales') {
+      <form (ngSubmit)="ingresar()" style="display:grid;gap:18px" novalidate>
+        <div>
+          <span class="pastilla info"><app-icono nombre="building-2" [tam]="13" />Uso interno · personal autorizado</span>
+          <h1 style="margin-top:14px">Ingresar a {{ config.nombreSistema() }}</h1>
+          <p class="tenue" style="margin-top:6px">Use su usuario o su correo corporativo.</p>
+        </div>
+        @if (motivo === 'inactividad') {
+          <div class="aviso-banda aviso pequeno" role="status"><app-icono nombre="clock" /><div>La sesión se cerró por inactividad. Ingrese de nuevo.</div></div>
+        } @else if (motivo === 'expirada') {
+          <div class="aviso-banda info pequeno" role="status"><app-icono nombre="info" /><div>Su sesión terminó. Ingrese de nuevo para continuar.</div></div>
+        }
+        <label class="campo">
+          <span>Usuario o correo</span>
+          <input name="usuario" autocomplete="username" autocapitalize="none" spellcheck="false" required
+                 [ngModel]="usuario()" (ngModelChange)="usuario.set($event)" [attr.aria-invalid]="!!error()" autofocus />
+        </label>
+        <label class="campo">
+          <span>Contraseña</span>
+          <div class="entrada-con-boton">
+            <input name="contrasena" [type]="ver() ? 'text' : 'password'" autocomplete="current-password" required
+                   [ngModel]="contrasena()" (ngModelChange)="contrasena.set($event)" [attr.aria-invalid]="!!error()" />
+            <button type="button" class="btn fantasma chico" (click)="ver.set(!ver())" [attr.aria-label]="ver() ? 'Ocultar contraseña' : 'Mostrar contraseña'">
+              <app-icono [nombre]="ver() ? 'eye-off' : 'eye'" [tam]="16" />
+            </button>
+          </div>
+        </label>
+        @if (error()) {
+          <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ error() }}</div></div>
+        }
+        <button class="btn" type="submit" [disabled]="enviando()">
+          <app-icono [nombre]="enviando() ? 'refresh-cw' : 'log-in'" [tam]="16" [class.giro]="enviando()" />
+          {{ enviando() ? 'Verificando…' : 'Ingresar' }}
+        </button>
+        <p class="pequeno tenue">Tras varios intentos fallidos la cuenta se bloquea temporalmente. Toda la actividad queda registrada en la bitácora.</p>
+      </form>
+    } @else {
+      <form (ngSubmit)="verificar()" style="display:grid;gap:18px" novalidate>
+        <div>
+          <span class="pastilla info"><app-icono nombre="smartphone" [tam]="13" />Paso 2 de 2 · Verificación en dos pasos</span>
+          <h1 style="margin-top:14px">Escriba el código</h1>
+          <p class="tenue" style="margin-top:6px">Abra su aplicación autenticadora y escriba el código de 6 dígitos de {{ config.nombreSistema() }}.</p>
+        </div>
+        <label class="campo">
+          <span>Código de verificación</span>
+          <input #campoCodigo name="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="7" class="codigo-otp"
+                 [ngModel]="codigo()" (ngModelChange)="codigo.set($event)" [attr.aria-invalid]="!!error()" />
+        </label>
+        @if (error()) {
+          <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ error() }}</div></div>
+        }
+        <button class="btn" type="submit" [disabled]="enviando()"><app-icono nombre="shield-check" [tam]="16" />Verificar</button>
+        <button class="btn fantasma" type="button" (click)="volver()"><app-icono nombre="arrow-left" [tam]="16" />Usar otra cuenta</button>
+      </form>
+    }
+  </div>
+</section>
+<app-tostadas />

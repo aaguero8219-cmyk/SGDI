@@ -1,0 +1,85 @@
+<a class="salto" href="#contenido-principal">Saltar al contenido</a>
+<header class="encabezado">
+  <button class="btn-icono btn-menu" type="button" (click)="menuAbierto.set(!menuAbierto())"
+          [attr.aria-expanded]="menuAbierto()" aria-controls="menu" aria-label="Abrir menú">
+    <app-icono nombre="menu" />
+  </button>
+  <a class="marca" routerLink="/inicio" [attr.aria-label]="config.nombreSistema() + ', ir al inicio'">
+    @if (config.logo(); as logo) {
+      <img class="marca-logo" [src]="logo" alt="" />
+    } @else {
+      <svg class="marca-logo" viewBox="0 0 40 40" aria-hidden="true"><rect x="3" y="3" width="28" height="34" rx="5" fill="none" stroke="var(--borde-campo)" stroke-width="2"/><path d="M11 3h20v8" fill="none" stroke="var(--oro)" stroke-width="2"/><rect x="9" y="9" width="28" height="28" rx="5" fill="var(--marino)"/><path d="M15 19h16M15 24h16M15 29h10" stroke="var(--blanco)" stroke-width="2" stroke-linecap="round"/><circle cx="31" cy="30" r="3" fill="var(--oro)"/></svg>
+    }
+    <span><b>{{ config.nombreSistema() }}</b><small>{{ config.lema() }} · {{ config.empresa() }}</small></span>
+  </a>
+  <div class="migas">@if (titulo()) { <b>{{ titulo() }}</b> }</div>
+  <div class="derecha">
+    <div class="chip-hora" [title]="'La sesión se cierra tras ' + config.minutosInactividad() + ' minutos sin actividad'"
+         [class.alerta]="restante() < 120">
+      <span>Sesión</span><b>{{ reloj() }}</b>
+    </div>
+    <button class="btn-icono" type="button" (click)="accesibilidad.set(!accesibilidad())" [attr.aria-expanded]="accesibilidad()"
+            aria-label="Apariencia y accesibilidad">
+      <app-icono nombre="accessibility" />
+    </button>
+    <a class="usuario" routerLink="/perfil" title="Mi perfil" style="text-decoration:none;color:inherit">
+      <span class="avatar">{{ iniciales() }}</span>
+      <span class="datos">
+        <b>{{ sesion.usuario()?.nombreCompleto }}</b>
+        <small class="tenue">{{ sesion.usuario()?.cargo ?? sesion.usuario()?.nombreUsuario }}</small>
+      </span>
+    </a>
+    <button class="btn-icono" type="button" aria-label="Cerrar sesión" title="Cerrar sesión" (click)="sesion.salir()">
+      <app-icono nombre="log-out" />
+    </button>
+  </div>
+  @if (accesibilidad()) {
+    <div class="tarjeta pop" role="dialog" aria-label="Apariencia y accesibilidad">
+      <div><h3>Apariencia</h3><p class="pequeno tenue">WCAG 2.2 AA · Ley 7600</p></div>
+      <div class="campo"><span>Tema</span>
+        <div class="seg">
+          <button type="button" [attr.aria-pressed]="config.tema() === 'sistema'" (click)="cambiarTema('sistema')">Sistema</button>
+          <button type="button" [attr.aria-pressed]="config.tema() === 'claro'" (click)="cambiarTema('claro')">Claro</button>
+          <button type="button" [attr.aria-pressed]="config.tema() === 'oscuro'" (click)="cambiarTema('oscuro')">Oscuro</button>
+        </div>
+      </div>
+      <div class="campo"><span>Tamaño del texto</span>
+        <div class="seg">
+          @for (e of [1, 1.12, 1.25]; track e) {
+            <button type="button" [attr.aria-pressed]="escala() === e" (click)="cambiarEscala(e)">{{ (e * 100).toFixed(0) }} %</button>
+          }
+        </div>
+      </div>
+    </div>
+  }
+</header>
+
+<div class="cuerpo">
+  <nav class="menu" id="menu" [class.abierto]="menuAbierto()" aria-label="Menú principal">
+    @for (g of grupos(); track g.grupo) {
+      <div class="grupo">{{ g.grupo }}</div>
+      @for (o of g.opciones; track o.codigo) {
+        <a [routerLink]="o.ruta" routerLinkActive #rla="routerLinkActive" [attr.aria-current]="rla.isActive ? 'page' : null">
+          <app-icono [nombre]="o.icono" [tam]="18" />
+          <span>{{ o.titulo }}</span>
+          @if (o.enConstruccion) { <span class="pronto" title="Módulo en desarrollo"></span><span class="sr">(en desarrollo)</span> }
+        </a>
+      }
+    }
+    <div class="rol-nota">
+      Roles: <b>{{ sesion.usuario()?.roles?.join(', ') || 'sin roles' }}</b>
+    </div>
+  </nav>
+  @if (menuAbierto()) { <div class="menu-fondo" (click)="menuAbierto.set(false)"></div> }
+
+  <main class="contenido" id="contenido-principal" tabindex="-1">
+    <router-outlet />
+  </main>
+
+  <footer class="pie">
+    <strong>{{ config.nombreSistema() }} · {{ config.empresa() }}</strong>
+    <span>Versión {{ config.version() }} · Toda la actividad queda registrada en la bitácora</span>
+  </footer>
+</div>
+
+<app-tostadas />

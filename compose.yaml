@@ -1,0 +1,52 @@
+# SGDI — entorno local. Uso: copie .env.ejemplo a .env, ajuste las claves y ejecute
+#   docker compose up -d postgres          (solo la base, para desarrollar)
+#   docker compose --profile app up -d     (base + API + web)
+name: sgdi
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: sgdi
+      POSTGRES_USER: sgdi
+      POSTGRES_PASSWORD: ${SGDI_DB_CLAVE:?Defina SGDI_DB_CLAVE en .env}
+      TZ: UTC
+    ports:
+      - "127.0.0.1:${SGDI_DB_PUERTO:-5440}:5432"
+    volumes:
+      - sgdi-datos:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sgdi -d sgdi"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    profiles: [app]
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__Sgdi: Host=postgres;Port=5432;Database=sgdi;Username=sgdi;Password=${SGDI_DB_CLAVE}
+      Jwt__Clave: ${SGDI_JWT_CLAVE:?Defina SGDI_JWT_CLAVE en .env}
+      Datos__MigrarAlIniciar: "true"
+      Semilla__ContrasenaAdministrador: ${SGDI_ADMIN_CLAVE:-}
+
+  web:
+    profiles: [app]
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on: [api]
+    ports:
+      - "127.0.0.1:${SGDI_WEB_PUERTO:-8096}:8080"
+
+volumes:
+  sgdi-datos:

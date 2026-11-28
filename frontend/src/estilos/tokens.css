@@ -1,0 +1,69 @@
+/* SGDI · Empresa — cascarón y paleta de Soporte 360° (InnovaSoft v2): marino, azul de acción,
+   violeta solo como detalle y final del degradado de marca. Tema claro por defecto, oscuro opcional. */
+:root {
+  --marino: #0b1f4b;
+  --azul: #1e4fd8;
+  --oro: #6d4bd8;
+  --oro-texto: #5a3cc4;
+  --plata: #b8c3d6;
+  --niebla: #f3f6fb;
+  --blanco: #ffffff;
+  --texto: #0b1f4b;
+  --texto-suave: #3e4f70;
+  --texto-tenue: #5b6a88;
+  --icono: #8e9bb5;
+  --borde-campo: #c9d3e6;
+  --borde: #d6deec;
+  --borde-suave: #e5eaf3;
+  --sup-2: #ebeff7;
+  --realce: #e6ecfa;
+  --ok: #16825d; --ok-fondo: #e3f4ec;
+  --aviso: #a85d07; --aviso-fondo: #fbefdc;
+  --error: #c23a3a; --error-fondo: #fbe7e7;
+  --ia: #0d7680; --ia-fondo: #dff3f4;
+  --marca: linear-gradient(90deg, #0b1f4b 0%, #1e4fd8 45%, #6d4bd8 100%);
+  --acento: linear-gradient(135deg, #1e4fd8 0%, #4a47d6 100%);
+  --boton: linear-gradient(135deg, #0b1f4b 0%, #1e4fd8 130%);
+  --pie: radial-gradient(60% 160% at 100% 0%, rgba(30,79,216,.45), transparent 70%), radial-gradient(40% 140% at 0% 100%, rgba(109,75,216,.22), transparent 70%), #0b1f4b;
+  --pie-texto: #b8c3d6;
+  --papel: #ffffff;
+  --papel-texto: #0b1f4b;
+  --codigo-fondo: #0f1a36;
+  --codigo-texto: #dbe4f6;
+  --tipo: 'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  --alto-barra: 72px;
+  --ancho-menu: 252px;
+  --r-sm: 6px; --r-md: 10px; --r-lg: 14px; --r-xl: 20px;
+  --sombra-tarjeta: 0 1px 2px rgba(11,31,75,.04), 0 12px 32px -20px rgba(11,31,75,.2);
+  --sombra-barra: 0 10px 30px -22px rgba(11,31,75,.35);
+  --sombra-flot: 0 1px 2px rgba(11,31,75,.06), 0 12px 32px rgba(11,31,75,.14);
+  --escala: 1;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  color-scheme: dark;
+  --marino: #e4ebf8; --azul: #7aa2ff; --oro: #a48bff; --oro-texto: #b9a6ff; --niebla: #0b1222; --blanco: #121b30;
+  --texto: #e4ebf8; --texto-suave: #bcc8de; --texto-tenue: #93a2c0; --icono: #7487ab;
+  --borde-campo: #33436a; --borde: #2b3858; --borde-suave: #212c47; --sup-2: #18223a; --realce: #1c2d58;
+  --ok: #55cf96; --ok-fondo: #102b1f; --aviso: #f2b55d; --aviso-fondo: #2f2410; --error: #ff8585; --error-fondo: #361818;
+  --ia: #5fd3da; --ia-fondo: #0d2b2e;
+  --boton: linear-gradient(135deg, #2a3f8f 0%, #1e4fd8 130%);
+  --pie: radial-gradient(60% 160% at 100% 0%, rgba(30,79,216,.35), transparent 70%), #0e1730;
+  --papel: #f7f8fb; --papel-texto: #0b1f4b; --codigo-fondo: #070d1c;
+  --sombra-tarjeta: 0 1px 2px rgba(0,0,0,.35), 0 12px 32px -20px rgba(0,0,0,.7);
+  --sombra-barra: 0 10px 30px -22px rgba(0,0,0,.8); --sombra-flot: 0 1px 2px rgba(0,0,0,.4), 0 12px 32px rgba(0,0,0,.5);
+} }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --marino: #e4ebf8; --azul: #7aa2ff; --oro: #a48bff; --oro-texto: #b9a6ff; --niebla: #0b1222; --blanco: #121b30;
+  --texto: #e4ebf8; --texto-suave: #bcc8de; --texto-tenue: #93a2c0; --icono: #7487ab;
+  --borde-campo: #33436a; --borde: #2b3858; --borde-suave: #212c47; --sup-2: #18223a; --realce: #1c2d58;
+  --ok: #55cf96; --ok-fondo: #102b1f; --aviso: #f2b55d; --aviso-fondo: #2f2410; --error: #ff8585; --error-fondo: #361818;
+  --ia: #5fd3da; --ia-fondo: #0d2b2e;
+  --boton: linear-gradient(135deg, #2a3f8f 0%, #1e4fd8 130%);
+  --pie: radial-gradient(60% 160% at 100% 0%, rgba(30,79,216,.35), transparent 70%), #0e1730;
+  --papel: #f7f8fb; --papel-texto: #0b1f4b; --codigo-fondo: #070d1c;
+  --sombra-tarjeta: 0 1px 2px rgba(0,0,0,.35), 0 12px 32px -20px rgba(0,0,0,.7);
+  --sombra-barra: 0 10px 30px -22px rgba(0,0,0,.8); --sombra-flot: 0 1px 2px rgba(0,0,0,.4), 0 12px 32px rgba(0,0,0,.5);
+}
+[hidden] { display: none !important; }

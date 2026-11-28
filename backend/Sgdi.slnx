@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Sgdi.Api/Sgdi.Api.csproj" />
+    <Project Path="src/Sgdi.Dominio/Sgdi.Dominio.csproj" />
+    <Project Path="src/Sgdi.Infraestructura/Sgdi.Infraestructura.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Sgdi.Pruebas/Sgdi.Pruebas.csproj" />
+  </Folder>
+</Solution>

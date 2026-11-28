@@ -2,11 +2,31 @@
   "version": "0.0.1",
   "configurations": [
     {
+      "name": "sgdi-api",
+      "runtimeExecutable": "powershell.exe",
+      "runtimeArgs": [
+        "-NoProfile",
+        "-Command",
+        "$env:DOTNET_ROOT='C:/proyectos/herramientas/dotnet'; $env:DOTNET_CLI_TELEMETRY_OPTOUT='1'; $env:ASPNETCORE_ENVIRONMENT='Development'; $env:ASPNETCORE_URLS='http://localhost:5450'; Set-Location 'C:/PROYECTO/SGDI/backend'; & 'C:/proyectos/herramientas/dotnet/dotnet.exe' run --project src/Sgdi.Api --no-launch-profile"
+      ],
+      "port": 5450
+    },
+    {
+      "name": "sgdi-web",
+      "runtimeExecutable": "powershell.exe",
+      "runtimeArgs": [
+        "-NoProfile",
+        "-Command",
+        "$env:PATH='C:/proyectos/herramientas/node;' + $env:PATH; $env:NG_CLI_ANALYTICS='false'; Set-Location 'C:/PROYECTO/SGDI/frontend'; npx ng serve --port 4410"
+      ],
+      "port": 4410
+    },
+    {
       "name": "sgdi-prototipo",
       "runtimeExecutable": "C:/proyectos/herramientas/node/node.exe",
       "runtimeArgs": [
         "-e",
-        "require('http').createServer((q,r)=>{r.setHeader('content-type','text/html; charset=utf-8');r.setHeader('cache-control','no-store');r.end(require('fs').readFileSync('C:/PROYECTO/SGDI/index.html'))}).listen(4395,'127.0.0.1')"
+        "require('http').createServer((q,r)=>{r.setHeader('content-type','text/html; charset=utf-8');r.setHeader('cache-control','no-store');r.end(require('fs').readFileSync('C:/PROYECTO/SGDI/prototipo/index.html'))}).listen(4395,'127.0.0.1')"
       ],
       "port": 4395
     }

@@ -1,0 +1,120 @@
+<div class="pagina-cab">
+  <div>
+    <div class="ceja">Mi cuenta</div>
+    <h1>Mi perfil</h1>
+    <p>Sus datos, la seguridad de su cuenta y las sesiones abiertas.</p>
+  </div>
+</div>
+
+@if (obligatorio === 'contrasena' && u()?.debeCambiarContrasena) {
+  <div class="aviso-banda aviso" role="alert" style="margin-bottom:1.2rem">
+    <app-icono nombre="key-round" />
+    <div><b>Debe cambiar su contraseña para continuar.</b> Está usando una contraseña temporal o vencida.</div>
+  </div>
+} @else if (obligatorio === 'mfa' && u()?.debeConfigurarMfa) {
+  <div class="aviso-banda aviso" role="alert" style="margin-bottom:1.2rem">
+    <app-icono nombre="smartphone" />
+    <div><b>La empresa exige la verificación en dos pasos.</b> Configúrela abajo para continuar.</div>
+  </div>
+}
+
+<div class="rejilla r-2">
+  <section class="tarjeta">
+    <div class="tarjeta-cab"><h2>Datos de la cuenta</h2></div>
+    <dl class="dl">
+      <dt>Nombre</dt><dd>{{ u()?.nombreCompleto }}</dd>
+      <dt>Usuario</dt><dd class="mono">{{ u()?.nombreUsuario }}</dd>
+      <dt>Correo</dt><dd>{{ u()?.correo }}</dd>
+      <dt>Cargo</dt><dd>{{ u()?.cargo ?? '—' }}</dd>
+      <dt>Unidad</dt><dd>{{ u()?.unidad ?? '—' }}</dd>
+      <dt>Roles</dt><dd>@for (r of u()?.roles; track r) { <span class="pastilla info" style="margin:0 4px 4px 0">{{ r }}</span> } @empty { — }</dd>
+    </dl>
+    <div class="campo" style="margin-top:1rem"><span>Tema de la interfaz</span>
+      <div class="seg" style="max-width:320px">
+        <button type="button" [attr.aria-pressed]="config.tema() === 'sistema'" (click)="cambiarTema('sistema')">Sistema</button>
+        <button type="button" [attr.aria-pressed]="config.tema() === 'claro'" (click)="cambiarTema('claro')">Claro</button>
+        <button type="button" [attr.aria-pressed]="config.tema() === 'oscuro'" (click)="cambiarTema('oscuro')">Oscuro</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="tarjeta" id="contrasena">
+    <div class="tarjeta-cab"><h2>Cambiar contraseña</h2></div>
+    <form (ngSubmit)="cambiarContrasena()" style="display:grid;gap:14px" novalidate>
+      <label class="campo"><span>Contraseña actual</span>
+        <input type="password" name="actual" autocomplete="current-password" [ngModel]="actual()" (ngModelChange)="actual.set($event)" [attr.aria-invalid]="!!errores()['actual']" />
+        @if (errores()['actual']) { <small class="error-campo">{{ errores()['actual'] }}</small> }
+      </label>
+      <label class="campo"><span>Nueva contraseña</span>
+        <input type="password" name="nueva" autocomplete="new-password" [ngModel]="nueva()" (ngModelChange)="nueva.set($event)" [attr.aria-invalid]="!!errores()['nueva']" aria-describedby="fuerza" />
+        <div class="barra" [class.ok]="fuerza() >= 4" [class.aviso]="fuerza() < 4" id="fuerza" role="meter" aria-label="Fortaleza de la contraseña" [attr.aria-valuenow]="fuerza()" aria-valuemin="0" aria-valuemax="5">
+          <span [style.width.%]="fuerza() * 20"></span>
+        </div>
+        @if (errores()['nueva']) { <small class="error-campo">{{ errores()['nueva'] }}</small> }
+        @else { <small class="ayuda">Use una frase larga: más de 12 caracteres con mayúsculas, números y símbolos.</small> }
+      </label>
+      <label class="campo"><span>Confirmar nueva contraseña</span>
+        <input type="password" name="confirmar" autocomplete="new-password" [ngModel]="confirmar()" (ngModelChange)="confirmar.set($event)" [attr.aria-invalid]="!!errores()['confirmar']" />
+        @if (errores()['confirmar']) { <small class="error-campo">{{ errores()['confirmar'] }}</small> }
+      </label>
+      @if (errores()['general']) { <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ errores()['general'] }}</div></div> }
+      <div><button class="btn" type="submit" [disabled]="guardando() || !actual() || !nueva()"><app-icono nombre="save" [tam]="16" />Guardar contraseña</button></div>
+    </form>
+  </section>
+
+  <section class="tarjeta" id="mfa">
+    <div class="tarjeta-cab">
+      <h2>Verificación en dos pasos</h2>
+      @if (u()?.mfaActivo) { <span class="pastilla ok"><app-icono nombre="shield-check" [tam]="13" />Activa</span> }
+      @else { <span class="pastilla aviso"><app-icono nombre="shield-alert" [tam]="13" />Inactiva</span> }
+    </div>
+    @if (u()?.mfaActivo) {
+      <p class="pequeno tenue">Cada ingreso pide un código de su aplicación autenticadora (Microsoft Authenticator, Google Authenticator, 1Password…).</p>
+      <form (ngSubmit)="desactivarMfa()" class="fila-form" novalidate>
+        <label class="campo" style="flex:1"><span>Código actual para desactivar</span>
+          <input name="codigoDes" inputmode="numeric" maxlength="7" autocomplete="one-time-code" [ngModel]="codigoDesactivar()" (ngModelChange)="codigoDesactivar.set($event)" />
+        </label>
+        <button class="btn peligro" type="submit" [disabled]="codigoDesactivar().length < 6">Desactivar</button>
+      </form>
+    } @else if (mfa(); as m) {
+      <ol class="pasos-mfa">
+        <li>Escanee este código con su aplicación autenticadora.</li>
+      </ol>
+      <div class="qr" [innerHTML]="qr()"></div>
+      <p class="pequeno tenue">¿No puede escanear? Escriba esta clave: <code class="en-linea">{{ m.secreto }}</code>
+        <button class="btn fantasma chico" type="button" (click)="copiarSecreto()"><app-icono nombre="copy" [tam]="14" />Copiar</button></p>
+      <form (ngSubmit)="confirmarMfa()" class="fila-form" novalidate>
+        <label class="campo" style="flex:1"><span>Código de 6 dígitos que muestra la aplicación</span>
+          <input name="codigo" inputmode="numeric" maxlength="7" autocomplete="one-time-code" class="codigo-otp" [ngModel]="codigo()" (ngModelChange)="codigo.set($event)" />
+        </label>
+        <button class="btn" type="submit" [disabled]="codigo().length < 6"><app-icono nombre="check" [tam]="16" />Activar</button>
+      </form>
+    } @else {
+      <p class="pequeno tenue">Agrega un segundo factor: aunque alguien obtenga su contraseña, no podrá ingresar sin su teléfono.</p>
+      <div><button class="btn" type="button" (click)="iniciarMfa()"><app-icono nombre="smartphone" [tam]="16" />Configurar ahora</button></div>
+    }
+    @if (errorMfa()) { <div class="aviso-banda error pequeno" role="alert" style="margin-top:10px"><app-icono nombre="circle-alert" /><div>{{ errorMfa() }}</div></div> }
+  </section>
+
+  <section class="tarjeta">
+    <div class="tarjeta-cab">
+      <h2>Sesiones</h2>
+      <button class="btn fantasma chico" type="button" (click)="cargarSesiones()"><app-icono nombre="refresh-cw" [tam]="14" />Actualizar</button>
+    </div>
+    <ul class="lista">
+      @for (s of sesiones(); track s.id) {
+        <li>
+          <span class="ico-c" [class.ok]="s.activa"><app-icono [nombre]="s.agente?.includes('Mobile') ? 'smartphone' : 'monitor'" /></span>
+          <span class="txt">
+            <b>{{ navegador(s.agente) }} @if (s.actual) { <span class="pastilla ok">Esta sesión</span> }</b>
+            <small>{{ s.ip ?? 'IP desconocida' }} · iniciada {{ s.creadaEn | fecha }} · última actividad {{ s.ultimoUso | hace }}</small>
+            @if (!s.activa) { <small>Cerrada: {{ s.motivoRevocacion ?? 'vencida' }}</small> }
+          </span>
+          @if (s.activa) {
+            <button class="btn sec chico" type="button" (click)="cerrarSesion(s)">{{ s.actual ? 'Salir' : 'Cerrar' }}</button>
+          }
+        </li>
+      }
+    </ul>
+  </section>
+</div>

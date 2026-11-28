@@ -4,3 +4,14 @@ node_modules/
 .claude/settings.local.json
 Thumbs.db
 .DS_Store
+
+# Secretos y artefactos
+.env
+**/bin/
+**/obj/
+*.user
+appsettings.*.local.json
+frontend/node_modules/
+frontend/dist/
+frontend/.angular/
+TestResults/

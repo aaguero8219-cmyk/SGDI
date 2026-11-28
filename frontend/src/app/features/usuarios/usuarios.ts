@@ -1,0 +1,203 @@
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { firstValueFrom } from 'rxjs';
+import { ConfiguracionService } from '@core/configuracion.service';
+import { erroresCampo, mensajeError } from '@core/interceptor';
+import { Pagina, Rol, Sesion, Unidad, UsuarioDetalle, UsuarioLista } from '@core/modelos';
+import { NotificacionesService } from '@core/notificaciones.service';
+import { SesionService } from '@core/sesion.service';
+import { Cajon, FechaPipe, HacePipe, Paginador, Vacio } from '@shared/comunes';
+import { Icono } from '@shared/icono';
+
+interface Formulario {
+  id: string | null;
+  nombreUsuario: string;
+  nombreCompleto: string;
+  correo: string;
+  cargo: string;
+  unidadId: string;
+  roles: Record<string, { activo: boolean; vigenteHasta: string }>;
+}
+
+@Component({
+  selector: 'app-usuarios',
+  imports: [FormsModule, Icono, Paginador, Cajon, Vacio, FechaPipe, HacePipe],
+  templateUrl: './usuarios.html',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class Usuarios {
+  private readonly http = inject(HttpClient);
+  private readonly avisos = inject(NotificacionesService);
+  protected readonly sesion = inject(SesionService);
+  private readonly config = inject(ConfiguracionService);
+
+  protected readonly texto = signal('');
+  protected readonly estado = signal<'' | 'true' | 'false'>('');
+  protected readonly rolId = signal('');
+  protected readonly unidadId = signal('');
+  protected readonly pagina = signal(1);
+  protected readonly tamano = computed(() => this.config.filasPorPagina());
+  protected readonly datos = signal<Pagina<UsuarioLista> | null>(null);
+  protected readonly cargando = signal(false);
+  protected readonly roles = signal<Rol[]>([]);
+  protected readonly unidades = signal<Unidad[]>([]);
+
+  protected readonly detalle = signal<UsuarioDetalle | null>(null);
+  protected readonly sesionesUsuario = signal<Sesion[]>([]);
+  protected readonly form = signal<Formulario | null>(null);
+  protected readonly errores = signal<Record<string, string>>({});
+  protected readonly guardando = signal(false);
+  protected readonly temporal = signal<{ usuario: string; clave: string } | null>(null);
+  private readonly dlgForm = viewChild<ElementRef<HTMLDialogElement>>('dlgForm');
+  private readonly dlgClave = viewChild<ElementRef<HTMLDialogElement>>('dlgClave');
+
+  protected readonly puedeGestionar = computed(() => this.sesion.tiene('usuarios.gestionar'));
+  protected readonly puedeRestablecer = computed(() => this.sesion.tiene('usuarios.restablecer'));
+  protected readonly puedeRevocar = computed(() => this.sesion.tiene('sesiones.revocar'));
+  protected readonly hoy = new Date().toISOString().slice(0, 10);
+
+  private espera: ReturnType<typeof setTimeout> | undefined;
+
+  constructor() {
+    void this.cargarCatalogos();
+    // Recarga al cambiar filtros o página (el texto espera a que se deje de escribir).
+    effect(() => {
+      const filtros = [this.texto(), this.estado(), this.rolId(), this.unidadId(), this.pagina(), this.tamano()];
+      clearTimeout(this.espera);
+      this.espera = setTimeout(() => void this.cargar(), filtros[0] ? 300 : 0);
+    });
+  }
+
+  protected filtrar(accion: () => void): void {
+    accion();
+    this.pagina.set(1);
+  }
+
+  private async cargarCatalogos(): Promise<void> {
+    const [unidades, roles] = await Promise.all([
+      firstValueFrom(this.http.get<Unidad[]>('/api/unidades')),
+      this.sesion.tiene('roles.ver') ? firstValueFrom(this.http.get<Rol[]>('/api/roles')) : Promise.resolve([] as Rol[]),
+    ]);
+    this.unidades.set(unidades);
+    this.roles.set(roles.filter((r) => r.activo));
+  }
+
+  async cargar(): Promise<void> {
+    this.cargando.set(true);
+    let p = new HttpParams().set('pagina', this.pagina()).set('tamano', this.tamano());
+    if (this.texto().trim()) p = p.set('texto', this.texto().trim());
+    if (this.estado()) p = p.set('activo', this.estado());
+    if (this.rolId()) p = p.set('rolId', this.rolId());
+    if (this.unidadId()) p = p.set('unidadId', this.unidadId());
+    try {
+      this.datos.set(await firstValueFrom(this.http.get<Pagina<UsuarioLista>>('/api/usuarios', { params: p })));
+    } finally {
+      this.cargando.set(false);
+    }
+  }
+
+  async abrir(u: UsuarioLista): Promise<void> {
+    this.detalle.set(await firstValueFrom(this.http.get<UsuarioDetalle>(`/api/usuarios/${u.id}`)));
+    this.sesionesUsuario.set(await firstValueFrom(this.http.get<Sesion[]>(`/api/usuarios/${u.id}/sesiones`)));
+  }
+
+  nuevo(): void {
+    this.errores.set({});
+    this.form.set({ id: null, nombreUsuario: '', nombreCompleto: '', correo: '', cargo: '', unidadId: '', roles: {} });
+    this.dlgForm()?.nativeElement.showModal();
+  }
+
+  editar(d: UsuarioDetalle): void {
+    this.errores.set({});
+    const u = d.usuario;
+    this.form.set({
+      id: u.id, nombreUsuario: u.nombreUsuario, nombreCompleto: u.nombreCompleto, correo: u.correo, cargo: u.cargo ?? '', unidadId: u.unidadId ?? '',
+      roles: Object.fromEntries(u.roles.map((r) => [r.rolId, { activo: true, vigenteHasta: r.vigenteHasta?.slice(0, 10) ?? '' }])),
+    });
+    this.dlgForm()?.nativeElement.showModal();
+  }
+
+  protected campo<K extends keyof Formulario>(k: K, v: Formulario[K]): void {
+    this.form.update((f) => (f ? { ...f, [k]: v } : f));
+  }
+
+  protected rolMarcado(id: string): boolean {
+    return !!this.form()?.roles[id]?.activo;
+  }
+
+  protected marcarRol(id: string, activo: boolean, vigenteHasta?: string): void {
+    this.form.update((f) => {
+      if (!f) return f;
+      const actual = f.roles[id] ?? { activo: false, vigenteHasta: '' };
+      return { ...f, roles: { ...f.roles, [id]: { activo, vigenteHasta: vigenteHasta ?? actual.vigenteHasta } } };
+    });
+  }
+
+  protected esPropio(id: string | null | undefined): boolean {
+    return id === this.sesion.usuario()?.id;
+  }
+
+  async guardar(): Promise<void> {
+    const f = this.form();
+    if (!f) return;
+    this.guardando.set(true);
+    this.errores.set({});
+    const roles = Object.entries(f.roles).filter(([, r]) => r.activo)
+      .map(([rolId, r]) => ({ rolId, vigenteHasta: r.vigenteHasta ? new Date(`${r.vigenteHasta}T23:59:59`).toISOString() : null }));
+    const datos = { nombreCompleto: f.nombreCompleto, correo: f.correo, cargo: f.cargo || null, unidadId: f.unidadId || null };
+    try {
+      if (f.id) {
+        await firstValueFrom(this.http.put(`/api/usuarios/${f.id}`, datos));
+        if (!this.esPropio(f.id)) await firstValueFrom(this.http.put(`/api/usuarios/${f.id}/roles`, roles));
+        this.avisos.ok('Usuario actualizado.');
+      } else {
+        const r = await firstValueFrom(this.http.post<{ id: string; contrasenaTemporal: string }>('/api/usuarios', { ...datos, nombreUsuario: f.nombreUsuario, roles }));
+        this.temporal.set({ usuario: f.nombreUsuario.toLowerCase(), clave: r.contrasenaTemporal });
+        this.dlgClave()?.nativeElement.showModal();
+      }
+      this.dlgForm()?.nativeElement.close();
+      await this.cargar();
+      if (f.id && this.detalle()) await this.abrir(this.detalle()!.usuario);
+    } catch (e) {
+      const c = erroresCampo(e);
+      this.errores.set(Object.keys(c).length ? c : { general: mensajeError(e) });
+    } finally {
+      this.guardando.set(false);
+    }
+  }
+
+  async accion(u: UsuarioLista, que: 'activar' | 'desactivar' | 'desbloquear' | 'quitar-mfa' | 'revocar' | 'restablecer'): Promise<void> {
+    const mensajes: Record<string, string> = {
+      desactivar: `¿Desactivar a ${u.nombreCompleto}? Se cerrarán todas sus sesiones de inmediato.`,
+      'quitar-mfa': `¿Quitar la verificación en dos pasos de ${u.nombreCompleto}? Úselo solo si perdió su teléfono.`,
+      revocar: `¿Cerrar todas las sesiones abiertas de ${u.nombreCompleto}?`,
+      restablecer: `¿Restablecer la contraseña de ${u.nombreCompleto}? Se generará una temporal y se cerrarán sus sesiones.`,
+    };
+    if (mensajes[que] && !confirm(mensajes[que])) return;
+    try {
+      if (que === 'restablecer') {
+        const r = await firstValueFrom(this.http.post<{ contrasena: string }>(`/api/usuarios/${u.id}/restablecer`, {}));
+        this.temporal.set({ usuario: u.nombreUsuario, clave: r.contrasena });
+        this.dlgClave()?.nativeElement.showModal();
+      } else {
+        await firstValueFrom(this.http.post(`/api/usuarios/${u.id}/${que === 'revocar' ? 'sesiones/revocar' : que}`, {}));
+        this.avisos.ok('Listo. El cambio quedó registrado en la bitácora.');
+      }
+      await this.cargar();
+      await this.abrir(u);
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    }
+  }
+
+  async copiarClave(): Promise<void> {
+    await navigator.clipboard.writeText(this.temporal()?.clave ?? '');
+    this.avisos.info('Contraseña copiada. Entréguela por un canal seguro.');
+  }
+
+  cerrarClave(): void {
+    this.temporal.set(null);
+    this.dlgClave()?.nativeElement.close();
+  }
+}

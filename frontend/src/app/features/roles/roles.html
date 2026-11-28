@@ -1,0 +1,128 @@
+<div class="pagina-cab">
+  <div>
+    <div class="ceja">Seguridad y auditoría</div>
+    <h1>Roles y permisos</h1>
+    <p>Cada rol es una combinación de permisos atómicos. Los cambios aplican de inmediato, sin cerrar sesión, y nadie puede ampliar los permisos de un rol que tiene asignado.</p>
+  </div>
+  <div class="fila-btn">
+    <div class="seg" role="tablist" aria-label="Vista">
+      <button type="button" role="tab" [attr.aria-pressed]="vista() === 'roles'" [attr.aria-selected]="vista() === 'roles'" (click)="vista.set('roles')">Por rol</button>
+      <button type="button" role="tab" [attr.aria-pressed]="vista() === 'matriz'" [attr.aria-selected]="vista() === 'matriz'" (click)="vista.set('matriz')">Matriz</button>
+    </div>
+    @if (puedeGestionar()) { <button class="btn" type="button" (click)="nuevo()"><app-icono nombre="plus" [tam]="16" />Nuevo rol</button> }
+  </div>
+</div>
+
+@if (vista() === 'roles') {
+  <div class="rejilla r-lateral-izq">
+    <nav class="tarjeta lista-roles" aria-label="Roles">
+      @for (r of roles(); track r.id) {
+        <button type="button" class="item-rol" [attr.aria-current]="seleccion()?.id === r.id" (click)="elegir(r)">
+          <span class="ico-c" [class.oro]="r.delSistema"><app-icono [nombre]="r.codigo === 'administrador' ? 'shield-alert' : 'shield-check'" /></span>
+          <span class="txt"><b>{{ r.nombre }}</b><small class="tenue">{{ r.permisos.length }} permisos · {{ r.usuarios }} usuarios</small></span>
+          @if (!r.activo) { <span class="pastilla">Inactivo</span> }
+        </button>
+      }
+    </nav>
+
+    @if (seleccion(); as s) {
+      <section class="tarjeta">
+        <div class="tarjeta-cab">
+          <div>
+            <h2>{{ s.nombre }} @if (s.delSistema) { <span class="pastilla oro">Del sistema</span> }</h2>
+            <p>{{ s.descripcion }} · <code class="en-linea">{{ s.codigo }}</code></p>
+          </div>
+          @if (puedeGestionar()) {
+            <div class="fila-btn">
+              <button class="btn sec chico" type="button" (click)="editar(s)"><app-icono nombre="pen-line" [tam]="14" />Editar</button>
+              @if (!s.delSistema) { <button class="btn peligro chico" type="button" (click)="eliminar(s)"><app-icono nombre="trash-2" [tam]="14" />Eliminar</button> }
+            </div>
+          }
+        </div>
+
+        @if (s.codigo === 'administrador') {
+          <div class="aviso-banda info pequeno" style="margin-bottom:1rem"><app-icono nombre="info" /><div>El rol administrador siempre tiene todos los permisos, incluidos los que se agreguen en el futuro.</div></div>
+        } @else if (puedeGestionar() && bloqueado()) {
+          <div class="aviso-banda aviso pequeno" style="margin-bottom:1rem"><app-icono nombre="triangle-alert" /><div>Usted tiene este rol: por segregación de funciones, otra persona debe modificar sus permisos.</div></div>
+        }
+
+        <div class="modulos">
+          @for (m of modulos(); track m.modulo) {
+            <fieldset class="modulo" [disabled]="bloqueado()">
+              <legend>
+                <label class="casilla"><input type="checkbox" [checked]="moduloCompleto(m.lista)" (change)="alternarModulo(m.lista, $any($event.target).checked)" />{{ m.modulo }}</label>
+              </legend>
+              @for (p of m.lista; track p.codigo) {
+                <label class="permiso">
+                  <input type="checkbox" [checked]="marcados().has(p.codigo)" (change)="alternar(p.codigo, $any($event.target).checked)" />
+                  <span><b>{{ p.nombre }} @if (p.critico) { <span class="pastilla error" title="Permiso crítico">Crítico</span> }</b>
+                    <small class="tenue">{{ p.descripcion }} · <code class="en-linea">{{ p.codigo }}</code></small></span>
+                </label>
+              }
+            </fieldset>
+          }
+        </div>
+        @if (!bloqueado()) {
+          <div class="barra-guardar" [class.visible]="cambios()">
+            <span class="pequeno">{{ cambios() ? 'Hay cambios sin guardar.' : 'Sin cambios.' }}</span>
+            <button class="btn sec" type="button" [disabled]="!cambios()" (click)="elegir(s)">Descartar</button>
+            <button class="btn" type="button" [disabled]="!cambios() || guardando()" (click)="guardarPermisos()"><app-icono nombre="save" [tam]="16" />Guardar permisos</button>
+          </div>
+        }
+      </section>
+    }
+  </div>
+} @else {
+  <section class="tarjeta">
+    <div class="tabla-envoltura">
+      <table class="tabla densa matriz">
+        <thead>
+          <tr><th>Permiso</th>@for (r of roles(); track r.id) { <th class="c" [title]="r.nombre">{{ r.nombre }}</th> }</tr>
+        </thead>
+        <tbody>
+          @for (m of modulos(); track m.modulo) {
+            <tr class="desglosado"><td [attr.colspan]="roles().length + 1"><b>{{ m.modulo }}</b></td></tr>
+            @for (p of m.lista; track p.codigo) {
+              <tr>
+                <td>{{ p.nombre }} @if (p.critico) { <span class="pastilla error">Crítico</span> }<br /><small class="mono tenue">{{ p.codigo }}</small></td>
+                @for (r of roles(); track r.id) {
+                  <td class="c">@if (tienePermiso(r, p.codigo)) { <app-icono nombre="check" [tam]="16" class="punto-ok" /><span class="sr">Sí</span> } @else { <span class="punto-no">·</span> }</td>
+                }
+              </tr>
+            }
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+}
+
+<dialog #dlg aria-labelledby="tit-rol">
+  @if (form(); as f) {
+    <form (ngSubmit)="guardarRol()" novalidate>
+      <div class="dlg-cab"><div><h2 id="tit-rol">{{ f.id ? 'Editar rol' : 'Nuevo rol' }}</h2></div>
+        <button class="cerrar" type="button" (click)="dlg.close()" aria-label="Cerrar"><app-icono nombre="x" /></button></div>
+      <div class="dlg-cuerpo">
+        <div class="rejilla-campos">
+          <label class="campo"><span>Nombre <em>*</em></span>
+            <input name="nombre" required maxlength="120" [ngModel]="f.nombre" (ngModelChange)="campo('nombre', $event)" [attr.aria-invalid]="!!errores()['nombre']" />
+            @if (errores()['nombre']) { <small class="error-campo">{{ errores()['nombre'] }}</small> }
+          </label>
+          <label class="campo"><span>Código <em>*</em></span>
+            <input name="codigo" required maxlength="60" class="mono" placeholder="jefatura_area" [ngModel]="f.codigo" (ngModelChange)="campo('codigo', $event)" [attr.aria-invalid]="!!errores()['codigo']" />
+            @if (errores()['codigo']) { <small class="error-campo">{{ errores()['codigo'] }}</small> } @else { <small class="ayuda">Minúsculas, números y guion bajo.</small> }
+          </label>
+        </div>
+        <label class="campo"><span>Descripción</span>
+          <textarea name="descripcion" rows="3" maxlength="500" [ngModel]="f.descripcion" (ngModelChange)="campo('descripcion', $event)"></textarea>
+        </label>
+        <label class="interruptor">Rol activo<input type="checkbox" name="activo" [ngModel]="f.activo" (ngModelChange)="campo('activo', $event)" /></label>
+        @if (errores()['general']) { <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ errores()['general'] }}</div></div> }
+      </div>
+      <div class="dlg-pie">
+        <button class="btn sec" type="button" (click)="dlg.close()">Cancelar</button>
+        <button class="btn" type="submit"><app-icono nombre="save" [tam]="16" />Guardar</button>
+      </div>
+    </form>
+  }
+</dialog>

@@ -1,0 +1,168 @@
+<div class="pagina-cab">
+  <div>
+    <div class="ceja">Seguridad y auditoría</div>
+    <h1>Bitácora y auditoría</h1>
+    <p>Registro inalterable de cada ingreso, acceso denegado y cambio de datos, con valores antes y después. Cada evento se sella con una huella SHA-256 encadenada a la anterior; la base de datos rechaza cualquier modificación o borrado.</p>
+  </div>
+  <div class="fila-btn">
+    @if (sesion.tiene('bitacora.exportar')) {
+      <button class="btn sec" type="button" (click)="exportar()" [disabled]="exportando()"><app-icono nombre="download" [tam]="16" />Exportar CSV</button>
+    }
+    @if (sesion.tiene('bitacora.verificar')) {
+      <button class="btn" type="button" (click)="verificar()" [disabled]="verificando()">
+        <app-icono [nombre]="verificando() ? 'refresh-cw' : 'shield-check'" [tam]="16" [class.giro]="verificando()" />Verificar integridad
+      </button>
+    }
+  </div>
+</div>
+
+@if (verificacion(); as v) {
+  <div class="veredicto" [class.ok]="v.integra" [class.no]="!v.integra" role="status" style="margin-bottom:1.2rem">
+    <span class="ico-c" [class.ok]="v.integra" [class.error]="!v.integra"><app-icono [nombre]="v.integra ? 'shield-check' : 'shield-alert'" [tam]="22" /></span>
+    <div>
+      <b>{{ v.integra ? 'La cadena está íntegra' : 'La cadena está rota' }}</b>
+      <p class="pequeno">{{ v.integra ? (v.eventosVerificados.toLocaleString('es-CR') + ' eventos verificados uno por uno; ninguno fue alterado, insertado ni borrado.') : ('Secuencia ' + v.primeraSecuenciaRota + ': ' + v.motivo) }}
+        Verificado {{ v.verificadoEn | fecha }}.</p>
+    </div>
+  </div>
+}
+
+@if (resumen(); as r) {
+  <section class="pila" style="margin-bottom:1.2rem">
+    <div class="rejilla r-4">
+      <div class="tarjeta kpi"><span class="etq"><app-icono nombre="scroll-text" />Eventos 24 h</span><span class="val">{{ r.total24h }}</span><small>en todas las categorías</small></div>
+      <button type="button" class="tarjeta kpi enlace-tarjeta" [class.urgente]="r.denegados24h" (click)="limpiar(); filtro('resultado', 'Denegado')">
+        <span class="etq"><app-icono nombre="shield-off" />Denegados</span><span class="val">{{ r.denegados24h }}</span><small>accesos sin permiso</small></button>
+      <button type="button" class="tarjeta kpi enlace-tarjeta" [class.aviso]="r.fallosIngreso24h" (click)="limpiar(); filtro('categoria', 'autenticacion'); filtro('resultado', 'Fallo')">
+        <span class="etq"><app-icono nombre="lock" />Ingresos fallidos</span><span class="val">{{ r.fallosIngreso24h }}</span><small>contraseña o código</small></button>
+      <div class="tarjeta kpi ok"><span class="etq"><app-icono nombre="hash" />Sellados</span><span class="val">{{ r.ultimaSecuencia ?? 0 }}</span>
+        <small>{{ r.pendientesSellar }} por sellar · {{ r.ultimoSello | hace }}</small></div>
+    </div>
+    <div class="tarjeta">
+      <div class="espacio"><b class="pequeno">Actividad por hora (24 h)</b><span class="pequeno tenue"><span class="sev alta"></span>denegados</span></div>
+      <div class="histograma" role="img" [attr.aria-label]="'Eventos por hora en las últimas 24 horas, máximo ' + maxHora()">
+        @for (h of horas(); track h.hora) {
+          <span [style.height.%]="altura(h.total)" [title]="(h.hora | fecha) + ': ' + h.total + ' eventos, ' + h.denegados + ' denegados'">
+            @if (h.denegados) { <i class="den" [style.height.%]="(h.denegados / h.total) * 100"></i> }
+          </span>
+        }
+      </div>
+      <div class="histo-eje"><span>hace 24 h</span><span>ahora</span></div>
+    </div>
+  </section>
+}
+
+<section class="tarjeta">
+  <div class="filtros">
+    <label class="campo buscar"><span class="sr">Buscar</span>
+      <app-icono nombre="search" [tam]="16" />
+      <input type="search" placeholder="Acción, descripción, usuario, IP o identificador" [ngModel]="filtros().texto" (ngModelChange)="filtro('texto', $event)" />
+    </label>
+    <label class="campo"><span>Categoría</span>
+      <select [ngModel]="filtros().categoria" (ngModelChange)="filtro('categoria', $event)">
+        <option value="">Todas</option>
+        @for (c of categorias(); track c) { <option [value]="c">{{ nombreCategoria(c) }}</option> }
+      </select>
+    </label>
+    <label class="campo"><span>Resultado</span>
+      <select [ngModel]="filtros().resultado" (ngModelChange)="filtro('resultado', $event)">
+        <option value="">Todos</option><option value="Exito">Éxito</option><option value="Fallo">Fallo</option><option value="Denegado">Denegado</option>
+      </select>
+    </label>
+    <label class="campo"><span>Desde</span><input type="date" [ngModel]="filtros().desde" (ngModelChange)="filtro('desde', $event)" /></label>
+    <label class="campo"><span>Hasta</span><input type="date" [ngModel]="filtros().hasta" (ngModelChange)="filtro('hasta', $event)" /></label>
+    <button class="btn fantasma chico" type="button" (click)="masFiltros.set(!masFiltros())" [attr.aria-expanded]="masFiltros()">
+      <app-icono nombre="filter" [tam]="14" />{{ masFiltros() ? 'Menos filtros' : 'Más filtros' }}
+    </button>
+    @if (activos()) { <button class="btn fantasma chico" type="button" (click)="limpiar()"><app-icono nombre="x" [tam]="14" />Limpiar ({{ activos() }})</button> }
+  </div>
+  @if (masFiltros()) {
+    <div class="filtros">
+      <label class="campo"><span>Severidad</span>
+        <select [ngModel]="filtros().severidad" (ngModelChange)="filtro('severidad', $event)">
+          <option value="">Todas</option><option value="Info">Informativa</option><option value="Media">Media</option><option value="Alta">Alta</option><option value="Critica">Crítica</option>
+        </select>
+      </label>
+      <label class="campo"><span>Usuario exacto</span><input [ngModel]="filtros().usuario" (ngModelChange)="filtro('usuario', $event)" autocapitalize="none" /></label>
+      <label class="campo"><span>Tipo de entidad</span><input [ngModel]="filtros().entidadTipo" (ngModelChange)="filtro('entidadTipo', $event)" placeholder="Usuario, Rol, Parametro…" /></label>
+      <label class="campo"><span>Id de entidad</span><input [ngModel]="filtros().entidadId" (ngModelChange)="filtro('entidadId', $event)" class="mono" /></label>
+      <label class="campo"><span>Correlación</span><input [ngModel]="filtros().correlacion" (ngModelChange)="filtro('correlacion', $event)" class="mono" /></label>
+    </div>
+  }
+
+  <div class="tabla-envoltura" [class.cargando]="cargando()">
+    <table class="tabla densa">
+      <thead><tr><th>Fecha</th><th>Evento</th><th class="ocultar-movil">Usuario</th><th class="ocultar-movil">Entidad</th><th>Resultado</th><th class="ocultar-movil">Sello</th></tr></thead>
+      <tbody>
+        @for (e of datos()?.elementos; track e.id) {
+          <tr class="fila-click" tabindex="0" (click)="seleccion.set(e)" (keydown.enter)="seleccion.set(e)">
+            <td class="pequeno nowrap">{{ e.fecha | fecha }}</td>
+            <td><div class="doc"><b><span class="sev" [class]="'sev ' + e.severidad.toLowerCase()"></span><span class="mono">{{ e.accion }}</span></b>
+              <small>{{ e.descripcion ?? nombreCategoria(e.categoria) }}</small></div></td>
+            <td class="ocultar-movil"><span class="mono pequeno">{{ e.usuario ?? '—' }}</span><br /><small class="tenue">{{ e.ip }}</small></td>
+            <td class="ocultar-movil pequeno">{{ e.entidadTipo ?? '—' }}</td>
+            <td><span class="pastilla" [class]="'pastilla ' + claseResultado(e)">{{ e.resultado === 'Exito' ? 'Éxito' : e.resultado }}</span></td>
+            <td class="ocultar-movil">@if (e.secuencia) { <span class="mono pequeno" title="Secuencia en la cadena">#{{ e.secuencia }}</span> } @else { <span class="pastilla" title="Se sella en segundos">pendiente</span> }</td>
+          </tr>
+        } @empty {
+          <tr><td colspan="6">@if (!cargando()) { <app-vacio icono="scroll-text" titulo="No hay eventos con esos filtros" /> }</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+  <app-paginador [pagina]="pagina()" (paginaChange)="pagina.set($event)" [total]="datos()?.total ?? 0" [tamano]="50" />
+</section>
+
+<app-cajon [abierto]="!!seleccion()" [titulo]="seleccion()?.accion ?? ''" [ceja]="'Evento ' + (seleccion()?.id ?? '')" (cerrar)="seleccion.set(null)">
+  @if (seleccion(); as e) {
+    <section>
+      <div class="fila-btn">
+        <span class="pastilla" [class]="'pastilla ' + claseResultado(e)">{{ e.resultado === 'Exito' ? 'Éxito' : e.resultado }}</span>
+        <span class="pastilla">{{ nombreCategoria(e.categoria) }}</span>
+        <span class="pastilla"><span class="sev" [class]="'sev ' + e.severidad.toLowerCase()"></span>{{ e.severidad }}</span>
+      </div>
+      @if (e.descripcion) { <p>{{ e.descripcion }}</p> }
+    </section>
+    <section>
+      <span class="etiqueta">Quién, cuándo y desde dónde</span>
+      <dl class="dl">
+        <dt>Fecha</dt><dd>{{ e.fecha | fecha }} <small class="tenue mono">{{ e.fecha }}</small></dd>
+        <dt>Usuario</dt><dd>@if (e.usuario) { <button class="enlace mono" type="button" (click)="seguir('usuario', e.usuario)">{{ e.usuario }}</button> } @else { — }</dd>
+        <dt>IP</dt><dd class="mono">{{ e.ip ?? '—' }}</dd>
+        <dt>Navegador</dt><dd class="pequeno">{{ e.agente ?? '—' }}</dd>
+        <dt>Sesión</dt><dd>@if (e.sesionId) { <button class="enlace mono pequeno" type="button" (click)="seguir('sesionId', e.sesionId)">ver toda la sesión</button> } @else { — }</dd>
+        <dt>Correlación</dt><dd>@if (e.correlacion) { <button class="enlace mono pequeno" type="button" (click)="seguir('correlacion', e.correlacion)">{{ e.correlacion.slice(0, 16) }}…</button> } @else { — }</dd>
+        <dt>Entidad</dt><dd>@if (e.entidadTipo) { {{ e.entidadTipo }} · <button class="enlace mono pequeno" type="button" (click)="seguir('entidadId', e.entidadId)">historial</button> } @else { — }</dd>
+      </dl>
+    </section>
+    @if (cambios().length) {
+      <section>
+        <span class="etiqueta">Cambios</span>
+        <table class="tabla densa">
+          <thead><tr><th>Campo</th><th>Antes</th><th>Después</th></tr></thead>
+          <tbody>
+            @for (c of cambios(); track c.campo) {
+              <tr><td class="mono pequeno">{{ c.campo }}</td><td class="diff-antes">{{ texto(c.antes) }}</td><td class="diff-despues">{{ texto(c.despues) }}</td></tr>
+            }
+          </tbody>
+        </table>
+      </section>
+    }
+    @if (e.detalle) {
+      <section><span class="etiqueta">Detalle</span><pre class="codigo">{{ bonito(e.detalle) }}</pre></section>
+    }
+    <section>
+      <span class="etiqueta">Integridad</span>
+      @if (e.huella) {
+        <dl class="dl">
+          <dt>Secuencia</dt><dd class="mono">#{{ e.secuencia }}</dd>
+          <dt>Huella</dt><dd class="mono hash">{{ e.huella }}</dd>
+          <dt>Huella previa</dt><dd class="mono hash">{{ e.huellaPrevia }}</dd>
+          <dt>Sellado</dt><dd>{{ e.selladoEn | fecha }}</dd>
+        </dl>
+      } @else {
+        <p class="pequeno tenue">El evento se sella automáticamente en unos segundos.</p>
+      }
+    </section>
+  }
+</app-cajon>

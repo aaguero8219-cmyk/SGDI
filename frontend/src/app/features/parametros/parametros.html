@@ -1,0 +1,241 @@
+<div class="pagina-cab">
+  <div>
+    <div class="ceja">Administración</div>
+    <h1>Parametrización</h1>
+    <p>Todo lo configurable del sistema vive aquí: marca, seguridad, sesiones, listas de valores, menú y estructura. Cada cambio queda en la bitácora con su valor anterior.</p>
+  </div>
+</div>
+
+<div class="pestanas" role="tablist" aria-label="Secciones de parametrización" style="margin-bottom:1.2rem">
+  @for (p of pestanas(); track p.id) {
+    <button type="button" role="tab" [attr.aria-selected]="pestana() === p.id" (click)="ir(p.id)">{{ p.titulo }}</button>
+  }
+</div>
+
+@switch (pestana()) {
+  @case ('parametros') {
+    @if (!puedeParam()) {
+      <div class="aviso-banda info pequeno" style="margin-bottom:1rem"><app-icono nombre="eye" /><div>Vista de solo lectura: su rol puede consultar pero no modificar los parámetros.</div></div>
+    }
+    <div class="pila">
+      @for (g of grupos(); track g.grupo) {
+        <section class="tarjeta">
+          <div class="tarjeta-cab"><h2>{{ g.grupo }}</h2></div>
+          <div class="lista-parametros">
+            @for (p of g.lista; track p.clave) {
+              <div class="parametro" [class.modificado]="modificado(p)">
+                <div class="param-texto">
+                  <b>{{ p.nombre }} @if (p.publico) { <span class="pastilla" title="Visible antes de iniciar sesión">Público</span> }</b>
+                  @if (p.descripcion) { <small class="tenue">{{ p.descripcion }}</small> }
+                  <small class="mono tenue">{{ p.clave }}@if (p.modificadoEn) { · modificado {{ p.modificadoEn | fecha }} }</small>
+                </div>
+                <div class="param-valor">
+                  @switch (p.tipo) {
+                    @case ('Booleano') {
+                      <label class="interruptor"><span class="sr">{{ p.nombre }}</span>
+                        <input type="checkbox" [disabled]="!puedeParam() || !p.editable" [checked]="borradores()[p.clave] === 'true'" (change)="borrador(p, $any($event.target).checked)" /></label>
+                    }
+                    @case ('Lista') {
+                      <select [attr.aria-label]="p.nombre" [disabled]="!puedeParam() || !p.editable" [ngModel]="borradores()[p.clave]" (ngModelChange)="borrador(p, $event)">
+                        @for (o of p.opciones; track o) { <option [value]="o">{{ o }}</option> }
+                      </select>
+                    }
+                    @case ('Color') {
+                      <div class="fila-btn">
+                        <input type="color" [attr.aria-label]="p.nombre" [disabled]="!puedeParam()" [ngModel]="borradores()[p.clave] || '#000000'" (ngModelChange)="borrador(p, $event)" />
+                        <input class="mono" style="width:7.5rem" [attr.aria-label]="p.nombre + ' (hexadecimal)'" [disabled]="!puedeParam()" [ngModel]="borradores()[p.clave]" (ngModelChange)="borrador(p, $event)" />
+                      </div>
+                    }
+                    @case ('Entero') {
+                      <input type="number" [attr.aria-label]="p.nombre" [min]="p.minimo" [max]="p.maximo" [disabled]="!puedeParam() || !p.editable" [ngModel]="borradores()[p.clave]" (ngModelChange)="borrador(p, $event)" />
+                    }
+                    @default {
+                      <input [type]="p.tipo === 'Url' ? 'url' : p.tipo === 'Correo' ? 'email' : 'text'" [attr.aria-label]="p.nombre" [disabled]="!puedeParam() || !p.editable" [ngModel]="borradores()[p.clave]" (ngModelChange)="borrador(p, $event)" />
+                    }
+                  }
+                  @if (puedeParam() && p.editable) {
+                    <div class="fila-btn">
+                      <button class="btn chico" type="button" [disabled]="!modificado(p)" (click)="guardarParametro(p)"><app-icono nombre="save" [tam]="14" />Guardar</button>
+                      @if (p.valor !== p.valorPorDefecto) {
+                        <button class="btn fantasma chico" type="button" (click)="restablecer(p)" [title]="'Valor por defecto: ' + (p.valorPorDefecto ?? 'vacío')"><app-icono nombre="rotate-ccw" [tam]="14" />Por defecto</button>
+                      }
+                    </div>
+                  }
+                  @if (erroresParam()[p.clave]) { <small class="error-campo">{{ erroresParam()[p.clave] }}</small> }
+                </div>
+              </div>
+            }
+          </div>
+        </section>
+      }
+    </div>
+  }
+
+  @case ('catalogos') {
+    <div class="rejilla r-lateral-izq">
+      <nav class="tarjeta lista-roles" aria-label="Catálogos">
+        @for (c of catalogos(); track c.catalogo) {
+          <button type="button" class="item-rol" [attr.aria-current]="catalogo() === c.catalogo" (click)="elegirCatalogo(c.catalogo)">
+            <span class="ico-c"><app-icono nombre="tags" /></span>
+            <span class="txt"><b>{{ nombreCatalogo(c.catalogo) }}</b><small class="tenue">{{ c.activos }} activos de {{ c.elementos }}</small></span>
+          </button>
+        }
+        @if (puedeCatalogos()) { <button class="btn fantasma chico" type="button" (click)="nuevoElemento(true)"><app-icono nombre="plus" [tam]="14" />Nuevo catálogo</button> }
+      </nav>
+      <section class="tarjeta">
+        <div class="tarjeta-cab">
+          <div><h2>{{ nombreCatalogo(catalogo()) }}</h2><p class="mono">{{ catalogo() }}</p></div>
+          @if (puedeCatalogos() && catalogo()) { <button class="btn chico" type="button" (click)="nuevoElemento()"><app-icono nombre="plus" [tam]="14" />Agregar valor</button> }
+        </div>
+        <div class="tabla-envoltura">
+          <table class="tabla densa">
+            <thead><tr><th>Orden</th><th>Código</th><th>Nombre</th><th class="ocultar-movil">Descripción</th><th>Estado</th>@if (puedeCatalogos()) { <th></th> }</tr></thead>
+            <tbody>
+              @for (e of elementos(); track e.id) {
+                <tr>
+                  <td class="mono">{{ e.orden }}</td>
+                  <td class="mono">{{ e.codigo }}</td>
+                  <td>@if (e.color) { <span class="muestra" [style.background]="e.color"></span> }{{ e.nombre }}</td>
+                  <td class="ocultar-movil pequeno tenue">{{ e.descripcion ?? '' }}</td>
+                  <td>@if (e.activo) { <span class="pastilla ok">Activo</span> } @else { <span class="pastilla">Inactivo</span> }</td>
+                  @if (puedeCatalogos()) {
+                    <td class="nowrap">
+                      <button class="btn fantasma chico" type="button" (click)="editarElemento(e)" [attr.aria-label]="'Editar ' + e.nombre"><app-icono nombre="pen-line" [tam]="14" /></button>
+                      <button class="btn fantasma chico" type="button" (click)="eliminarElemento(e)" [attr.aria-label]="'Eliminar ' + e.nombre"><app-icono nombre="trash-2" [tam]="14" /></button>
+                    </td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  }
+
+  @case ('menu') {
+    <section class="tarjeta">
+      <div class="tarjeta-cab"><div><h2>Opciones del menú</h2><p>Cambie nombres, grupos, íconos, orden y el permiso que exige cada opción. Cada persona ve solo lo que sus permisos le habilitan.</p></div></div>
+      <div class="tabla-envoltura">
+        <table class="tabla densa">
+          <thead><tr><th>Ícono</th><th>Título</th><th>Grupo</th><th>Orden</th><th>Permiso requerido</th><th>Visible</th><th></th></tr></thead>
+          <tbody>
+            @for (o of menu(); track o.id) {
+              <tr>
+                <td class="nowrap">
+                  <span class="ico-c chica"><app-icono [nombre]="o.icono" [tam]="16" /></span>
+                  <select [attr.aria-label]="'Ícono de ' + o.titulo" [ngModel]="o.icono" (ngModelChange)="campoMenu(o, 'icono', $event)">
+                    @for (i of iconos; track i) { <option [value]="i">{{ i }}</option> }
+                  </select>
+                </td>
+                <td><input [attr.aria-label]="'Título de ' + o.codigo" maxlength="80" [ngModel]="o.titulo" (ngModelChange)="campoMenu(o, 'titulo', $event)" />
+                  <small class="mono tenue">{{ o.ruta }}@if (o.enConstruccion) { · en desarrollo }</small></td>
+                <td><input [attr.aria-label]="'Grupo de ' + o.titulo" maxlength="80" [ngModel]="o.grupo" (ngModelChange)="campoMenu(o, 'grupo', $event)" /></td>
+                <td><input type="number" style="width:5rem" [attr.aria-label]="'Orden de ' + o.titulo" [ngModel]="o.orden" (ngModelChange)="campoMenu(o, 'orden', $event)" /></td>
+                <td>
+                  <select [attr.aria-label]="'Permiso de ' + o.titulo" [ngModel]="o.permiso ?? ''" (ngModelChange)="campoMenu(o, 'permiso', $event)">
+                    <option value="">Cualquier persona autenticada</option>
+                    @for (p of permisos(); track p.codigo) { <option [value]="p.codigo">{{ p.modulo }} · {{ p.nombre }}</option> }
+                    @if (o.permiso && !permisos().length) { <option [value]="o.permiso">{{ o.permiso }}</option> }
+                  </select>
+                </td>
+                <td><label class="interruptor"><span class="sr">Visible</span><input type="checkbox" [disabled]="o.codigo === 'inicio' || o.codigo === 'perfil'" [checked]="o.activa" (change)="campoMenu(o, 'activa', $any($event.target).checked)" /></label></td>
+                <td><button class="btn chico" type="button" (click)="guardarMenu(o)"><app-icono nombre="save" [tam]="14" />Guardar</button></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  }
+
+  @case ('unidades') {
+    <section class="tarjeta">
+      <div class="tarjeta-cab">
+        <div><h2>Unidades organizacionales</h2><p>Estructura usada para asignar personas y, en próximas fases, para restringir el acceso a documentos por unidad.</p></div>
+        @if (puedeUnidades()) { <button class="btn chico" type="button" (click)="nuevaUnidad()"><app-icono nombre="plus" [tam]="14" />Nueva unidad</button> }
+      </div>
+      <div class="tabla-envoltura">
+        <table class="tabla densa">
+          <thead><tr><th>Código</th><th>Nombre</th><th class="ocultar-movil">Depende de</th><th>Personas</th><th>Estado</th>@if (puedeUnidades()) { <th></th> }</tr></thead>
+          <tbody>
+            @for (u of unidades(); track u.id) {
+              <tr>
+                <td class="mono">{{ u.codigo }}</td><td>{{ u.nombre }}</td><td class="ocultar-movil">{{ nombreUnidad(u.unidadPadreId) }}</td>
+                <td>{{ u.usuarios }}</td>
+                <td>@if (u.activa) { <span class="pastilla ok">Activa</span> } @else { <span class="pastilla">Inactiva</span> }</td>
+                @if (puedeUnidades()) { <td><button class="btn fantasma chico" type="button" (click)="editarUnidad(u)" [attr.aria-label]="'Editar ' + u.nombre"><app-icono nombre="pen-line" [tam]="14" /></button></td> }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  }
+}
+
+<dialog #dlgElemento aria-labelledby="tit-elemento">
+  @if (elemento(); as e) {
+    <form (ngSubmit)="guardarElemento()" novalidate>
+      <div class="dlg-cab"><div><h2 id="tit-elemento">{{ e.id ? 'Editar valor' : e.nuevoCatalogo !== undefined ? 'Nuevo catálogo' : 'Nuevo valor' }}</h2></div>
+        <button class="cerrar" type="button" (click)="dlgElemento.close()" aria-label="Cerrar"><app-icono nombre="x" /></button></div>
+      <div class="dlg-cuerpo">
+        @if (e.nuevoCatalogo !== undefined) {
+          <label class="campo"><span>Nombre técnico del catálogo <em>*</em></span>
+            <input name="nuevoCatalogo" class="mono" placeholder="motivo_prestamo" [ngModel]="e.nuevoCatalogo" (ngModelChange)="campoEl('nuevoCatalogo', $event)" />
+            @if (erroresEl()['catalogo']) { <small class="error-campo">{{ erroresEl()['catalogo'] }}</small> } @else { <small class="ayuda">Minúsculas y guion bajo. Se crea con este primer valor.</small> }
+          </label>
+        }
+        <div class="rejilla-campos">
+          <label class="campo"><span>Código <em>*</em></span>
+            <input name="codigo" class="mono" maxlength="60" [ngModel]="e.codigo" (ngModelChange)="campoEl('codigo', $event)" [attr.aria-invalid]="!!erroresEl()['codigo']" />
+            @if (erroresEl()['codigo']) { <small class="error-campo">{{ erroresEl()['codigo'] }}</small> }
+          </label>
+          <label class="campo"><span>Nombre <em>*</em></span>
+            <input name="nombre" maxlength="160" [ngModel]="e.nombre" (ngModelChange)="campoEl('nombre', $event)" [attr.aria-invalid]="!!erroresEl()['nombre']" />
+            @if (erroresEl()['nombre']) { <small class="error-campo">{{ erroresEl()['nombre'] }}</small> }
+          </label>
+          <label class="campo"><span>Orden</span><input name="orden" type="number" [ngModel]="e.orden" (ngModelChange)="campoEl('orden', $event)" /></label>
+          <label class="campo"><span>Color (opcional)</span>
+            <div class="fila-btn"><input type="color" name="colorSel" [ngModel]="e.color || '#1e4fd8'" (ngModelChange)="campoEl('color', $event)" />
+              <input name="color" class="mono" placeholder="#RRGGBB" [ngModel]="e.color" (ngModelChange)="campoEl('color', $event)" /></div>
+          </label>
+        </div>
+        <label class="campo"><span>Descripción</span><textarea name="descripcion" rows="2" maxlength="500" [ngModel]="e.descripcion" (ngModelChange)="campoEl('descripcion', $event)"></textarea></label>
+        <label class="interruptor">Activo<input type="checkbox" name="activo" [ngModel]="e.activo" (ngModelChange)="campoEl('activo', $event)" /></label>
+        @if (erroresEl()['general']) { <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ erroresEl()['general'] }}</div></div> }
+      </div>
+      <div class="dlg-pie"><button class="btn sec" type="button" (click)="dlgElemento.close()">Cancelar</button><button class="btn" type="submit"><app-icono nombre="save" [tam]="16" />Guardar</button></div>
+    </form>
+  }
+</dialog>
+
+<dialog #dlgUnidad aria-labelledby="tit-unidad">
+  @if (unidad(); as u) {
+    <form (ngSubmit)="guardarUnidad()" novalidate>
+      <div class="dlg-cab"><div><h2 id="tit-unidad">{{ u.id ? 'Editar unidad' : 'Nueva unidad' }}</h2></div>
+        <button class="cerrar" type="button" (click)="dlgUnidad.close()" aria-label="Cerrar"><app-icono nombre="x" /></button></div>
+      <div class="dlg-cuerpo">
+        <div class="rejilla-campos">
+          <label class="campo"><span>Código <em>*</em></span>
+            <input name="codigo" class="mono" maxlength="30" [ngModel]="u.codigo" (ngModelChange)="campoUni('codigo', $event)" [attr.aria-invalid]="!!erroresUni()['codigo']" />
+            @if (erroresUni()['codigo']) { <small class="error-campo">{{ erroresUni()['codigo'] }}</small> }
+          </label>
+          <label class="campo"><span>Nombre <em>*</em></span>
+            <input name="nombre" maxlength="160" [ngModel]="u.nombre" (ngModelChange)="campoUni('nombre', $event)" [attr.aria-invalid]="!!erroresUni()['nombre']" />
+            @if (erroresUni()['nombre']) { <small class="error-campo">{{ erroresUni()['nombre'] }}</small> }
+          </label>
+        </div>
+        <label class="campo"><span>Depende de</span>
+          <select name="padre" [ngModel]="u.unidadPadreId ?? ''" (ngModelChange)="campoUni('unidadPadreId', $event)">
+            <option value="">Ninguna (nivel superior)</option>
+            @for (x of unidades(); track x.id) { @if (x.id !== u.id) { <option [value]="x.id">{{ x.nombre }}</option> } }
+          </select>
+        </label>
+        <label class="interruptor">Activa<input type="checkbox" name="activa" [ngModel]="u.activa" (ngModelChange)="campoUni('activa', $event)" /></label>
+        @if (erroresUni()['general']) { <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ erroresUni()['general'] }}</div></div> }
+      </div>
+      <div class="dlg-pie"><button class="btn sec" type="button" (click)="dlgUnidad.close()">Cancelar</button><button class="btn" type="submit"><app-icono nombre="save" [tam]="16" />Guardar</button></div>
+    </form>
+  }
+</dialog>

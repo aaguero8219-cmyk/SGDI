@@ -1,0 +1,245 @@
+using System.ComponentModel.DataAnnotations;
+using Microsoft.EntityFrameworkCore;
+using Sgdi.Api.Web;
+using Sgdi.Dominio.Bitacora;
+using Sgdi.Dominio.Seguridad;
+using Sgdi.Infraestructura.Bitacora;
+using Sgdi.Infraestructura.Datos;
+using Sgdi.Infraestructura.Seguridad;
+
+namespace Sgdi.Api.Funciones;
+
+public sealed record AsignacionRol(Guid RolId, DateTimeOffset? VigenteHasta);
+public sealed record RolAsignadoDto(Guid RolId, string Codigo, string Nombre, DateTimeOffset? VigenteHasta);
+public sealed record UsuarioListaDto(Guid Id, string NombreUsuario, string NombreCompleto, string Correo, string? Cargo, Guid? UnidadId, string? Unidad,
+    bool Activo, bool Bloqueado, bool MfaActivo, DateTimeOffset? UltimoIngreso, IReadOnlyList<RolAsignadoDto> Roles);
+public sealed record UsuarioDetalleDto(UsuarioListaDto Usuario, bool DebeCambiarContrasena, DateTimeOffset? ContrasenaCambiadaEn, DateTimeOffset CreadoEn,
+    DateTimeOffset? ModificadoEn, int SesionesActivas, IReadOnlyList<string> PermisosEfectivos);
+
+public sealed record SolicitudUsuario(
+    [Required, MaxLength(80), RegularExpression("^[a-zA-Z0-9._-]{3,80}$", ErrorMessage = "Use de 3 a 80 letras, números, punto, guion o guion bajo.")] string NombreUsuario,
+    [Required, MaxLength(160)] string NombreCompleto,
+    [Required, EmailAddress, MaxLength(200)] string Correo,
+    [MaxLength(120)] string? Cargo,
+    Guid? UnidadId,
+    IReadOnlyList<AsignacionRol>? Roles);
+
+public sealed record SolicitudEditarUsuario([Required, MaxLength(160)] string NombreCompleto, [Required, EmailAddress, MaxLength(200)] string Correo,
+    [MaxLength(120)] string? Cargo, Guid? UnidadId);
+
+public sealed record UsuarioCreado(Guid Id, string ContrasenaTemporal);
+public sealed record ContrasenaTemporal(string Contrasena);
+
+public static class Usuarios
+{
+    public static void Mapear(IEndpointRouteBuilder app)
+    {
+        var g = app.MapGroup("/api/usuarios").WithTags("Usuarios");
+        g.MapGet("/", Listar).RequierePermiso(Permisos.UsuariosVer);
+        g.MapGet("/{id:guid}", Obtener).RequierePermiso(Permisos.UsuariosVer);
+        g.MapPost("/", Crear).RequierePermiso(Permisos.UsuariosGestionar);
+        g.MapPut("/{id:guid}", Editar).RequierePermiso(Permisos.UsuariosGestionar);
+        g.MapPut("/{id:guid}/roles", AsignarRoles).RequierePermiso(Permisos.UsuariosGestionar);
+        g.MapPost("/{id:guid}/activar", (Guid id, HttpContext h, SgdiDbContext db, ServicioPermisos p, IRegistroBitacora b, TimeProvider r, CancellationToken ct) => CambiarEstado(id, true, h, db, p, b, r, ct)).RequierePermiso(Permisos.UsuariosGestionar);
+        g.MapPost("/{id:guid}/desactivar", (Guid id, HttpContext h, SgdiDbContext db, ServicioPermisos p, IRegistroBitacora b, TimeProvider r, CancellationToken ct) => CambiarEstado(id, false, h, db, p, b, r, ct)).RequierePermiso(Permisos.UsuariosGestionar);
+        g.MapPost("/{id:guid}/restablecer", Restablecer).RequierePermiso(Permisos.UsuariosRestablecer);
+        g.MapPost("/{id:guid}/desbloquear", Desbloquear).RequierePermiso(Permisos.UsuariosRestablecer);
+        g.MapPost("/{id:guid}/quitar-mfa", QuitarMfa).RequierePermiso(Permisos.UsuariosRestablecer);
+        g.MapGet("/{id:guid}/sesiones", Sesiones).RequierePermiso(Permisos.UsuariosVer);
+        g.MapPost("/{id:guid}/sesiones/revocar", RevocarSesiones).RequierePermiso(Permisos.SesionesRevocar);
+    }
+
+    private static IQueryable<UsuarioListaDto> Proyectar(IQueryable<Usuario> q, DateTimeOffset ahora) => q.Select(u => new UsuarioListaDto(
+        u.Id, u.NombreUsuario, u.NombreCompleto, u.Correo, u.Cargo, u.UnidadId, u.Unidad != null ? u.Unidad.Nombre : null,
+        u.Activo, u.BloqueadoHasta != null && u.BloqueadoHasta > ahora, u.MfaActivo, u.UltimoIngreso,
+        u.Roles.OrderBy(r => r.Rol!.Nombre).Select(r => new RolAsignadoDto(r.RolId, r.Rol!.Codigo, r.Rol.Nombre, r.VigenteHasta)).ToList()));
+
+    private static async Task<IResult> Listar(SgdiDbContext db, TimeProvider reloj, CancellationToken ct,
+        string? texto = null, bool? activo = null, Guid? rolId = null, Guid? unidadId = null, int pagina = 1, int tamano = 25)
+    {
+        tamano = Math.Clamp(tamano, 5, 200);
+        pagina = Math.Max(1, pagina);
+        var q = db.Usuarios.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(texto))
+        {
+            var t = $"%{texto.Trim()}%";
+            q = db.Database.IsNpgsql()
+                ? q.Where(u => EF.Functions.ILike(u.NombreCompleto, t) || EF.Functions.ILike(u.NombreUsuario, t) || EF.Functions.ILike(u.Correo, t))
+                : q.Where(u => u.NombreCompleto.Contains(texto) || u.NombreUsuario.Contains(texto) || u.Correo.Contains(texto));
+        }
+        if (activo is not null) q = q.Where(u => u.Activo == activo);
+        if (rolId is not null) q = q.Where(u => u.Roles.Any(r => r.RolId == rolId));
+        if (unidadId is not null) q = q.Where(u => u.UnidadId == unidadId);
+        var total = await q.CountAsync(ct);
+        var elementos = await Proyectar(q.OrderBy(u => u.NombreCompleto).Skip((pagina - 1) * tamano).Take(tamano), reloj.GetUtcNow()).ToListAsync(ct);
+        return Results.Ok(new Pagina<UsuarioListaDto>(elementos, total, pagina, tamano));
+    }
+
+    private static async Task<IResult> Obtener(Guid id, SgdiDbContext db, ServicioPermisos permisos, TimeProvider reloj, CancellationToken ct)
+    {
+        var ahora = reloj.GetUtcNow();
+        var dto = await Proyectar(db.Usuarios.AsNoTracking().Where(u => u.Id == id), ahora).FirstOrDefaultAsync(ct);
+        if (dto is null) return Respuestas.NoEncontrado("El usuario");
+        var extra = await db.Usuarios.AsNoTracking().Where(u => u.Id == id)
+            .Select(u => new { u.DebeCambiarContrasena, u.ContrasenaCambiadaEn, u.CreadoEn, u.ModificadoEn }).FirstAsync(ct);
+        var sesiones = await db.Sesiones.CountAsync(s => s.UsuarioId == id && s.RevocadaEn == null && s.ExpiraEn > ahora, ct);
+        var estado = await permisos.EstadoAsync(id, ct);
+        return Results.Ok(new UsuarioDetalleDto(dto, extra.DebeCambiarContrasena, extra.ContrasenaCambiadaEn, extra.CreadoEn, extra.ModificadoEn, sesiones, estado.Permisos.Order().ToList()));
+    }
+
+    private static async Task<IResult> Crear(SolicitudUsuario s, HttpContext http, SgdiDbContext db, ServicioContrasenas contrasenas, IRegistroBitacora bitacora,
+        TimeProvider reloj, CancellationToken ct)
+    {
+        var nombre = s.NombreUsuario.Trim().ToLowerInvariant();
+        var correo = s.Correo.Trim().ToLowerInvariant();
+        if (await db.Usuarios.AnyAsync(u => u.NombreUsuario == nombre, ct)) return Respuestas.Validacion("nombreUsuario", "Ya existe un usuario con ese nombre.");
+        if (await db.Usuarios.AnyAsync(u => u.Correo == correo, ct)) return Respuestas.Validacion("correo", "Ya existe un usuario con ese correo.");
+        var temporal = ServicioContrasenas.Temporal();
+        var u = new Usuario { NombreUsuario = nombre, NombreCompleto = s.NombreCompleto.Trim(), Correo = correo, Cargo = s.Cargo?.Trim(), UnidadId = s.UnidadId, DebeCambiarContrasena = true };
+        u.HashContrasena = contrasenas.Hash(u, temporal);
+        var error = await AplicarRolesAsync(db, u, s.Roles ?? [], http.User.IdObligatorio(), reloj.GetUtcNow(), ct);
+        if (error is not null) return error;
+        db.Usuarios.Add(u);
+        await db.SaveChangesAsync(ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Seguridad, "usuario.alta", Descripcion: $"Alta de {u.NombreUsuario} con contraseña temporal.",
+            EntidadTipo: "Usuario", EntidadId: u.Id.ToString()), ct);
+        return Results.Created($"/api/usuarios/{u.Id}", new UsuarioCreado(u.Id, temporal));
+    }
+
+    private static async Task<IResult> Editar(Guid id, SolicitudEditarUsuario s, SgdiDbContext db, CancellationToken ct)
+    {
+        var u = await db.Usuarios.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (u is null) return Respuestas.NoEncontrado("El usuario");
+        var correo = s.Correo.Trim().ToLowerInvariant();
+        if (await db.Usuarios.AnyAsync(x => x.Correo == correo && x.Id != id, ct)) return Respuestas.Validacion("correo", "Ya existe un usuario con ese correo.");
+        u.NombreCompleto = s.NombreCompleto.Trim();
+        u.Correo = correo;
+        u.Cargo = s.Cargo?.Trim();
+        u.UnidadId = s.UnidadId;
+        await db.SaveChangesAsync(ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> AsignarRoles(Guid id, IReadOnlyList<AsignacionRol> roles, HttpContext http, SgdiDbContext db, ServicioPermisos permisos,
+        TimeProvider reloj, CancellationToken ct)
+    {
+        var actor = http.User.IdObligatorio();
+        // Segregación de funciones: nadie modifica sus propios privilegios.
+        if (actor == id) return Respuestas.Error("No puede modificar sus propios roles. Pida a otra persona administradora que lo haga.", 403);
+        var u = await db.Usuarios.Include(x => x.Roles).FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (u is null) return Respuestas.NoEncontrado("El usuario");
+        var error = await AplicarRolesAsync(db, u, roles, actor, reloj.GetUtcNow(), ct);
+        if (error is not null) return error;
+        await db.SaveChangesAsync(ct);
+        permisos.Invalidar(id);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult?> AplicarRolesAsync(SgdiDbContext db, Usuario u, IReadOnlyList<AsignacionRol> roles, Guid actor, DateTimeOffset ahora, CancellationToken ct)
+    {
+        var ids = roles.Select(r => r.RolId).Distinct().ToList();
+        var existentes = await db.Roles.Where(r => ids.Contains(r.Id) && r.Activo).Select(r => r.Id).ToListAsync(ct);
+        if (existentes.Count != ids.Count) return Respuestas.Validacion("roles", "Uno o más roles no existen o están inactivos.");
+        if (roles.Any(r => r.VigenteHasta is { } v && v <= ahora)) return Respuestas.Validacion("roles", "La vigencia debe ser una fecha futura.");
+
+        foreach (var quitar in u.Roles.Where(r => !ids.Contains(r.RolId)).ToList()) u.Roles.Remove(quitar);
+        foreach (var r in roles.DistinctBy(r => r.RolId))
+        {
+            var actual = u.Roles.FirstOrDefault(x => x.RolId == r.RolId);
+            if (actual is null) u.Roles.Add(new UsuarioRol { UsuarioId = u.Id, RolId = r.RolId, AsignadoEn = ahora, AsignadoPor = actor, VigenteHasta = r.VigenteHasta });
+            else if (actual.VigenteHasta != r.VigenteHasta) actual.VigenteHasta = r.VigenteHasta;
+        }
+        return null;
+    }
+
+    private static async Task<IResult> CambiarEstado(Guid id, bool activar, HttpContext http, SgdiDbContext db, ServicioPermisos permisos, IRegistroBitacora bitacora,
+        TimeProvider reloj, CancellationToken ct)
+    {
+        if (!activar && http.User.IdObligatorio() == id) return Respuestas.Error("No puede desactivar su propia cuenta.", 409);
+        var u = await db.Usuarios.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (u is null) return Respuestas.NoEncontrado("El usuario");
+        if (u.Activo == activar) return Results.NoContent();
+        u.Activo = activar;
+        var cerradas = 0;
+        if (!activar)
+        {
+            u.SelloSeguridad++;
+            cerradas = await RevocarTodasAsync(db, permisos, id, "Cuenta desactivada", reloj.GetUtcNow(), ct);
+        }
+        await db.SaveChangesAsync(ct);
+        permisos.Invalidar(id);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Seguridad, activar ? "usuario.activado" : "usuario.desactivado",
+            Severidad: activar ? SeveridadEvento.Info : SeveridadEvento.Media,
+            Descripcion: activar ? $"Se reactivó a {u.NombreUsuario}." : $"Se desactivó a {u.NombreUsuario}; {cerradas} sesiones cerradas.",
+            EntidadTipo: "Usuario", EntidadId: id.ToString()), ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> Restablecer(Guid id, HttpContext http, SgdiDbContext db, ServicioContrasenas contrasenas, ServicioPermisos permisos,
+        IRegistroBitacora bitacora, TimeProvider reloj, CancellationToken ct)
+    {
+        if (http.User.IdObligatorio() == id) return Respuestas.Error("Para su propia cuenta use «Cambiar contraseña» en Mi perfil.", 409);
+        var u = await db.Usuarios.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (u is null) return Respuestas.NoEncontrado("El usuario");
+        var temporal = ServicioContrasenas.Temporal();
+        u.HashContrasena = contrasenas.Hash(u, temporal);
+        u.DebeCambiarContrasena = true;
+        u.IntentosFallidos = 0;
+        u.BloqueadoHasta = null;
+        u.SelloSeguridad++;
+        var cerradas = await RevocarTodasAsync(db, permisos, id, "Restablecimiento de contraseña", reloj.GetUtcNow(), ct);
+        await db.SaveChangesAsync(ct);
+        permisos.Invalidar(id);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Seguridad, "contrasena.restablecida", Severidad: SeveridadEvento.Media,
+            Descripcion: $"Contraseña de {u.NombreUsuario} restablecida; {cerradas} sesiones cerradas.", EntidadTipo: "Usuario", EntidadId: id.ToString()), ct);
+        return Results.Ok(new ContrasenaTemporal(temporal));
+    }
+
+    private static async Task<IResult> Desbloquear(Guid id, SgdiDbContext db, IRegistroBitacora bitacora, CancellationToken ct)
+    {
+        var u = await db.Usuarios.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (u is null) return Respuestas.NoEncontrado("El usuario");
+        u.BloqueadoHasta = null;
+        u.IntentosFallidos = 0;
+        await db.SaveChangesAsync(ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Seguridad, "usuario.desbloqueado", Descripcion: $"Se desbloqueó a {u.NombreUsuario}.",
+            EntidadTipo: "Usuario", EntidadId: id.ToString()), ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> QuitarMfa(Guid id, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora, CancellationToken ct)
+    {
+        if (http.User.IdObligatorio() == id) return Respuestas.Error("Para su propia cuenta use Mi perfil.", 409);
+        var u = await db.Usuarios.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (u is null) return Respuestas.NoEncontrado("El usuario");
+        u.MfaActivo = false;
+        u.SecretoMfaCifrado = null;
+        await db.SaveChangesAsync(ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Seguridad, "mfa.restablecido", Severidad: SeveridadEvento.Alta,
+            Descripcion: $"Se quitó la verificación en dos pasos de {u.NombreUsuario} (pérdida del dispositivo).", EntidadTipo: "Usuario", EntidadId: id.ToString()), ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> Sesiones(Guid id, SgdiDbContext db, TimeProvider reloj, CancellationToken ct)
+        => Results.Ok(await Perfil.ListarSesionesAsync(db, id, null, reloj.GetUtcNow(), ct));
+
+    private static async Task<IResult> RevocarSesiones(Guid id, SgdiDbContext db, ServicioPermisos permisos, IRegistroBitacora bitacora, TimeProvider reloj, CancellationToken ct)
+    {
+        var u = await db.Usuarios.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (u is null) return Respuestas.NoEncontrado("El usuario");
+        u.SelloSeguridad++;
+        var n = await RevocarTodasAsync(db, permisos, id, "Revocadas por administración", reloj.GetUtcNow(), ct);
+        await db.SaveChangesAsync(ct);
+        permisos.Invalidar(id);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Seguridad, "sesiones.revocadas", Severidad: SeveridadEvento.Media,
+            Descripcion: $"Se cerraron {n} sesiones de {u.NombreUsuario}.", EntidadTipo: "Usuario", EntidadId: id.ToString()), ct);
+        return Results.Ok(new { cerradas = n });
+    }
+
+    private static async Task<int> RevocarTodasAsync(SgdiDbContext db, ServicioPermisos permisos, Guid usuarioId, string motivo, DateTimeOffset ahora, CancellationToken ct)
+    {
+        var activas = await db.Sesiones.Where(s => s.UsuarioId == usuarioId && s.RevocadaEn == null).ToListAsync(ct);
+        foreach (var s in activas) { s.RevocadaEn = ahora; s.MotivoRevocacion = motivo; permisos.InvalidarSesion(s.Id); }
+        return activas.Count;
+    }
+}
