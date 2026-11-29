@@ -36,6 +36,10 @@
         <button type="button" [attr.aria-pressed]="config.tema() === 'oscuro'" (click)="cambiarTema('oscuro')">Oscuro</button>
       </div>
     </div>
+    <label class="interruptor" style="margin-top:1rem;justify-content:flex-start;flex-direction:row-reverse;gap:12px">
+      <span style="display:grid">Recibir mis avisos también por correo<small class="tenue">Trámites recibidos, revisiones, préstamos y el resumen diario. En la aplicación los verá siempre.</small></span>
+      <input type="checkbox" [checked]="correo()" (change)="cambiarCorreo($any($event.target).checked)" />
+    </label>
   </section>
 
   <section class="tarjeta" id="contrasena">

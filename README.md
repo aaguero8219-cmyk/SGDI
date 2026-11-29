@@ -12,6 +12,7 @@ y con bitácora encadenada e inalterable.
 | 2 · Documentos | Registro, versiones, expedientes, acceso por nivel y unidad, almacenamiento cifrado (NAS, S3, SharePoint) | Listo |
 | 3 · Archivo | Cuadro de clasificación y tablas de retención, actas de disposición con eliminación criptográfica, bloqueo legal, préstamos, recepción, distribución y bandeja | Listo |
 | 4 · Producción documental | Plantillas y redacción con revisión, emisión en PDF con firma electrónica verificable, búsqueda en el contenido con OCR, reportes | Listo |
+| 5 · Integraciones | Avisos en la aplicación y por correo (cola con reintentos, resumen diario), ingreso con OpenID Connect, firma PAdES incrustada con certificado | Listo |
 
 ## Estructura
 
@@ -87,6 +88,22 @@ Requisitos: SDK de .NET 11, Node 24 y Docker.
    ```
 
 Ingrese con el usuario `admin` y la contraseña inicial; el sistema pedirá cambiarla.
+
+### Entorno de pruebas de integraciones
+
+```powershell
+docker compose --profile pruebas up -d
+```
+
+Levanta Mailpit (SMTP en 1025, buzón web en http://localhost:8025) y un proveedor OpenID Connect de pruebas
+(http://localhost:9020/default). Configuración de ejemplo para user-secrets:
+
+| Clave | Valor de desarrollo |
+| --- | --- |
+| `Correo:Smtp:Servidor` / `Puerto` / `Seguridad` / `Remitente` | `localhost` / `1025` / `Ninguna` / `sgdi@empresa.local` |
+| `Autenticacion:Oidc:Proveedores:pruebas:Autoridad` | `http://localhost:9020/default` (con `PermitirHttp` = `true`, solo en desarrollo) |
+| `Autenticacion:Oidc:Proveedores:pruebas:ClienteId` / `ClienteSecreto` | `sgdi` / cualquier valor |
+| `Firma:Certificado:Archivo` / `Contrasena` | ruta a un `.pfx` fuera del repositorio y su contraseña |
 
 ## Pruebas
 

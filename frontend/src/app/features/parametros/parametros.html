@@ -20,7 +20,14 @@
     <div class="pila">
       @for (g of grupos(); track g.grupo) {
         <section class="tarjeta">
-          <div class="tarjeta-cab"><h2>{{ g.grupo }}</h2></div>
+          <div class="tarjeta-cab"><h2>{{ g.grupo }}</h2>
+            @if (g.grupo === 'Notificaciones' && puedeParam()) {
+              <span class="fila-btn">
+                <button class="btn sec chico" type="button" (click)="probarCorreo()"><app-icono nombre="mail" [tam]="14" />Enviarme un correo de prueba</button>
+                <button class="btn fantasma chico" type="button" (click)="resumenAhora()">Generar el resumen ahora</button>
+              </span>
+            }
+          </div>
           <div class="lista-parametros">
             @for (p of g.lista; track p.clave) {
               <div class="parametro" [class.modificado]="modificado(p)">

@@ -6,6 +6,7 @@ using Sgdi.Infraestructura.Almacenamiento;
 using Sgdi.Infraestructura.Bitacora;
 using Sgdi.Infraestructura.Busqueda;
 using Sgdi.Infraestructura.Firmas;
+using Sgdi.Infraestructura.Notificaciones;
 using Sgdi.Infraestructura.Documentos;
 using Sgdi.Infraestructura.Datos;
 using Sgdi.Infraestructura.Parametrizacion;
@@ -58,7 +59,19 @@ public static class DependencyInjection
         // Producción documental: sello de firma, firma y búsqueda de contenido.
         s.AddSingleton<IProveedorSello, SelloEcdsaConfigurado>();
         s.AddScoped<ServicioFirma>();
+        s.AddSingleton<FirmaPades>();
         s.AddSingleton<IndexadorContenido>();
+
+        // Notificaciones: avisos en la aplicación, cola de correo y resumen diario.
+        s.AddSingleton<IProveedorCorreo, CorreoSmtp>();
+        s.AddScoped<ServicioNotificaciones>();
+        s.AddSingleton<EnviadorCorreos>();
+        s.AddSingleton<ResumenDiario>();
+        if (config.GetValue("Notificaciones:Procesar", true))
+        {
+            s.AddHostedService(sp => sp.GetRequiredService<EnviadorCorreos>());
+            s.AddHostedService(sp => sp.GetRequiredService<ResumenDiario>());
+        }
         if (config.GetValue("Busqueda:Indexar", true)) s.AddHostedService(sp => sp.GetRequiredService<IndexadorContenido>());
         return s;
     }

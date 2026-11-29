@@ -1,6 +1,8 @@
+import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, ElementRef, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
+import { firstValueFrom } from 'rxjs';
 import { ConfiguracionService } from '@core/configuracion.service';
 import { mensajeError } from '@core/interceptor';
 import { SesionService } from '@core/sesion.service';
@@ -30,6 +32,26 @@ export class Acceso {
   protected readonly motivo = this.ruta.snapshot.queryParamMap.get('motivo');
   private desafio = '';
   private readonly campoCodigo = viewChild<ElementRef<HTMLInputElement>>('campoCodigo');
+  /** Proveedores de identidad externos (OpenID Connect) configurados en el servidor. */
+  protected readonly proveedores = signal<{ id: string; nombre: string }[]>([]);
+
+  constructor() {
+    void firstValueFrom(inject(HttpClient).get<{ id: string; nombre: string }[]>('/api/publico/oidc')).then((p) => this.proveedores.set(p)).catch(() => undefined);
+    // Resultado del ingreso externo: llega en el fragmento (#) para que no quede en registros de servidores ni en el Referer.
+    const fragmento = new URLSearchParams(location.hash.slice(1));
+    if (fragmento.has('oidc-error')) this.error.set(fragmento.get('oidc-error')!);
+    if (fragmento.has('oidc-mfa')) {
+      this.desafio = fragmento.get('oidc-mfa')!;
+      this.paso.set('mfa');
+      setTimeout(() => this.campoCodigo()?.nativeElement.focus());
+    }
+    if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+  }
+
+  protected urlExterna(id: string): string {
+    const volver = this.ruta.snapshot.queryParamMap.get('volver') ?? '/inicio';
+    return `/api/auth/oidc/${encodeURIComponent(id)}/iniciar?volver=${encodeURIComponent(volver)}`;
+  }
 
   protected async ingresar(): Promise<void> {
     if (!this.usuario().trim() || !this.contrasena()) {

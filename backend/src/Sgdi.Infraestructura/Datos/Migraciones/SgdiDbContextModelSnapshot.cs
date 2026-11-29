@@ -17,7 +17,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261128232756_BusquedaSinTildes";
+    public override string LastMigrationId => "20261128235054_Notificaciones";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -944,6 +944,153 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("versiones_documento");
             });
 
+        modelBuilder.Entity("Sgdi.Dominio.Notificaciones.Notificacion", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("Correo")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("correo");
+
+                b.Property<DateTimeOffset?>("CorreoEnviadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("correo_enviado_en");
+
+                b.Property<DateTimeOffset>("CreadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("creado_en");
+
+                b.Property<string>("Enlace")
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("enlace");
+
+                b.Property<string>("ErrorCorreo")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("error_correo");
+
+                b.Property<int>("IntentosCorreo")
+                    .HasColumnType("integer")
+                    .HasColumnName("intentos_correo");
+
+                b.Property<bool>("Leida")
+                    .HasColumnType("boolean")
+                    .HasColumnName("leida");
+
+                b.Property<DateTimeOffset?>("LeidaEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("leida_en");
+
+                b.Property<string>("Mensaje")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("mensaje");
+
+                b.Property<DateTimeOffset?>("ProximoIntento")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("proximo_intento");
+
+                b.Property<string>("Tipo")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("tipo");
+
+                b.Property<string>("Titulo")
+                    .IsRequired()
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("titulo");
+
+                b.Property<Guid>("UsuarioId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("usuario_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_notificaciones");
+
+                b.HasIndex("Correo", "ProximoIntento")
+                    .HasDatabaseName("ix_notificaciones_correo_proximo_intento")
+                    .HasFilter("correo = 'Pendiente'");
+
+                b.HasIndex("UsuarioId", "Leida", "CreadoEn")
+                    .HasDatabaseName("ix_notificaciones_usuario_id_leida_creado_en");
+
+                b.ToTable("notificaciones");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Notificaciones.TareaProgramada", b =>
+            {
+                b.Property<string>("Codigo")
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("codigo");
+
+                b.Property<DateTimeOffset>("UltimaEjecucion")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("ultima_ejecucion");
+
+                b.HasKey("Codigo")
+                    .HasName("pk_tareas_programadas");
+
+                b.ToTable("tareas_programadas");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Notificaciones.VinculoExterno", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("Correo")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("correo");
+
+                b.Property<DateTimeOffset>("CreadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("creado_en");
+
+                b.Property<string>("Proveedor")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("proveedor");
+
+                b.Property<string>("Sujeto")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("sujeto");
+
+                b.Property<DateTimeOffset?>("UltimoIngreso")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("ultimo_ingreso");
+
+                b.Property<Guid>("UsuarioId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("usuario_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_vinculos_externos");
+
+                b.HasIndex("UsuarioId")
+                    .HasDatabaseName("ix_vinculos_externos_usuario_id");
+
+                b.HasIndex("Proveedor", "Sujeto")
+                    .IsUnique()
+                    .HasDatabaseName("ix_vinculos_externos_proveedor_sujeto");
+
+                b.ToTable("vinculos_externos");
+            });
+
         modelBuilder.Entity("Sgdi.Dominio.Parametrizacion.ElementoCatalogo", b =>
             {
                 b.Property<Guid>("Id")
@@ -1303,6 +1450,11 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(120)")
                     .HasColumnName("cargo_firmante");
 
+                b.Property<string>("CertificadoPades")
+                    .HasMaxLength(400)
+                    .HasColumnType("character varying(400)")
+                    .HasColumnName("certificado_pades");
+
                 b.Property<string>("ClaveId")
                     .IsRequired()
                     .HasMaxLength(60)
@@ -1330,6 +1482,11 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("FirmanteId")
                     .HasColumnType("uuid")
                     .HasColumnName("firmante_id");
+
+                b.Property<string>("HuellaCertificadoPades")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("huella_certificado_pades");
 
                 b.Property<string>("HuellaSha256")
                     .IsRequired()
@@ -1734,6 +1891,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(80)")
                     .HasColumnName("nombre_usuario");
 
+                b.Property<bool>("NotificarPorCorreo")
+                    .HasColumnType("boolean")
+                    .HasColumnName("notificar_por_correo");
+
                 b.Property<string>("SecretoMfaCifrado")
                     .HasMaxLength(1000)
                     .HasColumnType("character varying(1000)")
@@ -2048,6 +2209,30 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasConstraintName("fk_versiones_documento_documentos_documento_id");
 
                 b.Navigation("Documento");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Notificaciones.Notificacion", b =>
+            {
+                b.HasOne("Sgdi.Dominio.Seguridad.Usuario", "Usuario")
+                    .WithMany()
+                    .HasForeignKey("UsuarioId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_notificaciones_usuarios_usuario_id");
+
+                b.Navigation("Usuario");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Notificaciones.VinculoExterno", b =>
+            {
+                b.HasOne("Sgdi.Dominio.Seguridad.Usuario", "Usuario")
+                    .WithMany()
+                    .HasForeignKey("UsuarioId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_vinculos_externos_usuarios_usuario_id");
+
+                b.Navigation("Usuario");
             });
 
         modelBuilder.Entity("Sgdi.Dominio.Produccion.Borrador", b =>

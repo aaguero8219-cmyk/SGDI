@@ -122,6 +122,13 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         P(ClavesParametro.Lema, "General", 3, "Lema o descripción", TipoParametro.Texto, "Sistema de Gestión Documental", max: 160, publico: true),
         P(ClavesParametro.ZonaHoraria, "General", 4, "Zona horaria", TipoParametro.Lista, "America/Costa_Rica", opciones: "America/Costa_Rica|America/Mexico_City|America/Bogota|America/Panama|America/Guatemala|America/El_Salvador|America/Tegucigalpa|America/Managua|America/Santo_Domingo|America/Lima|America/Santiago|America/Argentina/Buenos_Aires|Europe/Madrid|UTC", publico: true),
 
+        P(ClavesParametro.UrlPublica, "General", 5, "Dirección pública del sistema", TipoParametro.Url, null, "Se usa en los enlaces de los correos (ej.: https://sgdi.empresa.com).", publico: true),
+
+        P(ClavesParametro.CorreoHabilitado, "Notificaciones", 1, "Enviar avisos por correo", TipoParametro.Booleano, "false", "Requiere el servidor SMTP configurado (Correo:Smtp). Cada persona puede desactivarlos en su perfil."),
+        P(ClavesParametro.CorreoRemitenteNombre, "Notificaciones", 2, "Nombre del remitente", TipoParametro.Texto, "SGDI", max: 80),
+        P(ClavesParametro.CorreoResumenDiario, "Notificaciones", 3, "Resumen diario de pendientes", TipoParametro.Booleano, "true", "Un aviso por persona con lo vencido o por vencer en su bandeja, préstamos y revisiones."),
+        P(ClavesParametro.CorreoHoraResumen, "Notificaciones", 4, "Hora del resumen diario", TipoParametro.Entero, "7", "Hora local (0 a 23).", min: 0, max: 23),
+
         P(ClavesParametro.ColorPrimario, "Apariencia", 1, "Color primario", TipoParametro.Color, "#1e4fd8", publico: true),
         P(ClavesParametro.ColorSecundario, "Apariencia", 2, "Color de acento", TipoParametro.Color, "#6d4bd8", publico: true),
         P(ClavesParametro.ColorMarino, "Apariencia", 3, "Color de fondo institucional", TipoParametro.Color, "#0b1f4b", "Encabezado del inicio de sesión y degradados.", publico: true),
@@ -136,6 +143,7 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         P(ClavesParametro.IntentosBloqueo, "Seguridad", 6, "Intentos fallidos antes de bloquear", TipoParametro.Entero, "5", min: 3, max: 20),
         P(ClavesParametro.MinutosBloqueo, "Seguridad", 7, "Minutos de bloqueo", TipoParametro.Entero, "15", min: 1, max: 1440),
         P(ClavesParametro.MfaObligatorio, "Seguridad", 8, "Verificación en dos pasos obligatoria", TipoParametro.Booleano, "false", "Si está activo, quien no la tenga deberá configurarla al ingresar."),
+        P(ClavesParametro.OidcOmitirMfaLocal, "Seguridad", 10, "Ingreso externo (OIDC) sin segundo factor local", TipoParametro.Booleano, "true", "Si está activo, quien ingresa con el proveedor de identidad no repite el MFA local (el proveedor ya lo exige)."),
         P(ClavesParametro.MfaEmisor, "Seguridad", 9, "Nombre en la app autenticadora", TipoParametro.Texto, "SGDI Empresa", max: 60),
 
         P(ClavesParametro.MinutosToken, "Sesiones", 1, "Duración del token de acceso (min)", TipoParametro.Entero, "10", "Corto por seguridad; se renueva solo.", min: 5, max: 60),

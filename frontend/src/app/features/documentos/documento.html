@@ -67,6 +67,7 @@
                   <span class="firma-linea" [class.invalida]="!fi.valida || !fi.coincideVersion">
                     <app-icono [nombre]="fi.valida && fi.coincideVersion ? 'shield-check' : 'shield-alert'" [tam]="13" />
                     <b>{{ fi.calidad }}</b> de {{ fi.nombreFirmante }} · {{ fi.firmadoEn | fecha }} · <span class="mono">{{ fi.codigoVerificacion }}</span>
+                    @if (fi.certificadoPades) { · <span title="{{ fi.certificadoPades }}">PAdES</span> }
                     @if (!fi.valida) { · <b>sello inválido</b> } @else if (!fi.coincideVersion) { · <b>la versión no coincide</b> }
                   </span>
                 }

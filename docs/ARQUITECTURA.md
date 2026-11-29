@@ -148,6 +148,37 @@ Navegador (Angular 22)  ──HTTPS──▶  nginx  ──/api──▶  API .N
 - **Licencias de terceros**: QuestPDF se usa con licencia Community (gratuita para organizaciones con ingresos anuales menores
   a 1 millón de dólares; por encima se requiere licencia comercial). PdfPig: Apache 2.0. Tesseract: Apache 2.0.
 
+## Integraciones (fase 5)
+
+- **Avisos** (`notificaciones`): cada evento relevante crea un aviso para quien debe actuar, nunca para quien lo provocó:
+  distribución recibida (persona o toda la unidad), atendida o devuelta (a quien distribuyó), borrador enviado a revisión,
+  aprobado o devuelto, pendiente de firma y emitido, préstamo solicitado (a quienes gestionan), aprobado o rechazado, acta
+  propuesta (al comité), aprobada o rechazada. Los avisos de documentos confidenciales o restringidos muestran solo el código,
+  nunca el título. La campana del encabezado muestra los no leídos (se actualiza cada minuto y al navegar).
+- **Correo**: si `correo.habilitado` está activo y la persona no lo desactivó en su perfil, el aviso entra a una cola. Un servicio
+  en segundo plano la despacha por SMTP (MailKit; `IProveedorCorreo` permite Graph, ACS u otro) con reintentos a 1, 5, 15 y
+  60 minutos; el lote se reserva antes de enviar para que varias instancias no dupliquen. El correo es HTML sobrio con los colores
+  y el nombre parametrizados y un botón a `sistema.url_publica` + la ruta del aviso. Hay correo de prueba y estado de la cola.
+- **Resumen diario**: a la hora parametrizada (zona horaria de la empresa), un aviso por persona con trámites vencidos o por
+  vencer en su bandeja, préstamos vencidos y borradores esperando su revisión o firma. La última ejecución queda en
+  `tareas_programadas` para no repetir entre reinicios o instancias.
+- **OpenID Connect** (`Autenticacion:Oidc:Proveedores:{id}`): flujo de código con PKCE (S256), `state` y `nonce` en una cookie
+  protegida con Data Protection de 10 minutos (SameSite=Lax), canje con secreto de cliente y validación del `id_token` contra las
+  claves publicadas por el proveedor (firma, emisor, audiencia, vigencia y nonce; si el proveedor rotó claves, se refrescan).
+  La cuenta se encuentra por el vínculo proveedor + sujeto (`vinculos_externos`) o, la primera vez, por el correo verificado;
+  opcionalmente se crea con el rol y la unidad por defecto. Cuenta inactiva o bloqueada se rechaza. El resultado viaja en el
+  fragmento de la URL (`#oidc-ok`, `#oidc-error`, `#oidc-mfa`), que no llega a los servidores. La ruta de regreso solo admite
+  rutas internas. `seguridad.oidc.omitir_mfa_local` decide si se pide además el TOTP local. Probado con Entra ID, Google,
+  Keycloak y similares por diseño; en este repositorio, con un servidor OIDC de pruebas.
+- **SAML 2.0** no se incluyó: los proveedores corporativos habituales (Entra ID, ADFS, Google Workspace, Keycloak, Okta) ofrecen
+  OpenID Connect, que es más simple y seguro de operar.
+- **Firma PAdES** (`FirmaPades`): si se configura el certificado de la organización (PKCS#12), cada documento emitido lleva
+  además una firma digital CMS/PKCS#7 con SHA-256 incrustada en el PDF (PDFsharp), visible en cualquier lector y que invalida
+  cualquier cambio posterior; opcionalmente con sello de tiempo de una TSA (RFC 3161). La verificación pública comprueba esa firma
+  y detecta contenido agregado después de firmar. La firma con **certificado personal de firma digital** (tarjeta o token del
+  firmante) requiere un componente en el equipo del usuario o un servicio de firma remota: el punto de integración es
+  `IProveedorSello` y el paso de firma PAdES.
+
 ## Desarrollo local
 
 ```powershell
@@ -163,5 +194,5 @@ con `weed shell` → `s3.bucket.create -name sgdi`.
 
 ## Próximas fases
 
-Firma digital certificada (PAdES con certificado personal), OIDC o SAML para el ingreso y notificaciones por correo de las
-bandejas y vencimientos.
+Firma con certificado personal desde el equipo del firmante (componente local o servicio de firma remota) y, si se
+requiriera, SAML 2.0.

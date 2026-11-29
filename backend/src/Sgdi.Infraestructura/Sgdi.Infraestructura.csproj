@@ -17,6 +17,10 @@
     <PackageReference Include="QuestPDF" />
     <!-- Extracción de texto de PDF para la búsqueda de contenido. -->
     <PackageReference Include="PdfPig" />
+    <!-- Envío de notificaciones por SMTP. -->
+    <PackageReference Include="MailKit" />
+    <!-- Firma PAdES incrustada en los PDF emitidos. -->
+    <PackageReference Include="PDFsharp" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Sgdi.Dominio\Sgdi.Dominio.csproj" />

@@ -78,6 +78,9 @@ public sealed class Firma : Entidad, IAuditable, IConCreacion
     public required string ClaveId { get; set; }
     public required string Sello { get; set; }
     public string? Ip { get; set; }
+    /// <summary>Si el PDF lleva además una firma PAdES incrustada: sujeto y huella SHA-256 del certificado usado.</summary>
+    public string? CertificadoPades { get; set; }
+    public string? HuellaCertificadoPades { get; set; }
     public DateTimeOffset FirmadoEn { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
 

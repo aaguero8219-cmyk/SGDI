@@ -57,6 +57,12 @@
           <app-icono [nombre]="enviando() ? 'refresh-cw' : 'log-in'" [tam]="16" [class.giro]="enviando()" />
           {{ enviando() ? 'Verificando…' : 'Ingresar' }}
         </button>
+        @if (proveedores().length) {
+          <div class="separador-o" aria-hidden="true"><span>o</span></div>
+          @for (p of proveedores(); track p.id) {
+            <a class="btn sec" [href]="urlExterna(p.id)"><app-icono nombre="building-2" [tam]="16" />Ingresar con {{ p.nombre }}</a>
+          }
+        }
         <p class="pequeno tenue">Tras varios intentos fallidos la cuenta se bloquea temporalmente. Toda la actividad queda registrada en la bitácora.</p>
       </form>
     } @else {

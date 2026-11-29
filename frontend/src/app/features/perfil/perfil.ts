@@ -57,8 +57,21 @@ export class Perfil {
 
   protected readonly sesiones = signal<Sesion[]>([]);
 
+  protected readonly correo = signal(true);
+
   constructor() {
     void this.cargarSesiones();
+    void firstValueFrom(this.http.get<{ notificarPorCorreo: boolean }>('/api/perfil/preferencias')).then((p) => this.correo.set(p.notificarPorCorreo)).catch(() => undefined);
+  }
+
+  async cambiarCorreo(valor: boolean): Promise<void> {
+    try {
+      await firstValueFrom(this.http.put('/api/perfil/preferencias', { notificarPorCorreo: valor }));
+      this.correo.set(valor);
+      this.avisos.ok(valor ? 'Recibirá sus avisos también por correo.' : 'Sus avisos quedarán solo en la aplicación.');
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    }
   }
 
   async cambiarContrasena(): Promise<void> {

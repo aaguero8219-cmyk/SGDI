@@ -19,11 +19,11 @@ export interface Borrador {
 export interface PersonaOpcion { id: string; nombre: string; cargo: string | null; unidad: string | null; }
 export interface Firma {
   id: string; versionNumero: number; nombreFirmante: string; cargoFirmante: string | null; calidad: string; huellaSha256: string; codigoVerificacion: string;
-  metodoAutenticacion: string; algoritmo: string; claveId: string; firmadoEn: string; valida: boolean; coincideVersion: boolean;
+  metodoAutenticacion: string; algoritmo: string; claveId: string; firmadoEn: string; valida: boolean; coincideVersion: boolean; certificadoPades: string | null;
 }
 export interface VerificacionPublica {
   valida: boolean; integra: boolean; documento: string; titulo: string | null; estadoDocumento: string; version: number; firmante: string; cargo: string | null;
-  calidad: string; firmadoEn: string; huellaSha256: string; metodoAutenticacion: string; algoritmo: string; claveId: string; mensaje: string;
+  calidad: string; firmadoEn: string; huellaSha256: string; metodoAutenticacion: string; algoritmo: string; claveId: string; mensaje: string; certificadoPades: string | null;
 }
 export interface ResultadoBusqueda {
   documentoId: string; codigo: string; titulo: string; tipoDocumental: string; nivelAcceso: string; estado: string; versionNumero: number;
@@ -48,3 +48,4 @@ export const CLASE_ESTADO_BORRADOR: Record<EstadoBorrador, string> = {
 export function partesResaltadas(fragmento: string): { texto: string; marca: boolean }[] {
   return fragmento.split(/(«[^»]*»)/).filter(Boolean).map((p) => (p.startsWith('«') && p.endsWith('»') ? { texto: p.slice(1, -1), marca: true } : { texto: p, marca: false }));
 }
+export interface VerificacionPades { presente: boolean; valida: boolean; cubreTodo: boolean; sujeto: string | null; detalle: string | null; }

@@ -18,6 +18,7 @@
          [class.alerta]="restante() < 120">
       <span>Sesión</span><b>{{ reloj() }}</b>
     </div>
+    <app-campana />
     <button class="btn-icono" type="button" (click)="accesibilidad.set(!accesibilidad())" [attr.aria-expanded]="accesibilidad()"
             aria-label="Apariencia y accesibilidad">
       <app-icono nombre="accessibility" />

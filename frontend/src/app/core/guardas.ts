@@ -26,6 +26,11 @@ export const conPermiso: CanActivateFn = (ruta) => {
 
 export const soloAnonimo: CanActivateFn = async () => {
   const sesion = inject(SesionService);
-  if (sesion.autenticado() || (await sesion.renovar())) return inject(Router).createUrlTree(['/inicio']);
+  const router = inject(Router);
+  if (sesion.autenticado() || (await sesion.renovar())) {
+    // Tras un ingreso externo (OIDC) la ruta de destino llega en el fragmento: #oidc-ok=/ruta
+    const destino = new URLSearchParams(location.hash.slice(1)).get('oidc-ok');
+    return router.parseUrl(destino?.startsWith('/') && !destino.startsWith('//') ? destino : '/inicio');
+  }
   return true;
 };

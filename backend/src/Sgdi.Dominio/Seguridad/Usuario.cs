@@ -20,6 +20,8 @@ public sealed class Usuario : Entidad, IAuditable, IConFechas
     public bool MfaActivo { get; set; }
 
     public bool Activo { get; set; } = true;
+    /// <summary>Preferencia personal: recibir los avisos también por correo.</summary>
+    public bool NotificarPorCorreo { get; set; } = true;
     public int IntentosFallidos { get; set; }
     public DateTimeOffset? BloqueadoHasta { get; set; }
     public DateTimeOffset? UltimoIngreso { get; set; }

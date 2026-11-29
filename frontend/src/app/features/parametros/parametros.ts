@@ -229,4 +229,22 @@ export class Parametros {
       this.erroresUni.set(Object.keys(c).length ? c : { general: mensajeError(e) });
     }
   }
+
+  protected async probarCorreo(): Promise<void> {
+    try {
+      const r = await firstValueFrom(this.http.post<{ enviadoA: string }>('/api/correo/prueba', {}));
+      this.avisos.ok(`Correo de prueba enviado a ${r.enviadoA}.`);
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    }
+  }
+
+  protected async resumenAhora(): Promise<void> {
+    try {
+      const r = await firstValueFrom(this.http.post<{ avisos: number }>('/api/correo/resumen', {}));
+      this.avisos.ok(r.avisos ? `Resumen generado: ${r.avisos} aviso(s).` : 'Nadie tiene pendientes que resumir.');
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    }
+  }
 }

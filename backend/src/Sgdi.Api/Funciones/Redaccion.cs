@@ -11,6 +11,7 @@ using Sgdi.Infraestructura.Bitacora;
 using Sgdi.Infraestructura.Datos;
 using Sgdi.Infraestructura.Documentos;
 using Sgdi.Infraestructura.Firmas;
+using Sgdi.Infraestructura.Notificaciones;
 using Sgdi.Infraestructura.Parametrizacion;
 using Sgdi.Infraestructura.Produccion;
 using Sgdi.Infraestructura.Seguridad;
@@ -59,9 +60,9 @@ public static class Redaccion
         b.MapPut("/{id:guid}", Guardar).RequierePermiso(Permisos.DocumentosCrear);
         b.MapPost("/{id:guid}/enviar", Enviar).RequierePermiso(Permisos.DocumentosCrear);
         b.MapPost("/{id:guid}/aprobar", (Guid id, SolicitudObservacionRevision s, HttpContext h, SgdiDbContext db, IRegistroBitacora bit, TimeProvider r, CancellationToken ct)
-            => Revisar(id, true, s, h, db, bit, r, ct)).RequierePermiso(Permisos.DocumentosRevisar);
+            => Revisar(id, true, s, h, db, bit, r, h.RequestServices.GetRequiredService<ServicioNotificaciones>(), ct)).RequierePermiso(Permisos.DocumentosRevisar);
         b.MapPost("/{id:guid}/devolver", (Guid id, SolicitudObservacionRevision s, HttpContext h, SgdiDbContext db, IRegistroBitacora bit, TimeProvider r, CancellationToken ct)
-            => Revisar(id, false, s, h, db, bit, r, ct)).RequierePermiso(Permisos.DocumentosRevisar);
+            => Revisar(id, false, s, h, db, bit, r, h.RequestServices.GetRequiredService<ServicioNotificaciones>(), ct)).RequierePermiso(Permisos.DocumentosRevisar);
         b.MapPost("/{id:guid}/descartar", Descartar).RequierePermiso(Permisos.DocumentosCrear);
         b.MapPost("/{id:guid}/emitir", Emitir).RequierePermiso(Permisos.DocumentosFirmar);
     }
@@ -239,7 +240,8 @@ public static class Redaccion
         return Results.Ok(new { b.Revision });
     }
 
-    private static async Task<IResult> Enviar(Guid id, SolicitudEnviar s, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora, TimeProvider reloj, CancellationToken ct)
+    private static async Task<IResult> Enviar(Guid id, SolicitudEnviar s, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora, TimeProvider reloj,
+        ServicioNotificaciones avisos, CancellationToken ct)
     {
         var yo = http.User.IdObligatorio();
         var b = await db.Borradores.FirstOrDefaultAsync(x => x.Id == id && x.AutorId == yo, ct);
@@ -250,13 +252,15 @@ public static class Redaccion
         if (string.IsNullOrWhiteSpace(b.Cuerpo)) return Respuestas.Validacion("cuerpo", "El documento está vacío.");
         b.RevisorId = s.RevisorId; b.Estado = EstadoBorrador.EnRevision; b.EnviadoEn = reloj.GetUtcNow(); b.ObservacionRevision = null; b.Revision++;
         await db.SaveChangesAsync(ct);
+        var autor = await db.Usuarios.Where(u => u.Id == yo).Select(u => u.NombreCompleto).FirstAsync(ct);
+        await avisos.AUsuariosAsync([s.RevisorId], new Aviso("borrador.revision", $"Revisión pendiente: «{b.Titulo}»", $"{autor} le envió un borrador para revisar.", $"/redactar/{id}"), yo, ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "borrador.envio_revision", Descripcion: $"Envío a revisión del borrador «{b.Titulo}».",
             EntidadTipo: "Borrador", EntidadId: id.ToString()), ct);
         return Results.NoContent();
     }
 
     private static async Task<IResult> Revisar(Guid id, bool aprobar, SolicitudObservacionRevision s, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora,
-        TimeProvider reloj, CancellationToken ct)
+        TimeProvider reloj, ServicioNotificaciones avisos, CancellationToken ct)
     {
         var yo = http.User.IdObligatorio();
         var b = await db.Borradores.FirstOrDefaultAsync(x => x.Id == id && x.RevisorId == yo, ct);
@@ -266,6 +270,10 @@ public static class Redaccion
         b.Estado = aprobar ? EstadoBorrador.Aprobado : EstadoBorrador.Devuelto;
         b.ObservacionRevision = s.Observacion?.Trim(); b.RevisadoEn = reloj.GetUtcNow(); b.Revision++;
         await db.SaveChangesAsync(ct);
+        await avisos.AUsuariosAsync([b.AutorId], new Aviso(aprobar ? "borrador.aprobado" : "borrador.devuelto",
+            aprobar ? $"Aprobado: «{b.Titulo}»" : $"Devuelto para corregir: «{b.Titulo}»", b.ObservacionRevision, $"/redactar/{id}"), yo, ct);
+        if (aprobar && b.FirmanteId is { } firmante && firmante != b.AutorId)
+            await avisos.AUsuariosAsync([firmante], new Aviso("borrador.firma", $"Pendiente de su firma: «{b.Titulo}»", "El borrador fue aprobado y espera su firma.", $"/redactar/{id}"), yo, ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, aprobar ? "borrador.aprobacion" : "borrador.devolucion",
             Descripcion: $"{(aprobar ? "Aprobación" : "Devolución")} del borrador «{b.Titulo}».", EntidadTipo: "Borrador", EntidadId: id.ToString()), ct);
         return Results.NoContent();
@@ -340,7 +348,7 @@ public static class Redaccion
     /// </summary>
     private static async Task<IResult> Emitir(Guid id, SolicitudReautenticar s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso,
         ServicioConsecutivos consecutivos, ServicioAlmacenamiento almacenamiento, ServicioFirma firmas, ServicioMfa mfa, ServicioContrasenas contrasenas,
-        IServicioParametros parametros, IRegistroBitacora bitacora, ILogger<Borrador> log, CancellationToken ct)
+        IServicioParametros parametros, IRegistroBitacora bitacora, FirmaPades pades, ServicioNotificaciones avisos, ILogger<Borrador> log, CancellationToken ct)
     {
         var yo = http.User.IdObligatorio();
         var b = await db.Borradores.FirstOrDefaultAsync(x => x.Id == id, ct);
@@ -371,6 +379,14 @@ public static class Redaccion
             var url = await UrlVerificacionAsync(http, parametros, ct);
             var pdf = GeneradorPdf.Generar(await DatosPdfAsync(b, await NombreTipoAsync(db, b.TipoDocumental, ct), codigo, cuerpo, fecha, false,
                 [new FirmaEnPdf(firmante.NombreCompleto, firmante.Cargo, "Firma", fecha, codigoVerif)], url, parametros, ct));
+            // Firma digital PAdES incrustada con el certificado de la organización (si está configurado).
+            ResultadoPades? conPades = null;
+            if (pades.Configurado)
+            {
+                conPades = pades.Firmar(pdf, $"Firmado por {firmante.NombreCompleto} · código de verificación {codigoVerif}",
+                    await parametros.TextoAsync(ClavesParametro.LugarEmision, ct), url);
+                pdf = conPades.Pdf;
+            }
             var huella = Convert.ToHexStringLower(SHA256.HashData(pdf));
 
             ArchivoGuardado guardado;
@@ -391,6 +407,8 @@ public static class Redaccion
             });
             if (guardado.Cifrado.HuellaSha256 != huella) throw new InvalidOperationException("La huella del PDF cifrado no coincide con la generada.");
             var firma = firmas.Firmar(new SolicitudFirma(doc, 1, huella, firmante, "Firma", metodo!, http.Connection.RemoteIpAddress?.ToString()), codigoVerif, fecha);
+            firma.CertificadoPades = conPades?.Sujeto;
+            firma.HuellaCertificadoPades = conPades?.HuellaCertificado;
             db.Documentos.Add(doc);
             db.Firmas.Add(firma);
             b.Estado = EstadoBorrador.Emitido; b.DocumentoId = doc.Id; b.Cuerpo = cuerpo; b.Revision++;
@@ -409,6 +427,8 @@ public static class Redaccion
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "documento.emision", Severidad: SeveridadEvento.Media,
             Descripcion: $"Emisión y firma de {codigoDoc} «{b.Titulo}» ({metodo}).", EntidadTipo: "Documento", EntidadId: docId.ToString(),
             Detalle: new { codigo = codigoDoc, verificacion, sha256 = huellaPdf, metodo, borrador = id }), ct);
-        return Results.Ok(new { documentoId = docId, codigo = codigoDoc, codigoVerificacion = verificacion });
+        if (b.AutorId != yo)
+            await avisos.AUsuariosAsync([b.AutorId], new Aviso("documento.emitido", $"Emitido: {codigoDoc} «{b.Titulo}»", "El documento que redactó fue firmado y emitido.", $"/documentos/{docId}"), yo, ct);
+        return Results.Ok(new { documentoId = docId, codigo = codigoDoc, codigoVerificacion = verificacion, pades = pades.Configurado });
     }
 }

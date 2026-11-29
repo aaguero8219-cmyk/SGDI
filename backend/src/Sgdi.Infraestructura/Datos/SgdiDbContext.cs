@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Sgdi.Dominio.Archivo;
 using Sgdi.Dominio.Bitacora;
 using Sgdi.Dominio.Documentos;
+using Sgdi.Dominio.Notificaciones;
 using Sgdi.Dominio.Parametrizacion;
 using Sgdi.Dominio.Produccion;
 using Sgdi.Infraestructura.Busqueda;
@@ -36,6 +37,9 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<Borrador> Borradores => Set<Borrador>();
     public DbSet<Firma> Firmas => Set<Firma>();
     public DbSet<ContenidoTexto> Contenidos => Set<ContenidoTexto>();
+    public DbSet<Notificacion> Notificaciones => Set<Notificacion>();
+    public DbSet<VinculoExterno> VinculosExternos => Set<VinculoExterno>();
+    public DbSet<TareaProgramada> Tareas => Set<TareaProgramada>();
 
     /// <summary>Configuración de búsqueda: español con raíces y sin distinguir tildes (ver migración BusquedaSinTildes).</summary>
     public const string ConfiguracionTexto = "sgdi_es";
@@ -357,6 +361,8 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.ClaveId).HasMaxLength(60);
             e.Property(x => x.Sello).HasMaxLength(200);
             e.Property(x => x.Ip).HasMaxLength(64);
+            e.Property(x => x.CertificadoPades).HasMaxLength(400);
+            e.Property(x => x.HuellaCertificadoPades).HasMaxLength(64);
             e.HasIndex(x => x.CodigoVerificacion).IsUnique();
             e.HasIndex(x => new { x.DocumentoId, x.VersionNumero });
             e.HasOne(x => x.Documento).WithMany().HasForeignKey(x => x.DocumentoId).OnDelete(DeleteBehavior.Restrict);
@@ -376,6 +382,37 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
                 e.HasIndex(x => x.Vector).HasMethod("GIN");
             }
             else e.Ignore(x => x.Vector);
+        });
+
+        m.Entity<Notificacion>(e =>
+        {
+            e.ToTable("notificaciones");
+            e.Property(x => x.Tipo).HasMaxLength(60);
+            e.Property(x => x.Titulo).HasMaxLength(300);
+            e.Property(x => x.Mensaje).HasMaxLength(1000);
+            e.Property(x => x.Enlace).HasMaxLength(300);
+            e.Property(x => x.ErrorCorreo).HasMaxLength(500);
+            e.Property(x => x.Correo).HasConversion<string>().HasMaxLength(10);
+            e.HasIndex(x => new { x.UsuarioId, x.Leida, x.CreadoEn });
+            e.HasIndex(x => new { x.Correo, x.ProximoIntento }).HasFilter("correo = 'Pendiente'");
+            e.HasOne(x => x.Usuario).WithMany().HasForeignKey(x => x.UsuarioId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        m.Entity<VinculoExterno>(e =>
+        {
+            e.ToTable("vinculos_externos");
+            e.Property(x => x.Proveedor).HasMaxLength(40);
+            e.Property(x => x.Sujeto).HasMaxLength(200);
+            e.Property(x => x.Correo).HasMaxLength(200);
+            e.HasIndex(x => new { x.Proveedor, x.Sujeto }).IsUnique();
+            e.HasOne(x => x.Usuario).WithMany().HasForeignKey(x => x.UsuarioId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        m.Entity<TareaProgramada>(e =>
+        {
+            e.ToTable("tareas_programadas");
+            e.HasKey(x => x.Codigo);
+            e.Property(x => x.Codigo).HasMaxLength(60);
         });
 
         m.Entity<Consecutivo>(e =>

@@ -210,3 +210,18 @@ select.chico { min-height: 32px; padding: .2rem .6rem; font-size: .8rem; width: 
 .verificar-cab div { display: grid; }
 .verificar-cab small { color: var(--texto-tenue); font-size: .8rem; }
 .fila-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }.pasos li { justify-items: start; text-align: left; }
+
+/* Integraciones: avisos, ingreso externo */
+.btn-icono { position: relative; }
+.globo { position: absolute; top: 2px; right: 2px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px; background: var(--error); color: #fff;
+  font-size: .64rem; font-weight: 700; display: grid; place-items: center; line-height: 1; box-shadow: 0 0 0 2px var(--blanco); }
+.pop.avisos { width: min(380px, calc(100vw - 24px)); right: 0; left: auto; max-height: 70vh; overflow: auto; }
+.lista-avisos { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.lista-avisos button { display: grid; gap: 2px; width: 100%; text-align: left; font: inherit; background: transparent; border: 0; border-radius: var(--r-md); padding: .55rem .6rem; cursor: pointer; color: inherit; }
+.lista-avisos button:hover { background: var(--sup-2); }
+.lista-avisos b { font-size: .84rem; font-weight: 600; }
+.lista-avisos small { font-size: .76rem; color: var(--texto-suave); }
+.lista-avisos li.nuevo button { background: var(--realce); }
+.lista-avisos li.nuevo b::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--azul); margin-right: 6px; vertical-align: 1px; }
+.separador-o { display: flex; align-items: center; gap: 10px; color: var(--texto-tenue); font-size: .78rem; }
+.separador-o::before, .separador-o::after { content: ''; flex: 1; height: 1px; background: var(--borde); }.pop.avisos { top: calc(100% + 8px); right: -8px; gap: 6px; }

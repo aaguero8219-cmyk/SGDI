@@ -7,6 +7,7 @@ using Sgdi.Dominio.Seguridad;
 using Sgdi.Infraestructura.Bitacora;
 using Sgdi.Infraestructura.Datos;
 using Sgdi.Infraestructura.Documentos;
+using Sgdi.Infraestructura.Notificaciones;
 using Sgdi.Infraestructura.Parametrizacion;
 
 namespace Sgdi.Api.Funciones;
@@ -98,7 +99,7 @@ public static class Prestamos
     }
 
     private static async Task<IResult> Solicitar(SolicitudPrestamo s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, ServicioConsecutivos consecutivos,
-        IServicioParametros parametros, IRegistroBitacora bitacora, CancellationToken ct)
+        IServicioParametros parametros, IRegistroBitacora bitacora, ServicioNotificaciones avisos, CancellationToken ct)
     {
         var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
         var max = await parametros.EnteroAsync(ClavesParametro.PrestamoDiasMaximo, 30, ct);
@@ -117,11 +118,13 @@ public static class Prestamos
         await db.SaveChangesAsync(ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "prestamo.solicitud", Descripcion: $"Solicitud de préstamo {p.Codigo} ({s.Tipo}) del expediente {e.Codigo} por {s.Dias} días.",
             EntidadTipo: "Prestamo", EntidadId: p.Id.ToString()), ct);
+        await avisos.APermisoAsync(Permisos.PrestamosGestionar, new Aviso("prestamo.solicitado", $"Préstamo por aprobar: {p.Codigo} ({e.Codigo})",
+            $"Préstamo {(s.Tipo == TipoPrestamo.Digital ? "digital" : "físico")} por {s.Dias} días.", "/prestamos?ambito=gestion"), sol.UsuarioId, ct);
         return Results.Created($"/api/prestamos/{p.Id}", new { p.Id, p.Codigo });
     }
 
     private static async Task<IResult> Aprobar(Guid id, SolicitudAprobarPrestamo s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IServicioParametros parametros,
-        IRegistroBitacora bitacora, TimeProvider reloj, CancellationToken ct)
+        IRegistroBitacora bitacora, TimeProvider reloj, ServicioNotificaciones avisos, CancellationToken ct)
     {
         var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
         var p = await db.Prestamos.Include(x => x.Expediente).FirstOrDefaultAsync(x => x.Id == id, ct);
@@ -147,18 +150,21 @@ public static class Prestamos
         // El digital corre desde la aprobación; el físico, desde la entrega.
         p.VenceEn = p.Tipo == TipoPrestamo.Digital ? ahora.AddDays(p.Dias) : null;
         await db.SaveChangesAsync(ct);
+        await avisos.AUsuariosAsync([p.SolicitanteId], new Aviso("prestamo.aprobado", $"Préstamo aprobado: {p.Codigo} ({p.Expediente!.Codigo})",
+            p.Tipo == TipoPrestamo.Digital ? $"Puede consultarlo hasta el {p.VenceEn:dd/MM/yyyy}." : "Retire la carpeta en el archivo.", "/prestamos"), sol.UsuarioId, ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "prestamo.aprobacion", Severidad: p.Expediente!.NivelAcceso is "CON" or "RES" ? SeveridadEvento.Media : SeveridadEvento.Info,
             Descripcion: $"Aprobación del préstamo {p.Codigo} ({p.Tipo}) de {p.Expediente.Codigo} por {p.Dias} días.", EntidadTipo: "Prestamo", EntidadId: id.ToString()), ct);
         return Results.NoContent();
     }
 
-    private static async Task<IResult> Rechazar(Guid id, SolicitudMotivo s, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora, CancellationToken ct)
+    private static async Task<IResult> Rechazar(Guid id, SolicitudMotivo s, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora, ServicioNotificaciones avisos, CancellationToken ct)
     {
         var p = await db.Prestamos.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (p is null) return Respuestas.NoEncontrado("El préstamo");
         if (p.Estado != EstadoPrestamo.Solicitado) return Respuestas.Error("El préstamo ya no está pendiente.", 409);
         p.Estado = EstadoPrestamo.Rechazado; p.GestionadoPor = http.User.IdObligatorio(); p.Observaciones = s.Motivo.Trim();
         await db.SaveChangesAsync(ct);
+        await avisos.AUsuariosAsync([p.SolicitanteId], new Aviso("prestamo.rechazado", $"Préstamo rechazado: {p.Codigo}", p.Observaciones, "/prestamos"), http.User.IdObligatorio(), ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "prestamo.rechazo", Descripcion: $"Rechazo del préstamo {p.Codigo}: {p.Observaciones}",
             EntidadTipo: "Prestamo", EntidadId: id.ToString()), ct);
         return Results.NoContent();

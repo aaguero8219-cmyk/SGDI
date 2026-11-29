@@ -5,7 +5,7 @@ import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { ConfiguracionService } from '@core/configuracion.service';
 import { mensajeError } from '@core/interceptor';
-import { VerificacionPublica } from '@core/produccion';
+import { VerificacionPades, VerificacionPublica } from '@core/produccion';
 import { FechaPipe } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 
@@ -38,6 +38,7 @@ import { Icono } from '@shared/icono';
             <dt>Fecha</dt><dd>{{ r.firmadoEn | fecha }}</dd>
             <dt>Autenticación</dt><dd>{{ r.metodoAutenticacion === 'TOTP' ? 'Verificación en dos pasos' : 'Contraseña' }}</dd>
             <dt>Sello</dt><dd>{{ r.algoritmo }} · clave {{ r.claveId }}</dd>
+            @if (r.certificadoPades) { <dt>Firma en el PDF</dt><dd>PAdES con el certificado {{ r.certificadoPades }}</dd> }
             <dt>Huella SHA-256</dt><dd class="mono hash">{{ r.huellaSha256 }}</dd>
           </dl>
           <div class="tarjeta plana pila" style="background:var(--sup-2)">
@@ -50,6 +51,10 @@ import { Icono } from '@shared/icono';
               <div class="aviso-banda pequeno" [class.ok]="c.coincide" [class.error]="!c.coincide">
                 <app-icono [nombre]="c.coincide ? 'circle-check' : 'circle-x'" />
                 <div>{{ c.coincide ? 'El archivo es idéntico al firmado.' : 'El archivo NO coincide con el firmado: fue modificado o es otro documento.' }}</div></div>
+              @if (c.pades?.presente) {
+                <div class="aviso-banda pequeno" [class.ok]="c.pades!.valida && c.pades!.cubreTodo" [class.error]="!c.pades!.valida" [class.aviso]="c.pades!.valida && !c.pades!.cubreTodo">
+                  <app-icono [nombre]="c.pades!.valida ? 'fingerprint' : 'shield-alert'" /><div><b>Firma digital incrustada (PAdES):</b> {{ c.pades!.detalle }}</div></div>
+              }
             }
           </div>
         }
@@ -66,7 +71,7 @@ export class Verificar {
   protected readonly r = signal<VerificacionPublica | null>(null);
   protected readonly error = signal('');
   protected readonly buscando = signal(false);
-  protected readonly comparacion = signal<{ coincide: boolean } | null>(null);
+  protected readonly comparacion = signal<{ coincide: boolean; pades: VerificacionPades | null } | null>(null);
 
   ngOnInit(): void {
     const c = this.codigo();
@@ -94,7 +99,7 @@ export class Verificar {
     const form = new FormData();
     form.append('archivo', f, f.name);
     try {
-      this.comparacion.set(await firstValueFrom(this.http.post<{ coincide: boolean }>(`/api/publico/verificar/${encodeURIComponent(this.texto().trim())}/archivo`, form)));
+      this.comparacion.set(await firstValueFrom(this.http.post<{ coincide: boolean; pades: VerificacionPades | null }>(`/api/publico/verificar/${encodeURIComponent(this.texto().trim())}/archivo`, form)));
     } catch (e) {
       this.error.set(mensajeError(e));
     }

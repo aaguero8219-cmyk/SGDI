@@ -10,6 +10,7 @@ using Sgdi.Infraestructura.Archivo;
 using Sgdi.Infraestructura.Bitacora;
 using Sgdi.Infraestructura.Datos;
 using Sgdi.Infraestructura.Documentos;
+using Sgdi.Infraestructura.Notificaciones;
 
 namespace Sgdi.Api.Funciones;
 
@@ -170,7 +171,7 @@ public static class Disposicion
     };
 
     private static async Task<IResult> CrearActa(SolicitudActa s, HttpContext http, SgdiDbContext db, ServicioConsecutivos consecutivos, IRegistroBitacora bitacora,
-        TimeProvider reloj, CancellationToken ct)
+        TimeProvider reloj, ServicioNotificaciones avisos, CancellationToken ct)
     {
         var ids = s.ExpedienteIds.Distinct().ToArray();
         var (expedientes, errores) = await ValidarExpedientesAsync(s.Tipo, ids, null, db, reloj.GetUtcNow(), ct);
@@ -191,10 +192,12 @@ public static class Disposicion
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "disposicion.propuesta", Severidad: s.Tipo == TipoActa.Eliminacion ? SeveridadEvento.Media : SeveridadEvento.Info,
             Descripcion: $"Propuesta del acta {acta.Codigo} ({Nombre(s.Tipo)}) con {ids.Length} expedientes.", EntidadTipo: "ActaDisposicion", EntidadId: acta.Id.ToString(),
             Detalle: new { acta.Codigo, tipo = s.Tipo.ToString(), expedientes = expedientes.Select(e => e.Codigo) }), ct);
+        await avisos.APermisoAsync(Permisos.DisposicionAprobar, new Aviso("acta.propuesta", $"Acta por aprobar: {acta.Codigo} ({Nombre(s.Tipo)})",
+            $"{ids.Length} expediente(s). Justificación: {acta.Justificacion}", "/retencion"), acta.CreadoPor, ct);
         return Results.Created($"/api/disposicion/actas/{acta.Id}", new { acta.Id, acta.Codigo });
     }
 
-    private static async Task<IResult> Aprobar(Guid id, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora, TimeProvider reloj, CancellationToken ct)
+    private static async Task<IResult> Aprobar(Guid id, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora, TimeProvider reloj, ServicioNotificaciones avisos, CancellationToken ct)
     {
         var yo = http.User.IdObligatorio();
         var acta = await db.Actas.Include(a => a.Expedientes).FirstOrDefaultAsync(a => a.Id == id, ct);
@@ -211,18 +214,20 @@ public static class Disposicion
         if (errores.Count > 0) return Results.ValidationProblem(new Dictionary<string, string[]> { ["expedienteIds"] = [.. errores] }, title: "El acta ya no es válida.");
         acta.Estado = EstadoActa.Aprobada; acta.AprobadoPor = yo; acta.AprobadoEn = reloj.GetUtcNow();
         await db.SaveChangesAsync(ct);
+        await avisos.AUsuariosAsync([acta.CreadoPor], new Aviso("acta.aprobada", $"Acta aprobada: {acta.Codigo}", "Ya puede ejecutarla.", "/retencion"), yo, ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "disposicion.aprobacion", Severidad: acta.Tipo == TipoActa.Eliminacion ? SeveridadEvento.Alta : SeveridadEvento.Media,
             Descripcion: $"Aprobación del acta {acta.Codigo} ({Nombre(acta.Tipo)}).", EntidadTipo: "ActaDisposicion", EntidadId: id.ToString()), ct);
         return Results.NoContent();
     }
 
-    private static async Task<IResult> Rechazar(Guid id, SolicitudMotivo s, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora, TimeProvider reloj, CancellationToken ct)
+    private static async Task<IResult> Rechazar(Guid id, SolicitudMotivo s, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora, TimeProvider reloj, ServicioNotificaciones avisos, CancellationToken ct)
     {
         var acta = await db.Actas.FirstOrDefaultAsync(a => a.Id == id, ct);
         if (acta is null) return Respuestas.NoEncontrado("El acta");
         if (acta.Estado != EstadoActa.PorAprobar) return Respuestas.Error("El acta ya no está pendiente de aprobación.", 409);
         acta.Estado = EstadoActa.Rechazada; acta.AprobadoPor = http.User.IdObligatorio(); acta.AprobadoEn = reloj.GetUtcNow(); acta.MotivoRechazo = s.Motivo.Trim();
         await db.SaveChangesAsync(ct);
+        await avisos.AUsuariosAsync([acta.CreadoPor], new Aviso("acta.rechazada", $"Acta rechazada: {acta.Codigo}", acta.MotivoRechazo, "/retencion"), acta.AprobadoPor, ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "disposicion.rechazo", Descripcion: $"Rechazo del acta {acta.Codigo}: {acta.MotivoRechazo}",
             EntidadTipo: "ActaDisposicion", EntidadId: id.ToString()), ct);
         return Results.NoContent();

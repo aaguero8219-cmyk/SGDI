@@ -1,0 +1,49 @@
+using Sgdi.Dominio.Comun;
+using Sgdi.Dominio.Seguridad;
+
+namespace Sgdi.Dominio.Notificaciones;
+
+public enum EstadoCorreo { NoAplica, Pendiente, Enviado, Error }
+
+/// <summary>
+/// Aviso para una persona (campana de la aplicación) y, si corresponde, por correo. El correo sale de una cola con
+/// reintentos; nunca incluye el contenido de documentos confidenciales: solo el aviso y el enlace.
+/// </summary>
+public sealed class Notificacion : Entidad, IConCreacion
+{
+    public Guid UsuarioId { get; set; }
+    public Usuario? Usuario { get; set; }
+    /// <summary>Código del evento (distribucion.recibida, borrador.revision, prestamo.aprobado…).</summary>
+    public required string Tipo { get; set; }
+    public required string Titulo { get; set; }
+    public string? Mensaje { get; set; }
+    /// <summary>Ruta de la interfaz a la que lleva el aviso (/bandeja, /redactar/…).</summary>
+    public string? Enlace { get; set; }
+    public bool Leida { get; set; }
+    public DateTimeOffset? LeidaEn { get; set; }
+    public EstadoCorreo Correo { get; set; } = EstadoCorreo.NoAplica;
+    public int IntentosCorreo { get; set; }
+    public string? ErrorCorreo { get; set; }
+    public DateTimeOffset? CorreoEnviadoEn { get; set; }
+    public DateTimeOffset? ProximoIntento { get; set; }
+    public DateTimeOffset CreadoEn { get; set; }
+}
+
+/// <summary>Vínculo entre una cuenta local y una identidad externa (OpenID Connect): proveedor + sujeto.</summary>
+public sealed class VinculoExterno : Entidad, IAuditable, IConCreacion
+{
+    public Guid UsuarioId { get; set; }
+    public Usuario? Usuario { get; set; }
+    public required string Proveedor { get; set; }
+    public required string Sujeto { get; set; }
+    public string? Correo { get; set; }
+    public DateTimeOffset? UltimoIngreso { get; set; }
+    public DateTimeOffset CreadoEn { get; set; }
+}
+
+/// <summary>Última ejecución de una tarea periódica (resumen diario, etc.), para no repetirla entre reinicios o instancias.</summary>
+public sealed class TareaProgramada
+{
+    public required string Codigo { get; set; }
+    public DateTimeOffset UltimaEjecucion { get; set; }
+}

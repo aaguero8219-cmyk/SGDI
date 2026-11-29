@@ -8,6 +8,7 @@ using Sgdi.Dominio.Seguridad;
 using Sgdi.Infraestructura.Bitacora;
 using Sgdi.Infraestructura.Datos;
 using Sgdi.Infraestructura.Documentos;
+using Sgdi.Infraestructura.Notificaciones;
 
 namespace Sgdi.Api.Funciones;
 
@@ -64,10 +65,10 @@ public static class RecepcionDistribucion
     }
 
     private static async Task<IResult> Distribuir(Guid id, SolicitudDistribuir s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora,
-        CancellationToken ct)
+        ServicioNotificaciones avisos, CancellationToken ct)
     {
         var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
-        var doc = await ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), sol).Where(d => d.Id == id).Select(d => new { d.Codigo, d.Estado, d.NivelAcceso }).FirstOrDefaultAsync(ct);
+        var doc = await ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), sol).Where(d => d.Id == id).Select(d => new { d.Codigo, d.Estado, d.NivelAcceso, d.Titulo }).FirstOrDefaultAsync(ct);
         if (doc is null) return await Documentos.NoVisibleAsync(bitacora, "Documento", id, ct);
         if (doc.Estado != EstadoDocumento.Registrado) return Respuestas.Error("Solo se distribuyen documentos vigentes.", 409);
 
@@ -97,6 +98,12 @@ public static class RecepcionDistribucion
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "documento.distribucion", Severidad: doc.NivelAcceso is "CON" or "RES" ? SeveridadEvento.Media : SeveridadEvento.Info,
             Descripcion: $"Distribución de {doc.Codigo} a {nuevas.Count} destino(s).", EntidadTipo: "Documento", EntidadId: id.ToString(),
             Detalle: nuevas.Select(n => new { n.UnidadDestinoId, n.UsuarioDestinoId, tipo = n.Tipo.ToString(), n.FechaLimite })), ct);
+        // El aviso no revela el título de lo confidencial o restringido: solo el código.
+        var etiqueta = doc.NivelAcceso is "CON" or "RES" ? doc.Codigo : $"{doc.Codigo} «{doc.Titulo}»";
+        foreach (var n in nuevas)
+            await avisos.ADestinoAsync(n.UnidadDestinoId, n.UsuarioDestinoId, new Aviso("distribucion.recibida",
+                $"{(n.Tipo == TipoDistribucion.Tramite ? "Para trámite" : "Copia para su información")}: {etiqueta}",
+                n.Instruccion ?? (n.FechaLimite is { } fl ? $"Atender antes del {fl:dd/MM/yyyy}." : "Revíselo en su bandeja."), "/bandeja"), sol.UsuarioId, ct);
         return Results.Ok(new { distribuidas = nuevas.Count });
     }
 
@@ -180,7 +187,7 @@ public static class RecepcionDistribucion
     }
 
     private static async Task<IResult> Atender(Guid id, SolicitudAtender s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora,
-        TimeProvider reloj, CancellationToken ct)
+        TimeProvider reloj, ServicioNotificaciones avisos, CancellationToken ct)
     {
         var (d, sol) = await PropiaAsync(id, http, db, acceso, ct);
         if (d is null) return Respuestas.NoEncontrado("La distribución");
@@ -189,19 +196,21 @@ public static class RecepcionDistribucion
         d.RecibidoEn ??= ahora;
         d.Estado = EstadoDistribucion.Atendida; d.AtendidoEn = ahora; d.AtendidoPor = sol.UsuarioId; d.Respuesta = s.Respuesta.Trim();
         await db.SaveChangesAsync(ct);
+        await avisos.AUsuariosAsync([d.EnviadoPor], new Aviso("distribucion.atendida", $"{d.Documento!.Codigo} fue atendido", Recortar(d.Respuesta, 300), $"/documentos/{d.DocumentoId}"), sol.UsuarioId, ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "distribucion.atencion", Descripcion: $"Atención de {d.Documento!.Codigo}: {Recortar(d.Respuesta, 200)}",
             EntidadTipo: "Documento", EntidadId: d.DocumentoId.ToString()), ct);
         return Results.NoContent();
     }
 
     private static async Task<IResult> Devolver(Guid id, SolicitudMotivo s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora,
-        TimeProvider reloj, CancellationToken ct)
+        TimeProvider reloj, ServicioNotificaciones avisos, CancellationToken ct)
     {
         var (d, sol) = await PropiaAsync(id, http, db, acceso, ct);
         if (d is null) return Respuestas.NoEncontrado("La distribución");
         if (d.Estado is EstadoDistribucion.Atendida or EstadoDistribucion.Devuelta) return Respuestas.Error("La distribución ya se cerró.", 409);
         d.Estado = EstadoDistribucion.Devuelta; d.AtendidoEn = reloj.GetUtcNow(); d.AtendidoPor = sol.UsuarioId; d.Respuesta = s.Motivo.Trim();
         await db.SaveChangesAsync(ct);
+        await avisos.AUsuariosAsync([d.EnviadoPor], new Aviso("distribucion.devuelta", $"{d.Documento!.Codigo} le fue devuelto", Recortar(d.Respuesta, 300), $"/documentos/{d.DocumentoId}"), sol.UsuarioId, ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "distribucion.devolucion", Severidad: SeveridadEvento.Media,
             Descripcion: $"Devolución de {d.Documento!.Codigo} a quien lo distribuyó: {Recortar(d.Respuesta, 200)}", EntidadTipo: "Documento", EntidadId: d.DocumentoId.ToString()), ct);
         return Results.NoContent();

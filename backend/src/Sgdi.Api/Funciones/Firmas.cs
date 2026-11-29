@@ -15,10 +15,10 @@ using Sgdi.Infraestructura.Seguridad;
 namespace Sgdi.Api.Funciones;
 
 public sealed record FirmaDto(Guid Id, int VersionNumero, string NombreFirmante, string? CargoFirmante, string Calidad, string HuellaSha256, string CodigoVerificacion,
-    string MetodoAutenticacion, string Algoritmo, string ClaveId, DateTimeOffset FirmadoEn, bool Valida, bool CoincideVersion);
+    string MetodoAutenticacion, string Algoritmo, string ClaveId, DateTimeOffset FirmadoEn, bool Valida, bool CoincideVersion, string? CertificadoPades);
 public sealed record SolicitudFirmar([Required, RegularExpression("^(Firma|VistoBueno)$")] string Calidad, [MaxLength(10)] string? Codigo, [MaxLength(200)] string? Contrasena);
 public sealed record VerificacionPublica(bool Valida, bool Integra, string Documento, string? Titulo, string EstadoDocumento, int Version, string Firmante, string? Cargo,
-    string Calidad, DateTimeOffset FirmadoEn, string HuellaSha256, string MetodoAutenticacion, string Algoritmo, string ClaveId, string Mensaje);
+    string Calidad, DateTimeOffset FirmadoEn, string HuellaSha256, string MetodoAutenticacion, string Algoritmo, string ClaveId, string Mensaje, string? CertificadoPades);
 
 /// <summary>Firma de versiones existentes, consulta de firmas y verificación pública por código.</summary>
 public static class Firmas
@@ -43,7 +43,7 @@ public static class Firmas
         var huellas = await db.Versiones.AsNoTracking().Where(v => v.DocumentoId == id).ToDictionaryAsync(v => v.Numero, v => v.HuellaSha256, ct);
         var lista = await db.Firmas.AsNoTracking().Where(f => f.DocumentoId == id).OrderBy(f => f.FirmadoEn).ToListAsync(ct);
         return Results.Ok(lista.Select(f => new FirmaDto(f.Id, f.VersionNumero, f.NombreFirmante, f.CargoFirmante, f.Calidad, f.HuellaSha256, f.CodigoVerificacion,
-            f.MetodoAutenticacion, f.Algoritmo, f.ClaveId, f.FirmadoEn, firmas.Valida(f, doc.Codigo), huellas.GetValueOrDefault(f.VersionNumero) == f.HuellaSha256)));
+            f.MetodoAutenticacion, f.Algoritmo, f.ClaveId, f.FirmadoEn, firmas.Valida(f, doc.Codigo), huellas.GetValueOrDefault(f.VersionNumero) == f.HuellaSha256, f.CertificadoPades)));
     }
 
     /// <summary>Firma (o visto bueno) separada de una versión ya registrada: sella su huella sin modificar el archivo.</summary>
@@ -93,7 +93,7 @@ public static class Firmas
             : d.Estado == EstadoDocumento.Eliminado ? "Firma auténtica; el documento fue eliminado por disposición documental."
             : integra ? "Firma auténtica y documento íntegro en el sistema." : "Firma auténtica, pero la versión registrada no coincide.";
         return Results.Ok(new VerificacionPublica(valida, integra, d.Codigo, d.NivelAcceso == NivelesAcceso.Publico ? d.Titulo : null, d.Estado.ToString(), f.VersionNumero,
-            f.NombreFirmante, f.CargoFirmante, f.Calidad, f.FirmadoEn, f.HuellaSha256, f.MetodoAutenticacion, f.Algoritmo, f.ClaveId, mensaje));
+            f.NombreFirmante, f.CargoFirmante, f.Calidad, f.FirmadoEn, f.HuellaSha256, f.MetodoAutenticacion, f.Algoritmo, f.ClaveId, mensaje, f.CertificadoPades));
     }
 
     /// <summary>Compara un archivo con la huella firmada. El archivo no se guarda: solo se calcula su SHA-256.</summary>
@@ -107,7 +107,11 @@ public static class Firmas
         var huella = await db.Firmas.AsNoTracking().Where(x => x.CodigoVerificacion == c).Select(x => x.HuellaSha256).FirstOrDefaultAsync(ct);
         if (huella is null) return Respuestas.NoEncontrado("El código de verificación");
         await using var s = archivo.OpenReadStream();
-        var calculada = Convert.ToHexStringLower(await SHA256.HashDataAsync(s, ct));
-        return Results.Ok(new { coincide = calculada == huella, huellaFirmada = huella, huellaArchivo = calculada });
+        using var ms = new MemoryStream();
+        await s.CopyToAsync(ms, ct);
+        var bytes = ms.ToArray();
+        var calculada = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        var pades = archivo.FileName.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) || (bytes.Length > 4 && bytes[0] == '%' && bytes[1] == 'P') ? FirmaPades.Verificar(bytes) : null;
+        return Results.Ok(new { coincide = calculada == huella, huellaFirmada = huella, huellaArchivo = calculada, pades });
     }
 }

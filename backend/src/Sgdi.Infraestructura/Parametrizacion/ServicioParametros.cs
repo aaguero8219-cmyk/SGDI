@@ -57,6 +57,12 @@ public static class ClavesParametro
     public const string NivelesIndexados = "busqueda.niveles_indexados";
     public const string BusquedaTamanoMaximoMb = "busqueda.tamano_maximo_mb";
     public const string BusquedaOcr = "busqueda.ocr";
+    public const string UrlPublica = "sistema.url_publica";
+    public const string CorreoHabilitado = "correo.habilitado";
+    public const string CorreoRemitenteNombre = "correo.remitente_nombre";
+    public const string CorreoResumenDiario = "correo.resumen_diario";
+    public const string CorreoHoraResumen = "correo.hora_resumen";
+    public const string OidcOmitirMfaLocal = "seguridad.oidc.omitir_mfa_local";
     public const string FilasPorPagina = "interfaz.filas_por_pagina";
     public const string FormatoFecha = "interfaz.formato_fecha";
 }
