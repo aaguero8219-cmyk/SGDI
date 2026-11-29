@@ -11,10 +11,11 @@ import { NotificacionesService } from '@core/notificaciones.service';
 import { SesionService } from '@core/sesion.service';
 import { Icono } from '@shared/icono';
 import { Destinos } from '../recepcion/distribuir';
+import { OpcionSerie, SeriesService } from '@core/archivo';
 
 interface Datos {
   titulo: string; asunto: string; tipoDocumental: string; nivelAcceso: string; soporte: string; canalRecepcion: string;
-  remitente: string; destinatario: string; fechaDocumento: string; palabrasClave: string; expedienteId: string;
+  remitente: string; destinatario: string; fechaDocumento: string; palabrasClave: string; expedienteId: string; serie: string;
 }
 
 @Component({
@@ -40,10 +41,12 @@ export class Captura {
   protected readonly soportes = signal<ElementoCatalogo[]>([]);
   protected readonly canales = signal<ElementoCatalogo[]>([]);
   protected readonly expedientes = signal<OpcionExpediente[]>([]);
+  protected readonly series = signal<OpcionSerie[]>([]);
+  private readonly seriesSrv = inject(SeriesService);
 
   protected readonly datos = signal<Datos>({
     titulo: '', asunto: '', tipoDocumental: '', nivelAcceso: 'INT', soporte: 'ELE', canalRecepcion: '', remitente: '', destinatario: '',
-    fechaDocumento: new Date().toISOString().slice(0, 10), palabrasClave: '', expedienteId: this.ruta.get('expediente') ?? '',
+    fechaDocumento: new Date().toISOString().slice(0, 10), palabrasClave: '', expedienteId: this.ruta.get('expediente') ?? '', serie: '',
   });
   protected readonly archivo = signal<File | null>(null);
   protected readonly encima = signal(false);
@@ -57,6 +60,7 @@ export class Captura {
   protected readonly nivelesPermitidos = computed(() => this.niveles().filter((n) => n.codigo !== 'RES' || this.sesion.tiene('documentos.restringidos')));
 
   constructor() {
+    void this.seriesSrv.lista().then((s) => this.series.set(s)).catch(() => null);
     void Promise.all([
       this.catalogos.lista('tipo_documental').then((l) => this.tipos.set(l)),
       this.catalogos.lista('nivel_acceso').then((l) => this.niveles.set(l)),
@@ -112,6 +116,7 @@ export class Captura {
       titulo: d.titulo, asunto: d.asunto || null, tipoDocumental: d.tipoDocumental, nivelAcceso: d.nivelAcceso, soporte: d.soporte || null,
       canalRecepcion: d.canalRecepcion || null, remitente: d.remitente || null, destinatario: d.destinatario || null,
       fechaDocumento: d.fechaDocumento || null, palabrasClave: d.palabrasClave || null, expedienteId: d.expedienteId || null,
+      serie: d.expedienteId ? null : d.serie || null,
     }));
     form.append('archivo', f!, f!.name);
     this.progreso.set(0);

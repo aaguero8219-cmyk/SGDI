@@ -68,6 +68,7 @@ public sealed class ActaDisposicion : Entidad, IAuditable, IConFechas
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }
     public List<ActaExpediente> Expedientes { get; set; } = [];
+    public List<ActaDocumento> Documentos { get; set; } = [];
 }
 
 public sealed class ActaExpediente

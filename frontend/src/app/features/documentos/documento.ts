@@ -3,9 +3,9 @@ import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, input
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
-import { CatalogosService, DocumentoDetalle, EventoHistorial, NOMBRES_PROVEEDOR, ResultadoIntegridad, VersionDocumento, descargarProtegido, tamanoLegible } from '@core/documentos';
-import { mensajeError } from '@core/interceptor';
-import { ElementoCatalogo } from '@core/modelos';
+import { CatalogosService, DocumentoDetalle, EventoHistorial, LadoComparacion, NOMBRES_PROVEEDOR, OpcionExpediente, ResultadoIntegridad, VersionDocumento, descargarProtegido, tamanoLegible } from '@core/documentos';
+import { erroresCampo, mensajeError } from '@core/interceptor';
+import { ElementoCatalogo, Unidad } from '@core/modelos';
 import { NotificacionesService } from '@core/notificaciones.service';
 import { SesionService } from '@core/sesion.service';
 import { FechaPipe, HacePipe } from '@shared/comunes';
@@ -15,10 +15,19 @@ import { Distribucion } from '@core/archivo';
 import { Distribuir } from '../recepcion/distribuir';
 import { Firma } from '@core/produccion';
 import { CredencialFirma, Reautenticar } from '@shared/reautenticar';
+import { Compartir, NOMBRE_NIVEL, alcanza } from '@shared/compartir';
+import { Visor, claseVista } from '@shared/visor';
+import { LineaDiff, diferencias } from '@shared/diferencias';
+import { OpcionSerie, SeriesService } from '@core/archivo';
+
+interface Edicion {
+  titulo: string; asunto: string; tipoDocumental: string; nivelAcceso: string; soporte: string; canalRecepcion: string; remitente: string;
+  destinatario: string; fechaDocumento: string; palabrasClave: string; unidadId: string; serie: string; motivo: string;
+}
 
 @Component({
   selector: 'app-documento',
-  imports: [FormsModule, RouterLink, Icono, FechaPipe, HacePipe, Nivel, Distribuir, Reautenticar],
+  imports: [FormsModule, RouterLink, Icono, FechaPipe, HacePipe, Nivel, Distribuir, Reautenticar, Compartir, Visor],
   templateUrl: './documento.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -39,6 +48,10 @@ export class Documento {
   protected readonly distribuciones = signal<Distribucion[]>([]);
   protected readonly firmas = signal<Firma[]>([]);
   private readonly reaut = viewChild(Reautenticar);
+  protected readonly compartir = viewChild(Compartir);
+  protected readonly nivel = computed(() => this.doc()?.miNivel ?? 'Ninguno');
+  protected readonly alcanza = alcanza;
+  protected readonly nombreNivel = (n: string) => NOMBRE_NIVEL[n as keyof typeof NOMBRE_NIVEL];
   protected readonly dist = viewChild(Distribuir);
   protected readonly puedeDistribuir = this.sesion.tiene('recepcion.gestionar') || this.sesion.tiene('documentos.crear');
   protected readonly verificaciones = signal<Record<number, ResultadoIntegridad>>({});
@@ -50,6 +63,58 @@ export class Documento {
   private readonly canales = signal<Record<string, ElementoCatalogo>>({});
   private readonly soportes = signal<Record<string, ElementoCatalogo>>({});
   private readonly dlgAnular = viewChild<ElementRef<HTMLDialogElement>>('dlgAnular');
+  private readonly dlgEditar = viewChild<ElementRef<HTMLDialogElement>>('dlgEditar');
+  private readonly dlgMover = viewChild<ElementRef<HTMLDialogElement>>('dlgMover');
+  private readonly dlgComparar = viewChild<ElementRef<HTMLDialogElement>>('dlgComparar');
+  private readonly seriesSrv = inject(SeriesService);
+
+  // Visor integrado
+  protected readonly viendo = signal<VersionDocumento | null>(null);
+  protected readonly conVista = (v: VersionDocumento) => claseVista(v.tipoContenido, v.nombreArchivo) !== 'ninguna';
+  protected readonly urlVersion = (n: number) => `/api/documentos/${this.id()}/versiones/${n}/contenido`;
+  protected readonly vigentes = computed(() => (this.doc()?.versiones ?? []).filter((v) => !v.destruidaEn));
+
+  // Comparar versiones
+  protected readonly cmpA = signal(0);
+  protected readonly cmpB = signal(0);
+  protected readonly comparacion = signal<{ a: LadoComparacion; b: LadoComparacion } | null>(null);
+  protected readonly comparando = signal(false);
+  protected readonly diff = computed<{ lineas: LineaDiff[]; recortado: boolean } | null>(() => {
+    const c = this.comparacion();
+    return c && c.a.texto != null && c.b.texto != null ? diferencias(c.a.texto, c.b.texto) : null;
+  });
+  protected readonly resumenDiff = computed(() => {
+    const l = this.diff()?.lineas ?? [];
+    return { agregadas: l.filter((x) => x.tipo === 'agregada').length, quitadas: l.filter((x) => x.tipo === 'quitada').length };
+  });
+  protected readonly soloCambios = signal(true);
+  protected readonly lineasVisibles = computed(() => {
+    const l = this.diff()?.lineas ?? [];
+    if (!this.soloCambios()) return l;
+    // Solo los cambios, con dos líneas de contexto.
+    const marca = l.map((x) => x.tipo !== 'igual');
+    return l.filter((_, i) => marca.slice(Math.max(0, i - 2), i + 3).some(Boolean));
+  });
+
+  // Edición y reclasificación
+  protected readonly ed = signal<Edicion | null>(null);
+  protected readonly erroresEd = signal<Record<string, string>>({});
+  protected readonly guardando = signal(false);
+  protected readonly listaTipos = signal<ElementoCatalogo[]>([]);
+  protected readonly listaNiveles = signal<ElementoCatalogo[]>([]);
+  protected readonly listaSoportes = signal<ElementoCatalogo[]>([]);
+  protected readonly listaCanales = signal<ElementoCatalogo[]>([]);
+  protected readonly unidades = signal<Unidad[]>([]);
+  protected readonly series = signal<OpcionSerie[]>([]);
+  protected readonly reclasifica = computed(() => {
+    const e = this.ed(), d = this.doc();
+    return !!e && !!d && (e.nivelAcceso !== d.nivelAcceso || (e.unidadId || null) !== d.unidadId);
+  });
+
+  // Mover a otro expediente
+  protected readonly expedientes = signal<OpcionExpediente[]>([]);
+  protected readonly destino = signal('');
+  protected readonly motivoMover = signal('');
 
   protected readonly tipo = computed(() => this.tipos()[this.doc()?.tipoDocumental ?? '']?.nombre ?? this.doc()?.tipoDocumental);
   protected readonly canal = computed(() => this.canales()[this.doc()?.canalRecepcion ?? '']?.nombre ?? this.doc()?.canalRecepcion ?? '—');
@@ -130,6 +195,117 @@ export class Documento {
     }
   }
 
+  protected ver(v: VersionDocumento): void {
+    this.viendo.set(this.viendo()?.numero === v.numero ? null : v);
+    if (this.viendo()) setTimeout(() => document.getElementById('visor-doc')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    setTimeout(() => void this.recargarHistorial(), 1500);
+  }
+
+  protected abrirComparar(): void {
+    const vs = this.vigentes();
+    if (vs.length < 2) return;
+    this.cmpB.set(vs[0].numero);
+    this.cmpA.set(vs[1].numero);
+    this.comparacion.set(null);
+    this.dlgComparar()?.nativeElement.showModal();
+    void this.comparar();
+  }
+
+  protected async comparar(): Promise<void> {
+    if (this.cmpA() === this.cmpB()) { this.comparacion.set(null); return; }
+    this.comparando.set(true);
+    try {
+      this.comparacion.set(await firstValueFrom(this.http.get<{ a: LadoComparacion; b: LadoComparacion }>(`/api/documentos/${this.id()}/comparar`,
+        { params: { a: this.cmpA(), b: this.cmpB() } })));
+    } catch (e) {
+      this.avisos.error(mensajeError(e, 'No se pudieron comparar las versiones.'));
+    } finally {
+      this.comparando.set(false);
+    }
+  }
+
+  protected async abrirEditar(): Promise<void> {
+    const d = this.doc();
+    if (!d) return;
+    this.erroresEd.set({});
+    this.ed.set({
+      titulo: d.titulo, asunto: d.asunto ?? '', tipoDocumental: d.tipoDocumental, nivelAcceso: d.nivelAcceso, soporte: d.soporte ?? '',
+      canalRecepcion: d.canalRecepcion ?? '', remitente: d.remitente ?? '', destinatario: d.destinatario ?? '', fechaDocumento: d.fechaDocumento ?? '',
+      palabrasClave: d.palabrasClave ?? '', unidadId: d.unidadId ?? '', serie: d.serie ?? '', motivo: '',
+    });
+    this.dlgEditar()?.nativeElement.showModal();
+    await Promise.all([
+      this.listaTipos().length ? null : this.catalogos.lista('tipo_documental').then((l) => this.listaTipos.set(l)),
+      this.listaNiveles().length ? null : this.catalogos.lista('nivel_acceso').then((l) => this.listaNiveles.set(l)),
+      this.listaSoportes().length ? null : this.catalogos.lista('soporte').then((l) => this.listaSoportes.set(l)),
+      this.listaCanales().length ? null : this.catalogos.lista('canal_recepcion').then((l) => this.listaCanales.set(l)),
+      this.unidades().length ? null : firstValueFrom(this.http.get<Unidad[]>('/api/unidades')).then((u) => this.unidades.set(u.filter((x) => x.activa))).catch(() => null),
+      this.series().length || d.expedienteId ? null : this.seriesSrv.lista().then((s) => this.series.set(s)).catch(() => null),
+    ]);
+  }
+
+  protected campoEd<K extends keyof Edicion>(k: K, v: Edicion[K]): void {
+    this.ed.update((e) => (e ? { ...e, [k]: v } : e));
+  }
+
+  protected async guardarEdicion(): Promise<void> {
+    const e = this.ed();
+    if (!e) return;
+    const vacio = (s: string) => (s.trim() ? s.trim() : null);
+    const reclasifico = this.reclasifica();
+    this.guardando.set(true);
+    this.erroresEd.set({});
+    try {
+      await firstValueFrom(this.http.put(`/api/documentos/${this.id()}`, {
+        titulo: e.titulo.trim(), asunto: vacio(e.asunto), tipoDocumental: e.tipoDocumental, nivelAcceso: e.nivelAcceso, soporte: vacio(e.soporte),
+        canalRecepcion: vacio(e.canalRecepcion), remitente: vacio(e.remitente), destinatario: vacio(e.destinatario), fechaDocumento: vacio(e.fechaDocumento),
+        palabrasClave: vacio(e.palabrasClave), unidadId: vacio(e.unidadId), serie: vacio(e.serie), motivo: vacio(e.motivo),
+      }));
+      this.dlgEditar()?.nativeElement.close();
+      this.avisos.ok(reclasifico ? 'Documento reclasificado. El cambio quedó en la bitácora.' : 'Ficha actualizada.');
+      await this.cargar();
+    } catch (err) {
+      this.erroresEd.set(erroresCampo(err));
+      this.avisos.error(mensajeError(err));
+    } finally {
+      this.guardando.set(false);
+    }
+  }
+
+  protected abrirMover(): void {
+    this.destino.set('');
+    this.motivoMover.set('');
+    this.dlgMover()?.nativeElement.showModal();
+    void firstValueFrom(this.http.get<OpcionExpediente[]>('/api/expedientes/abiertos'))
+      .then((l) => this.expedientes.set(l.filter((x) => x.id !== this.doc()?.expedienteId)));
+  }
+
+  protected async mover(): Promise<void> {
+    try {
+      const r = await firstValueFrom(this.http.post<{ folio: number | null }>(`/api/documentos/${this.id()}/mover`,
+        { expedienteId: this.destino() || null, motivo: this.motivoMover().trim() }));
+      this.dlgMover()?.nativeElement.close();
+      this.avisos.ok(r.folio ? `Documento trasladado: folio ${r.folio} en el nuevo expediente.` : 'El documento quedó sin expediente.');
+      await this.cargar();
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    }
+  }
+
+  protected async bloqueo(): Promise<void> {
+    const d = this.doc();
+    if (!d) return;
+    const motivo = prompt(d.bloqueoLegal ? 'Motivo para levantar el bloqueo legal (mínimo 10 caracteres):' : 'Motivo del bloqueo legal (orden judicial, auditoría…; mínimo 10 caracteres):');
+    if (motivo === null) return;
+    try {
+      await firstValueFrom(this.http.post(`/api/documentos/${d.id}/bloqueo`, { activo: !d.bloqueoLegal, motivo }));
+      this.avisos.ok(d.bloqueoLegal ? 'Bloqueo legal levantado.' : 'Bloqueo legal activado.');
+      await this.cargar();
+    } catch (err) {
+      this.avisos.error(erroresCampo(err)['motivo'] ?? mensajeError(err));
+    }
+  }
+
   volver(): void {
     if (history.length > 1) history.back();
     else void this.router.navigate(['/buscar']);
@@ -169,6 +345,9 @@ export class Documento {
     if (accion.includes('verificacion')) return 'shield-check';
     if (accion.includes('anulacion')) return 'circle-alert';
     if (accion.includes('version')) return 'file-plus-2';
+    if (accion.includes('reclasificacion')) return 'shield-alert';
+    if (accion.includes('traslado')) return 'folder-input';
+    if (accion.includes('comparacion')) return 'git-compare';
     if (accion.includes('consulta')) return 'eye';
     return 'pen-line';
   }

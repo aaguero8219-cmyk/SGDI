@@ -13,9 +13,9 @@ FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS final
 WORKDIR /app
 ENV ASPNETCORE_URLS=http://+:8080 \
     DOTNET_CLI_TELEMETRY_OPTOUT=1
-# OCR para la búsqueda de contenido en imágenes (español e inglés).
+# OCR para la búsqueda de contenido: imágenes y PDF escaneados (Tesseract español/inglés + Poppler).
 RUN apt-get update \
- && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-spa tesseract-ocr-eng \
+ && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-spa tesseract-ocr-eng poppler-utils \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=compilar /app .
 # Carpeta de archivos cifrados (o punto de montaje del NAS) propiedad del usuario sin privilegios.

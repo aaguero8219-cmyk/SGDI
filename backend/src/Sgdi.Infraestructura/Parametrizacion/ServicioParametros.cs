@@ -63,6 +63,9 @@ public static class ClavesParametro
     public const string CorreoResumenDiario = "correo.resumen_diario";
     public const string CorreoHoraResumen = "correo.hora_resumen";
     public const string OidcOmitirMfaLocal = "seguridad.oidc.omitir_mfa_local";
+    public const string PrefijoLote = "archivo.prefijo_lote";
+    public const string OcrPaginasMaximas = "busqueda.ocr_paginas_maximas";
+    public const string DigitalizacionControlSeparado = "digitalizacion.control_separado";
     public const string FilasPorPagina = "interfaz.filas_por_pagina";
     public const string FormatoFecha = "interfaz.formato_fecha";
 }

@@ -13,21 +13,35 @@
       <h1>{{ d.titulo }}</h1>
       <div class="fila-btn" style="margin-top:6px">
         <app-nivel [codigo]="d.nivelAcceso" />
+        <span class="pastilla" title="Su nivel de acceso a este documento"><app-icono nombre="key-round" [tam]="12" />{{ nombreNivel(nivel()) }}</span>
         @if (d.estado === 'Anulado') { <span class="pastilla error"><app-icono nombre="circle-alert" [tam]="12" />Anulado</span> }
         @else if (d.estado === 'Eliminado') { <span class="pastilla error"><app-icono nombre="trash-2" [tam]="12" />Eliminado</span> }
         @else { <span class="pastilla ok">Registrado</span> }
       </div>
     </div>
     <div class="fila-btn">
-      @if (editable() && puedeDistribuir) {
+      @if (editable() && d.fase === 'Gestion' && sesion.tiene('documentos.crear') && alcanza(nivel(), 'Editar')) {
+        <button class="btn sec" type="button" (click)="abrirEditar()"><app-icono nombre="pencil" [tam]="16" />Editar ficha</button> }
+      @if (editable() && sesion.tiene('documentos.crear') && alcanza(nivel(), 'Administrar')) {
+        <button class="btn sec" type="button" (click)="abrirMover()"><app-icono nombre="folder-input" [tam]="16" />Mover</button> }
+      @if (vigentes().length > 1 && sesion.tiene('documentos.descargar') && alcanza(nivel(), 'Descargar')) {
+        <button class="btn sec" type="button" (click)="abrirComparar()"><app-icono nombre="git-compare" [tam]="16" />Comparar versiones</button> }
+      @if (alcanza(nivel(), 'Editar')) {
+        <button class="btn sec" type="button" (click)="compartir()?.abrir()"><app-icono nombre="users" [tam]="16" />Compartir</button> }
+      @if (editable() && puedeDistribuir && alcanza(nivel(), 'Editar')) {
         <button class="btn sec" type="button" (click)="dist()?.abrir(d.id, d.codigo)"><app-icono nombre="send" [tam]="16" />Distribuir</button> }
-      @if (editable() && sesion.tiene('documentos.anular')) {
+      @if (!d.expedienteId && sesion.tiene('expedientes.bloqueo_legal') && d.estado !== 'Eliminado') {
+        <button class="btn sec" type="button" (click)="bloqueo()"><app-icono nombre="gavel" [tam]="16" />{{ d.bloqueoLegal ? 'Levantar bloqueo' : 'Bloqueo legal' }}</button> }
+      @if (editable() && sesion.tiene('documentos.anular') && alcanza(nivel(), 'Administrar')) {
         <button class="btn peligro" type="button" (click)="abrirAnular()"><app-icono nombre="circle-alert" [tam]="16" />Anular</button> }
     </div>
   </div>
 
   @if (d.estado === 'Anulado') {
     <div class="aviso-banda error" style="margin-bottom:1.2rem"><app-icono nombre="circle-alert" /><div><b>Documento anulado.</b> {{ d.motivoAnulacion }}</div></div>
+  }
+  @if (d.bloqueoLegal) {
+    <div class="aviso-banda aviso" style="margin-bottom:1.2rem"><app-icono nombre="gavel" /><div><b>Bloqueo legal.</b> {{ d.motivoBloqueo }} No se puede eliminar mientras esté vigente.</div></div>
   }
   @if (d.estado === 'Eliminado') {
     <div class="aviso-banda aviso" style="margin-bottom:1.2rem"><app-icono nombre="trash-2" />
@@ -36,6 +50,13 @@
 
   <div class="rejilla r-principal">
     <div class="pila">
+      @if (viendo(); as vv) {
+        <section class="tarjeta" id="visor-doc">
+          <div class="tarjeta-cab fila-entre"><div><h2>Versión {{ vv.numero }}</h2><p>Se descifra en su navegador; nada queda guardado en el equipo.</p></div>
+            <button class="btn fantasma chico" type="button" (click)="viendo.set(null)"><app-icono nombre="x" [tam]="14" />Cerrar</button></div>
+          <app-visor [url]="urlVersion(vv.numero)" [tipo]="vv.tipoContenido" [nombre]="vv.nombreArchivo" />
+        </section>
+      }
       <section class="tarjeta">
         <div class="tarjeta-cab"><h2>Ficha</h2></div>
         <dl class="dl">
@@ -45,7 +66,9 @@
           <dt>Fecha</dt><dd>{{ d.fechaDocumento ? (d.fechaDocumento | fecha: false) : '—' }}</dd>
           <dt>Canal</dt><dd>{{ canal() }}</dd>
           <dt>Soporte</dt><dd>{{ soporte() }}</dd>
-          <dt>Expediente</dt><dd>@if (d.expedienteId) { <a [routerLink]="['/expedientes', d.expedienteId]">{{ d.expediente }}</a> } @else { — }</dd>
+          <dt>Expediente</dt><dd>@if (d.expedienteId) { <a [routerLink]="['/expedientes', d.expedienteId]">{{ d.expediente }}</a>@if (d.folio) { · folio <b>{{ d.folio }}</b> } } @else { Documento suelto }</dd>
+          @if (!d.expedienteId) { <dt>Serie</dt><dd>{{ d.serie ?? 'Sin serie (no tiene plazo de retención)' }}</dd> }
+          <dt>Fase de archivo</dt><dd>{{ d.fase === 'Gestion' ? 'Gestión' : d.fase }}</dd>
           <dt>Unidad</dt><dd>{{ d.unidad ?? '—' }}</dd>
           @if (d.palabrasClave) { <dt>Palabras clave</dt><dd>{{ d.palabrasClave }}</dd> }
           <dt>Registró</dt><dd>{{ d.creadoPor }} · {{ d.creadoEn | fecha }}</dd>
@@ -60,7 +83,7 @@
               <span class="ico-c" [class.ok]="v.numero === d.versiones[0].numero && !v.destruidaEn" [class.error]="v.destruidaEn"><b>v{{ v.numero }}</b></span>
               <span class="txt">
                 <b>{{ v.nombreArchivo }}</b>
-                <small>{{ tamano(v.tamano) }} · {{ v.creadoPor }} · {{ v.creadoEn | fecha }}@if (v.comentario) { · «{{ v.comentario }}» }</small>
+                <small>{{ tamano(v.tamano) }}@if (v.paginas) { · {{ v.paginas }} pág. } · {{ v.creadoPor }} · {{ v.creadoEn | fecha }}@if (v.comentario) { · «{{ v.comentario }}» }</small>
                 <small class="tenue"><app-icono nombre="lock-keyhole" [tam]="12" /> {{ proveedor(v.proveedor) }} · {{ v.algoritmo }} · clave maestra {{ v.kekId }}</small>
                 <small class="mono hash" title="SHA-256 del original">SHA-256 {{ v.huellaSha256 }}</small>
                 @for (fi of firmasDe(v.numero); track fi.id) {
@@ -80,9 +103,9 @@
                 <span class="pastilla error" style="align-self:center"><app-icono nombre="trash-2" [tam]="12" />Destruida {{ v.destruidaEn | fecha: false }}</span>
               } @else {
               <span class="fila-btn acciones-version">
-                @if (sesion.tiene('documentos.descargar')) {
-                  @if (v.tipoContenido === 'application/pdf' || v.tipoContenido.startsWith('image/')) {
-                    <button class="btn sec chico" type="button" (click)="descargar(v, true)"><app-icono nombre="eye" [tam]="14" />Ver</button>
+                @if (sesion.tiene('documentos.descargar') && alcanza(nivel(), 'Descargar')) {
+                  @if (conVista(v)) {
+                    <button class="btn sec chico" type="button" (click)="ver(v)" [class.activo]="viendo()?.numero === v.numero"><app-icono nombre="eye" [tam]="14" />{{ viendo()?.numero === v.numero ? 'Ocultar' : 'Ver' }}</button>
                   }
                   <button class="btn sec chico" type="button" (click)="descargar(v)"><app-icono nombre="download" [tam]="14" />Descargar</button>
                 }
@@ -96,7 +119,7 @@
             </li>
           }
         </ul>
-        @if (editable() && sesion.tiene('documentos.crear')) {
+        @if (editable() && sesion.tiene('documentos.crear') && alcanza(nivel(), 'Editar')) {
           <div class="fila-form nueva-version">
             <label class="campo" style="flex:1"><span>Comentario de la nueva versión</span>
               <input maxlength="500" placeholder="Qué cambió" [ngModel]="comentario()" (ngModelChange)="comentario.set($event)" /></label>
@@ -141,6 +164,136 @@
   </div>
   <app-distribuir (distribuido)="distribuido($event)" />
   <app-reautenticar titulo="Firmar versión" accion="Firmar" />
+  <app-compartir tipo="documentos" [id]="d.id" [codigo]="d.codigo" (cambiado)="cargar()" />
+
+  <dialog #dlgEditar aria-labelledby="tit-editar" class="ancho">
+    @if (ed(); as e) {
+    <form (ngSubmit)="guardarEdicion()" novalidate>
+      <div class="dlg-cab"><div><h2 id="tit-editar">Editar ficha de {{ d.codigo }}</h2><p>Los archivos no cambian. Cambiar el nivel de acceso o la unidad es una reclasificación: exige nivel Administrar y un motivo.</p></div>
+        <button class="cerrar" type="button" (click)="dlgEditar.close()" aria-label="Cerrar"><app-icono nombre="x" /></button></div>
+      <div class="dlg-cuerpo">
+        <label class="campo"><span>Título <em>*</em></span>
+          <input name="titulo" maxlength="300" [ngModel]="e.titulo" (ngModelChange)="campoEd('titulo', $event)" [attr.aria-invalid]="!!erroresEd()['titulo']" />
+          @if (erroresEd()['titulo']) { <small class="error-campo">{{ erroresEd()['titulo'] }}</small> }</label>
+        <label class="campo"><span>Asunto</span><textarea name="asunto" rows="2" maxlength="2000" [ngModel]="e.asunto" (ngModelChange)="campoEd('asunto', $event)"></textarea></label>
+        <div class="fila-form">
+          <label class="campo"><span>Tipo documental</span>
+            <select name="tipo" [ngModel]="e.tipoDocumental" (ngModelChange)="campoEd('tipoDocumental', $event)">
+              @for (x of listaTipos(); track x.codigo) { <option [value]="x.codigo">{{ x.nombre }}</option> }</select></label>
+          <label class="campo"><span>Fecha del documento</span><input type="date" name="fecha" [ngModel]="e.fechaDocumento" (ngModelChange)="campoEd('fechaDocumento', $event)" /></label>
+        </div>
+        <div class="fila-form">
+          <label class="campo"><span>Remitente</span><input name="rem" maxlength="250" [ngModel]="e.remitente" (ngModelChange)="campoEd('remitente', $event)" /></label>
+          <label class="campo"><span>Destinatario</span><input name="dest" maxlength="250" [ngModel]="e.destinatario" (ngModelChange)="campoEd('destinatario', $event)" /></label>
+        </div>
+        <div class="fila-form">
+          <label class="campo"><span>Canal</span>
+            <select name="canal" [ngModel]="e.canalRecepcion" (ngModelChange)="campoEd('canalRecepcion', $event)"><option value="">—</option>
+              @for (x of listaCanales(); track x.codigo) { <option [value]="x.codigo">{{ x.nombre }}</option> }</select></label>
+          <label class="campo"><span>Soporte</span>
+            <select name="soporte" [ngModel]="e.soporte" (ngModelChange)="campoEd('soporte', $event)">
+              @for (x of listaSoportes(); track x.codigo) { <option [value]="x.codigo">{{ x.nombre }}</option> }</select></label>
+        </div>
+        <label class="campo"><span>Palabras clave</span><input name="claves" maxlength="500" [ngModel]="e.palabrasClave" (ngModelChange)="campoEd('palabrasClave', $event)" /></label>
+        @if (!d.expedienteId) {
+          <label class="campo"><span>Serie documental</span>
+            <select name="serie" [ngModel]="e.serie" (ngModelChange)="campoEd('serie', $event)" [attr.aria-invalid]="!!erroresEd()['serie']"><option value="">Sin serie</option>
+              @for (s of series(); track s.codigo) { <option [value]="s.codigo">{{ s.ruta }}</option> }</select>
+            <small class="ayuda">Define el plazo de retención del documento suelto.</small>
+            @if (erroresEd()['serie']) { <small class="error-campo">{{ erroresEd()['serie'] }}</small> }</label>
+        }
+        <fieldset class="grupo-campos">
+          <legend>Clasificación</legend>
+          <div class="fila-form">
+            <label class="campo"><span>Nivel de acceso</span>
+              <select name="nivel" [ngModel]="e.nivelAcceso" (ngModelChange)="campoEd('nivelAcceso', $event)" [disabled]="!alcanza(nivel(), 'Administrar')" [attr.aria-invalid]="!!erroresEd()['nivelAcceso']">
+                @for (x of listaNiveles(); track x.codigo) { <option [value]="x.codigo">{{ x.nombre }}</option> }</select>
+              @if (erroresEd()['nivelAcceso']) { <small class="error-campo">{{ erroresEd()['nivelAcceso'] }}</small> }</label>
+            <label class="campo"><span>Unidad</span>
+              <select name="unidad" [ngModel]="e.unidadId" (ngModelChange)="campoEd('unidadId', $event)" [disabled]="!alcanza(nivel(), 'Administrar')"><option value="">—</option>
+                @for (u of unidades(); track u.id) { <option [value]="u.id">{{ u.nombre }}</option> }</select></label>
+          </div>
+          @if (!alcanza(nivel(), 'Administrar')) { <small class="ayuda">Su nivel sobre el documento no permite reclasificarlo.</small> }
+          @if (reclasifica()) {
+            <label class="campo"><span>Motivo de la reclasificación <em>*</em></span>
+              <textarea name="motivo" rows="2" maxlength="500" [ngModel]="e.motivo" (ngModelChange)="campoEd('motivo', $event)" [attr.aria-invalid]="!!erroresEd()['motivo']"></textarea>
+              <small class="ayuda">Al menos 10 caracteres. Queda en la bitácora de seguridad.@if (e.nivelAcceso !== d.nivelAcceso) { Si cambia el nivel, el texto indexado se recalcula. }</small>
+              @if (erroresEd()['motivo']) { <small class="error-campo">{{ erroresEd()['motivo'] }}</small> }</label>
+          }
+        </fieldset>
+      </div>
+      <div class="dlg-pie"><button class="btn sec" type="button" (click)="dlgEditar.close()">Cancelar</button>
+        <button class="btn" type="submit" [disabled]="guardando() || !e.titulo.trim() || (reclasifica() && e.motivo.trim().length < 10)">
+          <app-icono nombre="save" [tam]="16" />{{ reclasifica() ? 'Reclasificar' : 'Guardar' }}</button></div>
+    </form>
+    }
+  </dialog>
+
+  <dialog #dlgMover aria-labelledby="tit-mover">
+    <form (ngSubmit)="mover()" novalidate>
+      <div class="dlg-cab"><div><h2 id="tit-mover">Mover {{ d.codigo }}</h2><p>Recibe un folio nuevo al final del expediente de destino; su folio actual no se reutiliza.</p></div>
+        <button class="cerrar" type="button" (click)="dlgMover.close()" aria-label="Cerrar"><app-icono nombre="x" /></button></div>
+      <div class="dlg-cuerpo">
+        <p class="pequeno">Ubicación actual: <b>{{ d.expediente ?? 'documento suelto' }}</b>@if (d.folio) { · folio {{ d.folio }} }</p>
+        <label class="campo"><span>Destino</span>
+          <select name="destino" [ngModel]="destino()" (ngModelChange)="destino.set($event)">
+            @if (d.expedienteId) { <option value="">Dejarlo suelto (sin expediente)</option> } @else { <option value="" disabled>Elija un expediente…</option> }
+            @for (x of expedientes(); track x.id) { <option [value]="x.id">{{ x.codigo }} · {{ x.titulo }}</option> }
+          </select><small class="ayuda">Solo expedientes abiertos en los que usted puede agregar documentos.</small></label>
+        <label class="campo"><span>Motivo <em>*</em></span>
+          <textarea name="motivoMover" rows="2" maxlength="500" [ngModel]="motivoMover()" (ngModelChange)="motivoMover.set($event)"></textarea>
+          <small class="ayuda">Al menos 10 caracteres.</small></label>
+      </div>
+      <div class="dlg-pie"><button class="btn sec" type="button" (click)="dlgMover.close()">Cancelar</button>
+        <button class="btn" type="submit" [disabled]="motivoMover().trim().length < 10 || (!d.expedienteId && !destino())"><app-icono nombre="folder-input" [tam]="16" />Mover</button></div>
+    </form>
+  </dialog>
+
+  <dialog #dlgComparar aria-labelledby="tit-comparar" class="ancho completo-alto">
+    <div class="dlg-cab"><div><h2 id="tit-comparar">Comparar versiones</h2><p>Datos de cada versión y diferencias del texto extraído.</p></div>
+      <button class="cerrar" type="button" (click)="dlgComparar.close()" aria-label="Cerrar"><app-icono nombre="x" /></button></div>
+    <div class="dlg-cuerpo">
+      <div class="fila-form">
+        <label class="campo"><span>Versión anterior</span>
+          <select [ngModel]="cmpA()" (ngModelChange)="cmpA.set(+$event); comparar()">
+            @for (v of vigentes(); track v.numero) { <option [ngValue]="v.numero">v{{ v.numero }} · {{ v.nombreArchivo }}</option> }</select></label>
+        <label class="campo"><span>Versión posterior</span>
+          <select [ngModel]="cmpB()" (ngModelChange)="cmpB.set(+$event); comparar()">
+            @for (v of vigentes(); track v.numero) { <option [ngValue]="v.numero">v{{ v.numero }} · {{ v.nombreArchivo }}</option> }</select></label>
+      </div>
+      @if (cmpA() === cmpB()) { <p class="tenue pequeno">Elija dos versiones distintas.</p> }
+      @else if (comparando()) { <p class="tenue pequeno">Comparando…</p> }
+      @else if (comparacion(); as c) {
+        <div class="tabla-envoltura">
+          <table class="tabla comparacion">
+            <thead><tr><th></th><th>v{{ c.a.numero }}</th><th>v{{ c.b.numero }}</th></tr></thead>
+            <tbody>
+              <tr [class.cambia]="c.a.nombreArchivo !== c.b.nombreArchivo"><th>Archivo</th><td>{{ c.a.nombreArchivo }}</td><td>{{ c.b.nombreArchivo }}</td></tr>
+              <tr [class.cambia]="c.a.tipoContenido !== c.b.tipoContenido"><th>Formato</th><td>{{ c.a.tipoContenido }}</td><td>{{ c.b.tipoContenido }}</td></tr>
+              <tr [class.cambia]="c.a.tamano !== c.b.tamano"><th>Tamaño</th><td>{{ tamano(c.a.tamano) }}</td><td>{{ tamano(c.b.tamano) }}</td></tr>
+              <tr [class.cambia]="c.a.paginas !== c.b.paginas"><th>Páginas</th><td>{{ c.a.paginas ?? '—' }}</td><td>{{ c.b.paginas ?? '—' }}</td></tr>
+              <tr><th>Registró</th><td>{{ c.a.creadoPor }} · {{ c.a.creadoEn | fecha }}</td><td>{{ c.b.creadoPor }} · {{ c.b.creadoEn | fecha }}</td></tr>
+              <tr><th>Comentario</th><td>{{ c.a.comentario ?? '—' }}</td><td>{{ c.b.comentario ?? '—' }}</td></tr>
+              <tr [class.cambia]="c.a.huellaSha256 !== c.b.huellaSha256"><th>SHA-256</th><td class="mono hash">{{ c.a.huellaSha256 }}</td><td class="mono hash">{{ c.b.huellaSha256 }}</td></tr>
+              <tr><th>Texto</th><td>{{ c.a.estadoTexto }}</td><td>{{ c.b.estadoTexto }}</td></tr>
+            </tbody>
+          </table>
+        </div>
+        @if (c.a.huellaSha256 === c.b.huellaSha256) {
+          <div class="aviso-banda ok pequeno"><app-icono nombre="circle-check" /><div>Los dos archivos son idénticos (misma huella SHA-256).</div></div>
+        } @else if (diff(); as df) {
+          <div class="fila-entre" style="margin:1rem 0 .4rem">
+            <span class="pequeno"><b class="diff-mas">+{{ resumenDiff().agregadas }}</b> líneas agregadas · <b class="diff-menos">−{{ resumenDiff().quitadas }}</b> quitadas</span>
+            <label class="interruptor pequeno"><input type="checkbox" [ngModel]="soloCambios()" (ngModelChange)="soloCambios.set($event)" /> Solo cambios</label>
+          </div>
+          @if (df.recortado) { <p class="tenue pequeno">El texto es muy largo: se comparan las primeras 3 000 líneas.</p> }
+          <pre class="diff-texto">@for (l of lineasVisibles(); track $index) {<span [class]="'diff-' + l.tipo">{{ l.tipo === 'agregada' ? '+ ' : l.tipo === 'quitada' ? '− ' : '  ' }}{{ l.texto || ' ' }}</span>} @empty {<span class="tenue">El texto extraído es igual; cambian solo aspectos visuales o binarios.</span>}</pre>
+        } @else {
+          <p class="tenue pequeno">No hay texto extraído de ambas versiones para comparar su contenido (ver «Texto» arriba). Use el visor para revisarlas.</p>
+        }
+      }
+    </div>
+  </dialog>
 
   <dialog #dlgAnular aria-labelledby="tit-anular">
     <form (ngSubmit)="anular()" novalidate>

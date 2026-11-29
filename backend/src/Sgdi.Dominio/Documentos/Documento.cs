@@ -38,10 +38,17 @@ public sealed class Expediente : Entidad, IAuditable, IConFechas
     /// <summary>Retención por orden legal o administrativa: impide transferirlo o eliminarlo mientras esté activa.</summary>
     public bool BloqueoLegal { get; set; }
     public string? MotivoBloqueo { get; set; }
+    /// <summary>El expediente tiene además carpeta en papel; su ubicación topográfica actual.</summary>
+    public bool TieneFisico { get; set; }
+    public Guid? UbicacionId { get; set; }
+    public UbicacionFisica? Ubicacion { get; set; }
+    /// <summary>Documento que guarda el índice electrónico firmado (cada regeneración es una versión nueva).</summary>
+    public Guid? IndiceDocumentoId { get; set; }
     public Guid CreadoPor { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }
     public List<Documento> Documentos { get; set; } = [];
+    public List<PermisoRecurso> Permisos { get; set; } = [];
 }
 
 /// <summary>Documento registrado. Su contenido vive cifrado en el proveedor de almacenamiento, por versiones.</summary>
@@ -61,6 +68,14 @@ public sealed class Documento : Entidad, IAuditable, IConFechas
     public string? PalabrasClave { get; set; }
     public Guid? ExpedienteId { get; set; }
     public Expediente? Expediente { get; set; }
+    /// <summary>Número de orden dentro del expediente (foliado). No se reutiliza aunque el documento salga del expediente.</summary>
+    public int? Folio { get; set; }
+    /// <summary>Serie del cuadro de clasificación, para aplicar la retención a documentos sueltos (sin expediente).</summary>
+    public string? Serie { get; set; }
+    public FaseArchivo Fase { get; set; } = FaseArchivo.Gestion;
+    public DateTimeOffset? TransferidoEn { get; set; }
+    public bool BloqueoLegal { get; set; }
+    public string? MotivoBloqueo { get; set; }
     public Guid? UnidadId { get; set; }
     public Unidad? Unidad { get; set; }
     public EstadoDocumento Estado { get; set; } = EstadoDocumento.Registrado;
@@ -71,6 +86,9 @@ public sealed class Documento : Entidad, IAuditable, IConFechas
     public DateTimeOffset? ModificadoEn { get; set; }
     public List<VersionDocumento> Versiones { get; set; } = [];
     public List<Distribucion> Distribuciones { get; set; } = [];
+    public List<PermisoRecurso> Permisos { get; set; } = [];
+    /// <summary>Si está activo, también aplican los permisos explícitos de su expediente.</summary>
+    public bool HeredaPermisos { get; set; } = true;
 }
 
 /// <summary>
@@ -93,6 +111,8 @@ public sealed class VersionDocumento : Entidad, IAuditable, IConCreacion
     public required string KekId { get; set; }
     public string Algoritmo { get; set; } = "AES-256-GCM/1MiB";
     public string? Comentario { get; set; }
+    /// <summary>Páginas del archivo (PDF o imagen), calculadas al indexar o al foliar; vacío si no se conocen.</summary>
+    public int? Paginas { get; set; }
     /// <summary>Destrucción criptográfica: se borró el objeto cifrado y su clave (DEK). El contenido es irrecuperable.</summary>
     public DateTimeOffset? DestruidaEn { get; set; }
     public Guid CreadoPor { get; set; }

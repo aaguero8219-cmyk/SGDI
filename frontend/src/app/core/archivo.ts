@@ -21,7 +21,7 @@ export interface OpcionSerie { codigo: string; nombre: string; tipo: TipoNodo; r
 export interface ExpedienteRetencion {
   id: string; codigo: string; titulo: string; serie: string | null; nombreSerie: string | null; nivelAcceso: string; unidad: string | null; fase: FaseArchivo;
   estado: EstadoExpediente; cerradoEn: string | null; transferidoEn: string | null; vence: string | null; disposicion: DisposicionFinal | null;
-  acciones: TipoActa[]; bloqueoLegal: boolean; motivoBloqueo: string | null; actaEnCurso: string | null;
+  acciones: TipoActa[]; bloqueoLegal: boolean; motivoBloqueo: string | null; actaEnCurso: string | null; clase?: 'Expediente' | 'Documento';
 }
 export interface ResumenRetencion {
   gestion: number; central: number; historico: number; eliminados: number; porTransferir: number; porDisponer: number; proximosNoventaDias: number;
@@ -35,6 +35,7 @@ export interface ActaDetalle {
   id: string; codigo: string; tipo: TipoActa; estado: EstadoActa; justificacion: string; creador: string | null; creadoPor: string; creadoEn: string;
   aprobador: string | null; aprobadoEn: string | null; motivoRechazo: string | null; ejecutor: string | null; ejecutadoEn: string | null;
   expedientes: { expedienteId: string; codigo: string; titulo: string; documentos: number; versiones: number; bytes: number }[];
+  documentos: { documentoId: string; codigo: string; titulo: string; versiones: number; bytes: number }[];
 }
 export interface Prestamo {
   id: string; codigo: string; expedienteId: string; expediente: string; tituloExpediente: string | null; nivelAcceso: string; solicitanteId: string;
@@ -84,3 +85,12 @@ export class SeriesService {
     this.cache = null;
   }
 }
+
+export type TipoUbicacion = 'Edificio' | 'Deposito' | 'Estante' | 'Caja' | 'Otro';
+export const NOMBRE_TIPO_UBICACION: Record<TipoUbicacion, string> = { Edificio: 'Edificio', Deposito: 'Depósito', Estante: 'Estante', Caja: 'Caja', Otro: 'Otro' };
+export interface UbicacionFisica {
+  id: string; codigo: string; nombre: string; tipo: TipoUbicacion; padreId: string | null; capacidad: number | null; observaciones: string | null;
+  activa: boolean; expedientes: number; ruta: string;
+}
+export interface ExpedienteFisico { id: string; codigo: string; titulo: string | null; nivelAcceso: string; fase: string; prestadoA: string | null; }
+export interface MovimientoFisico { id: string; desde: string | null; hacia: string | null; motivo: string; acta: string | null; folios: number | null; usuario: string | null; creadoEn: string; }

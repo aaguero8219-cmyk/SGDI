@@ -62,6 +62,16 @@
         @if (errores()['expedienteId']) { <small class="error-campo">{{ errores()['expedienteId'] }}</small> }
       </label>
     </div>
+    @if (!datos().expedienteId) {
+      <label class="campo"><span>Serie documental</span>
+        <select name="serie" [ngModel]="datos().serie" (ngModelChange)="campo('serie', $event)" [attr.aria-invalid]="!!errores()['serie']">
+          <option value="">Sin serie</option>
+          @for (s of series(); track s.codigo) { <option [value]="s.codigo">{{ s.ruta }}</option> }
+        </select>
+        <small class="ayuda">Para documentos sueltos: define su plazo de retención. Dentro de un expediente rige la serie del expediente.</small>
+        @if (errores()['serie']) { <small class="error-campo">{{ errores()['serie'] }}</small> }
+      </label>
+    }
     <label class="campo"><span>Palabras clave</span>
       <input name="claves" maxlength="500" placeholder="Separadas por coma" [ngModel]="datos().palabrasClave" (ngModelChange)="campo('palabrasClave', $event)" />
     </label>

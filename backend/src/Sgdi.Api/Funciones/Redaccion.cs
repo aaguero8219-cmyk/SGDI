@@ -227,7 +227,7 @@ public static class Redaccion
         if (!await db.Catalogos.AnyAsync(c => c.Catalogo == "tipo_documental" && c.Codigo == s.TipoDocumental && c.Activo, ct)) return Respuestas.Validacion("tipoDocumental", "Tipo documental no válido.");
         if (!await db.Catalogos.AnyAsync(c => c.Catalogo == "nivel_acceso" && c.Codigo == s.NivelAcceso && c.Activo, ct)) return Respuestas.Validacion("nivelAcceso", "Nivel no válido.");
         if (!ControlAccesoDocumentos.PuedeClasificar(s.NivelAcceso, sol)) return Respuestas.Validacion("nivelAcceso", "No puede clasificar como restringido.");
-        if (s.ExpedienteId is { } eid && !await ControlAccesoDocumentos.Filtrar(db.Expedientes.AsNoTracking(), sol.SinPrestamos()).AnyAsync(e => e.Id == eid && e.Estado == EstadoExpediente.Abierto, ct))
+        if (s.ExpedienteId is { } eid && (await acceso.NivelExpedienteAsync(sol.SinPrestamos(), eid, ct) < NivelPermiso.Editar || !await db.Expedientes.AnyAsync(e => e.Id == eid && e.Estado == EstadoExpediente.Abierto, ct)))
             return Respuestas.Validacion("expedienteId", "El expediente no existe, no tiene acceso o está cerrado.");
         if (s.FirmanteId is { } fid && fid != yo && (await ConPermisoAsync(db, Permisos.DocumentosFirmar, ct)).All(p => p.Id != fid))
             return Respuestas.Validacion("firmanteId", "Esa persona no puede firmar documentos.");
@@ -398,6 +398,7 @@ public static class Redaccion
                 Codigo = codigo, Titulo = b.Titulo, Asunto = b.Asunto, TipoDocumental = b.TipoDocumental, NivelAcceso = b.NivelAcceso, Soporte = "ELE",
                 Remitente = unidad is null ? firmante.NombreCompleto : $"{firmante.NombreCompleto} ({unidad})", Destinatario = b.Destinatario,
                 FechaDocumento = FechaLocal(fecha, zona), ExpedienteId = b.ExpedienteId, UnidadId = b.UnidadId ?? firmante.UnidadId, CreadoPor = b.AutorId,
+                Folio = b.ExpedienteId is { } expFolio ? await consecutivos.SiguienteFolioAsync(expFolio, ct) : null,
             };
             doc.Versiones.Add(new VersionDocumento
             {

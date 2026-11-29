@@ -70,6 +70,8 @@ public static class RecepcionDistribucion
         var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
         var doc = await ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), sol).Where(d => d.Id == id).Select(d => new { d.Codigo, d.Estado, d.NivelAcceso, d.Titulo }).FirstOrDefaultAsync(ct);
         if (doc is null) return await Documentos.NoVisibleAsync(bitacora, "Documento", id, ct);
+        var nivel = await acceso.NivelDocumentoAsync(sol.SinPrestamos(), id, ct);
+        if (nivel < NivelPermiso.Editar) return await Documentos.NivelInsuficienteAsync(bitacora, "Documento", id, nivel, NivelPermiso.Editar, ct);
         if (doc.Estado != EstadoDocumento.Registrado) return Respuestas.Error("Solo se distribuyen documentos vigentes.", 409);
 
         var unidades = s.Destinos.Select(x => x.UnidadId).Distinct().ToArray();

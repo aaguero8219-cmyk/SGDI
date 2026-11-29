@@ -82,6 +82,7 @@ builder.Services.AddScoped<IAuthorizationHandler, ManejadorPermiso>();
 builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationMiddlewareResultHandler, ResultadoAutorizacionAuditado>();
 builder.Services.AddAuthorization();
 builder.Services.AddHttpClient("oidc", c => c.Timeout = TimeSpan.FromSeconds(15));
+builder.Services.AddScoped<ServicioIndice>();
 
 builder.Services.AddRateLimiter(o =>
 {
@@ -160,6 +161,10 @@ Firmas.Mapear(app);
 BusquedaReportes.Mapear(app);
 NotificacionesApi.Mapear(app);
 Oidc.Mapear(app);
+Accesos.Mapear(app);
+IndiceExpediente.Mapear(app);
+ArchivoFisico.Mapear(app);
+Digitalizacion.Mapear(app);
 Publico.Mapear(app);
 
 app.Run();

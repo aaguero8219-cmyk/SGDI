@@ -11,6 +11,23 @@ namespace Sgdi.Infraestructura.Documentos;
 /// <summary>Consecutivos sin huecos ni duplicados aunque varias personas registren a la vez.</summary>
 public sealed class ServicioConsecutivos(SgdiDbContext db, IServicioParametros parametros, TimeProvider reloj)
 {
+    /// <summary>Siguiente folio de un expediente (orden de incorporación). Atómico; los folios no se reutilizan.</summary>
+    public async Task<int> SiguienteFolioAsync(Guid expedienteId, CancellationToken ct)
+    {
+        var clave = $"folio:{expedienteId:N}";
+        if (db.Database.IsNpgsql())
+            return (int)(await db.Database.SqlQuery<long>($"""
+                INSERT INTO consecutivos (clave, anio, ultimo) VALUES ({clave}, 0, 1)
+                ON CONFLICT (clave, anio) DO UPDATE SET ultimo = consecutivos.ultimo + 1
+                RETURNING ultimo
+                """).ToListAsync(ct)).Single();
+        var c = await db.Set<Consecutivo>().FirstOrDefaultAsync(x => x.Clave == clave && x.Anio == 0, ct);
+        if (c is null) db.Set<Consecutivo>().Add(c = new Consecutivo { Clave = clave, Anio = 0 });
+        c.Ultimo++;
+        await db.SaveChangesAsync(ct);
+        return (int)c.Ultimo;
+    }
+
     public async Task<string> SiguienteAsync(string clave, CancellationToken ct)
     {
         var anio = reloj.GetUtcNow().Year;
@@ -37,6 +54,7 @@ public sealed class ServicioConsecutivos(SgdiDbContext db, IServicioParametros p
             "expediente" => (await parametros.TextoAsync(ClavesParametro.PrefijoExpediente, ct) ?? "EXP", await parametros.EnteroAsync(ClavesParametro.DigitosExpediente, 4, ct)),
             "acta" => (await parametros.TextoAsync(ClavesParametro.PrefijoActa, ct) ?? "ACD", await parametros.EnteroAsync(ClavesParametro.DigitosArchivo, 4, ct)),
             "prestamo" => (await parametros.TextoAsync(ClavesParametro.PrefijoPrestamo, ct) ?? "PRE", await parametros.EnteroAsync(ClavesParametro.DigitosArchivo, 4, ct)),
+            "lote" => (await parametros.TextoAsync(ClavesParametro.PrefijoLote, ct) ?? "LOT", await parametros.EnteroAsync(ClavesParametro.DigitosArchivo, 4, ct)),
             _ => (await parametros.TextoAsync(ClavesParametro.PrefijoDocumento, ct) ?? "DOC", await parametros.EnteroAsync(ClavesParametro.DigitosDocumento, 6, ct)),
         };
         return $"{prefijo}-{anio}-{n.ToString().PadLeft(digitos, '0')}";
@@ -44,19 +62,24 @@ public sealed class ServicioConsecutivos(SgdiDbContext db, IServicioParametros p
 }
 
 /// <param name="Prestados">Expedientes con préstamo digital aprobado y vigente para la persona.</param>
-public sealed record Solicitante(Guid UsuarioId, Guid? UnidadId, IReadOnlySet<string> Permisos, Guid[] Prestados)
+/// <param name="Roles">Roles vigentes de la persona (para los permisos explícitos otorgados a un rol).</param>
+public sealed record Solicitante(Guid UsuarioId, Guid? UnidadId, IReadOnlySet<string> Permisos, Guid[] Prestados, Guid[] Roles, DateTimeOffset Ahora)
 {
-    public Solicitante(Guid usuarioId, Guid? unidadId, IReadOnlySet<string> permisos) : this(usuarioId, unidadId, permisos, []) { }
+    public Solicitante(Guid usuarioId, Guid? unidadId, IReadOnlySet<string> permisos) : this(usuarioId, unidadId, permisos, [], [], DateTimeOffset.UtcNow) { }
 
     /// <summary>El mismo solicitante sin los accesos concedidos por préstamo (para decidir si puede aprobar o gestionar).</summary>
     public Solicitante SinPrestamos() => this with { Prestados = [] };
 }
 
 /// <summary>
-/// Control de acceso por atributos (ABAC) sobre el nivel de acceso y la unidad:
-/// público e interno → cualquiera con documentos.ver; confidencial → su unidad, quien lo registró, quien lo recibió por
-/// distribución o documentos.confidenciales; restringido → documentos.restringidos y (su unidad, autoría o distribución).
-/// Un préstamo digital vigente concede lectura del expediente y sus documentos. Se aplica en consultas, detalle y descarga.
+/// Control de acceso a documentos y expedientes en dos capas:
+/// 1) Por atributos (ABAC) sobre el nivel de acceso y la unidad: público e interno → cualquiera con documentos.ver;
+///    confidencial → su unidad, quien lo registró, quien lo recibió por distribución o documentos.confidenciales;
+///    restringido → documentos.restringidos y (su unidad, autoría o distribución). Un préstamo digital vigente concede lectura.
+/// 2) Permisos explícitos por documento o expediente (persona, unidad o rol; con vencimiento), que amplían el acceso, y
+///    negaciones explícitas, que lo quitan por completo (la negación gana siempre). Los documentos heredan los de su expediente.
+/// El nivel efectivo (Ver, Descargar, Editar, Administrar) se combina con los permisos globales del rol: el rol dice qué
+/// funciones puede usar la persona y el nivel, sobre qué documentos.
 /// </summary>
 public sealed class ControlAccesoDocumentos(SgdiDbContext db, ServicioPermisos permisos, TimeProvider reloj)
 {
@@ -68,10 +91,14 @@ public sealed class ControlAccesoDocumentos(SgdiDbContext db, ServicioPermisos p
         var prestados = await db.Prestamos.AsNoTracking()
             .Where(p => p.SolicitanteId == usuarioId && p.Tipo == TipoPrestamo.Digital && p.Estado == EstadoPrestamo.Aprobado && p.VenceEn > ahora)
             .Select(p => p.ExpedienteId).Distinct().ToArrayAsync(ct);
-        return new Solicitante(usuarioId, unidad, estado.Permisos, prestados);
+        var roles = await db.UsuariosRoles.AsNoTracking()
+            .Where(r => r.UsuarioId == usuarioId && (r.VigenteHasta == null || r.VigenteHasta > ahora) && r.Rol!.Activo)
+            .Select(r => r.RolId).ToArrayAsync(ct);
+        return new Solicitante(usuarioId, unidad, estado.Permisos, prestados, roles, ahora);
     }
 
-    public static IQueryable<Documento> Filtrar(IQueryable<Documento> q, Solicitante s)
+    /// <summary>Documentos visibles: (ABAC o permiso explícito) y sin negación explícita.</summary>
+    public static IQueryable<Documento> Filtrar(IQueryable<Documento> q, Solicitante s, bool conExplicitos = true)
     {
         var conf = s.Permisos.Contains(Permisos.DocumentosConfidenciales);
         var rest = s.Permisos.Contains(Permisos.DocumentosRestringidos);
@@ -79,27 +106,129 @@ public sealed class ControlAccesoDocumentos(SgdiDbContext db, ServicioPermisos p
         var hayPrestamos = prest.Length > 0;
         var u = s.UsuarioId;
         var unidad = s.UnidadId;
+        var roles = s.Roles;
+        var ahora = s.Ahora;
+        if (!conExplicitos)
+            return q.Where(d =>
+                d.NivelAcceso == NivelesAcceso.Publico || d.NivelAcceso == NivelesAcceso.Interno
+                || (hayPrestamos && d.ExpedienteId != null && prest.Contains(d.ExpedienteId.Value))
+                || (d.NivelAcceso == NivelesAcceso.Confidencial && (conf || d.CreadoPor == u || (unidad != null && d.UnidadId == unidad)
+                    || d.Distribuciones.Any(x => x.Estado != EstadoDistribucion.Devuelta && (x.UsuarioDestinoId == u || (x.UsuarioDestinoId == null && unidad != null && x.UnidadDestinoId == unidad)))))
+                || (d.NivelAcceso == NivelesAcceso.Restringido && rest && (d.CreadoPor == u || (unidad != null && d.UnidadId == unidad)
+                    || d.Distribuciones.Any(x => x.Estado != EstadoDistribucion.Devuelta && (x.UsuarioDestinoId == u || (x.UsuarioDestinoId == null && unidad != null && x.UnidadDestinoId == unidad))))));
+
         return q.Where(d =>
-            d.NivelAcceso == NivelesAcceso.Publico || d.NivelAcceso == NivelesAcceso.Interno
-            || (hayPrestamos && d.ExpedienteId != null && prest.Contains(d.ExpedienteId.Value))
-            || (d.NivelAcceso == NivelesAcceso.Confidencial && (conf || d.CreadoPor == u || (unidad != null && d.UnidadId == unidad)
-                || d.Distribuciones.Any(x => x.Estado != EstadoDistribucion.Devuelta && (x.UsuarioDestinoId == u || (x.UsuarioDestinoId == null && unidad != null && x.UnidadDestinoId == unidad)))))
-            || (d.NivelAcceso == NivelesAcceso.Restringido && rest && (d.CreadoPor == u || (unidad != null && d.UnidadId == unidad)
-                || d.Distribuciones.Any(x => x.Estado != EstadoDistribucion.Devuelta && (x.UsuarioDestinoId == u || (x.UsuarioDestinoId == null && unidad != null && x.UnidadDestinoId == unidad))))));
+            // Negación explícita (en el documento o heredada del expediente): quita todo acceso.
+            !d.Permisos.Any(p => p.Negado && (p.VenceEn == null || p.VenceEn > ahora)
+                && (p.UsuarioId == u || (unidad != null && p.UnidadId == unidad) || (p.RolId != null && roles.Contains(p.RolId.Value))))
+            && !(d.HeredaPermisos && d.ExpedienteId != null && d.Expediente!.Permisos.Any(p => p.Negado && (p.VenceEn == null || p.VenceEn > ahora)
+                && (p.UsuarioId == u || (unidad != null && p.UnidadId == unidad) || (p.RolId != null && roles.Contains(p.RolId.Value)))))
+            && (
+                d.NivelAcceso == NivelesAcceso.Publico || d.NivelAcceso == NivelesAcceso.Interno
+                || (hayPrestamos && d.ExpedienteId != null && prest.Contains(d.ExpedienteId.Value))
+                || (d.NivelAcceso == NivelesAcceso.Confidencial && (conf || d.CreadoPor == u || (unidad != null && d.UnidadId == unidad)
+                    || d.Distribuciones.Any(x => x.Estado != EstadoDistribucion.Devuelta && (x.UsuarioDestinoId == u || (x.UsuarioDestinoId == null && unidad != null && x.UnidadDestinoId == unidad)))))
+                || (d.NivelAcceso == NivelesAcceso.Restringido && rest && (d.CreadoPor == u || (unidad != null && d.UnidadId == unidad)
+                    || d.Distribuciones.Any(x => x.Estado != EstadoDistribucion.Devuelta && (x.UsuarioDestinoId == u || (x.UsuarioDestinoId == null && unidad != null && x.UnidadDestinoId == unidad)))))
+                // Permiso explícito vigente (los restringidos siguen exigiendo su permiso global).
+                || ((d.NivelAcceso != NivelesAcceso.Restringido || rest) && (
+                    d.Permisos.Any(p => !p.Negado && (p.VenceEn == null || p.VenceEn > ahora)
+                        && (p.UsuarioId == u || (unidad != null && p.UnidadId == unidad) || (p.RolId != null && roles.Contains(p.RolId.Value))))
+                    || (d.HeredaPermisos && d.ExpedienteId != null && d.Expediente!.Permisos.Any(p => !p.Negado && (p.VenceEn == null || p.VenceEn > ahora)
+                        && (p.UsuarioId == u || (unidad != null && p.UnidadId == unidad) || (p.RolId != null && roles.Contains(p.RolId.Value))))))))
+        );
     }
 
-    public static IQueryable<Expediente> Filtrar(IQueryable<Expediente> q, Solicitante s)
+    /// <summary>Expedientes visibles: (ABAC o permiso explícito) y sin negación explícita.</summary>
+    public static IQueryable<Expediente> Filtrar(IQueryable<Expediente> q, Solicitante s, bool conExplicitos = true)
     {
         var conf = s.Permisos.Contains(Permisos.DocumentosConfidenciales);
         var rest = s.Permisos.Contains(Permisos.DocumentosRestringidos);
         var prest = s.Prestados;
         var hayPrestamos = prest.Length > 0;
+        var u = s.UsuarioId;
+        var unidad = s.UnidadId;
+        var roles = s.Roles;
+        var ahora = s.Ahora;
+        if (!conExplicitos)
+            return q.Where(e =>
+                e.NivelAcceso == NivelesAcceso.Publico || e.NivelAcceso == NivelesAcceso.Interno
+                || (hayPrestamos && prest.Contains(e.Id))
+                || (e.NivelAcceso == NivelesAcceso.Confidencial && (conf || e.CreadoPor == u || e.ResponsableId == u || (unidad != null && e.UnidadId == unidad)))
+                || (e.NivelAcceso == NivelesAcceso.Restringido && rest && (e.CreadoPor == u || e.ResponsableId == u || (unidad != null && e.UnidadId == unidad))));
+
         return q.Where(e =>
-            e.NivelAcceso == NivelesAcceso.Publico || e.NivelAcceso == NivelesAcceso.Interno
-            || (hayPrestamos && prest.Contains(e.Id))
-            || (e.NivelAcceso == NivelesAcceso.Confidencial && (conf || e.CreadoPor == s.UsuarioId || e.ResponsableId == s.UsuarioId || (s.UnidadId != null && e.UnidadId == s.UnidadId)))
-            || (e.NivelAcceso == NivelesAcceso.Restringido && rest && (e.CreadoPor == s.UsuarioId || e.ResponsableId == s.UsuarioId || (s.UnidadId != null && e.UnidadId == s.UnidadId))));
+            !e.Permisos.Any(p => p.Negado && (p.VenceEn == null || p.VenceEn > ahora)
+                && (p.UsuarioId == u || (unidad != null && p.UnidadId == unidad) || (p.RolId != null && roles.Contains(p.RolId.Value))))
+            && (
+                e.NivelAcceso == NivelesAcceso.Publico || e.NivelAcceso == NivelesAcceso.Interno
+                || (hayPrestamos && prest.Contains(e.Id))
+                || (e.NivelAcceso == NivelesAcceso.Confidencial && (conf || e.CreadoPor == u || e.ResponsableId == u || (unidad != null && e.UnidadId == unidad)))
+                || (e.NivelAcceso == NivelesAcceso.Restringido && rest && (e.CreadoPor == u || e.ResponsableId == u || (unidad != null && e.UnidadId == unidad)))
+                || ((e.NivelAcceso != NivelesAcceso.Restringido || rest) && e.Permisos.Any(p => !p.Negado && (p.VenceEn == null || p.VenceEn > ahora)
+                    && (p.UsuarioId == u || (unidad != null && p.UnidadId == unidad) || (p.RolId != null && roles.Contains(p.RolId.Value)))))));
     }
+
+    /// <summary>Entradas explícitas vigentes que aplican a la persona sobre el documento (y su expediente, si hereda).</summary>
+    private async Task<List<PermisoRecurso>> EntradasAsync(Solicitante s, Guid? documentoId, Guid? expedienteId, CancellationToken ct)
+    {
+        var u = s.UsuarioId; var unidad = s.UnidadId; var roles = s.Roles; var ahora = s.Ahora;
+        return await db.PermisosRecurso.AsNoTracking()
+            .Where(p => ((documentoId != null && p.DocumentoId == documentoId) || (expedienteId != null && p.ExpedienteId == expedienteId))
+                && (p.VenceEn == null || p.VenceEn > ahora)
+                && (p.UsuarioId == u || (unidad != null && p.UnidadId == unidad) || (p.RolId != null && roles.Contains(p.RolId.Value))))
+            .ToListAsync(ct);
+    }
+
+    /// <summary>Nivel efectivo de la persona sobre un documento (Ninguno si no existe o no lo puede ver).</summary>
+    public async Task<NivelPermiso> NivelDocumentoAsync(Solicitante s, Guid documentoId, CancellationToken ct)
+    {
+        var d = await db.Documentos.AsNoTracking().Where(x => x.Id == documentoId)
+            .Select(x => new { x.CreadoPor, x.UnidadId, x.NivelAcceso, x.ExpedienteId, x.HeredaPermisos }).FirstOrDefaultAsync(ct);
+        if (d is null) return NivelPermiso.Ninguno;
+        var abac = await Filtrar(db.Documentos.AsNoTracking().Where(x => x.Id == documentoId), s, conExplicitos: false).AnyAsync(ct);
+        var entradas = await EntradasAsync(s, documentoId, d.HeredaPermisos ? d.ExpedienteId : null, ct);
+        return Combinar(abac, d.CreadoPor == s.UsuarioId, s.UnidadId != null && d.UnidadId == s.UnidadId,
+            d.NivelAcceso == NivelesAcceso.Restringido && !s.Permisos.Contains(Permisos.DocumentosRestringidos),
+            entradas.Select(e => (e.Nivel, e.Negado)), s.Permisos.Contains(Permisos.AccesosGestionarTodos));
+    }
+
+    /// <summary>Nivel efectivo de la persona sobre un expediente.</summary>
+    public async Task<NivelPermiso> NivelExpedienteAsync(Solicitante s, Guid expedienteId, CancellationToken ct)
+    {
+        var e = await db.Expedientes.AsNoTracking().Where(x => x.Id == expedienteId)
+            .Select(x => new { x.CreadoPor, x.ResponsableId, x.UnidadId, x.NivelAcceso }).FirstOrDefaultAsync(ct);
+        if (e is null) return NivelPermiso.Ninguno;
+        var abac = await Filtrar(db.Expedientes.AsNoTracking().Where(x => x.Id == expedienteId), s, conExplicitos: false).AnyAsync(ct);
+        var entradas = await EntradasAsync(s, null, expedienteId, ct);
+        return Combinar(abac, e.CreadoPor == s.UsuarioId || e.ResponsableId == s.UsuarioId, s.UnidadId != null && e.UnidadId == s.UnidadId,
+            e.NivelAcceso == NivelesAcceso.Restringido && !s.Permisos.Contains(Permisos.DocumentosRestringidos),
+            entradas.Select(x => (x.Nivel, x.Negado)), s.Permisos.Contains(Permisos.AccesosGestionarTodos));
+    }
+
+    /// <summary>
+    /// Reglas de combinación (puras, probadas por separado):
+    /// la negación explícita gana; visible por atributos → Descargar; su unidad → Editar; quien lo creó o es responsable →
+    /// Administrar; los permisos explícitos elevan al mayor nivel otorgado; los restringidos exigen su permiso global; quien
+    /// tiene accesos.gestionar_todos administra todo lo que puede ver.
+    /// </summary>
+    public static NivelPermiso Combinar(bool visiblePorAtributos, bool esPropietario, bool mismaUnidad, bool restringidoSinPermiso,
+        IEnumerable<(NivelPermiso Nivel, bool Negado)> explicitos, bool gestionaTodos)
+    {
+        var lista = explicitos.ToList();
+        if (lista.Any(e => e.Negado)) return NivelPermiso.Ninguno;
+        var nivel = visiblePorAtributos ? NivelPermiso.Descargar : NivelPermiso.Ninguno;
+        if (!restringidoSinPermiso)
+        {
+            if (mismaUnidad) nivel = Max(nivel, NivelPermiso.Editar);
+            if (esPropietario) nivel = NivelPermiso.Administrar;
+            foreach (var e in lista) nivel = Max(nivel, e.Nivel);
+        }
+        if (gestionaTodos && nivel >= NivelPermiso.Ver) nivel = NivelPermiso.Administrar;
+        return nivel;
+    }
+
+    private static NivelPermiso Max(NivelPermiso a, NivelPermiso b) => a >= b ? a : b;
 
     /// <summary>¿Puede registrar con este nivel? Nadie clasifica por encima de lo que puede ver.</summary>
     public static bool PuedeClasificar(string nivel, Solicitante s) => nivel switch

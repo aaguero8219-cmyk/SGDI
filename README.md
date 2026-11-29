@@ -13,6 +13,8 @@ y con bitácora encadenada e inalterable.
 | 3 · Archivo | Cuadro de clasificación y tablas de retención, actas de disposición con eliminación criptográfica, bloqueo legal, préstamos, recepción, distribución y bandeja | Listo |
 | 4 · Producción documental | Plantillas y redacción con revisión, emisión en PDF con firma electrónica verificable, búsqueda en el contenido con OCR, reportes | Listo |
 | 5 · Integraciones | Avisos en la aplicación y por correo (cola con reintentos, resumen diario), ingreso con OpenID Connect, firma PAdES incrustada con certificado | Listo |
+| 6 · Permisos por documento | Niveles Ver/Descargar/Editar/Administrar por persona, unidad o rol, negación explícita, vencimiento y herencia del expediente | Listo |
+| 7 · Funciones de archivo | Foliado e índice electrónico sellado del expediente, archivo físico (ubicación topográfica, capacidad y movimientos), edición y reclasificación de la ficha, retención de documentos sueltos, OCR de PDF escaneados y reindexación, visor integrado y comparación de versiones, digitalización por lotes con control de calidad | Listo |
 
 ## Estructura
 

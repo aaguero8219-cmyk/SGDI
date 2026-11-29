@@ -9,6 +9,8 @@ import { SesionService } from '@core/sesion.service';
 import { Icono } from '@shared/icono';
 import { Nivel } from '@shared/nivel';
 
+interface EstadoBusqueda { estados: { estado: string; cantidad: number }[]; pendientes: number; ocrImagenes: boolean; ocrPdf: boolean; }
+
 @Component({
   selector: 'app-almacenamiento',
   imports: [RouterLink, Icono, Nivel],
@@ -58,6 +60,33 @@ import { Nivel } from '@shared/nivel';
         </table>
       </section>
     }
+    @if (sesion.tiene('busqueda.administrar')) {
+      <section class="tarjeta">
+        <div class="tarjeta-cab fila-entre"><div><h2>Búsqueda en el contenido</h2><p>Texto extraído para buscar dentro de los archivos (solo niveles público e interno). Los escaneos se reconocen con OCR.</p></div>
+          <button class="btn sec chico" type="button" (click)="cargarBusqueda()"><app-icono nombre="refresh-cw" [tam]="14" />Actualizar</button></div>
+        @if (busqueda(); as b) {
+          <div class="fila-btn" style="margin-bottom:.8rem">
+            <span class="pastilla" [class.ok]="b.ocrImagenes" [class.aviso]="!b.ocrImagenes"><app-icono [nombre]="b.ocrImagenes ? 'circle-check' : 'triangle-alert'" [tam]="12" />OCR de imágenes {{ b.ocrImagenes ? 'activo' : 'no disponible' }}</span>
+            <span class="pastilla" [class.ok]="b.ocrPdf" [class.aviso]="!b.ocrPdf"><app-icono [nombre]="b.ocrPdf ? 'circle-check' : 'triangle-alert'" [tam]="12" />OCR de PDF escaneados {{ b.ocrPdf ? 'activo' : 'no disponible' }}</span>
+            <span class="pastilla">{{ b.pendientes }} versiones en cola</span>
+          </div>
+          <table class="tabla densa">
+            <thead><tr><th>Resultado</th><th>Versiones</th><th></th></tr></thead>
+            <tbody>
+              @for (x of b.estados; track x.estado) {
+                <tr><td>{{ nombreEstado(x.estado) }}</td><td>{{ x.cantidad }}</td>
+                  <td style="text-align:right">@if (x.estado !== 'Extraido' && x.estado !== 'Omitido') {
+                    <button class="btn fantasma chico" type="button" (click)="reindexar(x.estado)" [disabled]="reindexando()"><app-icono nombre="rotate-ccw" [tam]="14" />Reintentar</button> }</td></tr>
+              } @empty { <tr><td colspan="3" class="tenue pequeno">Aún no se ha indexado nada.</td></tr> }
+            </tbody>
+          </table>
+          <div class="fila-btn" style="margin-top:.8rem">
+            <button class="btn sec chico" type="button" (click)="reindexar(null)" [disabled]="reindexando()"><app-icono nombre="refresh-cw" [tam]="14" [class.giro]="reindexando()" />Reindexar todo</button>
+            <span class="pequeno tenue">Vuelve a extraer el texto de todas las versiones en segundo plano.</span>
+          </div>
+        }
+      </section>
+    }
   `,
 })
 export class Almacenamiento {
@@ -71,6 +100,7 @@ export class Almacenamiento {
 
   constructor() {
     void this.probar();
+    if (this.sesion.tiene('busqueda.administrar')) void this.cargarBusqueda();
   }
 
   async probar(): Promise<void> {
@@ -81,6 +111,32 @@ export class Almacenamiento {
       this.avisos.error(mensajeError(e));
     } finally {
       this.probando.set(false);
+    }
+  }
+
+  protected readonly busqueda = signal<EstadoBusqueda | null>(null);
+  protected readonly reindexando = signal(false);
+  protected readonly nombreEstado = (e: string) => ({ Extraido: 'Texto extraído', SinTexto: 'Sin texto reconocible', Omitido: 'Omitido por nivel de acceso', Error: 'Error al extraer' })[e] ?? e;
+
+  async cargarBusqueda(): Promise<void> {
+    try {
+      this.busqueda.set(await firstValueFrom(this.http.get<EstadoBusqueda>('/api/busqueda/estado')));
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    }
+  }
+
+  async reindexar(estado: string | null): Promise<void> {
+    if (!estado && !confirm('¿Reindexar todas las versiones? Puede tardar si hay muchos escaneos.')) return;
+    this.reindexando.set(true);
+    try {
+      const r = await firstValueFrom(this.http.post<{ encoladas: number }>('/api/busqueda/reindexar', { estado }));
+      this.avisos.ok(`${r.encoladas} versiones vuelven a la cola de indexación.`);
+      await this.cargarBusqueda();
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    } finally {
+      this.reindexando.set(false);
     }
   }
 

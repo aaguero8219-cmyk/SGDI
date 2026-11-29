@@ -15,7 +15,7 @@ export interface ExpedienteLista {
 export interface DocumentoLista {
   id: string; codigo: string; titulo: string; tipoDocumental: string; nivelAcceso: string; estado: EstadoDocumento; remitente: string | null;
   destinatario: string | null; fechaDocumento: string | null; expediente: string | null; expedienteId: string | null; unidad: string | null;
-  versiones: number; creadoEn: string;
+  versiones: number; creadoEn: string; folio?: number | null;
 }
 export interface ExpedienteDetalle {
   id: string; codigo: string; titulo: string; descripcion: string | null; serie: string | null; nivelAcceso: string; unidadId: string | null;
@@ -23,16 +23,20 @@ export interface ExpedienteDetalle {
   fase: FaseArchivo; transferidoEn: string | null; bloqueoLegal: boolean; motivoBloqueo: string | null; nombreSerie: string | null; porPrestamo: boolean;
   retencion: { plazoGestionAnios: number; plazoCentralAnios: number; disposicion: DisposicionFinal; venceGestion: string | null; venceCentral: string | null } | null;
   documentos: DocumentoLista[];
+  tieneFisico: boolean; ubicacion: string | null; ubicacionId?: string | null; prestadoA: string | null; indiceDocumentoId: string | null;
+  miNivel: 'Ninguno' | 'Ver' | 'Descargar' | 'Editar' | 'Administrar';
 }
 export interface VersionDocumento {
   numero: number; nombreArchivo: string; tipoContenido: string; tamano: number; huellaSha256: string; proveedor: string; kekId: string;
-  algoritmo: string; comentario: string | null; creadoPor: string | null; creadoEn: string; destruidaEn: string | null;
+  algoritmo: string; comentario: string | null; creadoPor: string | null; creadoEn: string; destruidaEn: string | null; paginas?: number | null;
 }
 export interface DocumentoDetalle {
   id: string; codigo: string; titulo: string; asunto: string | null; tipoDocumental: string; nivelAcceso: string; soporte: string;
   canalRecepcion: string | null; remitente: string | null; destinatario: string | null; fechaDocumento: string | null; palabrasClave: string | null;
   expedienteId: string | null; expediente: string | null; unidadId: string | null; unidad: string | null; estado: EstadoDocumento;
+  folio: number | null; serie: string | null; fase: string; bloqueoLegal: boolean; motivoBloqueo: string | null;
   motivoAnulacion: string | null; creadoPor: string | null; creadoEn: string; versiones: VersionDocumento[];
+  miNivel: 'Ninguno' | 'Ver' | 'Descargar' | 'Editar' | 'Administrar'; heredaPermisos: boolean;
 }
 export interface OpcionExpediente { id: string; codigo: string; titulo: string; nivelAcceso: string; }
 export interface EventoHistorial { id: number; fecha: string; accion: string; resultado: string; usuario: string | null; descripcion: string | null; ip: string | null; }
@@ -77,4 +81,9 @@ export async function descargarProtegido(http: HttpClient, url: string, nombre: 
   if (abrir) window.open(enlace, '_blank', 'noopener');
   else Object.assign(document.createElement('a'), { href: enlace, download: nombre }).click();
   setTimeout(() => URL.revokeObjectURL(enlace), 60_000);
+}
+
+export interface LadoComparacion {
+  numero: number; nombreArchivo: string; tipoContenido: string; tamano: number; huellaSha256: string; paginas: number | null; creadoPor: string | null;
+  creadoEn: string; comentario: string | null; texto: string | null; estadoTexto: string;
 }

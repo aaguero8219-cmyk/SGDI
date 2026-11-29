@@ -40,6 +40,11 @@ public static class Permisos
     public const string DocumentosRevisar = "documentos.revisar";
     public const string DocumentosFirmar = "documentos.firmar";
     public const string ReportesVer = "reportes.ver";
+    public const string AccesosGestionarTodos = "accesos.gestionar_todos";
+    public const string ArchivoFisicoGestionar = "archivo_fisico.gestionar";
+    public const string DigitalizacionGestionar = "digitalizacion.gestionar";
+    public const string DigitalizacionControlar = "digitalizacion.controlar";
+    public const string BusquedaAdministrar = "busqueda.administrar";
 
     public sealed record Definicion(string Codigo, string Modulo, string Nombre, string Descripcion, bool Critico = false);
 
@@ -78,6 +83,11 @@ public static class Permisos
         new(PlantillasGestionar, "Producción documental", "Gestionar plantillas", "Crear y modificar las plantillas de redacción."),
         new(DocumentosRevisar, "Producción documental", "Revisar borradores", "Aprobar o devolver borradores enviados a revisión."),
         new(DocumentosFirmar, "Producción documental", "Firmar documentos", "Emitir y firmar documentos, y dar visto bueno a versiones existentes.", true),
+        new(AccesosGestionarTodos, "Documentos", "Administrar accesos de cualquier documento", "Nivel Administrar sobre todo documento o expediente que pueda ver: compartir, negar y quitar accesos.", true),
+        new(ArchivoFisicoGestionar, "Archivo", "Gestionar archivo físico", "Mantener edificios, depósitos, estantes y cajas, y registrar la ubicación y los movimientos de las carpetas."),
+        new(DigitalizacionGestionar, "Archivo", "Digitalizar por lotes", "Crear lotes de digitalización y cargar imágenes o PDF escaneados."),
+        new(DigitalizacionControlar, "Archivo", "Control de calidad de digitalización", "Aprobar o rechazar lo digitalizado por otra persona y registrar el lote."),
+        new(BusquedaAdministrar, "Documentos", "Administrar la búsqueda de contenido", "Ver el estado de la indexación y volver a indexar."),
         new(ReportesVer, "Reportes", "Ver reportes", "Consultar indicadores agregados y exportarlos (la exportación queda registrada)."),
     ];
 }

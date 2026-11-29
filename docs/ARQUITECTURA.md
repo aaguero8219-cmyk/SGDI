@@ -148,6 +148,56 @@ Navegador (Angular 22)  ──HTTPS──▶  nginx  ──/api──▶  API .N
 - **Licencias de terceros**: QuestPDF se usa con licencia Community (gratuita para organizaciones con ingresos anuales menores
   a 1 millón de dólares; por encima se requiere licencia comercial). PdfPig: Apache 2.0. Tesseract: Apache 2.0.
 
+## Permisos por documento y por expediente
+
+- **Niveles** (cada uno incluye a los anteriores): *Ver* (ficha e historial), *Descargar* (el archivo), *Editar* (versiones,
+  datos, distribuir, agregar documentos al expediente, cerrar o reabrir) y *Administrar* (anular y gestionar los accesos).
+- **Reglas base**, sin configurar nada: quien registró el documento (o abrió el expediente) y el responsable → Administrar;
+  su unidad → Editar; quien lo puede ver por su nivel de acceso, por distribución o por préstamo → Descargar (solo lectura).
+- **Permisos explícitos** (`permisos_recurso`) para una persona, una unidad o un rol, con vencimiento y motivo: elevan el nivel y
+  también dan visibilidad (por ejemplo, un confidencial compartido con alguien de otra unidad). Los restringidos siguen
+  exigiendo el permiso global «ver restringidos».
+- **Negación explícita**: quita todo acceso a ese sujeto aunque su rol, su unidad o un préstamo se lo dieran. No se puede negar a
+  quien registró o es responsable, a la unidad dueña, a uno mismo ni a un rol propio (evita quedar fuera).
+- **Herencia**: los documentos aplican también los permisos de su expediente; quien administra el documento puede desactivarla.
+- **Rol y nivel se combinan**: el rol dice qué funciones puede usar la persona (descargar, crear, anular) y el nivel, sobre qué
+  documentos. `accesos.gestionar_todos` da Administrar sobre todo lo que la persona puede ver.
+- **Aplicación**: listas, fichas, búsquedas de contenido, historial y reportes usan el mismo filtro en SQL; las acciones
+  verifican el nivel y responden 403 con la explicación (y queda en la bitácora `acceso.nivel_insuficiente`). Otorgar, negar,
+  revocar y cambiar la herencia quedan en la bitácora; quien recibe un acceso recibe un aviso.
+
+## Funciones de archivo (fase 7)
+
+- **Foliado**: cada documento que entra a un expediente recibe el siguiente folio (consecutivo `folio:{expediente}`, sin huecos
+  por concurrencia). Los folios no se reutilizan: si un documento se mueve a otro expediente, recibe un folio nuevo al final del
+  destino y el traslado queda en la bitácora con ambos folios. La migración folió los documentos existentes por fecha de registro.
+- **Índice electrónico**: al cerrar el expediente se genera un PDF (folio, código, fecha, tipo, título, páginas, versiones y
+  SHA-256 de cada documento) sellado con la firma del sistema, y se guarda como documento del propio expediente (tipo `IDX`, sin
+  folio). Cada regeneración es una versión nueva; si la generación falla, el cierre se mantiene y el fallo queda en la bitácora.
+- **Archivo físico**: árbol de ubicaciones (edificio › depósito › estante › caja, u otro) con capacidad opcional. Las cajas
+  guardan carpetas, no otras ubicaciones; no se admiten ciclos ni se desactiva una ubicación con contenido. Cada ingreso,
+  reubicación o salida de la carpeta de un expediente es un movimiento con motivo, folios y, si corresponde, el acta de
+  transferencia. Una carpeta prestada no se reubica hasta su devolución.
+- **Edición y reclasificación**: la ficha se edita con nivel *Editar* mientras el documento está vigente y en gestión. Cambiar el
+  nivel de acceso o la unidad es una **reclasificación**: exige *Administrar* y un motivo, queda en la bitácora de seguridad y,
+  si cambia el nivel, se borra el texto indexado para recalcularlo con el nuevo nivel.
+- **Retención de documentos sueltos**: un documento sin expediente puede llevar serie documental; su plazo corre desde la fecha
+  del documento (o la de registro). Aparece en la retención junto a los expedientes, entra en actas de transferencia o
+  eliminación (`actas_documentos`) y admite bloqueo legal propio.
+- **OCR de PDF escaneados**: si un PDF no trae capa de texto, se rasteriza con Poppler (`pdftoppm`, 200 ppp, escala de grises)
+  y cada página pasa por Tesseract (español e inglés), hasta el máximo de páginas parametrizado. El estado de la indexación y la
+  reindexación (todo o por resultado) están en *Almacenamiento*, con el permiso `busqueda.administrar`.
+- **Visor integrado**: PDF, imágenes y texto se descargan con el token, se descifran en memoria y se muestran dentro de la ficha
+  desde una URL `blob:` que se libera al cerrar; la CSP de nginx admite `blob:` solo en `frame-src` e `img-src`. Cada apertura
+  queda como `documento.visualizacion`.
+- **Comparar versiones**: datos de ambas versiones lado a lado (formato, tamaño, páginas, huella, autor) y diferencias por línea
+  del texto extraído. Exige nivel *Descargar* y queda en la bitácora.
+- **Digitalización por lotes**: quien digitaliza crea el lote (destino, tipo y nivel comunes) y carga muchos PDF o imágenes; cada
+  archivo se cifra al recibirlo. El sistema marca alertas (imagen muy liviana, duplicado dentro del lote, PDF sin texto, archivo
+  dañado). Otra persona (`digitalizacion.controlar`, segregación parametrizable) aprueba o rechaza cada ítem con el visor; puede
+  devolver el lote para corregir. Al cerrarlo, lo aprobado se registra como documentos (foliados si van a un expediente) sin
+  volver a cifrar, y lo rechazado se destruye.
+
 ## Integraciones (fase 5)
 
 - **Avisos** (`notificaciones`): cada evento relevante crea un aviso para quien debe actuar, nunca para quien lo provocó:

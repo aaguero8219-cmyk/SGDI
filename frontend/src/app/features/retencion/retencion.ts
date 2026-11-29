@@ -73,7 +73,7 @@ type Dialogo =
       @if (vista() !== 'actas') {
         @if (seleccion().size) {
           <div class="barra-accion" role="region" aria-label="Acciones sobre la selección">
-            <span><b>{{ seleccion().size }}</b> {{ seleccion().size === 1 ? 'expediente seleccionado' : 'expedientes seleccionados' }}</span>
+            <span><b>{{ seleccion().size }}</b> {{ seleccion().size === 1 ? 'elemento seleccionado' : 'elementos seleccionados' }}</span>
             <div class="fila-btn">
               @for (t of accionesComunes(); track t) {
                 <button class="btn chico" [class.peligro]="t === 'Eliminacion'" type="button" (click)="proponer(t)"><app-icono [nombre]="iconoActa(t)" [tam]="14" />Proponer {{ nombreActa(t).toLowerCase() }}</button>
@@ -86,15 +86,16 @@ type Dialogo =
           <table class="tabla">
             <thead><tr>
               @if (vista() === 'pendientes') { <th class="sel"><span class="sr">Elegir</span></th> }
-              <th>Expediente</th><th class="ocultar-movil">Serie</th><th>Fase</th><th>{{ vista() === 'bloqueados' ? 'Motivo' : 'Vence' }}</th>
+              <th>Expediente o documento</th><th class="ocultar-movil">Serie</th><th>Fase</th><th>{{ vista() === 'bloqueados' ? 'Motivo' : 'Vence' }}</th>
               <th class="ocultar-movil">Disposición</th><th></th></tr></thead>
             <tbody>
               @for (e of expedientes(); track e.id) {
                 <tr>
                   @if (vista() === 'pendientes') {
                     <td class="sel"><input type="checkbox" [attr.aria-label]="'Elegir ' + e.codigo" [disabled]="!e.acciones.length" [checked]="seleccion().has(e.id)" (change)="alternar(e)" /></td> }
-                  <td><div class="doc"><a [routerLink]="['/expedientes', e.id]"><b>{{ e.titulo }}</b></a>
-                    <small><span class="mono">{{ e.codigo }}</span> · <app-nivel [codigo]="e.nivelAcceso" />@if (e.unidad) { · {{ e.unidad }} }</small></div></td>
+                  <td><div class="doc"><a [routerLink]="[e.clase === 'Documento' ? '/documentos' : '/expedientes', e.id]">
+                      <app-icono [nombre]="e.clase === 'Documento' ? 'file-text' : 'folder-open'" [tam]="13" /> <b>{{ e.titulo }}</b></a>
+                    <small>@if (e.clase === 'Documento') { Documento suelto · } <span class="mono">{{ e.codigo }}</span> · <app-nivel [codigo]="e.nivelAcceso" />@if (e.unidad) { · {{ e.unidad }} }</small></div></td>
                   <td class="ocultar-movil">@if (e.nombreSerie) { {{ e.nombreSerie }} <small class="mono tenue">{{ e.serie }}</small> } @else { <span class="pastilla aviso">Sin serie</span> }</td>
                   <td><span class="pastilla" [class]="'pastilla ' + claseFase(e.fase)">{{ nombreFase(e.fase) }}</span></td>
                   <td class="pequeno">@if (vista() === 'bloqueados') { {{ e.motivoBloqueo }} } @else { {{ e.vence | fecha: false }} }</td>
@@ -109,7 +110,7 @@ type Dialogo =
                 </tr>
               } @empty {
                 <tr><td colspan="7">@if (!cargando()) {
-                  <app-vacio icono="hourglass" [titulo]="vacio()" texto="Los expedientes aparecen aquí cuando se cierran y vencen los plazos de su serie." /> }</td></tr>
+                  <app-vacio icono="hourglass" [titulo]="vacio()" texto="Los expedientes aparecen cuando se cierran y vencen los plazos de su serie; los documentos sueltos, según la fecha del documento y su serie." /> }</td></tr>
               }
             </tbody>
           </table>
@@ -153,8 +154,17 @@ type Dialogo =
           @for (x of a.expedientes; track x.expedienteId) {
             <li><span class="ico-c"><app-icono nombre="folder-open" /></span>
               <span class="txt"><b>{{ x.titulo }}</b><small><span class="mono">{{ x.codigo }}</span> · {{ x.documentos }} documentos · {{ x.versiones }} versiones · {{ tamano(x.bytes) }}</small></span></li>
-          }
+          } @empty { <li class="tenue pequeno">Ninguno.</li> }
         </ul>
+        @if (a.documentos?.length) {
+          <h3 style="font-size:.9rem;margin-bottom:.4rem">Documentos sueltos ({{ a.documentos.length }})</h3>
+          <ul class="lista" style="margin-bottom:1.2rem">
+            @for (x of a.documentos; track x.documentoId) {
+              <li><span class="ico-c"><app-icono nombre="file-text" /></span>
+                <span class="txt"><b>{{ x.titulo }}</b><small><span class="mono">{{ x.codigo }}</span> · {{ x.versiones }} versiones · {{ tamano(x.bytes) }}</small></span></li>
+            }
+          </ul>
+        }
         <div class="fila-btn">
           @if (a.estado === 'PorAprobar' && aprueba) {
             @if (a.creadoPor === miId()) { <span class="pequeno tenue">Usted la propuso: la aprueba otra persona.</span> }
@@ -350,10 +360,12 @@ export class Retencion {
     try {
       const t = this.texto2().trim();
       if (d.modo === 'acta') {
-        const r = await firstValueFrom(this.http.post<{ id: string; codigo: string }>('/api/disposicion/actas', { tipo: d.tipo, justificacion: t, expedienteIds: d.ids }));
+        const docs = new Set(this.expedientes().filter((x) => x.clase === 'Documento').map((x) => x.id));
+        const r = await firstValueFrom(this.http.post<{ id: string; codigo: string }>('/api/disposicion/actas', {
+          tipo: d.tipo, justificacion: t, expedienteIds: d.ids.filter((i) => !docs.has(i)), documentoIds: d.ids.filter((i) => docs.has(i)) }));
         this.avisos.ok(`Acta ${r.codigo} propuesta; queda por aprobar.`);
       } else if (d.modo === 'bloqueo') {
-        await firstValueFrom(this.http.post(`/api/expedientes/${d.exp.id}/bloqueo`, { activo: !d.exp.bloqueoLegal, motivo: t }));
+        await firstValueFrom(this.http.post(`/api/${d.exp.clase === 'Documento' ? 'documentos' : 'expedientes'}/${d.exp.id}/bloqueo`, { activo: !d.exp.bloqueoLegal, motivo: t }));
         this.avisos.ok(d.exp.bloqueoLegal ? 'Bloqueo legal levantado.' : 'Bloqueo legal activado.');
       } else if (d.modo === 'rechazo') {
         await firstValueFrom(this.http.post(`/api/disposicion/actas/${d.acta.id}/rechazar`, { motivo: t }));

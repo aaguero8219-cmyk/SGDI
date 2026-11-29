@@ -45,6 +45,46 @@ public static class Retencion
         _ => null,
     };
 
+    // ---------- Documentos sueltos (sin expediente) ----------
+    // El plazo de gestión corre desde la fecha del documento (o su registro si no la tiene); lo demás es igual que en expedientes.
+
+    private static DateTimeOffset InicioDocumento(Documento d)
+        => d.FechaDocumento is { } f ? new DateTimeOffset(f.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero) : d.CreadoEn;
+
+    public static DateTimeOffset? VenceGestion(Documento d, NodoClasificacion? serie)
+        => serie is null || d.ExpedienteId is not null ? null : InicioDocumento(d).AddYears(serie.PlazoGestionAnios);
+
+    public static DateTimeOffset? VenceCentral(Documento d, NodoClasificacion? serie)
+    {
+        var gestion = VenceGestion(d, serie);
+        if (gestion is null) return null;
+        var inicio = d.TransferidoEn is { } t && t > gestion ? t : gestion.Value;
+        return inicio.AddYears(serie!.PlazoCentralAnios);
+    }
+
+    public static IReadOnlyList<TipoActa> AccionesAdmitidas(Documento d, NodoClasificacion? serie, DateTimeOffset ahora)
+    {
+        if (serie is null || !serie.LlevaRetencion || d.ExpedienteId is not null || d.Estado != EstadoDocumento.Registrado || d.BloqueoLegal) return [];
+        return d.Fase switch
+        {
+            FaseArchivo.Gestion when VenceGestion(d, serie) <= ahora => [TipoActa.Transferencia],
+            FaseArchivo.Central when VenceCentral(d, serie) <= ahora => serie.Disposicion switch
+            {
+                DisposicionFinal.Conservacion => [TipoActa.Conservacion],
+                DisposicionFinal.Eliminacion => [TipoActa.Eliminacion],
+                _ => [TipoActa.Conservacion, TipoActa.Eliminacion],
+            },
+            _ => [],
+        };
+    }
+
+    public static DateTimeOffset? ProximoVencimiento(Documento d, NodoClasificacion? serie) => d.Fase switch
+    {
+        FaseArchivo.Gestion => VenceGestion(d, serie),
+        FaseArchivo.Central => VenceCentral(d, serie),
+        _ => null,
+    };
+
     /// <summary>Fase que resulta de ejecutar un acta.</summary>
     public static FaseArchivo FaseResultante(TipoActa tipo) => tipo switch
     {

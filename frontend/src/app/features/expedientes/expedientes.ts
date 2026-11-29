@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { ConfiguracionService } from '@core/configuracion.service';
-import { NOMBRE_DISPOSICION, NOMBRE_FASE, OpcionSerie, SeriesService, clasePastillaFase } from '@core/archivo';
+import { MovimientoFisico, NOMBRE_DISPOSICION, NOMBRE_FASE, OpcionSerie, SeriesService, UbicacionFisica, clasePastillaFase } from '@core/archivo';
 import { CatalogosService, ExpedienteDetalle, ExpedienteLista, FaseArchivo } from '@core/documentos';
 import { erroresCampo, mensajeError } from '@core/interceptor';
 import { ElementoCatalogo, Pagina, Unidad } from '@core/modelos';
@@ -13,6 +13,7 @@ import { SesionService } from '@core/sesion.service';
 import { FechaPipe, Paginador, Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { Nivel } from '@shared/nivel';
+import { Compartir, NOMBRE_NIVEL, alcanza } from '@shared/compartir';
 
 interface FormExpediente { id: string | null; titulo: string; descripcion: string; serie: string; nivelAcceso: string; unidadId: string; }
 
@@ -215,7 +216,7 @@ export class Expedientes extends ConFormulario {
 
 @Component({
   selector: 'app-expediente',
-  imports: [FormsModule, RouterLink, Icono, Vacio, FechaPipe, Nivel],
+  imports: [FormsModule, RouterLink, Icono, Vacio, FechaPipe, Nivel, Compartir],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (error()) {
@@ -230,10 +231,13 @@ export class Expedientes extends ConFormulario {
           <div class="fila-btn" style="margin-top:6px"><app-nivel [codigo]="e.nivelAcceso" />
             @if (e.estado === 'Abierto') { <span class="pastilla ok">Abierto</span> } @else { <span class="pastilla"><app-icono nombre="lock" [tam]="12" />Cerrado {{ e.cerradoEn | fecha: false }}</span> }
             @if (e.fase !== 'Gestion') { <span [class]="'pastilla ' + claseFase(e.fase)">{{ nombreFase(e.fase) }}</span> }
-            @if (e.bloqueoLegal) { <span class="pastilla error"><app-icono nombre="gavel" [tam]="12" />Bloqueo legal</span> }</div>
+            @if (e.bloqueoLegal) { <span class="pastilla error"><app-icono nombre="gavel" [tam]="12" />Bloqueo legal</span> }
+            <span class="pastilla" title="Su nivel de acceso a este expediente"><app-icono nombre="key-round" [tam]="12" />{{ nombreNivel(e.miNivel) }}</span></div>
         </div>
         <div class="fila-btn">
-          @if (!e.porPrestamo && e.fase === 'Gestion') {
+          @if (alcanza(e.miNivel, 'Editar')) {
+            <button class="btn sec" type="button" (click)="compartir()?.abrir()"><app-icono nombre="users" [tam]="16" />Compartir</button> }
+          @if (!e.porPrestamo && e.fase === 'Gestion' && alcanza(e.miNivel, 'Editar')) {
             @if (e.estado === 'Abierto' && sesion.tiene('documentos.crear')) {
               <a class="btn" routerLink="/captura" [queryParams]="{ expediente: e.id }"><app-icono nombre="file-plus-2" [tam]="16" />Agregar documento</a> }
             @if (sesion.tiene('expedientes.gestionar')) {
@@ -243,6 +247,11 @@ export class Expedientes extends ConFormulario {
               } @else { <button class="btn sec" type="button" (click)="estado(false)"><app-icono nombre="unlock" [tam]="16" />Reabrir</button> }
             }
           }
+          @if (e.indiceDocumentoId) {
+            <a class="btn sec" [routerLink]="['/documentos', e.indiceDocumentoId]"><app-icono nombre="list-ordered" [tam]="16" />Índice electrónico</a> }
+          @if (sesion.tiene('expedientes.gestionar') && alcanza(e.miNivel, 'Editar') && e.fase !== 'Eliminado' && !e.porPrestamo) {
+            <button class="btn sec" type="button" (click)="generarIndice()" [disabled]="generando()">
+              <app-icono [nombre]="generando() ? 'refresh-cw' : 'stamp'" [tam]="16" [class.giro]="generando()" />{{ e.indiceDocumentoId ? 'Regenerar índice' : 'Generar índice' }}</button> }
           @if (sesion.tiene('prestamos.solicitar') && e.fase !== 'Eliminado') {
             <a class="btn sec" routerLink="/prestamos" [queryParams]="{ expediente: e.codigo }"><app-icono nombre="book-open" [tam]="16" />Pedir carpeta física</a> }
           @if (sesion.tiene('expedientes.bloqueo_legal') && e.fase !== 'Eliminado') {
@@ -260,11 +269,11 @@ export class Expedientes extends ConFormulario {
           <div><b>Expediente eliminado por disposición documental.</b> Se conservan sus metadatos y la evidencia en la bitácora; el contenido de sus documentos ya no existe.</div></div> }
       <div class="rejilla r-principal">
         <section class="tarjeta">
-          <div class="tarjeta-cab"><h2>Documentos ({{ e.documentos.length }})</h2></div>
+          <div class="tarjeta-cab"><h2>Documentos ({{ e.documentos.length }})</h2><p>En orden de folio. El índice electrónico se genera y sella al cerrar el expediente.</p></div>
           <ul class="lista">
             @for (d of e.documentos; track d.id) {
               <li class="fila-click" tabindex="0" [routerLink]="['/documentos', d.id]">
-                <span class="ico-c"><app-icono nombre="file-text" /></span>
+                <span class="ico-c" [title]="d.folio ? 'Folio ' + d.folio : 'Sin folio'">@if (d.folio) { <b class="mono">{{ d.folio }}</b> } @else { <app-icono nombre="file-text" /> }</span>
                 <span class="txt"><b>{{ d.titulo }} @if (d.estado !== 'Registrado') { <span class="pastilla error">{{ d.estado }}</span> }</b>
                   <small><span class="mono">{{ d.codigo }}</span> · {{ d.creadoEn | fecha }} · {{ d.versiones }} {{ d.versiones === 1 ? 'versión' : 'versiones' }}</small></span>
                 <app-nivel [codigo]="d.nivelAcceso" />
@@ -293,9 +302,54 @@ export class Expedientes extends ConFormulario {
           } @else if (e.fase !== 'Eliminado') {
             <div class="aviso-banda aviso pequeno" style="margin-top:1rem"><app-icono nombre="hourglass" /><div>Sin serie documental: no se le puede aplicar la tabla de retención.</div></div>
           }
+          <div class="tarjeta-cab fila-entre" style="margin:1.2rem 0 .6rem"><h2>Archivo físico</h2>
+            @if (sesion.tiene('archivo_fisico.gestionar') && e.fase !== 'Eliminado') {
+              <button class="btn sec chico" type="button" (click)="abrirUbicar()" [disabled]="!!e.prestadoA" [title]="e.prestadoA ? 'La carpeta está prestada' : ''">
+                <app-icono nombre="map-pin" [tam]="14" />{{ e.ubicacion ? 'Reubicar' : 'Ubicar carpeta' }}</button> }</div>
+          @if (e.tieneFisico || e.ubicacion) {
+            <dl class="dl">
+              <dt>Ubicación</dt><dd>{{ e.ubicacion ?? 'Sin ubicación asignada' }}</dd>
+              @if (e.prestadoA) { <dt>Prestada a</dt><dd><span class="pastilla aviso"><app-icono nombre="book-open" [tam]="12" />{{ e.prestadoA }}</span></dd> }
+            </dl>
+            <button class="btn fantasma chico" type="button" (click)="verMovimientos()" style="margin-top:.4rem">
+              <app-icono [nombre]="movimientos() ? 'chevron-down' : 'chevron-right'" [tam]="14" />Movimientos</button>
+            @if (movimientos(); as ms) {
+              <ol class="linea-tiempo">
+                @for (m of ms; track m.id) {
+                  <li><b>{{ m.desde ?? 'Ingreso' }} → {{ m.hacia ?? 'Fuera del archivo' }}</b>
+                    <small>{{ m.motivo }}@if (m.acta) { · acta {{ m.acta }} }@if (m.folios) { · {{ m.folios }} folios }</small>
+                    <small>{{ m.usuario ?? 'sistema' }} · {{ m.creadoEn | fecha }}</small></li>
+                } @empty { <li class="tenue pequeno">Sin movimientos.</li> }
+              </ol>
+            }
+          } @else { <p class="tenue pequeno">Sin carpeta en papel registrada.</p> }
         </section>
       </div>
       ${PLANTILLA_FORM}
+      <app-compartir tipo="expedientes" [id]="e.id" [codigo]="e.codigo" (cambiado)="cargar()" />
+      <dialog #dlgUbicar aria-labelledby="tit-ubicar">
+        <form (ngSubmit)="ubicar()" novalidate>
+          <div class="dlg-cab"><div><h2 id="tit-ubicar">{{ e.ubicacion ? 'Reubicar' : 'Ubicar' }} la carpeta de {{ e.codigo }}</h2><p>Cada cambio queda como movimiento, con su motivo.</p></div>
+            <button class="cerrar" type="button" (click)="dlgUbicar.close()" aria-label="Cerrar"><app-icono nombre="x" /></button></div>
+          <div class="dlg-cuerpo">
+            @if (e.ubicacion) { <p class="pequeno">Ubicación actual: <b>{{ e.ubicacion }}</b></p> }
+            <label class="campo"><span>Nueva ubicación</span>
+              <select name="ub" [ngModel]="ubDestino()" (ngModelChange)="ubDestino.set($event)">
+                <option value="">Sacarla del archivo (sin ubicación)</option>
+                @for (u of ubicaciones(); track u.id) {
+                  <option [value]="u.id" [disabled]="u.capacidad !== null && u.expedientes >= u.capacidad">{{ u.ruta }}@if (u.capacidad) { ({{ u.expedientes }}/{{ u.capacidad }}) }</option> }
+              </select><small class="ayuda">Las ubicaciones llenas aparecen deshabilitadas.</small></label>
+            <div class="fila-form">
+              <label class="campo"><span>Folios en papel</span><input type="number" name="folios" min="0" [ngModel]="ubFolios()" (ngModelChange)="ubFolios.set($event)" /></label>
+            </div>
+            <label class="campo"><span>Motivo <em>*</em></span>
+              <textarea name="ubMotivo" rows="2" maxlength="500" [ngModel]="ubMotivo()" (ngModelChange)="ubMotivo.set($event)"></textarea>
+              <small class="ayuda">Ingreso, reubicación, transferencia… (mínimo 5 caracteres).</small></label>
+          </div>
+          <div class="dlg-pie"><button class="btn sec" type="button" (click)="dlgUbicar.close()">Cancelar</button>
+            <button class="btn" type="submit" [disabled]="ubMotivo().trim().length < 5"><app-icono nombre="map-pin" [tam]="16" />Guardar</button></div>
+        </form>
+      </dialog>
     }
   `,
 })
@@ -303,13 +357,67 @@ export class Expediente extends ConFormulario {
   readonly id = input.required<string>();
   protected readonly dlg = viewChild<ElementRef<HTMLDialogElement>>('dlg');
   protected readonly exp = signal<ExpedienteDetalle | null>(null);
+  protected readonly compartir = viewChild(Compartir);
+  protected readonly alcanza = alcanza;
+  protected readonly nombreNivel = (n: string) => NOMBRE_NIVEL[n as keyof typeof NOMBRE_NIVEL];
   protected readonly error = signal('');
+  protected readonly generando = signal(false);
+  protected readonly movimientos = signal<MovimientoFisico[] | null>(null);
+  protected readonly ubicaciones = signal<UbicacionFisica[]>([]);
+  protected readonly ubDestino = signal('');
+  protected readonly ubMotivo = signal('');
+  protected readonly ubFolios = signal<number | null>(null);
+  private readonly dlgUbicar = viewChild<ElementRef<HTMLDialogElement>>('dlgUbicar');
 
   ngOnInit(): void {
     void this.cargar();
   }
 
-  private async cargar(): Promise<void> {
+  protected async generarIndice(): Promise<void> {
+    this.generando.set(true);
+    try {
+      await firstValueFrom(this.http.post(`/api/expedientes/${this.id()}/indice`, {}));
+      this.avisos.ok('Índice electrónico generado y sellado.');
+      await this.cargar();
+    } catch (e) {
+      this.avisos.error(mensajeError(e, 'No se pudo generar el índice.'));
+    } finally {
+      this.generando.set(false);
+    }
+  }
+
+  protected async verMovimientos(): Promise<void> {
+    if (this.movimientos()) { this.movimientos.set(null); return; }
+    try {
+      this.movimientos.set(await firstValueFrom(this.http.get<MovimientoFisico[]>(`/api/expedientes/${this.id()}/movimientos`)));
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    }
+  }
+
+  protected abrirUbicar(): void {
+    this.ubDestino.set('');
+    this.ubMotivo.set('');
+    this.ubFolios.set(null);
+    this.dlgUbicar()?.nativeElement.showModal();
+    void firstValueFrom(this.http.get<UbicacionFisica[]>('/api/ubicaciones')).then((l) => this.ubicaciones.set(l.filter((u) => u.activa)));
+  }
+
+  protected async ubicar(): Promise<void> {
+    try {
+      await firstValueFrom(this.http.post(`/api/expedientes/${this.id()}/ubicacion`,
+        { ubicacionId: this.ubDestino() || null, motivo: this.ubMotivo().trim(), folios: this.ubFolios() ?? null }));
+      this.dlgUbicar()?.nativeElement.close();
+      this.avisos.ok('Ubicación registrada.');
+      this.movimientos.set(null);
+      await this.cargar();
+    } catch (err) {
+      const c = erroresCampo(err);
+      this.avisos.error(c['ubicacionId'] ?? c['motivo'] ?? mensajeError(err));
+    }
+  }
+
+  async cargar(): Promise<void> {
     try {
       this.exp.set(await firstValueFrom(this.http.get<ExpedienteDetalle>(`/api/expedientes/${this.id()}`)));
     } catch (e) {

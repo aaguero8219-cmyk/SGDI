@@ -15,19 +15,28 @@ using UglyToad.PdfPig;
 
 namespace Sgdi.Infraestructura.Busqueda;
 
-public sealed record TextoExtraido(string? Texto, string Metodo, string? Detalle = null);
+public sealed record TextoExtraido(string? Texto, string Metodo, string? Detalle = null, int? Paginas = null);
+
+/// <summary>Herramientas externas de OCR: Tesseract (reconocimiento) y pdftoppm de Poppler (PDF → imágenes).</summary>
+public sealed record HerramientasOcr(string? Tesseract, string? Pdftoppm, int PaginasMaximas)
+{
+    public bool OcrImagenes => Tesseract is not null;
+    public bool OcrPdf => Tesseract is not null && Pdftoppm is not null;
+}
 
 /// <summary>Extrae texto de los formatos habituales. El OCR usa Tesseract si está instalado.</summary>
 public static partial class Extraccion
 {
     public const int MaximoCaracteres = 1_000_000;
 
-    public static async Task<TextoExtraido> ExtraerAsync(byte[] contenido, string nombreArchivo, string? rutaTesseract, bool ocr, CancellationToken ct)
+
+    public static async Task<TextoExtraido> ExtraerAsync(byte[] contenido, string nombreArchivo, HerramientasOcr h, bool ocr, CancellationToken ct)
     {
+        var rutaTesseract = h.Tesseract;
         var ext = Path.GetExtension(nombreArchivo).TrimStart('.').ToLowerInvariant();
         return ext switch
         {
-            "pdf" => Pdf(contenido),
+            "pdf" => await PdfAsync(contenido, h, ocr, ct),
             "docx" or "xlsx" or "pptx" or "odt" or "ods" or "odp" => Office(contenido, ext),
             "txt" or "csv" or "xml" or "json" or "md" or "html" or "htm" or "eml" => new(Limpiar(Decodificar(contenido)), "texto"),
             "png" or "jpg" or "jpeg" or "tif" or "tiff" or "bmp" or "gif" => ocr && rutaTesseract is not null
@@ -37,17 +46,75 @@ public static partial class Extraccion
         };
     }
 
-    private static TextoExtraido Pdf(byte[] b)
+    /// <summary>Cantidad de páginas de un PDF (null si no se puede leer).</summary>
+    public static int? PaginasPdf(byte[] b)
     {
-        using var pdf = PdfDocument.Open(b);
-        var sb = new StringBuilder();
-        foreach (var p in pdf.GetPages())
+        try { using var pdf = PdfDocument.Open(b); return pdf.NumberOfPages; }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return null; }
+    }
+
+    private static async Task<TextoExtraido> PdfAsync(byte[] b, HerramientasOcr h, bool ocr, CancellationToken ct)
+    {
+        int paginas;
+        string texto;
+        using (var pdf = PdfDocument.Open(b))
         {
-            sb.AppendLine(p.Text);
-            if (sb.Length > MaximoCaracteres) break;
+            paginas = pdf.NumberOfPages;
+            var sb = new StringBuilder();
+            foreach (var p in pdf.GetPages())
+            {
+                sb.AppendLine(p.Text);
+                if (sb.Length > MaximoCaracteres) break;
+            }
+            texto = Limpiar(sb.ToString());
         }
-        var texto = Limpiar(sb.ToString());
-        return new(texto, "pdf", string.IsNullOrWhiteSpace(texto) ? $"PDF sin capa de texto ({pdf.NumberOfPages} páginas): probablemente escaneado." : null);
+        if (!string.IsNullOrWhiteSpace(texto)) return new(texto, "pdf", null, paginas);
+        // PDF escaneado: se convierte cada página a imagen y se reconoce con Tesseract.
+        if (!ocr) return new(null, "pdf", $"PDF sin capa de texto ({paginas} páginas); OCR desactivado en Parametrización.", paginas);
+        if (!h.OcrPdf) return new(null, "pdf", $"PDF sin capa de texto ({paginas} páginas): falta Poppler o Tesseract en el servidor para reconocerlo.", paginas);
+        return await OcrPdfAsync(b, paginas, h, ct);
+    }
+
+    private static async Task<TextoExtraido> OcrPdfAsync(byte[] b, int paginas, HerramientasOcr h, CancellationToken ct)
+    {
+        var carpeta = Path.Combine(Path.GetTempPath(), $"sgdi-ocrpdf-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(carpeta);
+        try
+        {
+            var entrada = Path.Combine(carpeta, "doc.pdf");
+            await File.WriteAllBytesAsync(entrada, b, ct);
+            var hasta = Math.Min(paginas, Math.Max(1, h.PaginasMaximas));
+            var (ok, error) = await EjecutarAsync(h.Pdftoppm!, ["-r", "200", "-gray", "-png", "-f", "1", "-l", hasta.ToString(), entrada, Path.Combine(carpeta, "p")], TimeSpan.FromMinutes(3), ct);
+            if (!ok) return new(null, "ocr-pdf", Recortar($"pdftoppm: {error}", 300), paginas);
+            var sb = new StringBuilder();
+            foreach (var img in Directory.GetFiles(carpeta, "p*.png").Order(StringComparer.Ordinal))
+            {
+                var r = await OcrAsync(await File.ReadAllBytesAsync(img, ct), "png", h.Tesseract!, ct);
+                if (r.Texto is not null) sb.AppendLine(r.Texto);
+                if (sb.Length > MaximoCaracteres) break;
+            }
+            var texto = Limpiar(sb.ToString());
+            var nota = hasta < paginas ? $"OCR de las primeras {hasta} de {paginas} páginas." : null;
+            return new(string.IsNullOrWhiteSpace(texto) ? null : texto, "ocr-pdf", nota ?? (string.IsNullOrWhiteSpace(texto) ? "El OCR no reconoció texto." : null), paginas);
+        }
+        finally
+        {
+            // Las imágenes en claro solo viven lo que dura el OCR.
+            try { Directory.Delete(carpeta, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    private static async Task<(bool Ok, string Error)> EjecutarAsync(string exe, string[] args, TimeSpan limite, CancellationToken ct)
+    {
+        var psi = new ProcessStartInfo(exe) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        foreach (var a in args) psi.ArgumentList.Add(a);
+        using var p = Process.Start(psi)!;
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter(limite);
+        var err = p.StandardError.ReadToEndAsync(cts.Token);
+        _ = p.StandardOutput.ReadToEndAsync(cts.Token);
+        await p.WaitForExitAsync(cts.Token);
+        return (p.ExitCode == 0, await err);
     }
 
     /// <summary>Office Open XML y OpenDocument: el texto vive en XML dentro del ZIP.</summary>
@@ -92,7 +159,7 @@ public static partial class Extraccion
             var salida = p.StandardOutput.ReadToEndAsync(limite.Token);
             var error = p.StandardError.ReadToEndAsync(limite.Token);
             await p.WaitForExitAsync(limite.Token);
-            return p.ExitCode == 0 ? new(Limpiar(await salida), "ocr") : new(null, "ocr", Recortar(await error, 300));
+            return p.ExitCode == 0 ? new(Limpiar(await salida), "ocr", null, 1) : new(null, "ocr", Recortar(await error, 300));
         }
         finally
         {
@@ -130,11 +197,18 @@ public static partial class Extraccion
 /// </summary>
 public sealed class IndexadorContenido(IServiceScopeFactory fabrica, IConfiguration config, ILogger<IndexadorContenido> log) : BackgroundService
 {
-    private readonly string? _tesseract = BuscarTesseract(config["Busqueda:Tesseract"]);
+    private readonly string? _tesseract = BuscarHerramienta(config["Busqueda:Tesseract"], "tesseract", @"C:\Program Files\Tesseract-OCR");
+    private readonly string? _pdftoppm = BuscarHerramienta(config["Busqueda:Pdftoppm"], "pdftoppm", null);
+
+    public bool OcrImagenes => _tesseract is not null;
+    public bool OcrPdf => _tesseract is not null && _pdftoppm is not null;
 
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         if (_tesseract is null) log.LogInformation("Tesseract no está disponible: las imágenes no se indexarán por OCR.");
+        else if (_pdftoppm is null) log.LogInformation("Poppler (pdftoppm) no está disponible: los PDF escaneados no se indexarán por OCR.");
+        try { await ReintentarSinOcrAsync(ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { log.LogWarning(ex, "No se pudieron reprogramar los documentos pendientes de OCR."); }
         while (!ct.IsCancellationRequested)
         {
             var hecho = 0;
@@ -158,6 +232,7 @@ public sealed class IndexadorContenido(IServiceScopeFactory fabrica, IConfigurat
         var niveles = (await parametros.TextoAsync(ClavesParametro.NivelesIndexados, ct) ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var maxBytes = await parametros.EnteroAsync(ClavesParametro.BusquedaTamanoMaximoMb, 25, ct) * 1024L * 1024L;
         var ocr = await parametros.BooleanoAsync(ClavesParametro.BusquedaOcr, true, ct);
+        var ocrPaginas = await parametros.EnteroAsync(ClavesParametro.OcrPaginasMaximas, 30, ct);
         foreach (var v in pendientes)
         {
             var c = new ContenidoTexto { VersionId = v.Id, DocumentoId = v.DocumentoId, VersionNumero = v.Numero, ProcesadoEn = DateTimeOffset.UtcNow };
@@ -172,8 +247,10 @@ public sealed class IndexadorContenido(IServiceScopeFactory fabrica, IConfigurat
                     using var ms = new MemoryStream((int)v.Tamano);
                     var huella = await almacenamiento.LeerAsync(v, ms, ct);
                     if (huella != v.HuellaSha256) throw new InvalidDataException("La huella no coincide.");
-                    var r = await Extraccion.ExtraerAsync(ms.ToArray(), v.NombreArchivo, _tesseract, ocr, ct);
+                    var r = await Extraccion.ExtraerAsync(ms.ToArray(), v.NombreArchivo, new HerramientasOcr(_tesseract, _pdftoppm, ocrPaginas), ocr, ct);
                     c.Metodo = r.Metodo; c.Detalle = r.Detalle; c.Texto = string.IsNullOrWhiteSpace(r.Texto) ? null : r.Texto;
+                    if (r.Paginas is { } pag && v.Paginas is null)
+                        await db.Versiones.Where(x => x.Id == v.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.Paginas, pag), ct);
                     c.Caracteres = c.Texto?.Length ?? 0;
                     c.Estado = c.Texto is null ? EstadoExtraccion.SinTexto : EstadoExtraccion.Extraido;
                 }
@@ -183,17 +260,50 @@ public sealed class IndexadorContenido(IServiceScopeFactory fabrica, IConfigurat
                     if (c.Detalle.Length > 500) c.Detalle = c.Detalle[..500];
                 }
             }
+            // Se guarda versión por versión: si otra instancia ya la indexó (clave duplicada), se omite sin perder el resto.
             db.Contenidos.Add(c);
+            try { await db.SaveChangesAsync(ct); }
+            catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: "23505" })
+            {
+                db.Entry(c).State = EntityState.Detached;
+                log.LogDebug("La versión {Version} ya la indexó otra instancia.", v.Id);
+            }
         }
-        await db.SaveChangesAsync(ct);
         return pendientes.Count;
     }
 
-    private static string? BuscarTesseract(string? configurado)
+    /// <summary>
+    /// Vuelve a encolar lo que no se pudo reconocer por falta de herramientas que ahora sí están (imágenes sin Tesseract,
+    /// PDF escaneados sin Poppler): se borra su registro de contenido y el indexador lo procesa de nuevo.
+    /// </summary>
+    public async Task<int> ReintentarSinOcrAsync(CancellationToken ct)
+    {
+        if (_tesseract is null) return 0;
+        await using var alcance = fabrica.CreateAsyncScope();
+        var db = alcance.ServiceProvider.GetRequiredService<SgdiDbContext>();
+        var q = db.Contenidos.Where(c => c.Estado == EstadoExtraccion.SinTexto && c.Detalle != null
+            && (c.Detalle.StartsWith("Tesseract no está disponible") || (_pdftoppm != null && c.Metodo == "pdf" && c.Detalle.StartsWith("PDF sin capa de texto"))));
+        var n = db.Database.IsRelational() ? await q.ExecuteDeleteAsync(ct) : 0;
+        if (n > 0) log.LogInformation("{N} documentos vuelven a la cola de OCR.", n);
+        return n;
+    }
+
+    /// <summary>Vuelve a indexar según el estado (o todo): útil tras cambiar los niveles indexados o instalar herramientas.</summary>
+    public async Task<int> ReindexarAsync(EstadoExtraccion? estado, CancellationToken ct)
+    {
+        await using var alcance = fabrica.CreateAsyncScope();
+        var db = alcance.ServiceProvider.GetRequiredService<SgdiDbContext>();
+        var q = db.Contenidos.AsQueryable();
+        if (estado is not null) q = q.Where(c => c.Estado == estado);
+        return db.Database.IsRelational() ? await q.ExecuteDeleteAsync(ct) : 0;
+    }
+
+    private static string? BuscarHerramienta(string? configurado, string nombre, string? rutaWindows)
     {
         if (!string.IsNullOrWhiteSpace(configurado)) return File.Exists(configurado) ? configurado : null;
-        var nombre = OperatingSystem.IsWindows() ? "tesseract.exe" : "tesseract";
-        var rutas = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator).Append(@"C:\Program Files\Tesseract-OCR");
-        return rutas.Select(r => Path.Combine(r, nombre)).FirstOrDefault(File.Exists);
+        var archivo = OperatingSystem.IsWindows() ? nombre + ".exe" : nombre;
+        var rutas = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator).AsEnumerable();
+        if (rutaWindows is not null) rutas = rutas.Append(rutaWindows);
+        return rutas.Where(r => r.Length > 0).Select(r => Path.Combine(r, archivo)).FirstOrDefault(File.Exists);
     }
 }

@@ -100,6 +100,8 @@ public sealed class PruebasProduccion
         return string.Join("\n", d.GetPages().Select(p => p.Text));
     }
 
+    private static readonly HerramientasOcr SinOcr = new(null, null, 0);
+
     [Fact]
     public async Task Extrae_texto_de_word_y_de_texto_plano()
     {
@@ -110,14 +112,14 @@ public sealed class PruebasProduccion
             await using var s = e.Open();
             await s.WriteAsync(Encoding.UTF8.GetBytes("""<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Contrato de arrendamiento</w:t></w:r></w:p><w:p><w:r><w:t>Cláusula segunda</w:t></w:r></w:p></w:body></w:document>"""));
         }
-        var docx = await Extraccion.ExtraerAsync(ms.ToArray(), "contrato.docx", null, false, CancellationToken.None);
+        var docx = await Extraccion.ExtraerAsync(ms.ToArray(), "contrato.docx", SinOcr, false, CancellationToken.None);
         Assert.Contains("Contrato de arrendamiento", docx.Texto);
         Assert.Contains("Cláusula segunda", docx.Texto);
 
-        var txt = await Extraccion.ExtraerAsync(Encoding.Latin1.GetBytes("Año fiscal"), "nota.txt", null, false, CancellationToken.None);
+        var txt = await Extraccion.ExtraerAsync(Encoding.Latin1.GetBytes("Año fiscal"), "nota.txt", SinOcr, false, CancellationToken.None);
         Assert.Equal("Año fiscal", txt.Texto);
 
-        var img = await Extraccion.ExtraerAsync([1, 2, 3], "escaneo.png", null, true, CancellationToken.None);
+        var img = await Extraccion.ExtraerAsync([1, 2, 3], "escaneo.png", SinOcr, true, CancellationToken.None);
         Assert.Null(img.Texto);
         Assert.Contains("Tesseract", img.Detalle);
     }
