@@ -49,6 +49,18 @@ En **Archivo › Tablas de plazos**:
 
 El historial de una serie se consulta en `GET /api/clasificacion/{id}/historial`.
 
+## Aval externo de la eliminación
+
+Parámetro `archivo.eliminacion_requiere_aval`: con él activo, un acta de **eliminación** aprobada no se puede ejecutar
+(409) hasta que se registre el **aval externo**, es decir, la resolución o el acuerdo del ente rector que autoriza
+eliminar.
+
+- Se registra en el detalle del acta (**Retención y disposición › Actas**) una vez aprobada: entidad, número de
+  resolución, fecha (no futura) y, opcionalmente, el código del documento de SGDI que contiene la resolución.
+- Se puede corregir mientras el acta no se haya ejecutado. Cada registro queda en la bitácora (`disposicion.aval`).
+- El aval aparece en el detalle del acta y en su inventario de remisión (PDF/A).
+- Sin el parámetro, el aval es opcional: se puede registrar igual como evidencia.
+
 ## Transferencias y recepción
 
 En **Archivo › Transferencias**:
@@ -99,5 +111,6 @@ En **Archivo › Transferencias**:
 | GET, POST, PUT, DELETE | `/api/transferencias/cronograma` | `disposicion.gestionar` |
 | GET | `/api/transferencias/actas/{id}/remision?formato=pdf\|csv` | `disposicion.gestionar` o `disposicion.aprobar` |
 | POST | `/api/transferencias/actas/{id}/recepcion` | `disposicion.gestionar` |
+| POST | `/api/disposicion/actas/{id}/aval` | `disposicion.gestionar` |
 | GET | `/api/inventarios/productor?area=&proceso=&fase=&formato=` | `expedientes.ver` |
 | GET | `/api/inventarios/guia` | `expedientes.ver` |

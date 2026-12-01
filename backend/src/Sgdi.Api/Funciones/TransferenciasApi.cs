@@ -164,6 +164,7 @@ public static class Transferencias
         if (a.Acuerdo is not null) encabezado.Add(new("Acuerdo", a.Acuerdo));
         if (a.EjecutadoEn is { } ej) encabezado.Add(new("Ejecutada", ej.ToString("yyyy-MM-dd")));
         if (a.RecibidoEn is { } re) encabezado.Add(new("Recibida", $"{re:yyyy-MM-dd} por {recibio}"));
+        if (a.AvalNumero is not null) encabezado.Add(new("Aval", $"{a.AvalEntidad}, resolución {a.AvalNumero} del {a.AvalFecha:yyyy-MM-dd}"));
         var pdf = GeneradoresArchivo.Inventario(new DatosInventario(
             await parametros.TextoAsync(ClavesParametro.NombreEmpresa, ct) ?? "Empresa", await parametros.TextoAsync(ClavesParametro.ColorPrimario, ct) ?? "#1e4fd8",
             titulo, a.Codigo, encabezado, filas, DateTimeOffset.UtcNow, await parametros.TextoAsync(ClavesParametro.ZonaHoraria, ct) ?? "UTC",
@@ -247,35 +248,68 @@ public static class Transferencias
     {
         var hoy = DateOnly.FromDateTime(reloj.GetUtcNow().UtcDateTime);
         var nodos = await db.NodosProductores.AsNoTracking().Include(n => n.Nivel).OrderBy(n => n.Dimension).ThenBy(n => n.Orden).ThenBy(n => n.Codigo).ToListAsync(ct);
-        var exps = await db.Expedientes.AsNoTracking().Where(e => e.Fase != FaseArchivo.Eliminado)
-            .Select(e => new { e.AreaProductoraId, e.ProcesoProductorId, e.Fase, e.CreadoEn, e.CerradoEn, e.Serie, Docs = e.Documentos.Count }).ToListAsync(ct);
+        // Todo se agrega en la base (por área y por proceso): no se cargan los expedientes a memoria.
+        var vivos = db.Expedientes.AsNoTracking().Where(e => e.Fase != FaseArchivo.Eliminado);
+        var docsVivos = db.Documentos.AsNoTracking().Where(d => d.ExpedienteId != null && d.Expediente!.Fase != FaseArchivo.Eliminado);
+        async Task<Dictionary<Guid, (int N, DateTimeOffset Desde, DateTimeOffset Hasta)>> TotalesAsync(bool area)
+            => (area
+                ? await vivos.Where(e => e.AreaProductoraId != null).GroupBy(e => e.AreaProductoraId!.Value)
+                    .Select(g => new { g.Key, N = g.Count(), Desde = g.Min(e => e.CreadoEn), Hasta = g.Max(e => e.CerradoEn ?? e.CreadoEn) }).ToListAsync(ct)
+                : await vivos.Where(e => e.ProcesoProductorId != null).GroupBy(e => e.ProcesoProductorId!.Value)
+                    .Select(g => new { g.Key, N = g.Count(), Desde = g.Min(e => e.CreadoEn), Hasta = g.Max(e => e.CerradoEn ?? e.CreadoEn) }).ToListAsync(ct))
+                .ToDictionary(x => x.Key, x => (x.N, x.Desde, x.Hasta));
+        async Task<Dictionary<Guid, int>> DocsAsync(bool area)
+            => area
+                ? await docsVivos.Where(d => d.Expediente!.AreaProductoraId != null).GroupBy(d => d.Expediente!.AreaProductoraId!.Value).Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N, ct)
+                : await docsVivos.Where(d => d.Expediente!.ProcesoProductorId != null).GroupBy(d => d.Expediente!.ProcesoProductorId!.Value).Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N, ct);
+        async Task<ILookup<Guid, (FaseArchivo Fase, int N)>> FasesAsync(bool area)
+            => (area
+                ? await vivos.Where(e => e.AreaProductoraId != null).GroupBy(e => new { Nodo = e.AreaProductoraId!.Value, e.Fase }).Select(g => new { g.Key.Nodo, g.Key.Fase, N = g.Count() }).ToListAsync(ct)
+                : await vivos.Where(e => e.ProcesoProductorId != null).GroupBy(e => new { Nodo = e.ProcesoProductorId!.Value, e.Fase }).Select(g => new { g.Key.Nodo, g.Key.Fase, N = g.Count() }).ToListAsync(ct))
+                .ToLookup(x => x.Nodo, x => (x.Fase, x.N));
+        async Task<ILookup<Guid, string>> SeriesUsadasAsync(bool area)
+            => (area
+                ? await vivos.Where(e => e.AreaProductoraId != null && e.Serie != null).Select(e => new { Nodo = e.AreaProductoraId!.Value, Serie = e.Serie! }).Distinct().ToListAsync(ct)
+                : await vivos.Where(e => e.ProcesoProductorId != null && e.Serie != null).Select(e => new { Nodo = e.ProcesoProductorId!.Value, Serie = e.Serie! }).Distinct().ToListAsync(ct))
+                .ToLookup(x => x.Nodo, x => x.Serie);
+        var totales = (await TotalesAsync(true)).Concat(await TotalesAsync(false)).ToDictionary(x => x.Key, x => x.Value);
+        var docsNodo = (await DocsAsync(true)).Concat(await DocsAsync(false)).ToDictionary(x => x.Key, x => x.Value);
+        var fasesArea = await FasesAsync(true);
+        var fasesProceso = await FasesAsync(false);
+        var usadasArea = await SeriesUsadasAsync(true);
+        var usadasProceso = await SeriesUsadasAsync(false);
+        var totalExps = await vivos.CountAsync(ct);
+        var totalDocs = await docsVivos.CountAsync(ct);
+        var desde = totalExps > 0 ? await vivos.MinAsync(e => e.CreadoEn, ct) : (DateTimeOffset?)null;
+        var hasta = totalExps > 0 ? await vivos.MaxAsync(e => e.CerradoEn ?? e.CreadoEn, ct) : (DateTimeOffset?)null;
         var nombresSerie = await db.Clasificacion.AsNoTracking().ToDictionaryAsync(s => s.Codigo, s => s.Nombre, ct);
         var seriesNodo = (await db.SeriesProductores.AsNoTracking().Select(s => new { s.NodoId, s.Serie!.Codigo }).ToListAsync(ct))
             .GroupBy(s => s.NodoId).ToDictionary(g => g.Key, g => g.Select(x => x.Codigo).ToHashSet());
         var porId = nodos.ToDictionary(n => n.Id);
+        var hijos = nodos.Where(n => n.PadreId is not null).ToLookup(n => n.PadreId!.Value);
         int Nivel(NodoProductor n) { var k = 0; for (var p = n.PadreId; p is { } v && porId.TryGetValue(v, out var x) && k < 12; p = x.PadreId) k++; return k; }
         // Orden de árbol: cada nodo seguido de sus hijos.
         var orden = new List<NodoProductor>();
-        void Agregar(NodoProductor n) { orden.Add(n); foreach (var h in nodos.Where(x => x.PadreId == n.Id)) Agregar(h); }
+        void Agregar(NodoProductor n) { orden.Add(n); foreach (var h in hijos[n.Id]) Agregar(h); }
         foreach (var r in nodos.Where(n => n.PadreId is null || !porId.ContainsKey(n.PadreId.Value))) Agregar(r);
         string F(FaseArchivo f) => f switch { FaseArchivo.Gestion => "gestión", FaseArchivo.Central => "central", _ => "histórico" };
+        DateOnly? Dia(DateTimeOffset? d) => d is { } v ? DateOnly.FromDateTime(v.UtcDateTime) : null;
         var lista = orden.Select(n =>
         {
-            var propios = exps.Where(e => (n.Dimension == DimensionProductor.Organica ? e.AreaProductoraId : e.ProcesoProductorId) == n.Id).ToList();
-            var series = (seriesNodo.GetValueOrDefault(n.Id) ?? []).Concat(propios.Where(e => e.Serie != null).Select(e => e.Serie!)).Distinct().Order()
+            var organica = n.Dimension == DimensionProductor.Organica;
+            var tot = totales.TryGetValue(n.Id, out var x) ? x : (N: 0, Desde: default(DateTimeOffset), Hasta: default(DateTimeOffset));
+            var fases = (organica ? fasesArea : fasesProceso)[n.Id].OrderBy(f => f.Fase).ToList();
+            var series = (seriesNodo.GetValueOrDefault(n.Id) ?? []).Concat((organica ? usadasArea : usadasProceso)[n.Id]).Distinct().Order()
                 .Select(c => nombresSerie.TryGetValue(c, out var nom) ? $"{c} {nom}" : c).ToList();
-            return new NodoGuia(Nivel(n), n.Codigo, n.Nombre, n.Dimension == DimensionProductor.Organica ? "Estructura orgánica" : "Estructura por procesos", n.Descripcion, series,
-                propios.Count, propios.Sum(e => e.Docs),
-                propios.Count > 0 ? DateOnly.FromDateTime(propios.Min(e => e.CreadoEn).UtcDateTime) : null,
-                propios.Count > 0 ? DateOnly.FromDateTime(propios.Max(e => e.CerradoEn ?? e.CreadoEn).UtcDateTime) : null,
-                propios.Count == 0 ? "sin expedientes" : string.Join(", ", propios.GroupBy(e => e.Fase).OrderBy(g => g.Key).Select(g => $"{g.Count()} en {F(g.Key)}")),
+            return new NodoGuia(Nivel(n), n.Codigo, n.Nombre, organica ? "Estructura orgánica" : "Estructura por procesos", n.Descripcion, series,
+                tot.N, docsNodo.GetValueOrDefault(n.Id),
+                tot.N > 0 ? Dia(tot.Desde) : null, tot.N > 0 ? Dia(tot.Hasta) : null,
+                tot.N == 0 ? "sin expedientes" : string.Join(", ", fases.Select(f => $"{f.N} en {F(f.Fase)}")),
                 n.Activo && (n.VigenteHasta is null || n.VigenteHasta >= hoy));
         }).ToList();
         var pdf = GeneradoresArchivo.Guia(new DatosGuia(
             await parametros.TextoAsync(ClavesParametro.NombreEmpresa, ct) ?? "Empresa", await parametros.TextoAsync(ClavesParametro.ColorPrimario, ct) ?? "#1e4fd8",
-            DateTimeOffset.UtcNow, await parametros.TextoAsync(ClavesParametro.ZonaHoraria, ct) ?? "UTC", lista, exps.Count, exps.Sum(e => e.Docs),
-            exps.Count > 0 ? DateOnly.FromDateTime(exps.Min(e => e.CreadoEn).UtcDateTime) : null,
-            exps.Count > 0 ? DateOnly.FromDateTime(exps.Max(e => e.CerradoEn ?? e.CreadoEn).UtcDateTime) : null));
+            DateTimeOffset.UtcNow, await parametros.TextoAsync(ClavesParametro.ZonaHoraria, ct) ?? "UTC", lista, totalExps, totalDocs, Dia(desde), Dia(hasta)));
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "inventario.guia", Descripcion: "Descarga de la guía del fondo."), ct);
         return Results.File(pdf, "application/pdf", "guia-del-fondo.pdf");
     }

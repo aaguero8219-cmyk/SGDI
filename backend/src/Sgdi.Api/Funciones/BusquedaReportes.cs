@@ -164,28 +164,40 @@ public static class BusquedaReportes
     {
         var nodos = await db.NodosProductores.AsNoTracking().Where(n => n.Activo).Select(n => new { n.Id, n.Codigo, n.Nombre, n.Dimension, n.PadreId }).ToListAsync(ct);
         if (nodos.Count == 0) return [];
-        var exps = await db.Expedientes.AsNoTracking().Where(e => e.Fase != FaseArchivo.Eliminado).ToListAsync(ct);
-        var series = await db.Clasificacion.AsNoTracking().ToDictionaryAsync(s => s.Codigo, ct);
-        var docs = await db.Documentos.AsNoTracking().Where(d => d.Estado != EstadoDocumento.Eliminado)
-            .GroupBy(d => new { d.AreaProductoraId, d.ProcesoProductorId }).Select(g => new { g.Key.AreaProductoraId, g.Key.ProcesoProductorId, N = g.Count() }).ToListAsync(ct);
-        var padre = nodos.ToDictionary(n => n.Id, n => n.PadreId);
-        // Cada registro suma a su nodo y a todos los de arriba.
-        IEnumerable<Guid> Arriba(Guid? id) { for (var k = 0; id is { } v && k < 20; k++, id = padre.GetValueOrDefault(v)) yield return v; }
-        var t = nodos.ToDictionary(n => n.Id, _ => new int[4]);
-        void Sumar(Guid? id, int i, int n) { foreach (var x in Arriba(id)) if (t.TryGetValue(x, out var a)) a[i] += n; }
-        foreach (var e in exps)
+        // Todo se agrega en la base: no se cargan expedientes ni documentos a memoria, solo conteos por productor.
+        var vivos = db.Expedientes.AsNoTracking().Where(e => e.Fase != FaseArchivo.Eliminado && (e.AreaProductoraId != null || e.ProcesoProductorId != null));
+        var porEstado = await vivos.GroupBy(e => new { e.AreaProductoraId, e.ProcesoProductorId, Abierto = e.Estado == EstadoExpediente.Abierto })
+            .Select(g => new { g.Key.AreaProductoraId, g.Key.ProcesoProductorId, g.Key.Abierto, N = g.Count() }).ToListAsync(ct);
+        // Por transferir: cerrados en gestión, sin bloqueo, con el plazo de gestión vencido. Una consulta por cada plazo
+        // distinto de la tabla (vence si el cierre fue hace al menos ese número de años).
+        var plazos = (await db.Clasificacion.AsNoTracking().Where(s => s.Tipo != TipoNodoClasificacion.Seccion).Select(s => new { s.Codigo, s.PlazoGestionAnios }).ToListAsync(ct))
+            .GroupBy(s => s.PlazoGestionAnios).ToList();
+        var vencidos = new List<(Guid? Area, Guid? Proceso, int N)>();
+        foreach (var grupo in plazos)
         {
-            var vencido = e.Estado == EstadoExpediente.Cerrado && e.Fase == FaseArchivo.Gestion && !e.BloqueoLegal
-                && Retencion.VenceGestion(e, e.Serie is null ? null : series.GetValueOrDefault(e.Serie)) is { } v && v <= ahora;
-            foreach (var id in new[] { e.AreaProductoraId, e.ProcesoProductorId })
-            {
-                Sumar(id, 0, 1);
-                if (e.Estado == EstadoExpediente.Abierto) Sumar(id, 1, 1);
-                if (vencido) Sumar(id, 3, 1);
-            }
+            var codigos = grupo.Select(s => s.Codigo).ToList();
+            var limite = ahora.AddYears(-grupo.Key);
+            vencidos.AddRange((await vivos.Where(e => e.Estado == EstadoExpediente.Cerrado && e.Fase == FaseArchivo.Gestion && !e.BloqueoLegal
+                    && e.Serie != null && codigos.Contains(e.Serie) && e.CerradoEn != null && e.CerradoEn <= limite)
+                .GroupBy(e => new { e.AreaProductoraId, e.ProcesoProductorId }).Select(g => new { g.Key.AreaProductoraId, g.Key.ProcesoProductorId, N = g.Count() })
+                .ToListAsync(ct)).Select(x => (x.AreaProductoraId, x.ProcesoProductorId, x.N)));
         }
+        var docs = await db.Documentos.AsNoTracking().Where(d => d.Estado != EstadoDocumento.Eliminado && (d.AreaProductoraId != null || d.ProcesoProductorId != null))
+            .GroupBy(d => new { d.AreaProductoraId, d.ProcesoProductorId }).Select(g => new { g.Key.AreaProductoraId, g.Key.ProcesoProductorId, N = g.Count() }).ToListAsync(ct);
+        var porId = nodos.ToDictionary(n => n.Id);
+        // Cada registro suma a su nodo y a todos los de arriba.
+        IEnumerable<Guid> Arriba(Guid? id) { for (var k = 0; id is { } v && porId.TryGetValue(v, out var n) && k < 20; k++, id = n.PadreId) yield return v; }
+        var t = nodos.ToDictionary(n => n.Id, _ => new int[4]);
+        void Sumar(Guid? id, int i, int n) { foreach (var x in Arriba(id)) t[x][i] += n; }
+        foreach (var g in porEstado)
+            foreach (var id in new[] { g.AreaProductoraId, g.ProcesoProductorId })
+            {
+                Sumar(id, 0, g.N);
+                if (g.Abierto) Sumar(id, 1, g.N);
+            }
+        foreach (var v in vencidos) { Sumar(v.Area, 3, v.N); Sumar(v.Proceso, 3, v.N); }
         foreach (var d in docs) { Sumar(d.AreaProductoraId, 2, d.N); Sumar(d.ProcesoProductorId, 2, d.N); }
-        string Ruta(Guid id) => string.Join(" › ", Arriba(id).Reverse().Select(x => nodos.First(n => n.Id == x).Nombre));
+        string Ruta(Guid id) => string.Join(" › ", Arriba(id).Reverse().Select(x => porId[x].Nombre));
         return nodos.Select(n => new FilaProductor(n.Codigo, n.Nombre, n.Dimension.ToString(), Ruta(n.Id), t[n.Id][0], t[n.Id][1], t[n.Id][2], t[n.Id][3]))
             .Where(f => f.Expedientes + f.Documentos > 0).OrderBy(f => f.Dimension).ThenBy(f => f.Ruta).ToList();
     }

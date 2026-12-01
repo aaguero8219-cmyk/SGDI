@@ -9,7 +9,8 @@ import {
   clasePastillaFase,
 } from '@core/archivo';
 import { descargarProtegido, tamanoLegible } from '@core/documentos';
-import { mensajeError } from '@core/interceptor';
+import { erroresCampo, mensajeError } from '@core/interceptor';
+import { ConfiguracionService } from '@core/configuracion.service';
 import { NotificacionesService } from '@core/notificaciones.service';
 import { SesionService } from '@core/sesion.service';
 import { Cajon, FechaPipe, Vacio } from '@shared/comunes';
@@ -153,7 +154,26 @@ type Dialogo =
           @if (a.ejecutadoEn) { <dt>Ejecutada</dt><dd>{{ a.ejecutor }} · {{ a.ejecutadoEn | fecha }}</dd> }
           @if (a.acuerdo) { <dt>Acuerdo del comité</dt><dd class="mono">{{ a.acuerdo }}</dd> }
           @if (a.recibidoEn) { <dt>Recibida</dt><dd>{{ a.receptor }} · {{ a.recibidoEn | fecha }}@if (a.observacionesRecepcion) { — {{ a.observacionesRecepcion }} }</dd> }
+          @if (a.avalNumero) {
+            <dt>Aval externo</dt><dd>{{ a.avalEntidad }} · resolución <b>{{ a.avalNumero }}</b> del {{ a.avalFecha | fecha: false }}
+              @if (a.avalDocumentoId) { · <a [routerLink]="['/documentos', a.avalDocumentoId]" class="mono">{{ a.avalDocumento }}</a> }</dd>
+          }
         </dl>
+        @if (a.tipo === 'Eliminacion' && a.estado === 'Aprobada' && gestiona) {
+          <form class="tarjeta" style="margin-bottom:1rem" (ngSubmit)="registrarAval(a)" novalidate>
+            <div class="tarjeta-cab"><div><h3 style="font-size:.95rem">{{ a.avalNumero ? 'Corregir el aval externo' : 'Aval externo' }}</h3>
+              <p class="pequeno tenue">Resolución o acuerdo del ente rector que autoriza la eliminación.@if (requiereAval() && !a.avalNumero) { <b> La organización lo exige antes de ejecutar.</b> }</p></div></div>
+            <div class="rejilla-campos">
+              <label class="campo"><span>Entidad <em>*</em></span><input name="avalEntidad" maxlength="200" [ngModel]="aval().entidad" (ngModelChange)="campoAval('entidad', $event)" /></label>
+              <label class="campo"><span>Número de resolución <em>*</em></span><input name="avalNumero" maxlength="80" [ngModel]="aval().numero" (ngModelChange)="campoAval('numero', $event)" /></label>
+              <label class="campo"><span>Fecha <em>*</em></span><input name="avalFecha" type="date" [ngModel]="aval().fecha" (ngModelChange)="campoAval('fecha', $event)" /></label>
+              <label class="campo"><span>Código del documento en SGDI</span><input name="avalDocumento" maxlength="30" class="mono" placeholder="DOC-2026-000123" [ngModel]="aval().documento" (ngModelChange)="campoAval('documento', $event)" />
+                <small class="ayuda">Opcional: la resolución registrada como documento.</small></label>
+            </div>
+            @if (errorAval()) { <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ errorAval() }}</div></div> }
+            <button class="btn sec chico" type="submit" [disabled]="!aval().entidad.trim() || !aval().numero.trim() || !aval().fecha"><app-icono nombre="save" [tam]="14" />Registrar aval</button>
+          </form>
+        }
         <div class="fila-btn" style="margin-bottom:.8rem">
           <button class="btn sec chico" type="button" (click)="remision(a, 'pdf')"><app-icono nombre="file-down" [tam]="14" />{{ a.tipo === 'Eliminacion' ? 'Inventario del acta' : 'Lista de remisión' }}</button>
           <button class="btn fantasma chico" type="button" (click)="remision(a, 'csv')">CSV</button>
@@ -233,6 +253,10 @@ export class Retencion {
   protected readonly expedientes = signal<ExpedienteRetencion[]>([]);
   protected readonly actas = signal<ActaLista[]>([]);
   protected readonly acta = signal<ActaDetalle | null>(null);
+  private readonly config = inject(ConfiguracionService);
+  protected readonly aval = signal({ entidad: '', numero: '', fecha: '', documento: '' });
+  protected readonly errorAval = signal('');
+  protected readonly requiereAval = computed(() => this.config.parametro('archivo.eliminacion_requiere_aval') === 'true');
   protected readonly cargando = signal(false);
   protected readonly seleccion = signal(new Set<string>());
   protected readonly dialogo = signal<Dialogo | null>(null);
@@ -313,6 +337,24 @@ export class Retencion {
   protected tamano = tamanoLegible;
   protected iconoActa = (t: TipoActa) => (t === 'Transferencia' ? 'arrow-right-left' : t === 'Conservacion' ? 'landmark' : 'trash-2');
   protected claseEstado = (e: EstadoActa) => (e === 'PorAprobar' ? 'aviso' : e === 'Aprobada' ? 'info' : e === 'Ejecutada' ? 'ok' : 'error');
+  protected campoAval(k: 'entidad' | 'numero' | 'fecha' | 'documento', v: string): void {
+    this.aval.update((x) => ({ ...x, [k]: v }));
+  }
+
+  protected async registrarAval(a: ActaDetalle): Promise<void> {
+    const v = this.aval();
+    this.errorAval.set('');
+    try {
+      await firstValueFrom(this.http.post(`/api/disposicion/actas/${a.id}/aval`, {
+        entidad: v.entidad.trim(), numero: v.numero.trim(), fecha: v.fecha, documento: v.documento.trim() || null,
+      }));
+      this.avisos.ok('Aval externo registrado.');
+      this.acta.set(await firstValueFrom(this.http.get<ActaDetalle>(`/api/disposicion/actas/${a.id}`)));
+    } catch (e) {
+      this.errorAval.set(Object.values(erroresCampo(e))[0] ?? mensajeError(e));
+    }
+  }
+
   protected async remision(a: ActaDetalle, formato: 'pdf' | 'csv'): Promise<void> {
     try {
       await descargarProtegido(this.http, `/api/transferencias/actas/${a.id}/remision?formato=${formato}`, `remision-${a.codigo}.${formato}`);
@@ -405,7 +447,10 @@ export class Retencion {
 
   protected async abrirActa(id: string): Promise<void> {
     try {
-      this.acta.set(await firstValueFrom(this.http.get<ActaDetalle>(`/api/disposicion/actas/${id}`)));
+      const detalle = await firstValueFrom(this.http.get<ActaDetalle>(`/api/disposicion/actas/${id}`));
+      this.acta.set(detalle);
+      this.errorAval.set('');
+      this.aval.set({ entidad: detalle.avalEntidad ?? '', numero: detalle.avalNumero ?? '', fecha: detalle.avalFecha ?? '', documento: detalle.avalDocumento ?? '' });
     } catch (e) {
       this.avisos.error(mensajeError(e));
     }

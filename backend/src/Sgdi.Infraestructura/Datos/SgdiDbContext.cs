@@ -300,6 +300,8 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.MotivoRechazo).HasMaxLength(500);
             e.Property(x => x.Acuerdo).HasMaxLength(40);
             e.Property(x => x.ObservacionesRecepcion).HasMaxLength(2000);
+            e.Property(x => x.AvalEntidad).HasMaxLength(200);
+            e.Property(x => x.AvalNumero).HasMaxLength(80);
             e.HasIndex(x => x.Codigo).IsUnique();
             e.HasIndex(x => new { x.Estado, x.CreadoEn });
             e.HasOne(x => x.Creador).WithMany().HasForeignKey(x => x.CreadoPor).OnDelete(DeleteBehavior.Restrict);

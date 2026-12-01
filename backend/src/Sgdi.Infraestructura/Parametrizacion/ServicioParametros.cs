@@ -72,6 +72,7 @@ public static class ClavesParametro
     public const string ComiteColegiado = "archivo.comite_colegiado";
     public const string ComiteQuorum = "archivo.comite_quorum";
     public const string TablasRequierenAprobacion = "archivo.tablas_requieren_aprobacion";
+    public const string EliminacionRequiereAval = "archivo.eliminacion_requiere_aval";
     public const string FirmaDigitalHabilitada = "firma_digital.habilitada";
     public const string FirmaDigitalIngreso = "firma_digital.ingreso";
     public const string FirmaDigitalRemota = "firma_digital.remota";

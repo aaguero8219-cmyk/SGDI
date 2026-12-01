@@ -196,6 +196,8 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
             "Integrantes presentes que se necesitan para votar. Un punto se aprueba con más votos a favor que en contra.", min: 1, max: 50),
         P(ClavesParametro.TablasRequierenAprobacion, "Archivo", 5, "Los cambios de plazos requieren aprobación", TipoParametro.Booleano, "false",
             "Activo: los plazos y la disposición de las series solo cambian mediante una propuesta aprobada (queda historial de versiones)."),
+        P(ClavesParametro.EliminacionRequiereAval, "Archivo", 6, "La eliminación requiere aval externo", TipoParametro.Booleano, "false",
+            "Activo: antes de ejecutar un acta de eliminación se registra la resolución o el acuerdo del ente rector (entidad, número, fecha y documento).", publico: true),
         P(ClavesParametro.ScimRolPorDefecto, "Seguridad", 30, "Rol de las cuentas aprovisionadas por el directorio (SCIM)", TipoParametro.Texto, "colaborador", "Código del rol que reciben las cuentas nuevas que crea el directorio; vacío = sin rol.", max: 60),
         P(ClavesParametro.FirmaDigitalHabilitada, "Firma digital", 1, "Firma digital certificada", TipoParametro.Booleano, "false", "Permite firmar PDF con el certificado de firma de la persona (PAdES B-LTA) mediante el agente de escritorio. Requiere el servicio de firma.", publico: true),
         P(ClavesParametro.FirmaDigitalIngreso, "Firma digital", 2, "Ingresar con firma digital", TipoParametro.Booleano, "false", "Muestra el ingreso con el certificado de autenticación. La identificación del certificado debe coincidir con la de exactamente una cuenta activa.", publico: true),

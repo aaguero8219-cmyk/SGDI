@@ -17,7 +17,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261201204120_ComiteYTransferencias";
+    public override string LastMigrationId => "20261201223332_AvalEliminacion";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -70,6 +70,32 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("AprobadoPor")
                     .HasColumnType("uuid")
                     .HasColumnName("aprobado_por");
+
+                b.Property<Guid?>("AvalDocumentoId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("aval_documento_id");
+
+                b.Property<string>("AvalEntidad")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("aval_entidad");
+
+                b.Property<DateOnly?>("AvalFecha")
+                    .HasColumnType("date")
+                    .HasColumnName("aval_fecha");
+
+                b.Property<string>("AvalNumero")
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("aval_numero");
+
+                b.Property<DateTimeOffset?>("AvalRegistradoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("aval_registrado_en");
+
+                b.Property<Guid?>("AvalRegistradoPor")
+                    .HasColumnType("uuid")
+                    .HasColumnName("aval_registrado_por");
 
                 b.Property<string>("Codigo")
                     .IsRequired()

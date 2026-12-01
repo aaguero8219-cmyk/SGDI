@@ -10,6 +10,8 @@ const CONTROLES = 'input:not([type="hidden"]), select, textarea';
  *   de modo que el lector de pantalla anuncia el campo y su error.
  * - Marca como obligatorios (`aria-required`) los controles cuya etiqueta lleva el asterisco `<em>*</em>`
  *   y oculta el asterisco a los lectores de pantalla (ya anuncian «obligatorio»).
+ * - Agrega una sola vez por formulario la leyenda visible «Los campos con asterisco (*) son obligatorios.»
+ *   (WCAG 3.3.2), al inicio del cuerpo del diálogo o del formulario.
  * Se hace con un MutationObserver para no repetir el mismo código en cada formulario.
  */
 @Injectable({ providedIn: 'root' })
@@ -60,7 +62,23 @@ export class AccesibilidadFormularios {
       em.setAttribute('aria-hidden', 'true');
       const control = this.controlDe(em);
       if (control && !control.hasAttribute('aria-required')) control.setAttribute('aria-required', 'true');
+      this.leyenda(em);
     }
+  }
+
+  /** Leyenda visible de los campos obligatorios: una por formulario (o por tarjeta, si no hay formulario). */
+  private leyenda(em: HTMLElement): void {
+    const form = em.closest('form');
+    const contenedor = (form?.querySelector<HTMLElement>(':scope > .dlg-cuerpo') ?? form ?? em.closest<HTMLElement>('.tarjeta, .dlg-cuerpo'));
+    const raiz = form ?? contenedor;
+    if (!contenedor || !raiz || raiz.querySelector('[data-nota-obligatorios]')) return;
+    const nota = this.doc.createElement('p');
+    nota.className = 'nota-obligatorios pequeno tenue';
+    nota.setAttribute('data-nota-obligatorios', '');
+    nota.textContent = 'Los campos con asterisco (*) son obligatorios.';
+    const cabecera = contenedor.querySelector<HTMLElement>(':scope > .tarjeta-cab');
+    if (cabecera) cabecera.after(nota);
+    else contenedor.prepend(nota);
   }
 
   private vincular(error: HTMLElement): void {

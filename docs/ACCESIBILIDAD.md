@@ -42,8 +42,6 @@ corrigieron los 24 hallazgos de la revisión.
 
 ## Pendiente o recomendado
 
-- La leyenda visible «Los campos con asterisco (*) son obligatorios» está solo en el registro de documentos. En los
-  demás formularios, los lectores de pantalla anuncian igual qué campos son obligatorios.
 - Cuando el mensaje de error está dentro de la etiqueta del campo, algunos lectores lo leen dos veces: como parte del
   nombre y como descripción.
 - Antes de salir a producción conviene una prueba con personas usuarias de lector de pantalla (NVDA o JAWS en Windows

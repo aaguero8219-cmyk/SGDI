@@ -320,3 +320,7 @@ label.btn:has(input:focus-visible), .zona-carga:has(input:focus-visible) { outli
   .menu:not(.abierto) { visibility: hidden; }
   .menu.abierto { transition: transform .2s ease; }
 }
+
+/* Leyenda de campos obligatorios (la agrega core/accesibilidad.ts). */
+.nota-obligatorios { margin: 0 0 .6rem; }
+

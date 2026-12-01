@@ -27,9 +27,11 @@ public sealed record ActaExpedienteDto(Guid ExpedienteId, string Codigo, string 
 public sealed record ActaDocumentoDto(Guid DocumentoId, string Codigo, string Titulo, int Versiones, long Bytes, string? Productor = null);
 public sealed record ActaDetalleDto(Guid Id, string Codigo, TipoActa Tipo, EstadoActa Estado, string Justificacion, string? Creador, Guid CreadoPor, DateTimeOffset CreadoEn,
     string? Aprobador, DateTimeOffset? AprobadoEn, string? MotivoRechazo, string? Ejecutor, DateTimeOffset? EjecutadoEn, IReadOnlyList<ActaExpedienteDto> Expedientes,
-    IReadOnlyList<ActaDocumentoDto> Documentos, string? Acuerdo = null, string? Receptor = null, DateTimeOffset? RecibidoEn = null, string? ObservacionesRecepcion = null);
+    IReadOnlyList<ActaDocumentoDto> Documentos, string? Acuerdo = null, string? Receptor = null, DateTimeOffset? RecibidoEn = null, string? ObservacionesRecepcion = null,
+    string? AvalEntidad = null, string? AvalNumero = null, DateOnly? AvalFecha = null, Guid? AvalDocumentoId = null, string? AvalDocumento = null, DateTimeOffset? AvalRegistradoEn = null);
 public sealed record SolicitudActa(TipoActa Tipo, [Required, MinLength(20), MaxLength(2000)] string Justificacion, [MaxLength(500)] Guid[]? ExpedienteIds,
     [MaxLength(500)] Guid[]? DocumentoIds = null);
+public sealed record SolicitudAval([Required, MaxLength(200)] string Entidad, [Required, MaxLength(80)] string Numero, DateOnly Fecha, [MaxLength(30)] string? Documento);
 public sealed record SolicitudMotivo([Required, MinLength(10), MaxLength(500)] string Motivo);
 public sealed record SolicitudBloqueo(bool Activo, [Required, MinLength(10), MaxLength(500)] string Motivo);
 
@@ -54,6 +56,7 @@ public static class Disposicion
         a.MapPost("/{id:guid}/aprobar", Aprobar).RequierePermiso(Permisos.DisposicionAprobar);
         a.MapPost("/{id:guid}/rechazar", Rechazar).RequierePermiso(Permisos.DisposicionAprobar);
         a.MapPost("/{id:guid}/ejecutar", Ejecutar).RequierePermiso(Permisos.DisposicionGestionar);
+        a.MapPost("/{id:guid}/aval", RegistrarAval).RequierePermiso(Permisos.DisposicionGestionar);
 
         app.MapPost("/api/expedientes/{id:guid}/bloqueo", Bloqueo).WithTags("Retención y disposición").RequierePermiso(Permisos.BloqueoLegal);
         app.MapPost("/api/documentos/{id:guid}/bloqueo", BloqueoDocumento).WithTags("Retención y disposición").RequierePermiso(Permisos.BloqueoLegal);
@@ -179,7 +182,8 @@ public static class Disposicion
             x.Expedientes.OrderBy(e => e.Codigo).Select(e => new ActaExpedienteDto(e.ExpedienteId, e.Codigo, e.Titulo, e.Documentos, e.Versiones, e.Bytes, e.Productor,
                 e.FechaInicial, e.FechaFinal, e.Folios, e.Soporte, e.Recibido, e.ObservacionRecepcion)).ToList(),
             x.Documentos.OrderBy(e => e.Codigo).Select(e => new ActaDocumentoDto(e.DocumentoId, e.Codigo, e.Titulo, e.Versiones, e.Bytes, e.Productor)).ToList(),
-            x.Acuerdo, db.Usuarios.Where(u => u.Id == x.RecibidoPor).Select(u => u.NombreCompleto).FirstOrDefault(), x.RecibidoEn, x.ObservacionesRecepcion))
+            x.Acuerdo, db.Usuarios.Where(u => u.Id == x.RecibidoPor).Select(u => u.NombreCompleto).FirstOrDefault(), x.RecibidoEn, x.ObservacionesRecepcion,
+            x.AvalEntidad, x.AvalNumero, x.AvalFecha, x.AvalDocumentoId, db.Documentos.Where(d => d.Id == x.AvalDocumentoId).Select(d => d.Codigo).FirstOrDefault(), x.AvalRegistradoEn))
             .FirstOrDefaultAsync(ct);
         return a is null ? Respuestas.NoEncontrado("El acta") : Results.Ok(a);
     }
@@ -341,12 +345,43 @@ public static class Disposicion
     /// criptográfica de todas las versiones (se descarta cada DEK y se borra el objeto cifrado). Los metadatos, el acta y
     /// la bitácora se conservan como evidencia de la eliminación.
     /// </summary>
+    /// <summary>
+    /// Registra el aval externo de una eliminación aprobada: la resolución o el acuerdo del ente rector que la autoriza. Si la
+    /// resolución está registrada en SGDI, se liga por su código. Queda en el acta, en su inventario y en la bitácora.
+    /// </summary>
+    private static async Task<IResult> RegistrarAval(Guid id, SolicitudAval s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora,
+        TimeProvider reloj, CancellationToken ct)
+    {
+        var acta = await db.Actas.FirstOrDefaultAsync(a => a.Id == id, ct);
+        if (acta is null) return Respuestas.NoEncontrado("El acta");
+        if (acta.Tipo != TipoActa.Eliminacion) return Respuestas.Error("El aval externo es para actas de eliminación.", 409);
+        if (acta.Estado != EstadoActa.Aprobada) return Respuestas.Error("El aval se registra con el acta aprobada y antes de ejecutarla.", 409);
+        if (s.Fecha > DateOnly.FromDateTime(reloj.GetUtcNow().UtcDateTime)) return Respuestas.Validacion("fecha", "La fecha de la resolución no puede ser futura.");
+        Guid? documento = null;
+        if (!string.IsNullOrWhiteSpace(s.Documento))
+        {
+            var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
+            documento = await ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), sol).Where(d => d.Codigo == s.Documento.Trim().ToUpperInvariant())
+                .Select(d => (Guid?)d.Id).FirstOrDefaultAsync(ct);
+            if (documento is null) return Respuestas.Validacion("documento", "No hay un documento visible con ese código.");
+        }
+        acta.AvalEntidad = s.Entidad.Trim(); acta.AvalNumero = s.Numero.Trim(); acta.AvalFecha = s.Fecha; acta.AvalDocumentoId = documento;
+        acta.AvalRegistradoPor = http.User.IdObligatorio(); acta.AvalRegistradoEn = reloj.GetUtcNow();
+        await db.SaveChangesAsync(ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "disposicion.aval", Severidad: SeveridadEvento.Media,
+            Descripcion: $"Aval externo de {acta.Codigo}: {acta.AvalEntidad}, resolución {acta.AvalNumero} del {s.Fecha:yyyy-MM-dd}.",
+            EntidadTipo: "ActaDisposicion", EntidadId: id.ToString(), Detalle: new { acta.AvalEntidad, acta.AvalNumero, s.Fecha, documento }), ct);
+        return Results.NoContent();
+    }
+
     private static async Task<IResult> Ejecutar(Guid id, HttpContext http, SgdiDbContext db, ServicioAlmacenamiento almacenamiento, IRegistroBitacora bitacora,
-        TimeProvider reloj, ILogger<ActaDisposicion> log, CancellationToken ct)
+        TimeProvider reloj, ILogger<ActaDisposicion> log, IServicioParametros parametros, CancellationToken ct)
     {
         var acta = await db.Actas.Include(a => a.Expedientes).Include(a => a.Documentos).FirstOrDefaultAsync(a => a.Id == id, ct);
         if (acta is null) return Respuestas.NoEncontrado("El acta");
         if (acta.Estado != EstadoActa.Aprobada) return Respuestas.Error(acta.Estado == EstadoActa.Ejecutada ? "El acta ya se ejecutó." : "Solo se ejecutan actas aprobadas.", 409);
+        if (acta.Tipo == TipoActa.Eliminacion && acta.AvalNumero is null && await parametros.BooleanoAsync(ClavesParametro.EliminacionRequiereAval, false, ct))
+            return Respuestas.Error("La organización exige el aval externo antes de eliminar: registre la resolución o el acuerdo del ente rector.", 409);
         var ahora = reloj.GetUtcNow();
         var ids = acta.Expedientes.Select(e => e.ExpedienteId).ToArray();
         var (expedientes, errores) = await ValidarExpedientesAsync(acta.Tipo, ids, acta.Id, db, ahora, ct, seguir: true);

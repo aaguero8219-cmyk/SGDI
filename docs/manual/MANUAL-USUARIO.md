@@ -180,7 +180,9 @@ Flujo de una **transferencia**:
 5. El archivo central coteja la **lista de remisión** y registra la **recepción**.
 
 Una **eliminación** sigue el mismo camino y, al ejecutarse, destruye de forma criptográfica todas las versiones: el
-acta y los metadatos se conservan como evidencia.
+acta y los metadatos se conservan como evidencia. Si la organización lo exige, antes de ejecutarla el archivo registra
+en el detalle del acta el **aval externo**: la entidad, el número y la fecha de la resolución que autoriza la
+eliminación y, si está registrada en SGDI, el código del documento.
 
 ## 12. Mi perfil y seguridad de la cuenta
 

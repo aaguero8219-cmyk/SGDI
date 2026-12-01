@@ -71,6 +71,16 @@ public sealed class ActaDisposicion : Entidad, IAuditable, IConFechas
     public Guid? RecibidoPor { get; set; }
     public DateTimeOffset? RecibidoEn { get; set; }
     public string? ObservacionesRecepcion { get; set; }
+    /// <summary>
+    /// Aval externo de una eliminación (resolución o acuerdo del ente rector), cuando la organización lo exige antes de
+    /// destruir: entidad, número, fecha y, si se registró en SGDI, el documento de la resolución.
+    /// </summary>
+    public string? AvalEntidad { get; set; }
+    public string? AvalNumero { get; set; }
+    public DateOnly? AvalFecha { get; set; }
+    public Guid? AvalDocumentoId { get; set; }
+    public Guid? AvalRegistradoPor { get; set; }
+    public DateTimeOffset? AvalRegistradoEn { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }
     public List<ActaExpediente> Expedientes { get; set; } = [];
