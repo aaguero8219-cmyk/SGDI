@@ -20,6 +20,8 @@ import { OpcionProductor, ProductorService, seriesPorProductor } from '@core/est
 interface FormExpediente {
   id: string | null; titulo: string; descripcion: string; serie: string; nivelAcceso: string; unidadId: string;
   areaProductoraId: string; procesoProductorId: string; actuales: OpcionProductor[];
+  /** Valores al abrir la edición: cambiar nivel o unidad es una reclasificación (Administrar y motivo). */
+  nivelOriginal?: string; unidadOriginal?: string; motivo?: string;
 }
 
 /** Formulario compartido por la lista y el detalle. */
@@ -70,7 +72,7 @@ abstract class ConFormulario {
     if (!f) return null;
     const cuerpo = {
       titulo: f.titulo, descripcion: f.descripcion || null, serie: f.serie || null, nivelAcceso: f.nivelAcceso, unidadId: f.unidadId || null, responsableId: null,
-      areaProductoraId: f.areaProductoraId || null, procesoProductorId: f.procesoProductorId || null,
+      areaProductoraId: f.areaProductoraId || null, procesoProductorId: f.procesoProductorId || null, motivo: f.motivo?.trim() || null,
     };
     try {
       let id = f.id;
@@ -117,6 +119,12 @@ const PLANTILLA_FORM = `
             <select name="unidad" [ngModel]="f.unidadId" (ngModelChange)="campo('unidadId', $event)"><option value="">La mía</option>
               @for (u of unidades(); track u.id) { <option [value]="u.id">{{ u.nombre }}</option> }</select></label>
         </div>
+        @if (f.id && (f.nivelAcceso !== f.nivelOriginal || f.unidadId !== f.unidadOriginal)) {
+          <label class="campo"><span>Motivo de la reclasificación <em>*</em></span>
+            <textarea name="motivo" rows="2" maxlength="500" [ngModel]="f.motivo" (ngModelChange)="campo('motivo', $event)" [attr.aria-invalid]="!!errores()['motivo']"></textarea>
+            @if (errores()['motivo']) { <small class="error-campo">{{ errores()['motivo'] }}</small> }
+            @else { <small class="ayuda">Cambiar el nivel de acceso o la unidad exige nivel Administrar y queda en la bitácora de seguridad.</small> }</label>
+        }
         <app-productor [sugerir]="!f.id" [actuales]="f.actuales" [errores]="errores()"
           [area]="f.areaProductoraId" (areaChange)="campo('areaProductoraId', $event)"
           [proceso]="f.procesoProductorId" (procesoChange)="campo('procesoProductorId', $event)" />
@@ -479,6 +487,7 @@ export class Expediente extends ConFormulario {
     this.abrirFormulario({
       id: e.id, titulo: e.titulo, descripcion: e.descripcion ?? '', serie: e.serie ?? '', nivelAcceso: e.nivelAcceso, unidadId: e.unidadId ?? '',
       areaProductoraId: e.areaProductoraId ?? '', procesoProductorId: e.procesoProductorId ?? '', actuales,
+      nivelOriginal: e.nivelAcceso, unidadOriginal: e.unidadId ?? '', motivo: '',
     });
   }
 

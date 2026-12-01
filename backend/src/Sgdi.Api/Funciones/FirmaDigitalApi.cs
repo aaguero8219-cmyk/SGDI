@@ -73,7 +73,8 @@ public static class FirmaDigitalApi
         // Versión vigente del agente (para la actualización verificada): solo datos públicos.
         app.MapGet("/api/publico/agente", (IConfiguration config) => Results.Ok(new { version = config["Agente:Version"], url = config["Agente:Url"], sha256 = config["Agente:Sha256"] }))
             .WithTags("Público").AllowAnonymous();
-        app.MapPost("/api/publico/firma-digital/verificar", VerificarPublico).WithTags("Público").AllowAnonymous().RequireRateLimiting("auth").DisableAntiforgery();
+        app.MapPost("/api/publico/firma-digital/verificar", VerificarPublico).WithTags("Público").AllowAnonymous().RequireRateLimiting("auth").DisableAntiforgery()
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(Firmas.LimitePublico), new Microsoft.AspNetCore.Mvc.RequestFormLimitsAttribute { MultipartBodyLengthLimit = Firmas.LimitePublico });
     }
 
     // ───────────── utilidades ─────────────
@@ -371,6 +372,18 @@ public static class FirmaDigitalApi
 
         if (s.Tipo is TipoSesionFirma.Ingreso or TipoSesionFirma.Confirmacion)
         {
+            // Anti-relevo del ingreso: el agente debe estar en el mismo equipo (misma IP vista por el servidor) que el
+            // navegador que inició el ingreso. Evita que alguien inicie el ingreso en SU navegador y engañe a otra
+            // persona para que lo complete con su tarjeta (el código de 6 caracteres solo no lo impide).
+            var ipAgente = http.Connection.RemoteIpAddress?.ToString();
+            if (s.Tipo == TipoSesionFirma.Ingreso && s.Ip is not null && ipAgente != s.Ip)
+            {
+                await FallarAsync(db, s, "El ingreso debe completarse en el mismo equipo donde se inició.", ct);
+                await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Seguridad, "ingreso.firma_digital.relevo", ResultadoEvento.Denegado, SeveridadEvento.Alta,
+                    "Ingreso con firma digital completado desde otro equipo (posible relevo o suplantación).", "SesionFirmaDigital", s.Id.ToString(),
+                    new { navegador = s.Ip, agente = ipAgente }), ct);
+                return Respuestas.Error("El ingreso debe completarse en el mismo equipo donde se inició. Si no fue usted quien lo inició, ignore la solicitud.", 403);
+            }
             if (!usos.HasFlag(X509KeyUsageFlags.DigitalSignature)) return Respuestas.Error("Use el certificado de AUTENTICACIÓN de su tarjeta (no el de firma).", 422);
             s.CertificadoDer = req.Certificado;
             s.Cadena = JsonSerializer.Serialize(cadena);
@@ -577,8 +590,11 @@ public static class FirmaDigitalApi
         if (c.Revocacion != "VIGENTE") return await Negar("revocación desconocida", "No se pudo confirmar con el certificador que el certificado esté vigente. Intente en unos minutos.");
         if (c.Indicacion != "PASSED") return await Negar($"validación {c.Indicacion} {c.Subindicacion}", "El certificado no pasó la validación (vigencia o cadena).");
         if (!c.Usos.Contains("digitalSignature")) return await Negar("uso de llave incorrecto", "Use el certificado de AUTENTICACIÓN.");
-        var id = Identificaciones.Normalizar(c.NumeroSerieSujeto);
+        // La identidad se toma del certificado que firmó el reto, no de la respuesta del servicio de validación; si no
+        // coinciden, algo anda mal (servicio suplantado o alterado) y se niega.
+        var id = Identificaciones.Normalizar(NumeroSerieSujeto(cert));
         if (id is null) return await Negar("certificado sin identificación", "El certificado no trae número de identificación.");
+        if (Identificaciones.Normalizar(c.NumeroSerieSujeto) != id) return await Negar("la validación no corresponde al certificado", "No se pudo validar el certificado.");
         if (s.Tipo == TipoSesionFirma.Confirmacion)
         {
             // La cédula del certificado debe ser la de la cuenta que hace el cambio.

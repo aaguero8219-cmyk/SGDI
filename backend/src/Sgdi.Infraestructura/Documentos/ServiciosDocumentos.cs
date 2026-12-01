@@ -111,7 +111,7 @@ public sealed class ControlAccesoDocumentos(SgdiDbContext db, ServicioPermisos p
         if (!conExplicitos)
             return q.Where(d =>
                 d.NivelAcceso == NivelesAcceso.Publico || d.NivelAcceso == NivelesAcceso.Interno
-                || (hayPrestamos && d.ExpedienteId != null && prest.Contains(d.ExpedienteId.Value))
+                || (hayPrestamos && d.ExpedienteId != null && prest.Contains(d.ExpedienteId.Value) && (d.NivelAcceso != NivelesAcceso.Restringido || rest))
                 || (d.NivelAcceso == NivelesAcceso.Confidencial && (conf || d.CreadoPor == u || (unidad != null && d.UnidadId == unidad)
                     || d.Distribuciones.Any(x => x.Estado != EstadoDistribucion.Devuelta && (x.UsuarioDestinoId == u || (x.UsuarioDestinoId == null && unidad != null && x.UnidadDestinoId == unidad)))))
                 || (d.NivelAcceso == NivelesAcceso.Restringido && rest && (d.CreadoPor == u || (unidad != null && d.UnidadId == unidad)
@@ -125,7 +125,7 @@ public sealed class ControlAccesoDocumentos(SgdiDbContext db, ServicioPermisos p
                 && (p.UsuarioId == u || (unidad != null && p.UnidadId == unidad) || (p.RolId != null && roles.Contains(p.RolId.Value)))))
             && (
                 d.NivelAcceso == NivelesAcceso.Publico || d.NivelAcceso == NivelesAcceso.Interno
-                || (hayPrestamos && d.ExpedienteId != null && prest.Contains(d.ExpedienteId.Value))
+                || (hayPrestamos && d.ExpedienteId != null && prest.Contains(d.ExpedienteId.Value) && (d.NivelAcceso != NivelesAcceso.Restringido || rest))
                 || (d.NivelAcceso == NivelesAcceso.Confidencial && (conf || d.CreadoPor == u || (unidad != null && d.UnidadId == unidad)
                     || d.Distribuciones.Any(x => x.Estado != EstadoDistribucion.Devuelta && (x.UsuarioDestinoId == u || (x.UsuarioDestinoId == null && unidad != null && x.UnidadDestinoId == unidad)))))
                 || (d.NivelAcceso == NivelesAcceso.Restringido && rest && (d.CreadoPor == u || (unidad != null && d.UnidadId == unidad)

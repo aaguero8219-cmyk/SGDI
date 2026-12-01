@@ -223,5 +223,5 @@ public static class BusquedaReportes
 
     private static double? Promedio(IEnumerable<double> horas) => horas.Any() ? Math.Round(horas.Average(), 1) : null;
 
-    private static string C(string v) => v.Contains(';') || v.Contains('"') ? $"\"{v.Replace("\"", "\"\"")}\"" : v;
+    private static string C(string v) => CsvSeguro.Celda(v);
 }

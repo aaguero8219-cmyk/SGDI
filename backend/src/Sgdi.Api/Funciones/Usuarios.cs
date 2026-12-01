@@ -204,12 +204,32 @@ public static class Usuarios
         return Results.NoContent();
     }
 
+    /// <summary>
+    /// Restablecer la contraseña o quitar el MFA de una cuenta permite entrar como ella: solo se hace sobre cuentas que no
+    /// tengan permisos que quien actúa no tiene, y con la confirmación reforzada activa exige la tarjeta.
+    /// </summary>
+    private static async Task<IResult?> SinEscaladaAsync(HttpContext http, Guid objetivo, ServicioPermisos permisos, ConfirmacionReforzada confirmacion,
+        IRegistroBitacora bitacora, string accion, string descripcion, CancellationToken ct)
+    {
+        var a = await permisos.EstadoAsync(http.User.IdObligatorio(), ct);
+        var o = await permisos.EstadoAsync(objetivo, ct);
+        static bool Total(Sgdi.Infraestructura.Seguridad.EstadoSeguridad e) => e.Permisos.Contains("*") || e.Roles.Contains("administrador");
+        if (!Total(a) && (Total(o) || o.Permisos.Except(a.Permisos).Any()))
+        {
+            await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Seguridad, accion, ResultadoEvento.Denegado, SeveridadEvento.Alta,
+                "Intento de restablecer credenciales de una cuenta con más privilegios.", "Usuario", objetivo.ToString()), ct);
+            return Respuestas.Error("La cuenta tiene permisos que usted no tiene: pida este cambio a una persona administradora.", 403);
+        }
+        return await confirmacion.RequerirAsync(http, accion, new { id = objetivo }, descripcion, ct);
+    }
+
     private static async Task<IResult> Restablecer(Guid id, HttpContext http, SgdiDbContext db, ServicioContrasenas contrasenas, ServicioPermisos permisos,
-        IRegistroBitacora bitacora, TimeProvider reloj, CancellationToken ct)
+        IRegistroBitacora bitacora, TimeProvider reloj, ConfirmacionReforzada confirmacion, CancellationToken ct)
     {
         if (http.User.IdObligatorio() == id) return Respuestas.Error("Para su propia cuenta use «Cambiar contraseña» en Mi perfil.", 409);
         var u = await db.Usuarios.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (u is null) return Respuestas.NoEncontrado("El usuario");
+        if (await SinEscaladaAsync(http, id, permisos, confirmacion, bitacora, "contrasena.restablecida", $"restablecer la contraseña de {u.NombreUsuario}", ct) is { } alto) return alto;
         var temporal = ServicioContrasenas.Temporal();
         u.HashContrasena = contrasenas.Hash(u, temporal);
         u.DebeCambiarContrasena = true;
@@ -236,11 +256,13 @@ public static class Usuarios
         return Results.NoContent();
     }
 
-    private static async Task<IResult> QuitarMfa(Guid id, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora, CancellationToken ct)
+    private static async Task<IResult> QuitarMfa(Guid id, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora, ServicioPermisos permisos,
+        ConfirmacionReforzada confirmacion, CancellationToken ct)
     {
         if (http.User.IdObligatorio() == id) return Respuestas.Error("Para su propia cuenta use Mi perfil.", 409);
         var u = await db.Usuarios.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (u is null) return Respuestas.NoEncontrado("El usuario");
+        if (await SinEscaladaAsync(http, id, permisos, confirmacion, bitacora, "mfa.restablecido", $"quitar la verificación en dos pasos de {u.NombreUsuario}", ct) is { } alto) return alto;
         u.MfaActivo = false;
         u.SecretoMfaCifrado = null;
         await db.SaveChangesAsync(ct);

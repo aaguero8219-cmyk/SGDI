@@ -64,14 +64,16 @@ import eu.europa.esig.dss.validation.reports.Reports;
 final class Motor {
     private final CommonTrustedCertificateSource anclas = new CommonTrustedCertificateSource();
     private final List<String> huellasAnclas = new ArrayList<>();
-    private final CommonsDataLoader cargador = new CommonsDataLoader();
-    private final OCSPDataLoader cargadorOcsp = new OCSPDataLoader();
+    private final CommonsDataLoader cargador = new HostsPermitidos.Cargador();
+    private final OCSPDataLoader cargadorOcsp = new HostsPermitidos.CargadorOcsp();
     private final TSPSource tsp;
     private final int reservaFirma;
     private final String tsaDescripcion;
 
     Motor(Path carpetaAnclas, PkiPruebas pruebas, String urlTsa, int reservaFirma) throws Exception {
         this.reservaFirma = reservaFirma;
+        // La TSA configurada y, en pruebas, la PKI local también son destinos permitidos.
+        if (urlTsa != null && !urlTsa.isBlank()) HostsPermitidos.agregarDeUrl(urlTsa);
         if (Files.isDirectory(carpetaAnclas)) {
             try (Stream<Path> s = Files.list(carpetaAnclas)) {
                 for (Path p : s.filter(x -> x.toString().matches("(?i).*\\.(cer|crt|der|pem)$")).sorted().toList()) agregarAncla(DSSUtils.loadCertificate(Files.readAllBytes(p)));
@@ -101,6 +103,7 @@ final class Motor {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("anclas", huellasAnclas);
         m.put("tsa", tsaDescripcion);
+        m.put("hostsPermitidos", HostsPermitidos.lista());
         m.put("puedeFirmar", tsp != null && !huellasAnclas.isEmpty());
         return m;
     }

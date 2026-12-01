@@ -85,6 +85,8 @@ internal static class Program
         if (!q.TryGetValue("token", out var token) || token.Length is 0 or > 100) throw new InvalidOperationException("Falta el token.");
         if (!q.TryGetValue("servidor", out var s) || !Uri.TryCreate(s, UriKind.Absolute, out var servidor)) throw new InvalidOperationException("Falta el servidor.");
         var origen = servidor.GetLeftPart(UriPartial.Authority).TrimEnd('/');
+        // Un servidor local (http://localhost) solo en modo de pruebas: en un equipo compartido otra persona podría suplantarlo.
+        if (servidor.IsLoopback && Environment.GetEnvironmentVariable("SGDI_AGENTE_PRUEBAS") != "1") throw new InvalidOperationException("Los servidores locales solo se admiten en modo de pruebas (SGDI_AGENTE_PRUEBAS=1).");
         if (servidor.Scheme != Uri.UriSchemeHttps && !servidor.IsLoopback) throw new InvalidOperationException("El servidor debe usar HTTPS.");
         if (!permitidos.Any(p => string.Equals(p.TrimEnd('/'), origen, StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException($"El sitio {origen} no está autorizado en este equipo.");

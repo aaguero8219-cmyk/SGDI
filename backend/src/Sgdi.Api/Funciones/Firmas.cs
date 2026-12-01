@@ -31,7 +31,9 @@ public static class Firmas
 
         var p = app.MapGroup("/api/publico").WithTags("Público").AllowAnonymous().RequireRateLimiting("auth");
         p.MapGet("/verificar/{codigo}", Verificar);
-        p.MapPost("/verificar/{codigo}/archivo", CompararArchivo).DisableAntiforgery();
+        // Público y anónimo: tope de 30 MB por archivo para que nadie agote la memoria del servidor.
+        p.MapPost("/verificar/{codigo}/archivo", CompararArchivo).DisableAntiforgery()
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(LimitePublico), new Microsoft.AspNetCore.Mvc.RequestFormLimitsAttribute { MultipartBodyLengthLimit = LimitePublico });
         p.MapGet("/firma/claves", (IProveedorSello sello) => Results.Ok(new { algoritmo = sello.Algoritmo, activa = sello.ClaveActiva, claves = sello.ClavesPublicas() }));
     }
 
@@ -97,6 +99,8 @@ public static class Firmas
     }
 
     /// <summary>Compara un archivo con la huella firmada. El archivo no se guarda: solo se calcula su SHA-256.</summary>
+    internal const long LimitePublico = 30L * 1024 * 1024;
+
     private static async Task<IResult> CompararArchivo(string codigo, HttpRequest req, SgdiDbContext db, CancellationToken ct)
     {
         if (!req.HasFormContentType) return Respuestas.Error("Envíe el archivo como formulario multipart.");

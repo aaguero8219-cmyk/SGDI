@@ -1,0 +1,36 @@
+# Proxy HTTPS de SGDI (Caddy). Con un nombre público, Caddy obtiene y renueva solo el certificado (Let's Encrypt).
+# En una red interna sin salida a Internet, use el certificado de la organización: descomente la línea «tls» y deje
+# sgdi.crt y sgdi.key en la carpeta SGDI_CERTIFICADO_DIR.
+{
+	# Correo para el aviso de vencimiento del certificado (Let's Encrypt).
+	email {$SGDI_CORREO_TLS:admin@localhost}
+}
+
+{$SGDI_DOMINIO} {
+	# tls /certificados/sgdi.crt /certificados/sgdi.key
+
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+
+	# Los paquetes de migración pueden ser grandes (el límite fino lo pone nginx en la web).
+	request_body {
+		max_size 4GB
+	}
+
+	reverse_proxy web:8080 {
+		header_up X-Forwarded-Proto https
+		transport http {
+			read_timeout 1h
+			write_timeout 1h
+		}
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

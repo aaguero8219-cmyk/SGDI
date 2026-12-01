@@ -41,6 +41,13 @@ public static class Actualizacion
                 File.Delete(archivo);
                 throw new ErrorAgente("El instalador no tiene la firma de código esperada de la organización: no se instaló.");
             }
+            // La versión la declara el servidor: se comprueba que el instalador sea de verdad esa versión (más nueva), para
+            // que un servidor comprometido no pueda reinstalar una versión vieja firmada con vulnerabilidades conocidas.
+            if (VersionMsi(archivo) is not { } real || !Version.TryParse(real, out var vReal) || vReal != nueva)
+            {
+                File.Delete(archivo);
+                throw new ErrorAgente("La versión del instalador no coincide con la publicada: no se instaló.");
+            }
             Process.Start(new ProcessStartInfo(archivo) { UseShellExecute = true });
             Environment.Exit(0);
         }
@@ -53,16 +60,36 @@ public static class Actualizacion
     private static async Task<string> DescargarAsync(Uri servidor, VersionPublicada v)
     {
         var url = new Uri(servidor, v.Url);
+        if (!url.AbsolutePath.EndsWith(".msi", StringComparison.OrdinalIgnoreCase)) throw new ErrorAgente("La actualización debe ser un instalador .msi.");
         // Solo del mismo servidor autorizado (nunca de una dirección que venga de otra parte).
         if (!string.Equals(url.GetLeftPart(UriPartial.Authority), servidor.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase))
             throw new ErrorAgente("La actualización no proviene del servidor autorizado.");
-        using var c = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromMinutes(5) };
+        using var c = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromMinutes(5), MaxResponseContentBufferSize = TamanoMaximo };
         var bytes = await c.GetByteArrayAsync(url);
         if (!string.Equals(Convert.ToHexString(SHA256.HashData(bytes)), v.Sha256, StringComparison.OrdinalIgnoreCase))
             throw new ErrorAgente("La huella SHA-256 del instalador no coincide con la publicada: no se instaló.");
-        var destino = Path.Combine(Path.GetTempPath(), $"SgdiFirmador-{v.Version}-{Guid.NewGuid():N}{Path.GetExtension(url.AbsolutePath)}");
+        var destino = Path.Combine(Path.GetTempPath(), $"SgdiFirmador-{v.Version}-{Guid.NewGuid():N}.msi");
         await File.WriteAllBytesAsync(destino, bytes);
         return destino;
+    }
+
+    private const long TamanoMaximo = 200L * 1024 * 1024;
+
+    /// <summary>ProductVersion del paquete MSI (Windows Installer por COM), o null si no se puede leer.</summary>
+    public static string? VersionMsi(string archivo)
+    {
+        try
+        {
+            var tipo = Type.GetTypeFromProgID("WindowsInstaller.Installer");
+            if (tipo is null) return null;
+            dynamic instalador = Activator.CreateInstance(tipo)!;
+            dynamic bd = instalador.OpenDatabase(archivo, 0);
+            dynamic vista = bd.OpenView("SELECT `Value` FROM `Property` WHERE `Property` = 'ProductVersion'");
+            vista.Execute();
+            dynamic? fila = vista.Fetch();
+            return fila is null ? null : (string)fila.StringData(1);
+        }
+        catch (Exception ex) when (ex is COMException or InvalidCastException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { return null; }
     }
 
     /// <summary>Firma Authenticode válida (WinVerifyTrust) y emitida con el certificado cuya huella está fijada.</summary>

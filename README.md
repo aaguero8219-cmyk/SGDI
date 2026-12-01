@@ -19,6 +19,7 @@ y con bitácora encadenada e inalterable.
 | 9 · Integraciones y sistemas conectados | Integraciones configurables desde la pantalla con secretos cifrados, claves de API con cuenta de servicio, webhooks firmados, aprovisionamiento SCIM 2.0 y migración de datos por paquete ZIP ([docs/INTEGRACIONES.md](docs/INTEGRACIONES.md)) | Listo |
 | 10 · Firma digital ampliada | XAdES y CAdES, firma por lote, PDF/A-2b, firma remota CSC v2, confirmación reforzada con tarjeta, agente para Linux y macOS y actualización verificada del agente | Listo (con PKI y CSC de pruebas) |
 | 11 · Estructura archivística | Estructura orgánica y por procesos con niveles parametrizables, vigencia de cada nodo y series que produce; modelo de trabajo elegible (área, proceso, ambos o cualquiera); todo documento y expediente ligado a su productor, con herencia del expediente, asignación en bloque de pendientes, carga masiva por CSV, series por productor, reportes, filtros y exportaciones por área o proceso ([docs/ESTRUCTURA-ARCHIVISTICA.md](docs/ESTRUCTURA-ARCHIVISTICA.md)) | Listo |
+| 12 · Preparación para producción | CI en GitHub Actions, despliegue con Docker y HTTPS, respaldos cifrados con restauración probada, monitoreo, chequeo de producción en pantalla, instalador firmado del agente, revisión de seguridad corregida y prueba de carga ([deploy/LEAME.md](deploy/LEAME.md), [docs/SEGURIDAD.md](docs/SEGURIDAD.md)) | Listo (faltan certificados, servidor y proveedor reales) |
 
 ## Estructura
 
@@ -32,6 +33,9 @@ y con bitácora encadenada e inalterable.
 | `prototipo/` | Prototipo HTML aprobado (`node construir.js` genera `index.html`) |
 | `docs/ARQUITECTURA.md` | Decisiones de arquitectura, seguridad y bitácora |
 | `compose.yaml` | PostgreSQL para desarrollo; con `--profile app` también API y web |
+| `deploy/` | Producción: compose, proxy HTTPS, respaldos, monitoreo y prueba de carga ([deploy/LEAME.md](deploy/LEAME.md)) |
+| `agente/empaquetar.ps1` | Empaqueta y firma los agentes (instalador `.msi` y paquetes para Linux y macOS) |
+| `.github/workflows/ci.yml` | Integración continua: compila y prueba todo en cada cambio |
 
 ## Puesta en marcha (desarrollo)
 

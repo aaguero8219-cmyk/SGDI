@@ -1,0 +1,131 @@
+# SGDI — producción en un servidor Linux con Docker.
+#   cp deploy/.env.prod.ejemplo deploy/.env.prod   (complete los valores; ese archivo NO se sube al repositorio)
+#   docker compose -f deploy/compose.prod.yaml --env-file deploy/.env.prod up -d --build
+# Guía completa: deploy/LEAME.md. Solo el proxy publica puertos (80 y 443); lo demás queda en la red interna.
+name: sgdi
+
+x-registro: &registro
+  driver: json-file
+  options: { max-size: "20m", max-file: "5" }
+
+services:
+  proxy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    depends_on: [web]
+    environment:
+      SGDI_DOMINIO: ${SGDI_DOMINIO:?Defina SGDI_DOMINIO (nombre público del sistema)}
+      SGDI_CORREO_TLS: ${SGDI_CORREO_TLS:-}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${SGDI_CERTIFICADO_DIR:-./certificados}:/certificados:ro
+      - sgdi-caddy:/data
+    logging: *registro
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: sgdi
+      POSTGRES_USER: sgdi
+      POSTGRES_PASSWORD: ${SGDI_DB_CLAVE:?Defina SGDI_DB_CLAVE}
+      TZ: UTC
+    volumes:
+      - sgdi-datos:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sgdi -d sgdi"]
+      interval: 10s
+      timeout: 3s
+      retries: 30
+    logging: *registro
+
+  api:
+    image: ${SGDI_IMAGENES:-sgdi}/api:${SGDI_VERSION:-local}
+    build: { context: ../backend }
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__Sgdi: Host=postgres;Port=5432;Database=sgdi;Username=sgdi;Password=${SGDI_DB_CLAVE}
+      Jwt__Clave: ${SGDI_JWT_CLAVE:?Defina SGDI_JWT_CLAVE (openssl rand -base64 48)}
+      Datos__MigrarAlIniciar: ${SGDI_MIGRAR:-true}
+      Semilla__ContrasenaAdministrador: ${SGDI_ADMIN_CLAVE:-}
+      Almacenamiento__Claves__Activa: principal
+      Almacenamiento__Claves__Lista__principal: ${SGDI_KEK:?Defina SGDI_KEK (openssl rand -base64 32)}
+      Almacenamiento__SistemaArchivos__Ruta: /datos/archivos
+      Firma__Claves__Activa: principal
+      Firma__Claves__Lista__principal: ${SGDI_FIRMA:?Defina SGDI_FIRMA (clave de sello)}
+      Firma__Certificado__Base64: ${SGDI_PADES_PFX:-}
+      Firma__Certificado__Contrasena: ${SGDI_PADES_CLAVE:-}
+      Correo__Smtp__Servidor: ${SGDI_SMTP_SERVIDOR:-}
+      Correo__Smtp__Puerto: ${SGDI_SMTP_PUERTO:-587}
+      Correo__Smtp__Usuario: ${SGDI_SMTP_USUARIO:-}
+      Correo__Smtp__Contrasena: ${SGDI_SMTP_CLAVE:-}
+      Correo__Smtp__Remitente: ${SGDI_SMTP_REMITENTE:-}
+      FirmaDigital__Servicio: http://firma:8095
+      FirmaDigital__Clave: ${SGDI_FIRMA_SERVICIO_CLAVE:?Defina SGDI_FIRMA_SERVICIO_CLAVE}
+      # El contenedor de respaldos deja aquí el resultado del último respaldo (lo lee Preparación para producción).
+      Respaldos__Marca: /respaldos/ultimo.json
+    volumes:
+      - ${SGDI_ARCHIVOS_DIR:-sgdi-archivos}:/datos/archivos
+      - sgdi-marca:/respaldos:ro
+    logging: *registro
+
+  web:
+    image: ${SGDI_IMAGENES:-sgdi}/web:${SGDI_VERSION:-local}
+    build: { context: ../frontend }
+    restart: unless-stopped
+    depends_on: [api]
+    volumes:
+      # Instaladores firmados del agente (agente/empaquetar.ps1): https://<dominio>/descargas/…
+      - ./descargas:/usr/share/nginx/descargas:ro
+    logging: *registro
+
+  firma:
+    image: ${SGDI_IMAGENES:-sgdi}/firma:${SGDI_VERSION:-local}
+    build: { context: ../firma-servicio }
+    restart: unless-stopped
+    environment:
+      SGDI_FIRMA_CLAVE: ${SGDI_FIRMA_SERVICIO_CLAVE}
+      # En producción siempre false: con true el servicio confía en una raíz de PRUEBAS.
+      SGDI_FIRMA_PRUEBAS: "false"
+      SGDI_FIRMA_TSA_URL: ${SGDI_FIRMA_TSA_URL:-}
+      SGDI_FIRMA_URL_PKI: http://firma:8095
+    volumes:
+      - sgdi-firma:/datos
+      - ${SGDI_ANCLAS_DIR:-../firma-servicio/anclas}:/datos/anclas:ro
+    logging: *registro
+
+  # Respaldo diario: base de datos (pg_dump) y archivos cifrados, con retención y cifrado opcional del paquete.
+  respaldo:
+    build: { context: ./respaldo }
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      PGHOST: postgres
+      PGUSER: sgdi
+      PGDATABASE: sgdi
+      PGPASSWORD: ${SGDI_DB_CLAVE}
+      SGDI_RESPALDO_HORA: ${SGDI_RESPALDO_HORA:-02:30}
+      SGDI_RESPALDO_DIAS: ${SGDI_RESPALDO_DIAS:-14}
+      SGDI_RESPALDO_CLAVE: ${SGDI_RESPALDO_CLAVE:-}
+      TZ: ${SGDI_ZONA:-America/Costa_Rica}
+    volumes:
+      - ${SGDI_ARCHIVOS_DIR:-sgdi-archivos}:/datos/archivos:ro
+      - ${SGDI_RESPALDOS_DIR:-sgdi-respaldos}:/respaldos
+      - sgdi-marca:/marca
+    logging: *registro
+
+volumes:
+  sgdi-datos:
+  sgdi-archivos:
+  sgdi-firma:
+  sgdi-caddy:
+  sgdi-respaldos:
+  sgdi-marca:

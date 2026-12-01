@@ -16,3 +16,9 @@ frontend/dist/
 frontend/.angular/
 TestResults/
 firma-servicio/target/
+
+# Producción: secretos y certificados locales del servidor
+deploy/.env.prod
+deploy/certificados/
+agente/dist/
+deploy/descargas/

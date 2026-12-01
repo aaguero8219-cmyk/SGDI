@@ -1,0 +1,115 @@
+# Integración continua de SGDI: compila y prueba cada parte en cada cambio y construye las imágenes de contenedor.
+# No publica nada ni usa secretos: las imágenes se publican aparte (deploy/LEAME.md).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: API (.NET)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: backend/global.json
+      - name: Restaurar
+        run: dotnet restore Sgdi.slnx
+      - name: Compilar (advertencias como errores)
+        run: dotnet build Sgdi.slnx --no-restore -c Release -warnaserror
+      - name: Pruebas
+        run: dotnet test Sgdi.slnx --no-build -c Release --logger "trx;LogFileName=pruebas.trx" --results-directory resultados
+      - name: Paquetes con vulnerabilidades conocidas
+        run: |
+          dotnet list Sgdi.slnx package --vulnerable --include-transitive | tee vulnerables.txt
+          if grep -qE "(High|Critical)" vulnerables.txt; then echo "::error::Hay paquetes con vulnerabilidades altas o críticas"; exit 1; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pruebas-api
+          path: backend/resultados
+
+  frontend:
+    name: Web (Angular)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Compilar
+        run: npx ng build
+      - name: Pruebas
+        run: npx ng test --watch=false
+      - name: Auditoría de dependencias (producción)
+        run: npm audit --omit=dev --audit-level=high
+
+  firma:
+    name: Servicio de firma (Java)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: firma-servicio
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      - name: Compilar y empaquetar
+        run: mvn -B -ntp package
+
+  agentes:
+    name: Agentes de firma
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            proyecto: agente/SgdiFirmador/SgdiFirmador.csproj
+          - os: ubuntu-latest
+            proyecto: agente/SgdiFirmadorCli/SgdiFirmadorCli.csproj
+          - os: macos-latest
+            proyecto: agente/SgdiFirmadorCli/SgdiFirmadorCli.csproj
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: backend/global.json
+      - name: Compilar
+        run: dotnet build ${{ matrix.proyecto }} -c Release
+
+  imagenes:
+    name: Imágenes de contenedor
+    needs: [backend, frontend, firma]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: API
+        run: docker build -t sgdi-api:ci backend
+      - name: Web
+        run: docker build -t sgdi-web:ci frontend
+      - name: Servicio de firma
+        run: docker build -t sgdi-firma:ci firma-servicio

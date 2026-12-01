@@ -79,8 +79,12 @@ public sealed class ServicioIndice(SgdiDbContext db, ServicioAlmacenamiento alma
             pdf = conPades.Pdf;
         }
         var huella = Convert.ToHexStringLower(SHA256.HashData(pdf));
+        // El índice lista los títulos de todos los documentos: se clasifica con el nivel más alto entre el expediente y
+        // sus documentos, para no revelar títulos de confidenciales o restringidos a quien solo ve el expediente.
+        string[] orden = [NivelesAcceso.Publico, NivelesAcceso.Interno, NivelesAcceso.Confidencial, NivelesAcceso.Restringido];
+        var nivelIndice = docs.Select(d => d.NivelAcceso).Append(e.NivelAcceso).MaxBy(n => Array.IndexOf(orden, n)) ?? e.NivelAcceso;
         ArchivoGuardado g;
-        await using (var flujo = new MemoryStream(pdf, writable: false)) g = await almacenamiento.GuardarAsync(flujo, e.NivelAcceso, ct);
+        await using (var flujo = new MemoryStream(pdf, writable: false)) g = await almacenamiento.GuardarAsync(flujo, nivelIndice, ct);
 
         Documento indice;
         if (e.IndiceDocumentoId is { } idx && await db.Documentos.Include(d => d.Versiones).FirstOrDefaultAsync(d => d.Id == idx, ct) is { } existente)
@@ -89,13 +93,14 @@ public sealed class ServicioIndice(SgdiDbContext db, ServicioAlmacenamiento alma
         {
             indice = new Documento
             {
-                Codigo = await consecutivos.SiguienteAsync("documento", ct), Titulo = $"Índice electrónico · {e.Codigo}", TipoDocumental = "IDX", NivelAcceso = e.NivelAcceso,
+                Codigo = await consecutivos.SiguienteAsync("documento", ct), Titulo = $"Índice electrónico · {e.Codigo}", TipoDocumental = "IDX", NivelAcceso = nivelIndice,
                 Soporte = "ELE", ExpedienteId = e.Id, UnidadId = e.UnidadId, CreadoPor = usuarioId, FechaDocumento = DateOnly.FromDateTime(ahora.UtcDateTime),
                 Asunto = "Relación foliada de los documentos del expediente con la huella de cada versión vigente.",
             };
             db.Documentos.Add(indice);
             e.IndiceDocumentoId = indice.Id;
         }
+        indice.NivelAcceso = nivelIndice;
         var numero = indice.Versiones.Count == 0 ? 1 : indice.Versiones.Max(v => v.Numero) + 1;
         var version = new VersionDocumento
         {

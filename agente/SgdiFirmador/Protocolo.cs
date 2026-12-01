@@ -24,6 +24,13 @@ public sealed class ErrorAgente(string mensaje) : Exception(mensaje);
 public static class Protocolo
 {
     public static readonly string Version = typeof(Protocolo).Assembly.GetName().Version?.ToString(3) ?? "1.0.0";
+
+    /// <summary>Modo de pruebas (desarrollo): variable de entorno SGDI_AGENTE_PRUEBAS=1 o compilación de depuración.</summary>
+#if DEBUG
+    public static readonly bool ModoPruebas = true;
+#else
+    public static readonly bool ModoPruebas = Environment.GetEnvironmentVariable("SGDI_AGENTE_PRUEBAS") == "1";
+#endif
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
 
     /// <summary>sgdi-firma://firmar?servidor=https%3A%2F%2Fsgdi.empresa&token=…  (o «ingresar»).</summary>
@@ -37,6 +44,9 @@ public static class Protocolo
         if (string.IsNullOrWhiteSpace(token) || token.Length > 100) throw new ErrorAgente("Falta el token de la solicitud.");
         if (!Uri.TryCreate(q["servidor"], UriKind.Absolute, out var servidor)) throw new ErrorAgente("Falta el servidor.");
         var origen = servidor.GetLeftPart(UriPartial.Authority).TrimEnd('/');
+        // Solo HTTPS. Un servidor en este mismo equipo (http://localhost) se admite únicamente en modo de pruebas: en un
+        // servidor de escritorio compartido, otra persona podría escuchar en un puerto local y hacerse pasar por SGDI.
+        if (servidor.IsLoopback && !ModoPruebas) throw new ErrorAgente("Los servidores locales solo se admiten en modo de pruebas.");
         if (servidor.Scheme != Uri.UriSchemeHttps && !servidor.IsLoopback) throw new ErrorAgente("El servidor debe usar HTTPS.");
         // El agente solo habla con los servidores fijados al instalarlo: cualquier página puede abrir el enlace.
         if (!permitidos.Any(p => string.Equals(p.TrimEnd('/'), origen, StringComparison.OrdinalIgnoreCase)))

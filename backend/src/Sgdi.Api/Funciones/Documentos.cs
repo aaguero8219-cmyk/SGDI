@@ -175,6 +175,18 @@ public static class Documentos
         return null;
     }
 
+    private static readonly Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider Tipos = new();
+
+    /// <summary>
+    /// Tipo de contenido según la extensión (no el que declara quien sube el archivo). Los tipos que un navegador
+    /// ejecutaría (HTML, SVG, XHTML) se guardan como binarios para que nunca se interpreten como página.
+    /// </summary>
+    internal static string TipoSeguro(string nombre)
+    {
+        if (!Tipos.TryGetContentType(nombre, out var tipo)) return "application/octet-stream";
+        return tipo is "text/html" or "image/svg+xml" or "application/xhtml+xml" or "text/javascript" or "application/javascript" ? "application/octet-stream" : tipo;
+    }
+
     private static string NombreSeguro(string nombre)
     {
         var n = Path.GetFileName(nombre.Replace('\\', '/'));
@@ -263,7 +275,7 @@ public static class Documentos
     private static VersionDocumento NuevaVersionEntidad(Guid documentoId, int numero, IFormFile archivo, ArchivoGuardado g, Guid usuario, string? comentario) => new()
     {
         DocumentoId = documentoId, Numero = numero, NombreArchivo = NombreSeguro(archivo.FileName),
-        TipoContenido = string.IsNullOrWhiteSpace(archivo.ContentType) ? "application/octet-stream" : archivo.ContentType,
+        TipoContenido = TipoSeguro(archivo.FileName),
         Tamano = g.Cifrado.Tamano, HuellaSha256 = g.Cifrado.HuellaSha256, Proveedor = g.Proveedor, Ubicacion = g.Ubicacion,
         DekEnvuelta = g.Cifrado.DekEnvuelta, KekId = g.Cifrado.KekId, Comentario = comentario, CreadoPor = usuario,
     };

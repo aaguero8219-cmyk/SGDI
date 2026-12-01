@@ -35,6 +35,9 @@ public static class DependencyInjection
         });
 
         s.AddDataProtection().SetApplicationName("Sgdi").PersistKeysToDbContext<SgdiDbContext>();
+        // Las claves de protección (que cifran los secretos de integraciones) se guardan cifradas con la KEK.
+        if (CifradorXmlKek.KekActiva(config) is { } kek)
+            s.Configure<Microsoft.AspNetCore.DataProtection.KeyManagement.KeyManagementOptions>(o => o.XmlEncryptor = new CifradorXmlKek(kek.Id, kek.Clave));
 
         s.AddSingleton<IServicioParametros, ServicioParametros>();
         s.AddSingleton<ServicioPermisos>();

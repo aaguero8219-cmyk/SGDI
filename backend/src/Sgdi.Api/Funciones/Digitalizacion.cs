@@ -56,9 +56,26 @@ public static class Digitalizacion
         g.MapPost("/{id:guid}/cerrar", Cerrar).RequierePermiso(Permisos.DigitalizacionControlar);
     }
 
-    private static async Task<IResult> Listar(SgdiDbContext db, CancellationToken ct, EstadoLote? estado = null)
+    /// <summary>Un lote se ve solo si la persona puede ver documentos de su nivel de acceso (confidencial o restringido).</summary>
+    private static async Task<bool> VeAsync(HttpContext http, ControlAccesoDocumentos acceso, string nivel, CancellationToken ct)
+        => ControlAccesoDocumentos.PuedeClasificar(nivel, await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct));
+
+    /// <summary>Cargar, corregir o quitar escaneos: quien abrió el lote o quien puede agregar documentos al expediente destino.</summary>
+    private static async Task<IResult?> EscribeAsync(HttpContext http, ControlAccesoDocumentos acceso, LoteDigitalizacion lote, CancellationToken ct)
     {
-        var q = db.Lotes.AsNoTracking();
+        var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
+        if (!ControlAccesoDocumentos.PuedeClasificar(lote.NivelAcceso, sol)) return Respuestas.NoEncontrado("El lote");
+        if (lote.CreadoPor == sol.UsuarioId) return null;
+        if (lote.ExpedienteId is { } eid && await acceso.NivelExpedienteAsync(sol.SinPrestamos(), eid, ct) >= NivelPermiso.Editar) return null;
+        return Respuestas.Error("Solo quien abrió el lote (o quien puede agregar documentos a su expediente) lo modifica.", 403);
+    }
+
+    private static async Task<IResult> Listar(HttpContext http, ControlAccesoDocumentos acceso, SgdiDbContext db, CancellationToken ct, EstadoLote? estado = null)
+    {
+        var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
+        var niveles = new[] { NivelesAcceso.Publico, NivelesAcceso.Interno, NivelesAcceso.Confidencial, NivelesAcceso.Restringido }
+            .Where(n => ControlAccesoDocumentos.PuedeClasificar(n, sol)).ToList();
+        var q = db.Lotes.AsNoTracking().Where(l => niveles.Contains(l.NivelAcceso));
         if (estado is not null) q = q.Where(l => l.Estado == estado);
         return Results.Ok(await q.OrderByDescending(l => l.CreadoEn).Take(300).Select(l => new LoteListaDto(l.Id, l.Codigo, l.Descripcion, l.Estado,
             l.Expediente != null ? l.Expediente.Codigo : null, l.TipoDocumental, l.NivelAcceso, l.Creador != null ? l.Creador.NombreCompleto : null, l.CreadoEn,
@@ -76,8 +93,8 @@ public static class Digitalizacion
             db.NodosProductores.Where(n => n.Id == (l.Expediente != null ? l.Expediente.AreaProductoraId : l.AreaProductoraId)).Select(n => n.Nombre).FirstOrDefault(),
             db.NodosProductores.Where(n => n.Id == (l.Expediente != null ? l.Expediente.ProcesoProductorId : l.ProcesoProductorId)).Select(n => n.Nombre).FirstOrDefault())).FirstOrDefaultAsync(ct);
 
-    private static async Task<IResult> Obtener(Guid id, SgdiDbContext db, CancellationToken ct)
-        => await DtoAsync(db, id, ct) is { } l ? Results.Ok(l) : Respuestas.NoEncontrado("El lote");
+    private static async Task<IResult> Obtener(Guid id, HttpContext http, ControlAccesoDocumentos acceso, SgdiDbContext db, CancellationToken ct)
+        => await DtoAsync(db, id, ct) is { } l && await VeAsync(http, acceso, l.NivelAcceso, ct) ? Results.Ok(l) : Respuestas.NoEncontrado("El lote");
 
     private static async Task<IResult> Crear(SolicitudLote s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, ServicioConsecutivos consecutivos,
         IRegistroBitacora bitacora, ServicioProductor productor, CancellationToken ct)
@@ -154,10 +171,11 @@ public static class Digitalizacion
     }
 
     private static async Task<IResult> Cargar(Guid id, HttpRequest req, SgdiDbContext db, ServicioAlmacenamiento almacenamiento, IServicioParametros parametros,
-        IRegistroBitacora bitacora, CancellationToken ct)
+        IRegistroBitacora bitacora, ControlAccesoDocumentos acceso, CancellationToken ct)
     {
         var lote = await db.Lotes.Include(l => l.Items).FirstOrDefaultAsync(l => l.Id == id, ct);
         if (lote is null) return Respuestas.NoEncontrado("El lote");
+        if (await EscribeAsync(req.HttpContext, acceso, lote, ct) is { } negado) return negado;
         if (lote.Estado != EstadoLote.Abierto) return Respuestas.Error("Solo se cargan archivos en lotes abiertos.", 409);
         if (!req.HasFormContentType) return Respuestas.Error("Envíe los archivos como formulario multipart.");
         var form = await req.ReadFormAsync(ct);
@@ -182,10 +200,11 @@ public static class Digitalizacion
         return Results.Ok(new { cargados = nuevos, errores });
     }
 
-    private static async Task<IResult> EditarItem(Guid id, Guid itemId, SolicitudItem s, SgdiDbContext db, CancellationToken ct)
+    private static async Task<IResult> EditarItem(Guid id, Guid itemId, SolicitudItem s, HttpContext http, ControlAccesoDocumentos acceso, SgdiDbContext db, CancellationToken ct)
     {
         var item = await db.ItemsLote.Include(i => i.Lote).FirstOrDefaultAsync(i => i.Id == itemId && i.LoteId == id, ct);
         if (item is null) return Respuestas.NoEncontrado("El ítem");
+        if (await EscribeAsync(http, acceso, item.Lote!, ct) is { } negado) return negado;
         if (item.Lote!.Estado != EstadoLote.Abierto) return Respuestas.Error("El lote no está abierto.", 409);
         item.Titulo = s.Titulo.Trim(); item.FechaDocumento = s.FechaDocumento;
         await db.SaveChangesAsync(ct);
@@ -194,10 +213,11 @@ public static class Digitalizacion
 
     /// <summary>Reemplaza el archivo de un ítem (típicamente uno rechazado): el anterior se destruye y vuelve a control.</summary>
     private static async Task<IResult> Reemplazar(Guid id, Guid itemId, HttpRequest req, SgdiDbContext db, ServicioAlmacenamiento almacenamiento, IServicioParametros parametros,
-        IRegistroBitacora bitacora, CancellationToken ct)
+        IRegistroBitacora bitacora, ControlAccesoDocumentos acceso, CancellationToken ct)
     {
         var item = await db.ItemsLote.Include(i => i.Lote).ThenInclude(l => l!.Items).FirstOrDefaultAsync(i => i.Id == itemId && i.LoteId == id, ct);
         if (item is null) return Respuestas.NoEncontrado("El ítem");
+        if (await EscribeAsync(req.HttpContext, acceso, item.Lote!, ct) is { } negado) return negado;
         if (item.Lote!.Estado != EstadoLote.Abierto) return Respuestas.Error("El lote no está abierto.", 409);
         var form = await req.ReadFormAsync(ct);
         if (form.Files["archivo"] is not { } archivo) return Respuestas.Validacion("archivo", "Adjunte el archivo.");
@@ -213,10 +233,11 @@ public static class Digitalizacion
         return Results.NoContent();
     }
 
-    private static async Task<IResult> QuitarItem(Guid id, Guid itemId, SgdiDbContext db, ServicioAlmacenamiento almacenamiento, CancellationToken ct)
+    private static async Task<IResult> QuitarItem(Guid id, Guid itemId, HttpContext http, ControlAccesoDocumentos acceso, SgdiDbContext db, ServicioAlmacenamiento almacenamiento, CancellationToken ct)
     {
         var item = await db.ItemsLote.Include(i => i.Lote).FirstOrDefaultAsync(i => i.Id == itemId && i.LoteId == id, ct);
         if (item is null) return Respuestas.NoEncontrado("El ítem");
+        if (await EscribeAsync(http, acceso, item.Lote!, ct) is { } negado) return negado;
         if (item.Lote!.Estado != EstadoLote.Abierto) return Respuestas.Error("El lote no está abierto.", 409);
         await almacenamiento.DestruirAsync(Version(item), ct);
         db.ItemsLote.Remove(item);
@@ -232,10 +253,11 @@ public static class Digitalizacion
     };
 
     /// <summary>Muestra el archivo descifrado para el control de calidad (queda en la bitácora).</summary>
-    private static async Task<IResult> Contenido(Guid id, Guid itemId, HttpContext http, SgdiDbContext db, ServicioAlmacenamiento almacenamiento, IRegistroBitacora bitacora, CancellationToken ct)
+    private static async Task<IResult> Contenido(Guid id, Guid itemId, HttpContext http, SgdiDbContext db, ServicioAlmacenamiento almacenamiento, IRegistroBitacora bitacora,
+        ControlAccesoDocumentos acceso, CancellationToken ct)
     {
         var item = await db.ItemsLote.AsNoTracking().Include(i => i.Lote).FirstOrDefaultAsync(i => i.Id == itemId && i.LoteId == id, ct);
-        if (item is null || item.DekEnvuelta == "destruida") return Respuestas.NoEncontrado("El ítem");
+        if (item is null || item.DekEnvuelta == "destruida" || !await VeAsync(http, acceso, item.Lote!.NivelAcceso, ct)) return Respuestas.NoEncontrado("El ítem");
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "lote.visualizacion", Descripcion: $"Visualización del ítem {item.Orden} del lote {item.Lote!.Codigo}.",
             EntidadTipo: "LoteDigitalizacion", EntidadId: id.ToString()), ct);
         var disp = new ContentDispositionHeaderValue("inline");
@@ -247,10 +269,11 @@ public static class Digitalizacion
         return Results.Empty;
     }
 
-    private static async Task<IResult> EnviarControl(Guid id, SgdiDbContext db, IRegistroBitacora bitacora, CancellationToken ct)
+    private static async Task<IResult> EnviarControl(Guid id, HttpContext http, ControlAccesoDocumentos acceso, SgdiDbContext db, IRegistroBitacora bitacora, CancellationToken ct)
     {
         var lote = await db.Lotes.Include(l => l.Items).FirstOrDefaultAsync(l => l.Id == id, ct);
         if (lote is null) return Respuestas.NoEncontrado("El lote");
+        if (await EscribeAsync(http, acceso, lote, ct) is { } negado) return negado;
         if (lote.Estado != EstadoLote.Abierto) return Respuestas.Error("El lote no está abierto.", 409);
         if (lote.Items.Count == 0) return Respuestas.Error("El lote no tiene archivos.", 409);
         if (lote.Items.Any(i => string.IsNullOrWhiteSpace(i.Titulo))) return Respuestas.Error("Hay ítems sin título.", 409);
@@ -270,10 +293,11 @@ public static class Digitalizacion
         return Respuestas.Error("El control de calidad lo hace otra persona, no quien digitalizó.", 403);
     }
 
-    private static async Task<IResult> Controlar(Guid id, Guid itemId, SolicitudControl s, HttpContext http, SgdiDbContext db, IServicioParametros parametros, IRegistroBitacora bitacora, CancellationToken ct)
+    private static async Task<IResult> Controlar(Guid id, Guid itemId, SolicitudControl s, HttpContext http, SgdiDbContext db, IServicioParametros parametros, IRegistroBitacora bitacora,
+        ControlAccesoDocumentos acceso, CancellationToken ct)
     {
         var item = await db.ItemsLote.Include(i => i.Lote).FirstOrDefaultAsync(i => i.Id == itemId && i.LoteId == id, ct);
-        if (item is null) return Respuestas.NoEncontrado("El ítem");
+        if (item is null || !await VeAsync(http, acceso, item.Lote!.NivelAcceso, ct)) return Respuestas.NoEncontrado("El ítem");
         if (item.Lote!.Estado != EstadoLote.EnControl) return Respuestas.Error("El lote no está en control de calidad.", 409);
         if (await SegregacionAsync(item.Lote, http.User.IdObligatorio(), parametros, bitacora, ct) is { } e) return e;
         if (!s.Aprobado && string.IsNullOrWhiteSpace(s.Observacion)) return Respuestas.Validacion("observacion", "Indique por qué se rechaza (ilegible, incompleto, torcido…).");
@@ -285,10 +309,11 @@ public static class Digitalizacion
     }
 
     /// <summary>Devuelve el lote a quien digitaliza para reemplazar lo rechazado.</summary>
-    private static async Task<IResult> Devolver(Guid id, HttpContext http, SgdiDbContext db, IServicioParametros parametros, IRegistroBitacora bitacora, CancellationToken ct)
+    private static async Task<IResult> Devolver(Guid id, HttpContext http, SgdiDbContext db, IServicioParametros parametros, IRegistroBitacora bitacora,
+        ControlAccesoDocumentos acceso, CancellationToken ct)
     {
         var lote = await db.Lotes.Include(l => l.Items).FirstOrDefaultAsync(l => l.Id == id, ct);
-        if (lote is null) return Respuestas.NoEncontrado("El lote");
+        if (lote is null || !await VeAsync(http, acceso, lote.NivelAcceso, ct)) return Respuestas.NoEncontrado("El lote");
         if (lote.Estado != EstadoLote.EnControl) return Respuestas.Error("El lote no está en control de calidad.", 409);
         if (await SegregacionAsync(lote, http.User.IdObligatorio(), parametros, bitacora, ct) is { } e) return e;
         lote.Estado = EstadoLote.Abierto;
@@ -304,11 +329,11 @@ public static class Digitalizacion
     /// en el expediente destino; los rechazados se destruyen. No se cierra con ítems sin controlar.
     /// </summary>
     private static async Task<IResult> Cerrar(Guid id, HttpContext http, SgdiDbContext db, ServicioConsecutivos consecutivos, ServicioAlmacenamiento almacenamiento,
-        IServicioParametros parametros, IRegistroBitacora bitacora, TimeProvider reloj, CancellationToken ct)
+        IServicioParametros parametros, IRegistroBitacora bitacora, TimeProvider reloj, ControlAccesoDocumentos acceso, CancellationToken ct)
     {
         var yo = http.User.IdObligatorio();
         var lote = await db.Lotes.Include(l => l.Items).FirstOrDefaultAsync(l => l.Id == id, ct);
-        if (lote is null) return Respuestas.NoEncontrado("El lote");
+        if (lote is null || !await VeAsync(http, acceso, lote.NivelAcceso, ct)) return Respuestas.NoEncontrado("El lote");
         if (lote.Estado != EstadoLote.EnControl) return Respuestas.Error("Solo se cierran lotes en control de calidad.", 409);
         if (await SegregacionAsync(lote, yo, parametros, bitacora, ct) is { } e) return e;
         if (lote.Items.Any(i => i.Estado == EstadoItemLote.Pendiente)) return Respuestas.Error("Hay ítems sin controlar.", 409);

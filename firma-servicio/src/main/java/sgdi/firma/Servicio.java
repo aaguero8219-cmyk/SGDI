@@ -39,6 +39,8 @@ public final class Servicio {
         if (pruebas) {
             pki = new PkiPruebas(datos.resolve("pki-pruebas"), env("SGDI_FIRMA_URL_PKI", "http://firma:" + puerto), env("SGDI_FIRMA_PRUEBAS_CLAVE", "pruebas").toCharArray());
             pki.preparar();
+            // La PKI de pruebas publica sus CRL, OCSP y emisores en este mismo servicio: destino permitido solo en pruebas.
+            HostsPermitidos.agregarDeUrl(env("SGDI_FIRMA_URL_PKI", "http://firma:" + puerto));
             System.out.println("[firma] MODO PRUEBAS: PKI de pruebas en " + pki.carpeta() + ". NO usar en producción.");
         }
         Motor motor = new Motor(Path.of(env("SGDI_FIRMA_ANCLAS", datos.resolve("anclas").toString())), pki,

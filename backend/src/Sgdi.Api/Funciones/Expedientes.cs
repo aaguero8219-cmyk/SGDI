@@ -23,7 +23,8 @@ public sealed record ExpedienteDetalleDto(Guid Id, string Codigo, string Titulo,
     Guid? AreaProductoraId = null, string? AreaProductora = null, Guid? ProcesoProductorId = null, string? ProcesoProductor = null);
 public sealed record RetencionExpedienteDto(int PlazoGestionAnios, int PlazoCentralAnios, DisposicionFinal Disposicion, DateTimeOffset? VenceGestion, DateTimeOffset? VenceCentral);
 public sealed record SolicitudExpediente([Required, MaxLength(250)] string Titulo, [MaxLength(2000)] string? Descripcion, [MaxLength(60)] string? Serie,
-    [Required, MaxLength(10)] string NivelAcceso, Guid? UnidadId, Guid? ResponsableId, Guid? AreaProductoraId = null, Guid? ProcesoProductorId = null);
+    [Required, MaxLength(10)] string NivelAcceso, Guid? UnidadId, Guid? ResponsableId, Guid? AreaProductoraId = null, Guid? ProcesoProductorId = null,
+    [MaxLength(500)] string? Motivo = null);
 public sealed record OpcionExpediente(Guid Id, string Codigo, string Titulo, string NivelAcceso);
 
 public static class Expedientes
@@ -92,7 +93,7 @@ public static class Expedientes
             Proceso = e.ProcesoProductor != null ? e.ProcesoProductor.Codigo + " · " + e.ProcesoProductor.Nombre : null,
             e.Estado, e.Fase, Documentos = e.Documentos.Count, e.CreadoEn, e.CerradoEn,
         }).ToListAsync(ct);
-        static string C(string? v) => v is null ? "" : v.Contains(';') || v.Contains('"') || v.Contains('\n') ? $"\"{v.Replace("\"", "\"\"")}\"" : v;
+        static string C(string? v) => CsvSeguro.Celda(v);
         var sb = new System.Text.StringBuilder("Código;Título;Serie;Nivel;Unidad;Área productora;Proceso productor;Estado;Fase;Documentos;Apertura;Cierre\r\n");
         foreach (var f in filas)
             sb.Append(string.Join(';', C(f.Codigo), C(f.Titulo), C(f.Serie), f.NivelAcceso, C(f.Unidad), C(f.Area), C(f.Proceso), f.Estado, f.Fase, f.Documentos,
@@ -180,6 +181,22 @@ public static class Expedientes
         if (nivel < NivelPermiso.Editar) return await Documentos.NivelInsuficienteAsync(bitacora, "Expediente", id, nivel, NivelPermiso.Editar, ct);
         if (e.Estado == EstadoExpediente.Cerrado) return Respuestas.Error("El expediente está cerrado. Reábralo para modificarlo.", 409);
         if (await ValidarAsync(s, db, sol, ct) is { } error) return error;
+        // Al editar, unidad y responsable vacíos significan «sin cambio».
+        var unidad = s.UnidadId ?? e.UnidadId;
+        var responsable = s.ResponsableId ?? e.ResponsableId;
+        // Nivel de acceso, unidad y responsable deciden quién ve y administra el expediente: cambiarlos es una
+        // reclasificación y exige Administrar y un motivo (con Editar alguien podría hacerse responsable y escalar).
+        var reclasifica = s.NivelAcceso != e.NivelAcceso || unidad != e.UnidadId || responsable != e.ResponsableId;
+        if (reclasifica)
+        {
+            if (nivel < NivelPermiso.Administrar) return await Documentos.NivelInsuficienteAsync(bitacora, "Expediente", id, nivel, NivelPermiso.Administrar, ct);
+            if (string.IsNullOrWhiteSpace(s.Motivo) || s.Motivo.Trim().Length < 10)
+                return Respuestas.Validacion("motivo", "Indique el motivo de la reclasificación (mínimo 10 caracteres).");
+            if (responsable is { } rid && rid != e.ResponsableId && !await db.Usuarios.AnyAsync(u => u.Id == rid && u.Activo, ct))
+                return Respuestas.Validacion("responsableId", "La persona responsable no existe o está inactiva.");
+            if (unidad is { } uid && uid != e.UnidadId && !await db.Unidades.AnyAsync(u => u.Id == uid, ct)) return Respuestas.Validacion("unidadId", "La unidad no existe.");
+        }
+        var previo = (e.NivelAcceso, e.UnidadId, e.ResponsableId);
         // Si no se indica productor se conserva el que tiene (un nodo ya cerrado sigue valiendo para lo producido).
         var r = await productor.ResolverAsync(s.AreaProductoraId ?? e.AreaProductoraId, s.ProcesoProductorId ?? e.ProcesoProductorId, null, s.UnidadId, s.Serie, ct,
             [e.AreaProductoraId, e.ProcesoProductorId]);
@@ -187,9 +204,14 @@ public static class Expedientes
         var (area, proceso) = (r.AreaId, r.ProcesoId);
         var antes = (e.AreaProductoraId, e.ProcesoProductorId);
         e.Titulo = s.Titulo.Trim(); e.Descripcion = s.Descripcion?.Trim(); e.Serie = s.Serie; e.NivelAcceso = s.NivelAcceso;
-        e.UnidadId = s.UnidadId; e.ResponsableId = s.ResponsableId;
+        e.UnidadId = unidad; e.ResponsableId = responsable;
         e.AreaProductoraId = area; e.ProcesoProductorId = proceso;
         await db.SaveChangesAsync(ct);
+        if (reclasifica)
+            await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Seguridad, "expediente.reclasificacion", Severidad: SeveridadEvento.Alta,
+                Descripcion: $"Reclasificación de {e.Codigo}. Motivo: {s.Motivo!.Trim()}", EntidadTipo: "Expediente", EntidadId: id.ToString(),
+                Detalle: new { antes = new { nivel = previo.NivelAcceso, unidad = previo.UnidadId, responsable = previo.ResponsableId },
+                    despues = new { nivel = e.NivelAcceso, unidad = e.UnidadId, responsable = e.ResponsableId } }), ct);
         if (antes != (area, proceso))
         {
             // Los documentos del expediente heredan su productor.

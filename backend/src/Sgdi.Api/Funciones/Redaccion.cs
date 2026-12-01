@@ -198,9 +198,14 @@ public static class Redaccion
         catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException) { return DateOnly.FromDateTime(f.UtcDateTime); }
     }
 
-    private static async Task<IResult> Crear(SolicitudNuevoBorrador s, HttpContext http, SgdiDbContext db, IServicioParametros parametros, TimeProvider reloj, CancellationToken ct)
+    private static async Task<IResult> Crear(SolicitudNuevoBorrador s, HttpContext http, SgdiDbContext db, IServicioParametros parametros, TimeProvider reloj,
+        ControlAccesoDocumentos acceso, CancellationToken ct)
     {
         var yo = http.User.IdObligatorio();
+        // Solo un expediente abierto en el que la persona puede agregar documentos (si no, el borrador revelaría su título).
+        if (s.ExpedienteId is { } eid0 && (await acceso.NivelExpedienteAsync((await acceso.SolicitanteAsync(yo, ct)).SinPrestamos(), eid0, ct) < NivelPermiso.Editar
+            || !await db.Expedientes.AnyAsync(e => e.Id == eid0 && e.Estado == EstadoExpediente.Abierto, ct)))
+            return Respuestas.Validacion("expedienteId", "El expediente no existe, no tiene acceso o está cerrado.");
         Plantilla? p = null;
         if (s.PlantillaId is { } pid && (p = await db.Plantillas.AsNoTracking().FirstOrDefaultAsync(x => x.Id == pid && x.Activa, ct)) is null)
             return Respuestas.Validacion("plantillaId", "La plantilla no existe o está inactiva.");
@@ -366,6 +371,9 @@ public static class Redaccion
         if (!listo) return Respuestas.Error(exigeRevision ? "El borrador debe estar aprobado por un revisor antes de emitirse." : "Este borrador no se puede emitir.", 409);
         var pendientes = VariablesPlantilla.Pendientes(b.Cuerpo).Where(v => !Reservadas.Contains(v.ToLowerInvariant())).ToList();
         if (pendientes.Count > 0) return Respuestas.Validacion("cuerpo", $"Complete las variables: {string.Join(", ", pendientes.Select(v => "{{" + v + "}}"))}.");
+        // Quien emite también debe poder agregar documentos al expediente (el autor pudo elegirlo con su propio acceso).
+        if (b.ExpedienteId is { } eidA && await acceso.NivelExpedienteAsync((await acceso.SolicitanteAsync(yo, ct)).SinPrestamos(), eidA, ct) < NivelPermiso.Editar)
+            return Respuestas.Validacion("expedienteId", "Su acceso al expediente del borrador no le permite agregarle documentos.");
         if (b.ExpedienteId is { } eid && !await db.Expedientes.AnyAsync(e => e.Id == eid && e.Estado == EstadoExpediente.Abierto, ct))
             return Respuestas.Validacion("expedienteId", "El expediente ya no está abierto.");
 

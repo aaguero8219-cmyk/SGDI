@@ -369,6 +369,7 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         ("integraciones", "Integraciones", "Administración", "/integraciones", "network", Permisos.IntegracionesGestionar, false),
         ("sistemas", "Sistemas conectados", "Administración", "/sistemas", "key-round", Permisos.IntegracionesGestionar, false),
         ("migracion", "Migración de datos", "Administración", "/migracion", "folder-input", Permisos.MigracionEjecutar, false),
+        ("preparacion", "Preparación para producción", "Administración", "/preparacion", "shield-check", Permisos.ParametrosGestionar, false),
         ("perfil", "Mi perfil", "Mi cuenta", "/perfil", "circle-user", null, false),
     ];
 

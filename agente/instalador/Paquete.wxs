@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Instalador del agente de firma de SGDI (WiX 5, por usuario: no requiere permisos de administrador).
+  Instala el ejecutable y su firmador.json (servidores autorizados y huella del certificado de firma de código de la
+  organización) en %LOCALAPPDATA%\Programs\SGDI Firmador y registra el protocolo sgdi-firma:// para el usuario.
+  Se genera con agente/empaquetar.ps1, que también firma el ejecutable y el .msi.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Agente de firma de SGDI" Manufacturer="$(Fabricante)" Version="$(Version)" Language="3082" Codepage="65001"
+           UpgradeCode="6F1E2B47-9D3C-4E58-A1B2-5C7D9E0F3A14" Scope="perUser" Compressed="yes">
+    <SummaryInformation Description="Agente de firma digital para el sistema de gestión documental" />
+    <MajorUpgrade DowngradeErrorMessage="Ya está instalada una versión más reciente del agente de firma." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramasUsuario" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="SGDI Firmador" />
+      </Directory>
+    </StandardDirectory>
+
+    <ComponentGroup Id="Agente" Directory="INSTALLFOLDER">
+      <Component Id="Ejecutable" Guid="3B8E1F20-6C4D-4A57-9E21-7D0C5B8A9F31">
+        <File Id="SgdiFirmadorExe" Source="$(Publicado)\SgdiFirmador.exe" />
+        <RemoveFolder Id="QuitarCarpeta" On="uninstall" />
+        <RemoveFolder Id="QuitarProgramas" Directory="ProgramasUsuario" On="uninstall" />
+        <RegistryValue Root="HKCU" Key="Software\SGDI\Firmador" Name="Version" Type="string" Value="$(Version)" KeyPath="yes" />
+      </Component>
+      <Component Id="Configuracion" Guid="A4D27C95-1E6B-4F83-B0D4-2E9F6C1A7B58">
+        <File Id="FirmadorJson" Source="$(Publicado)\firmador.json" />
+        <RegistryValue Root="HKCU" Key="Software\SGDI\Firmador" Name="Configuracion" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <!-- Lo mismo que la opción «registrar» del agente, pero lo deshace la desinstalación. -->
+      <Component Id="Protocolo">
+        <RegistryKey Root="HKCU" Key="Software\Classes\sgdi-firma">
+          <RegistryValue Type="string" Value="URL:Agente de firma de SGDI" />
+          <RegistryValue Name="URL Protocol" Type="string" Value="" />
+          <RegistryKey Key="DefaultIcon">
+            <RegistryValue Type="string" Value="&quot;[INSTALLFOLDER]SgdiFirmador.exe&quot;,0" />
+          </RegistryKey>
+          <RegistryKey Key="shell\open\command">
+            <RegistryValue Type="string" Value="&quot;[INSTALLFOLDER]SgdiFirmador.exe&quot; &quot;%1&quot;" KeyPath="yes" />
+          </RegistryKey>
+        </RegistryKey>
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="Principal" Title="Agente de firma">
+      <ComponentGroupRef Id="Agente" />
+    </Feature>
+  </Package>
+</Wix>

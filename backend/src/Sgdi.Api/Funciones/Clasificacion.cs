@@ -69,7 +69,7 @@ public static class Clasificacion
             .Select(n => new { n, Padre = n.Padre != null ? n.Padre.Codigo : null, Unidad = n.Unidad != null ? n.Unidad.Nombre : null }).ToListAsync(ct);
         var productores = (await db.SeriesProductores.AsNoTracking().Select(s => new { s.SerieId, s.Nodo!.Codigo }).ToListAsync(ct))
             .GroupBy(s => s.SerieId).ToDictionary(g => g.Key, g => string.Join(", ", g.Select(x => x.Codigo).Order()));
-        static string C(string? v) => v is null ? "" : v.Contains(';') || v.Contains('"') || v.Contains('\n') ? $"\"{v.Replace("\"", "\"\"")}\"" : v;
+        static string C(string? v) => CsvSeguro.Celda(v);
         var sb = new StringBuilder("Código;Nombre;Tipo;Padre;Unidad productora;Años en gestión;Años en central;Disposición final;Nivel sugerido;Justificación;Activo;Productores\r\n");
         foreach (var x in nodos)
             sb.Append(string.Join(';', C(x.n.Codigo), C(x.n.Nombre), x.n.Tipo, C(x.Padre), C(x.Unidad),

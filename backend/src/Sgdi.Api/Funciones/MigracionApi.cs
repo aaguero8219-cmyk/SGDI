@@ -168,6 +168,8 @@ public sealed class ServicioMigracion(SgdiDbContext db, ServicioConsecutivos con
         {
             var e = zip.Entries.FirstOrDefault(x => x.FullName.Equals(n, StringComparison.OrdinalIgnoreCase));
             if (e is null) return [];
+            // Tope para los CSV: un archivo diminuto comprimido no puede expandirse a gigabytes en memoria (bomba ZIP).
+            if (e.Length > 50L * 1024 * 1024) { Error(n, 0, null, "El archivo supera 50 MB sin comprimir: divídalo en varios paquetes."); return []; }
             using var r = new StreamReader(e.Open(), Encoding.UTF8, true);
             return Csv.Leer(r);
         }

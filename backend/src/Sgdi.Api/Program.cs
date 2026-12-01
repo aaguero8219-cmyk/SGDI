@@ -127,8 +127,12 @@ builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
 builder.Services.Configure<ForwardedHeadersOptions>(o =>
 {
     o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    // Solo se aceptan X-Forwarded-* de proxies en la red privada o local (nginx/Caddy del despliegue); un cliente
+    // que llegara directo no puede falsear su IP para evadir los límites de intentos ni la lista de IP de las claves de API.
     o.KnownIPNetworks.Clear();
     o.KnownProxies.Clear();
+    foreach (var red in "10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 127.0.0.0/8 ::1/128 fc00::/7".Split(' '))
+        o.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(red));
 });
 
 builder.Services.AddHealthChecks().AddDbContextCheck<SgdiDbContext>("base-de-datos");
@@ -200,6 +204,7 @@ SistemasApi.Mapear(app);
 ScimApi.Mapear(app);
 MigracionApi.Mapear(app);
 EstructuraApi.Mapear(app);
+PreparacionApi.Mapear(app);
 FirmaRemotaApi.Mapear(app);
 Publico.Mapear(app);
 
