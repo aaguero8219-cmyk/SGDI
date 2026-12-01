@@ -23,8 +23,8 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
         with:
           global-json-file: backend/global.json
       - name: Restaurar
@@ -50,8 +50,8 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
@@ -71,8 +71,8 @@ jobs:
       run:
         working-directory: firma-servicio
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
@@ -92,10 +92,15 @@ jobs:
             proyecto: agente/SgdiFirmadorCli/SgdiFirmadorCli.csproj
           - os: macos-latest
             proyecto: agente/SgdiFirmadorCli/SgdiFirmadorCli.csproj
+            # La disponibilidad de máquinas macOS de GitHub es irregular: su falla no bloquea la CI
+            # (el mismo proyecto ya se compila en Linux).
+            opcional: true
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.opcional == true }}
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
         with:
           global-json-file: backend/global.json
       - name: Compilar
@@ -106,7 +111,7 @@ jobs:
     needs: [backend, frontend, firma]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: API
         run: docker build -t sgdi-api:ci backend
       - name: Web
