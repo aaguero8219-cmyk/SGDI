@@ -54,6 +54,13 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<NivelEstructura> NivelesEstructura => Set<NivelEstructura>();
     public DbSet<NodoProductor> NodosProductores => Set<NodoProductor>();
     public DbSet<SerieProductor> SeriesProductores => Set<SerieProductor>();
+    public DbSet<MiembroComite> MiembrosComite => Set<MiembroComite>();
+    public DbSet<SesionComite> SesionesComite => Set<SesionComite>();
+    public DbSet<PuntoAgenda> PuntosAgenda => Set<PuntoAgenda>();
+    public DbSet<VotoComite> VotosComite => Set<VotoComite>();
+    public DbSet<PropuestaPlazos> PropuestasPlazos => Set<PropuestaPlazos>();
+    public DbSet<VersionRetencion> VersionesRetencion => Set<VersionRetencion>();
+    public DbSet<CronogramaTransferencia> CronogramasTransferencia => Set<CronogramaTransferencia>();
     public DbSet<Dominio.Integraciones.ClienteApi> ClientesApi => Set<Dominio.Integraciones.ClienteApi>();
     public DbSet<Dominio.Integraciones.SuscripcionWebhook> Webhooks => Set<Dominio.Integraciones.SuscripcionWebhook>();
     public DbSet<Dominio.Integraciones.EntregaWebhook> EntregasWebhook => Set<Dominio.Integraciones.EntregaWebhook>();
@@ -291,15 +298,102 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(12);
             e.Property(x => x.Justificacion).HasMaxLength(2000);
             e.Property(x => x.MotivoRechazo).HasMaxLength(500);
+            e.Property(x => x.Acuerdo).HasMaxLength(40);
+            e.Property(x => x.ObservacionesRecepcion).HasMaxLength(2000);
             e.HasIndex(x => x.Codigo).IsUnique();
             e.HasIndex(x => new { x.Estado, x.CreadoEn });
             e.HasOne(x => x.Creador).WithMany().HasForeignKey(x => x.CreadoPor).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Aprobador).WithMany().HasForeignKey(x => x.AprobadoPor).OnDelete(DeleteBehavior.Restrict);
         });
 
+        m.Entity<MiembroComite>(e =>
+        {
+            e.ToTable("miembros_comite");
+            e.Property(x => x.Cargo).HasMaxLength(80);
+            e.HasIndex(x => x.UsuarioId).IsUnique();
+            e.HasOne(x => x.Usuario).WithMany().HasForeignKey(x => x.UsuarioId).OnDelete(DeleteBehavior.Restrict);
+        });
+        m.Entity<SesionComite>(e =>
+        {
+            e.ToTable("sesiones_comite");
+            e.Property(x => x.Codigo).HasMaxLength(30);
+            e.HasIndex(x => x.Codigo).IsUnique();
+            e.Property(x => x.Tipo).HasConversion<string>().HasMaxLength(14);
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(12);
+            e.Property(x => x.Lugar).HasMaxLength(200);
+            e.Property(x => x.Observaciones).HasMaxLength(4000);
+        });
+        m.Entity<AsistenciaSesion>(e =>
+        {
+            e.ToTable("asistencias_sesion");
+            e.HasKey(x => new { x.SesionId, x.MiembroId });
+            e.HasOne<SesionComite>().WithMany(s => s.Asistencias).HasForeignKey(x => x.SesionId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Miembro).WithMany().HasForeignKey(x => x.MiembroId).OnDelete(DeleteBehavior.Restrict);
+        });
+        m.Entity<PuntoAgenda>(e =>
+        {
+            e.ToTable("puntos_agenda");
+            e.Property(x => x.Tipo).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.Resultado).HasConversion<string>().HasMaxLength(12);
+            e.Property(x => x.Descripcion).HasMaxLength(500);
+            e.Property(x => x.Acuerdo).HasMaxLength(40);
+            e.HasOne(x => x.Sesion).WithMany(s => s.Puntos).HasForeignKey(x => x.SesionId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Acta).WithMany().HasForeignKey(x => x.ActaId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Propuesta).WithMany().HasForeignKey(x => x.PropuestaId).OnDelete(DeleteBehavior.Restrict);
+        });
+        m.Entity<VotoComite>(e =>
+        {
+            e.ToTable("votos_comite");
+            e.HasKey(x => new { x.PuntoId, x.MiembroId });
+            e.Property(x => x.Sentido).HasConversion<string>().HasMaxLength(12);
+            e.Property(x => x.Razonamiento).HasMaxLength(1000);
+            e.HasOne<PuntoAgenda>().WithMany(p => p.Votos).HasForeignKey(x => x.PuntoId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Miembro).WithMany().HasForeignKey(x => x.MiembroId).OnDelete(DeleteBehavior.Restrict);
+        });
+        m.Entity<PropuestaPlazos>(e =>
+        {
+            e.ToTable("propuestas_plazos");
+            e.Property(x => x.Codigo).HasMaxLength(30);
+            e.HasIndex(x => x.Codigo).IsUnique();
+            e.Property(x => x.Justificacion).HasMaxLength(4000);
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(12);
+            e.Property(x => x.Acuerdo).HasMaxLength(40);
+            e.Property(x => x.MotivoRechazo).HasMaxLength(1000);
+            e.HasOne(x => x.Creador).WithMany().HasForeignKey(x => x.CreadoPor).OnDelete(DeleteBehavior.Restrict);
+        });
+        m.Entity<CambioPlazos>(e =>
+        {
+            e.ToTable("cambios_plazos");
+            e.Property(x => x.DisposicionAntes).HasConversion<string>().HasMaxLength(14);
+            e.Property(x => x.DisposicionNueva).HasConversion<string>().HasMaxLength(14);
+            e.Property(x => x.JustificacionNueva).HasMaxLength(1000);
+            e.HasOne<PropuestaPlazos>().WithMany(p => p.Cambios).HasForeignKey(x => x.PropuestaId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Serie).WithMany().HasForeignKey(x => x.SerieId).OnDelete(DeleteBehavior.Restrict);
+        });
+        m.Entity<VersionRetencion>(e =>
+        {
+            e.ToTable("versiones_retencion");
+            e.Property(x => x.Disposicion).HasConversion<string>().HasMaxLength(14);
+            e.Property(x => x.Justificacion).HasMaxLength(1000);
+            e.Property(x => x.Acuerdo).HasMaxLength(40);
+            e.HasIndex(x => new { x.SerieId, x.Version }).IsUnique();
+            e.HasOne<NodoClasificacion>().WithMany().HasForeignKey(x => x.SerieId).OnDelete(DeleteBehavior.Cascade);
+        });
+        m.Entity<CronogramaTransferencia>(e =>
+        {
+            e.ToTable("cronograma_transferencias");
+            e.Property(x => x.Observaciones).HasMaxLength(1000);
+            e.HasIndex(x => new { x.Anio, x.AreaId });
+            e.HasOne(x => x.Area).WithMany().HasForeignKey(x => x.AreaId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Acta).WithMany().HasForeignKey(x => x.ActaId).OnDelete(DeleteBehavior.SetNull);
+        });
         m.Entity<ActaExpediente>(e =>
         {
             e.ToTable("actas_expedientes");
+            e.Property(x => x.Soporte).HasMaxLength(20);
+            e.Property(x => x.Ubicacion).HasMaxLength(300);
+            e.Property(x => x.Serie).HasMaxLength(60);
+            e.Property(x => x.ObservacionRecepcion).HasMaxLength(500);
             e.HasKey(x => new { x.ActaId, x.ExpedienteId });
             e.Property(x => x.Codigo).HasMaxLength(30);
             e.Property(x => x.Titulo).HasMaxLength(250);

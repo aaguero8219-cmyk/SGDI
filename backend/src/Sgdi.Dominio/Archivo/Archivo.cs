@@ -65,6 +65,12 @@ public sealed class ActaDisposicion : Entidad, IAuditable, IConFechas
     public string? MotivoRechazo { get; set; }
     public Guid? EjecutadoPor { get; set; }
     public DateTimeOffset? EjecutadoEn { get; set; }
+    /// <summary>Acuerdo del comité que la aprobó o rechazó (si se aprueba en sesión).</summary>
+    public string? Acuerdo { get; set; }
+    /// <summary>Recepción en el archivo central (transferencias): quién cotejó la lista de remisión y cuándo.</summary>
+    public Guid? RecibidoPor { get; set; }
+    public DateTimeOffset? RecibidoEn { get; set; }
+    public string? ObservacionesRecepcion { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }
     public List<ActaExpediente> Expedientes { get; set; } = [];
@@ -85,6 +91,16 @@ public sealed class ActaExpediente
     public long Bytes { get; set; }
     /// <summary>Área y proceso productor al proponer el acta (texto: se conserva aunque la estructura cambie).</summary>
     public string? Productor { get; set; }
+    // Lista de remisión: datos del inventario al proponer el acta.
+    public DateOnly? FechaInicial { get; set; }
+    public DateOnly? FechaFinal { get; set; }
+    public int? Folios { get; set; }
+    public string? Soporte { get; set; }
+    public string? Ubicacion { get; set; }
+    public string? Serie { get; set; }
+    /// <summary>Cotejo en la recepción: true recibido conforme, false faltante o con diferencias.</summary>
+    public bool? Recibido { get; set; }
+    public string? ObservacionRecepcion { get; set; }
 }
 
 public enum TipoPrestamo { Digital, Fisico }

@@ -37,6 +37,7 @@ export interface ActaDetalle {
   aprobador: string | null; aprobadoEn: string | null; motivoRechazo: string | null; ejecutor: string | null; ejecutadoEn: string | null;
   expedientes: { expedienteId: string; codigo: string; titulo: string; documentos: number; versiones: number; bytes: number; productor?: string | null }[];
   documentos: { documentoId: string; codigo: string; titulo: string; versiones: number; bytes: number; productor?: string | null }[];
+  acuerdo?: string | null; receptor?: string | null; recibidoEn?: string | null; observacionesRecepcion?: string | null;
 }
 export interface Prestamo {
   id: string; codigo: string; expedienteId: string; expediente: string; tituloExpediente: string | null; nivelAcceso: string; solicitanteId: string;

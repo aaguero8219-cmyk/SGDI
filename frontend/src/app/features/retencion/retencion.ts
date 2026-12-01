@@ -7,7 +7,7 @@ import {
   ActaDetalle, ActaLista, EstadoActa, ExpedienteRetencion, NOMBRE_ACTA, NOMBRE_DISPOSICION, NOMBRE_ESTADO_ACTA, NOMBRE_FASE, ResumenRetencion, TipoActa,
   clasePastillaFase,
 } from '@core/archivo';
-import { tamanoLegible } from '@core/documentos';
+import { descargarProtegido, tamanoLegible } from '@core/documentos';
 import { mensajeError } from '@core/interceptor';
 import { NotificacionesService } from '@core/notificaciones.service';
 import { SesionService } from '@core/sesion.service';
@@ -148,7 +148,13 @@ type Dialogo =
           @if (a.aprobadoEn) { <dt>{{ a.estado === 'Rechazada' ? 'Rechazada' : 'Aprobada' }}</dt><dd>{{ a.aprobador }} · {{ a.aprobadoEn | fecha }}</dd> }
           @if (a.motivoRechazo) { <dt>Motivo</dt><dd>{{ a.motivoRechazo }}</dd> }
           @if (a.ejecutadoEn) { <dt>Ejecutada</dt><dd>{{ a.ejecutor }} · {{ a.ejecutadoEn | fecha }}</dd> }
+          @if (a.acuerdo) { <dt>Acuerdo del comité</dt><dd class="mono">{{ a.acuerdo }}</dd> }
+          @if (a.recibidoEn) { <dt>Recibida</dt><dd>{{ a.receptor }} · {{ a.recibidoEn | fecha }}@if (a.observacionesRecepcion) { — {{ a.observacionesRecepcion }} }</dd> }
         </dl>
+        <div class="fila-btn" style="margin-bottom:.8rem">
+          <button class="btn sec chico" type="button" (click)="remision(a, 'pdf')"><app-icono nombre="file-down" [tam]="14" />{{ a.tipo === 'Eliminacion' ? 'Inventario del acta' : 'Lista de remisión' }}</button>
+          <button class="btn fantasma chico" type="button" (click)="remision(a, 'csv')">CSV</button>
+        </div>
         <h3 style="font-size:.9rem;margin-bottom:.4rem">Expedientes ({{ a.expedientes.length }})</h3>
         <ul class="lista" style="margin-bottom:1.2rem">
           @for (x of a.expedientes; track x.expedienteId) {
@@ -304,6 +310,14 @@ export class Retencion {
   protected tamano = tamanoLegible;
   protected iconoActa = (t: TipoActa) => (t === 'Transferencia' ? 'arrow-right-left' : t === 'Conservacion' ? 'landmark' : 'trash-2');
   protected claseEstado = (e: EstadoActa) => (e === 'PorAprobar' ? 'aviso' : e === 'Aprobada' ? 'info' : e === 'Ejecutada' ? 'ok' : 'error');
+  protected async remision(a: ActaDetalle, formato: 'pdf' | 'csv'): Promise<void> {
+    try {
+      await descargarProtegido(this.http, `/api/transferencias/actas/${a.id}/remision?formato=${formato}`, `remision-${a.codigo}.${formato}`);
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    }
+  }
+
   protected versionesActa = (a: ActaDetalle) => a.expedientes.reduce((s, x) => s + x.versiones, 0);
 
   protected alternar(e: ExpedienteRetencion): void {

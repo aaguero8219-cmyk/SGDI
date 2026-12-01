@@ -128,10 +128,14 @@ public static class Clasificacion
         return Results.Created($"/api/clasificacion/{n.Id}", new { n.Id, n.Codigo });
     }
 
-    private static async Task<IResult> Editar(Guid id, SolicitudNodo s, SgdiDbContext db, CancellationToken ct)
+    private static async Task<IResult> Editar(Guid id, SolicitudNodo s, SgdiDbContext db, Sgdi.Infraestructura.Parametrizacion.IServicioParametros parametros, CancellationToken ct)
     {
         var n = await db.Clasificacion.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (n is null) return Respuestas.NoEncontrado("El nodo");
+        // Con tablas de plazos aprobadas, los plazos y la disposición solo cambian por una propuesta aprobada.
+        if (n.LlevaRetencion && (s.PlazoGestionAnios != n.PlazoGestionAnios || s.PlazoCentralAnios != n.PlazoCentralAnios || s.Disposicion != n.Disposicion)
+            && await parametros.BooleanoAsync(Sgdi.Infraestructura.Parametrizacion.ClavesParametro.TablasRequierenAprobacion, false, ct))
+            return Respuestas.Error("Los plazos y la disposición de una serie se cambian con una propuesta de tabla de plazos que aprueba el comité (Archivo › Tablas de plazos).", 409);
         if (await ValidarAsync(s, id, db, ct) is { } error) return error;
         var codigo = s.Codigo.Trim().ToUpperInvariant();
         if (codigo != n.Codigo && await db.Expedientes.AnyAsync(e => e.Serie == n.Codigo, ct))

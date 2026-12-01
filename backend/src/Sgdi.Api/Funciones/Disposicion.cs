@@ -11,6 +11,7 @@ using Sgdi.Infraestructura.Bitacora;
 using Sgdi.Infraestructura.Datos;
 using Sgdi.Infraestructura.Documentos;
 using Sgdi.Infraestructura.Notificaciones;
+using Sgdi.Infraestructura.Parametrizacion;
 
 namespace Sgdi.Api.Funciones;
 
@@ -21,11 +22,12 @@ public sealed record ResumenRetencion(int Gestion, int Central, int Historico, i
     int Bloqueados, int SinSerie, int ActasPorAprobar, int ActasPorEjecutar);
 public sealed record ActaListaDto(Guid Id, string Codigo, TipoActa Tipo, EstadoActa Estado, string Justificacion, string? Creador, DateTimeOffset CreadoEn,
     string? Aprobador, DateTimeOffset? AprobadoEn, DateTimeOffset? EjecutadoEn, int Expedientes, int Documentos);
-public sealed record ActaExpedienteDto(Guid ExpedienteId, string Codigo, string Titulo, int Documentos, int Versiones, long Bytes, string? Productor = null);
+public sealed record ActaExpedienteDto(Guid ExpedienteId, string Codigo, string Titulo, int Documentos, int Versiones, long Bytes, string? Productor = null,
+    DateOnly? FechaInicial = null, DateOnly? FechaFinal = null, int? Folios = null, string? Soporte = null, bool? Recibido = null, string? ObservacionRecepcion = null);
 public sealed record ActaDocumentoDto(Guid DocumentoId, string Codigo, string Titulo, int Versiones, long Bytes, string? Productor = null);
 public sealed record ActaDetalleDto(Guid Id, string Codigo, TipoActa Tipo, EstadoActa Estado, string Justificacion, string? Creador, Guid CreadoPor, DateTimeOffset CreadoEn,
     string? Aprobador, DateTimeOffset? AprobadoEn, string? MotivoRechazo, string? Ejecutor, DateTimeOffset? EjecutadoEn, IReadOnlyList<ActaExpedienteDto> Expedientes,
-    IReadOnlyList<ActaDocumentoDto> Documentos);
+    IReadOnlyList<ActaDocumentoDto> Documentos, string? Acuerdo = null, string? Receptor = null, DateTimeOffset? RecibidoEn = null, string? ObservacionesRecepcion = null);
 public sealed record SolicitudActa(TipoActa Tipo, [Required, MinLength(20), MaxLength(2000)] string Justificacion, [MaxLength(500)] Guid[]? ExpedienteIds,
     [MaxLength(500)] Guid[]? DocumentoIds = null);
 public sealed record SolicitudMotivo([Required, MinLength(10), MaxLength(500)] string Motivo);
@@ -174,8 +176,10 @@ public static class Disposicion
         var a = await db.Actas.AsNoTracking().Where(x => x.Id == id).Select(x => new ActaDetalleDto(x.Id, x.Codigo, x.Tipo, x.Estado, x.Justificacion,
             x.Creador != null ? x.Creador.NombreCompleto : null, x.CreadoPor, x.CreadoEn, x.Aprobador != null ? x.Aprobador.NombreCompleto : null, x.AprobadoEn, x.MotivoRechazo,
             db.Usuarios.Where(u => u.Id == x.EjecutadoPor).Select(u => u.NombreCompleto).FirstOrDefault(), x.EjecutadoEn,
-            x.Expedientes.OrderBy(e => e.Codigo).Select(e => new ActaExpedienteDto(e.ExpedienteId, e.Codigo, e.Titulo, e.Documentos, e.Versiones, e.Bytes, e.Productor)).ToList(),
-            x.Documentos.OrderBy(e => e.Codigo).Select(e => new ActaDocumentoDto(e.DocumentoId, e.Codigo, e.Titulo, e.Versiones, e.Bytes, e.Productor)).ToList()))
+            x.Expedientes.OrderBy(e => e.Codigo).Select(e => new ActaExpedienteDto(e.ExpedienteId, e.Codigo, e.Titulo, e.Documentos, e.Versiones, e.Bytes, e.Productor,
+                e.FechaInicial, e.FechaFinal, e.Folios, e.Soporte, e.Recibido, e.ObservacionRecepcion)).ToList(),
+            x.Documentos.OrderBy(e => e.Codigo).Select(e => new ActaDocumentoDto(e.DocumentoId, e.Codigo, e.Titulo, e.Versiones, e.Bytes, e.Productor)).ToList(),
+            x.Acuerdo, db.Usuarios.Where(u => u.Id == x.RecibidoPor).Select(u => u.NombreCompleto).FirstOrDefault(), x.RecibidoEn, x.ObservacionesRecepcion))
             .FirstOrDefaultAsync(ct);
         return a is null ? Respuestas.NoEncontrado("El acta") : Results.Ok(a);
     }
@@ -228,7 +232,7 @@ public static class Disposicion
         return (docs, errores);
     }
 
-    private static string Nombre(TipoActa t) => t switch
+    internal static string Nombre(TipoActa t) => t switch
     {
         TipoActa.Transferencia => "Transferencia al archivo central",
         TipoActa.Conservacion => "Conservación permanente",
@@ -256,10 +260,13 @@ public static class Disposicion
             var partes = new[] { area, proceso }.Where(x => x is not null && nodos.ContainsKey(x.Value)).Select(x => nodos[x!.Value]).ToList();
             return partes.Count == 0 ? null : string.Join(" / ", partes);
         }
+        var remision = await Transferencias.DatosRemisionAsync(db, ids, ct);
         var acta = new ActaDisposicion { Codigo = await consecutivos.SiguienteAsync("acta", ct), Tipo = s.Tipo, Justificacion = s.Justificacion.Trim(), CreadoPor = http.User.IdObligatorio() };
         acta.Expedientes = expedientes.Select(e => new ActaExpediente
         {
-            ActaId = acta.Id, ExpedienteId = e.Id, Codigo = e.Codigo, Titulo = e.Titulo, Productor = Productor(e.AreaProductoraId, e.ProcesoProductorId),
+            ActaId = acta.Id, ExpedienteId = e.Id, Codigo = e.Codigo, Titulo = e.Titulo, Productor = Productor(e.AreaProductoraId, e.ProcesoProductorId), Serie = e.Serie,
+            FechaInicial = remision.GetValueOrDefault(e.Id)?.Desde, FechaFinal = remision.GetValueOrDefault(e.Id)?.Hasta, Folios = remision.GetValueOrDefault(e.Id)?.Folios,
+            Soporte = remision.GetValueOrDefault(e.Id)?.Soporte, Ubicacion = remision.GetValueOrDefault(e.Id)?.Ubicacion,
             Documentos = resumen.GetValueOrDefault(e.Id)?.Docs ?? 0, Versiones = resumen.GetValueOrDefault(e.Id)?.Versiones ?? 0, Bytes = resumen.GetValueOrDefault(e.Id)?.Bytes ?? 0,
         }).ToList();
         acta.Documentos = sueltos.Select(d => new ActaDocumento
@@ -276,8 +283,22 @@ public static class Disposicion
         return Results.Created($"/api/disposicion/actas/{acta.Id}", new { acta.Id, acta.Codigo });
     }
 
-    private static async Task<IResult> Aprobar(Guid id, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora, TimeProvider reloj, ServicioNotificaciones avisos, CancellationToken ct)
+    /// <summary>Revalida un acta antes de aprobarla (bloqueos legales u otras actas pudieron aparecer desde la propuesta).</summary>
+    internal static async Task<List<string>> RevalidarAsync(ActaDisposicion acta, SgdiDbContext db, DateTimeOffset ahora, CancellationToken ct)
     {
+        var (_, errores) = await ValidarExpedientesAsync(acta.Tipo, acta.Expedientes.Select(e => e.ExpedienteId).ToArray(), acta.Id, db, ahora, ct);
+        errores.AddRange((await ValidarDocumentosAsync(acta.Tipo, acta.Documentos.Select(d => d.DocumentoId).ToArray(), acta.Id, db, ahora, ct)).Errores);
+        return errores;
+    }
+
+    private static async Task<IResult?> SoloEnSesionAsync(IServicioParametros parametros, CancellationToken ct)
+        => await parametros.BooleanoAsync(ClavesParametro.ComiteColegiado, false, ct)
+            ? Respuestas.Error("Con el comité colegiado, las actas se aprueban o rechazan por acuerdo en una sesión del comité.", 409) : null;
+
+    private static async Task<IResult> Aprobar(Guid id, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora, TimeProvider reloj, ServicioNotificaciones avisos,
+        IServicioParametros parametros, CancellationToken ct)
+    {
+        if (await SoloEnSesionAsync(parametros, ct) is { } sesion) return sesion;
         var yo = http.User.IdObligatorio();
         var acta = await db.Actas.Include(a => a.Expedientes).Include(a => a.Documentos).FirstOrDefaultAsync(a => a.Id == id, ct);
         if (acta is null) return Respuestas.NoEncontrado("El acta");
@@ -300,8 +321,10 @@ public static class Disposicion
         return Results.NoContent();
     }
 
-    private static async Task<IResult> Rechazar(Guid id, SolicitudMotivo s, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora, TimeProvider reloj, ServicioNotificaciones avisos, CancellationToken ct)
+    private static async Task<IResult> Rechazar(Guid id, SolicitudMotivo s, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora, TimeProvider reloj, ServicioNotificaciones avisos,
+        IServicioParametros parametros, CancellationToken ct)
     {
+        if (await SoloEnSesionAsync(parametros, ct) is { } sesion) return sesion;
         var acta = await db.Actas.FirstOrDefaultAsync(a => a.Id == id, ct);
         if (acta is null) return Respuestas.NoEncontrado("El acta");
         if (acta.Estado != EstadoActa.PorAprobar) return Respuestas.Error("El acta ya no está pendiente de aprobación.", 409);

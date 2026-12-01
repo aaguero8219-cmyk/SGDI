@@ -55,6 +55,8 @@ public sealed class ServicioConsecutivos(SgdiDbContext db, IServicioParametros p
             "acta" => (await parametros.TextoAsync(ClavesParametro.PrefijoActa, ct) ?? "ACD", await parametros.EnteroAsync(ClavesParametro.DigitosArchivo, 4, ct)),
             "prestamo" => (await parametros.TextoAsync(ClavesParametro.PrefijoPrestamo, ct) ?? "PRE", await parametros.EnteroAsync(ClavesParametro.DigitosArchivo, 4, ct)),
             "lote" => (await parametros.TextoAsync(ClavesParametro.PrefijoLote, ct) ?? "LOT", await parametros.EnteroAsync(ClavesParametro.DigitosArchivo, 4, ct)),
+            "sesion" => ("SES", await parametros.EnteroAsync(ClavesParametro.DigitosArchivo, 4, ct)),
+            "propuesta_plazos" => ("TPC", await parametros.EnteroAsync(ClavesParametro.DigitosArchivo, 4, ct)),
             _ => (await parametros.TextoAsync(ClavesParametro.PrefijoDocumento, ct) ?? "DOC", await parametros.EnteroAsync(ClavesParametro.DigitosDocumento, 6, ct)),
         };
         return $"{prefijo}-{anio}-{n.ToString().PadLeft(digitos, '0')}";

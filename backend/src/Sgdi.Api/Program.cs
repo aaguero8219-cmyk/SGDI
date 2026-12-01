@@ -205,6 +205,9 @@ ScimApi.Mapear(app);
 MigracionApi.Mapear(app);
 EstructuraApi.Mapear(app);
 PreparacionApi.Mapear(app);
+PlazosApi.Mapear(app);
+ComiteApi.Mapear(app);
+Transferencias.Mapear(app);
 FirmaRemotaApi.Mapear(app);
 Publico.Mapear(app);
 
