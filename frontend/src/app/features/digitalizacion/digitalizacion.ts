@@ -55,8 +55,8 @@ const CLASE_ESTADO: Record<EstadoLote, string> = { Abierto: '', EnControl: 'avis
           <thead><tr><th>Lote</th><th>Destino</th><th>Estado</th><th>Ítems</th><th>Creó</th></tr></thead>
           <tbody>
             @for (l of visibles(); track l.id) {
-              <tr class="fila-click" tabindex="0" [routerLink]="['/digitalizacion', l.id]">
-                <td><b>{{ l.descripcion }}</b><br /><small class="mono tenue">{{ l.codigo }}</small></td>
+              <tr class="fila-click" [routerLink]="['/digitalizacion', l.id]">
+                <td><b><a class="enlace-fila" [routerLink]="['/digitalizacion', l.id]">{{ l.descripcion }}</a></b><br /><small class="mono tenue">{{ l.codigo }}</small></td>
                 <td>{{ l.expediente ?? 'Documentos sueltos' }}<br /><app-nivel [codigo]="l.nivelAcceso" /></td>
                 <td><span [class]="'pastilla ' + clase(l.estado)">{{ nombre(l.estado) }}</span></td>
                 <td>{{ l.items }}@if (l.estado === 'EnControl') { <br /><small class="tenue">{{ l.aprobados }} ✓ · {{ l.rechazados }} ✗ · {{ l.pendientes }} pend.</small> }</td>
@@ -240,11 +240,11 @@ export class Digitalizacion {
                 </div>
                 <div class="fila-btn">
                   @if (i.estado !== 'Registrado' && l.estado !== 'Cerrado') {
-                    <button class="btn sec chico" type="button" (click)="viendo.set(viendo()?.id === i.id ? null : i)" [class.activo]="viendo()?.id === i.id"><app-icono nombre="eye" [tam]="14" />Ver</button> }
+                    <button class="btn sec chico" type="button" (click)="viendo.set(viendo()?.id === i.id ? null : i)" [class.activo]="viendo()?.id === i.id" [attr.aria-pressed]="viendo()?.id === i.id"><app-icono nombre="eye" [tam]="14" />Ver</button> }
                   @if (l.estado === 'Abierto' && gestiona && i.estado !== 'Registrado') {
                     <label class="btn sec chico"><input type="file" class="sr" (change)="reemplazar(i, $any($event.target).files?.[0]); $any($event.target).value = ''" />
                       <app-icono nombre="refresh-cw" [tam]="14" />Reemplazar</label>
-                    <button class="btn fantasma chico" type="button" (click)="quitar(i)" aria-label="Quitar"><app-icono nombre="trash-2" [tam]="14" /></button>
+                    <button class="btn fantasma chico" type="button" (click)="quitar(i)" [attr.aria-label]="'Quitar ' + i.nombreArchivo"><app-icono nombre="trash-2" [tam]="14" /></button>
                   }
                   @if (l.estado === 'EnControl' && controla) {
                     <button class="btn chico" type="button" [class.sec]="i.estado !== 'Aprobado'" (click)="controlar(i, true)"><app-icono nombre="check" [tam]="14" />Aprobar</button>

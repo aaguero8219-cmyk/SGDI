@@ -29,9 +29,9 @@ import { Distribuir } from './distribuir';
         <label class="campo buscar"><span class="sr">Buscar</span><app-icono nombre="search" [tam]="16" />
           <input type="search" placeholder="Código, asunto o remitente" [ngModel]="texto()" (ngModelChange)="texto.set($event); pagina.set(1)" /></label>
       </div>
-      <div class="tabla-envoltura" [class.cargando]="cargando()">
+      <div class="tabla-envoltura" [class.cargando]="cargando()" [attr.aria-busy]="cargando()">
         <table class="tabla">
-          <thead><tr><th>Documento</th><th class="ocultar-movil">Remitente</th><th class="ocultar-movil">Canal</th><th>Nivel</th><th>Distribución</th><th></th></tr></thead>
+          <thead><tr><th>Documento</th><th class="ocultar-movil">Remitente</th><th class="ocultar-movil">Canal</th><th>Nivel</th><th>Distribución</th><th><span class="sr">Acciones</span></th></tr></thead>
           <tbody>
             @for (r of datos()?.elementos; track r.id) {
               <tr>

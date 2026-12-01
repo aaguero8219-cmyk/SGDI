@@ -35,7 +35,7 @@ interface FormUbicacion { id: string | null; codigo: string; nombre: string; tip
           <ul class="arbol">
             @for (n of nodos; track n.u.id) {
               <li>
-                <button type="button" class="arbol-nodo" [class.sel]="sel()?.id === n.u.id" (click)="elegir(n.u)">
+                <button type="button" class="arbol-nodo" [class.sel]="sel()?.id === n.u.id" [attr.aria-current]="sel()?.id === n.u.id" (click)="elegir(n.u)">
                   <app-icono [nombre]="icono(n.u.tipo)" [tam]="15" />
                   <span>{{ n.u.nombre }} <span class="mono tenue">{{ n.u.codigo }}</span>@if (!n.u.activa) { <span class="pastilla">inactiva</span> }</span>
                   @if (n.u.capacidad) { <small>{{ n.u.expedientes }}/{{ n.u.capacidad }}</small> } @else if (n.u.expedientes) { <small>{{ n.u.expedientes }}</small> }
@@ -74,12 +74,12 @@ interface FormUbicacion { id: string | null; codigo: string; nombre: string; tip
           <div class="tarjeta-cab" style="margin:1.2rem 0 .6rem"><h2>Carpetas aquí ({{ contenido().length }})</h2></div>
           <ul class="lista">
             @for (e of contenido(); track e.id) {
-              <li class="fila-click" tabindex="0" [routerLink]="['/expedientes', e.id]">
+              <li class="con-boton"><a class="fila-boton" [routerLink]="['/expedientes', e.id]">
                 <span class="ico-c"><app-icono nombre="folder-open" /></span>
                 <span class="txt"><b>{{ e.titulo ?? 'Expediente reservado' }}</b>
                   <small><span class="mono">{{ e.codigo }}</span> · {{ e.fase === 'Gestion' ? 'Gestión' : e.fase }}@if (e.prestadoA) { · <b>prestada a {{ e.prestadoA }}</b> }</small></span>
                 <app-nivel [codigo]="e.nivelAcceso" />
-              </li>
+              </a></li>
             } @empty { <li class="tenue pequeno">Ninguna carpeta en esta ubicación.</li> }
           </ul>
         } @else { <app-vacio icono="map-pin" titulo="Elija una ubicación" texto="Verá su ocupación y las carpetas que guarda." /> }

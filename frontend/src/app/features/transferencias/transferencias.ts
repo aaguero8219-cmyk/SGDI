@@ -1,3 +1,4 @@
+import { Pestanas } from '@shared/pestanas';
 import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, ElementRef, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -20,19 +21,20 @@ const CLASE: Record<string, string> = { Programada: '', Atrasada: 'error', 'En c
 /** Cronograma anual de transferencias, lista de remisión, recepción con cotejo en el archivo central e inventarios. */
 @Component({
   selector: 'app-transferencias',
-  imports: [FormsModule, Icono, Vacio, FechaPipe],
+  imports: [Pestanas, FormsModule, Icono, Vacio, FechaPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
       <div><div class="ceja">Archivo</div><h1>Transferencias e inventarios</h1>
         <p>Programe las transferencias de cada área al archivo central, entregue la lista de remisión, coteje la recepción y genere los inventarios documentales y la guía del fondo.</p></div>
     </div>
-    <div class="pestanas" role="tablist" style="margin-bottom:1rem">
+    <div class="pestanas" appPestanas="panel-transferencias" aria-label="Secciones de transferencias" style="margin-bottom:1rem">
       <button type="button" role="tab" [attr.aria-selected]="pestana() === 'cronograma'" (click)="pestana.set('cronograma')"><app-icono nombre="calendar-clock" [tam]="16" />Cronograma</button>
       <button type="button" role="tab" [attr.aria-selected]="pestana() === 'recepcion'" (click)="cambiar('recepcion')"><app-icono nombre="package-check" [tam]="16" />Recepción</button>
       <button type="button" role="tab" [attr.aria-selected]="pestana() === 'inventarios'" (click)="pestana.set('inventarios')"><app-icono nombre="list-ordered" [tam]="16" />Inventarios</button>
     </div>
 
+    <div id="panel-transferencias">
     @if (pestana() === 'cronograma') {
       <section class="tarjeta">
         <div class="fila-form" style="align-items:end;margin-bottom:1rem">
@@ -44,7 +46,7 @@ const CLASE: Record<string, string> = { Programada: '', Atrasada: 'error', 'En c
           <button class="btn" type="button" (click)="programar()" [disabled]="!nArea() || !nFecha()"><app-icono nombre="plus" [tam]="16" />Programar</button>
         </div>
         <div class="tabla-envoltura"><table class="tabla">
-          <thead><tr><th>Área</th><th>Fecha</th><th>Listos</th><th>Acta</th><th>Estado</th><th></th></tr></thead>
+          <thead><tr><th>Área</th><th>Fecha</th><th>Listos</th><th>Acta</th><th>Estado</th><th><span class="sr">Acciones</span></th></tr></thead>
           <tbody>
             @for (c of cronograma(); track c.id) {
               <tr><td><b>{{ c.area }}</b><br /><small class="mono tenue">{{ c.codigo }}</small></td>
@@ -55,7 +57,7 @@ const CLASE: Record<string, string> = { Programada: '', Atrasada: 'error', 'En c
                 <td class="fila-btn">
                   @if (!c.actaId) {
                     <button class="btn sec chico" type="button" (click)="vincular(c)">Vincular acta</button>
-                    <button class="btn fantasma chico" type="button" (click)="quitar(c)" aria-label="Quitar"><app-icono nombre="trash-2" [tam]="14" /></button>
+                    <button class="btn fantasma chico" type="button" (click)="quitar(c)" [attr.aria-label]="'Quitar la transferencia de ' + c.area"><app-icono nombre="trash-2" [tam]="14" /></button>
                   } @else { <button class="btn sec chico" type="button" (click)="remision(c.actaId, c.acta!, 'pdf')"><app-icono nombre="file-down" [tam]="14" />Remisión</button> }
                 </td></tr>
             } @empty { <tr><td colspan="6"><app-vacio icono="calendar-clock" titulo="Sin transferencias programadas en {{ anio() }}" /></td></tr> }
@@ -66,7 +68,7 @@ const CLASE: Record<string, string> = { Programada: '', Atrasada: 'error', 'En c
       <section class="tarjeta">
         <div class="tarjeta-cab"><div><h2>Transferencias ejecutadas</h2><p>Coteje la lista de remisión con lo que llega al archivo central.</p></div></div>
         <div class="tabla-envoltura"><table class="tabla">
-          <thead><tr><th>Acta</th><th>Expedientes</th><th>Ejecutada</th><th></th></tr></thead>
+          <thead><tr><th>Acta</th><th>Expedientes</th><th>Ejecutada</th><th><span class="sr">Acciones</span></th></tr></thead>
           <tbody>
             @for (a of actas(); track a.id) {
               <tr><td><b>{{ a.codigo }}</b><br /><small class="tenue">{{ a.tipo === 'Transferencia' ? 'Al archivo central' : 'Al histórico' }}</small></td>
@@ -102,6 +104,7 @@ const CLASE: Record<string, string> = { Programada: '', Atrasada: 'error', 'En c
         </section>
       </div>
     }
+    </div>
 
     <dialog #dlgRecepcion aria-labelledby="tit-rec">
       @if (recepcion(); as r) {

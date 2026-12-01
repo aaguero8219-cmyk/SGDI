@@ -122,15 +122,15 @@ fieldset:disabled .permiso, fieldset:disabled .casilla { cursor: not-allowed; op
 .param-valor { display: grid; gap: 8px; }
 .param-valor input:not([type="checkbox"]):not([type="color"]), .param-valor select {
   box-sizing: border-box; width: 100%; min-height: 40px; padding: .5rem .75rem; font: inherit; font-size: .875rem;
-  color: var(--texto); background: var(--blanco); border: 1px solid var(--borde-campo); border-radius: var(--r-md);
+  color: var(--texto); background: var(--blanco); border: 1px solid var(--borde-control); border-radius: var(--r-md);
 }
-.param-valor :is(input, select):focus { outline: none; border-color: var(--azul); box-shadow: 0 0 0 3px var(--realce); }
+.param-valor :is(input, select):focus { outline: none; border-color: var(--azul); box-shadow: 0 0 0 1px var(--azul), 0 0 0 4px var(--realce); }
 .param-valor :is(input, select):disabled { background: var(--sup-2); color: var(--texto-suave); }
 .seg button { white-space: nowrap; padding-inline: .75rem; }
 app-acceso.login { min-height: 100dvh; }
-.param-valor input[type="color"] { width: 44px; height: 38px; padding: 2px; border-radius: 8px; border: 1px solid var(--borde-campo); background: var(--blanco); }
+.param-valor input[type="color"] { width: 44px; height: 38px; padding: 2px; border-radius: 8px; border: 1px solid var(--borde-control); background: var(--blanco); }
 @media (max-width: 760px) { .parametro { grid-template-columns: minmax(0,1fr); } }
-.tabla input:not([type="checkbox"]), .tabla select { min-width: 0; width: 100%; padding: .4rem .55rem; border: 1px solid var(--borde-campo); border-radius: var(--r-sm); background: var(--blanco); color: var(--texto); font: inherit; font-size: .82rem; }
+.tabla input:not([type="checkbox"]), .tabla select { min-width: 0; width: 100%; padding: .4rem .55rem; border: 1px solid var(--borde-control); border-radius: var(--r-sm); background: var(--blanco); color: var(--texto); font: inherit; font-size: .82rem; }
 
 /* Perfil */
 .qr { display: grid; place-items: center; padding: 12px; background: #fff; border-radius: var(--r-md); width: fit-content; margin: 8px 0; }
@@ -167,6 +167,8 @@ label.btn.deshabilitado { opacity: .6; pointer-events: none; }
 .grupo-campos legend { font-size: .78rem; font-weight: 700; color: var(--texto-suave); padding: 0 .4rem; }
 .kpi.compacto .val { font-size: 1.35rem; }
 .tabla td.sel, .tabla th.sel { width: 36px; }
+.tabla td.sel label { display: grid; place-items: center; min-width: 24px; min-height: 24px; cursor: pointer; }
+.tabla td.sel input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var(--azul); }
 .barra-accion { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: .7rem 1rem; margin-bottom: 1rem;
   border-radius: var(--r-md); background: var(--realce); border: 1px solid color-mix(in srgb, var(--azul) 22%, transparent); font-size: .85rem; }
 .destinos { display: grid; gap: 10px; }
@@ -184,7 +186,7 @@ select.chico { min-height: 32px; padding: .2rem .6rem; font-size: .8rem; width: 
   font-size: .72rem; font-weight: 700; background: var(--sup-2); color: var(--texto-tenue); }
 .pasos li:not(:last-child)::after { content: ''; position: absolute; left: 10.5px; top: 24px; bottom: 2px; width: 1px; background: var(--borde); }
 .pasos li.hecho::before { content: '✓'; background: var(--ok-fondo); color: var(--ok); }
-.pasos li.actual::before { background: var(--azul); color: #fff; }
+.pasos li.actual::before { background: var(--azul); color: var(--blanco); }
 .pasos small { color: var(--texto-tenue); font-size: .76rem; }
 .firma-linea { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: .76rem; color: var(--ok); margin-top: 4px; }
 .firma-linea.invalida { color: var(--error); }
@@ -213,7 +215,7 @@ select.chico { min-height: 32px; padding: .2rem .6rem; font-size: .8rem; width: 
 
 /* Integraciones: avisos, ingreso externo */
 .btn-icono { position: relative; }
-.globo { position: absolute; top: 2px; right: 2px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px; background: var(--error); color: #fff;
+.globo { position: absolute; top: 2px; right: 2px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px; background: var(--error); color: var(--blanco);
   font-size: .64rem; font-weight: 700; display: grid; place-items: center; line-height: 1; box-shadow: 0 0 0 2px var(--blanco); }
 .pop.avisos { width: min(380px, calc(100vw - 24px)); right: 0; left: auto; max-height: 70vh; overflow: auto; }
 .lista-avisos { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
@@ -242,7 +244,7 @@ dialog.ancho { width: min(980px, calc(100vw - 32px)); }
 .visor-texto { margin: 0; padding: 1rem; max-height: 70vh; overflow: auto; font-family: var(--mono); font-size: .78rem; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--blanco); }
 .visor.completo { position: fixed; inset: 0; z-index: 1000; border-radius: 0; }
 .visor.completo iframe, .visor.completo .visor-imagen, .visor.completo .visor-texto { height: auto; max-height: none; flex: 1; }
-.btn.activo { border-color: var(--boton); color: var(--boton); }
+.btn.activo { border-color: var(--azul); color: var(--azul); background: var(--realce); }
 .tabla.comparacion th:first-child { width: 110px; color: var(--texto-tenue); font-weight: 600; }
 .tabla.comparacion td { overflow-wrap: anywhere; font-size: .82rem; }
 .tabla.comparacion tr.cambia td { background: var(--aviso-fondo); }
@@ -285,3 +287,36 @@ pre.diff-texto > span { display: block; padding: 0 .8rem; }
 .etiqueta-simple { font-size: .7rem; color: var(--texto-tenue); border: 1px solid var(--borde-suave); border-radius: 99px; padding: 0 .45rem; }
 .rejilla-ajustes { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px 16px; }
 .codigo-secreto { padding: .8rem; border: 1px dashed var(--borde); border-radius: var(--r-md); background: var(--niebla); overflow-wrap: anywhere; font-size: .85rem; margin-bottom: .6rem; user-select: all; }
+
+/* Accesibilidad (WCAG 2.2 AA) */
+/* Filas de lista y de tabla: el control real es un botón dentro de la fila. */
+.lista > li.con-boton { display: block; padding: 0; }
+.fila-boton { display: flex; gap: 12px; align-items: flex-start; width: 100%; padding: .75rem .4rem; border: 0; border-radius: var(--r-md); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+a.fila-boton { text-decoration: none; }
+.fila-boton:hover { background: var(--sup-2); }
+.fila-boton[aria-current="true"] { background: var(--realce); box-shadow: inset 3px 0 0 var(--azul); }
+.lista.compacta .fila-boton { padding: .5rem .4rem; align-items: center; }
+.enlace-fila { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: inherit; text-align: left; cursor: pointer; text-decoration: none; }
+.enlace-fila:hover { text-decoration: underline; text-underline-offset: 2px; }
+/* Árboles: botón de expandir y botón de selección por nodo. */
+.arbol-fila { display: flex; align-items: center; gap: 2px; }
+.arbol .arbol-fila > .arbol-alternar { flex: none; width: 24px; min-height: 24px; padding: 0; justify-content: center; }
+.arbol .arbol-fila > .arbol-alternar svg { width: 14px; height: 14px; }
+.arbol .arbol-fila > .arbol-hueco { flex: none; width: 24px; }
+.arbol .arbol-fila > .arbol-elegir { flex: 1; min-width: 0; }
+/* Grupos de botones que filtran (no son pestañas): mismo aspecto que las pestañas. */
+.seg button[aria-selected="true"] { background: var(--blanco); color: var(--texto); box-shadow: 0 1px 3px rgba(29,41,88,.12); }
+.pestanas button[aria-pressed="true"] { background: var(--blanco); color: var(--texto); box-shadow: 0 1px 3px rgba(29,41,88,.12); }
+.menu .grupo-menu { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+/* Foco visible en botones de carga con el input de archivo oculto. */
+label.btn:has(input:focus-visible), .zona-carga:has(input:focus-visible) { outline: 2px solid var(--azul); outline-offset: 2px; }
+/* Contenedor principal: recibe el foco al cambiar de pantalla, sin contorno (no es interactivo). */
+.contenido:focus { outline: none; }
+/* Aviso de cierre de sesión por inactividad */
+.aviso-sesion .reloj-sesion { font-family: var(--mono); font-size: 2rem; font-weight: 700; text-align: center; }
+/* Menú móvil cerrado: fuera del orden de tabulación. */
+@media (max-width: 900px) {
+  .menu { transition: transform .2s ease, visibility 0s linear .2s; }
+  .menu:not(.abierto) { visibility: hidden; }
+  .menu.abierto { transition: transform .2s ease; }
+}

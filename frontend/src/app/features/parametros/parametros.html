@@ -6,12 +6,13 @@
   </div>
 </div>
 
-<div class="pestanas" role="tablist" aria-label="Secciones de parametrización" style="margin-bottom:1.2rem">
+<div class="pestanas" appPestanas="panel-parametros" aria-label="Secciones de parametrización" style="margin-bottom:1.2rem">
   @for (p of pestanas(); track p.id) {
     <button type="button" role="tab" [attr.aria-selected]="pestana() === p.id" (click)="ir(p.id)">{{ p.titulo }}</button>
   }
 </div>
 
+<div id="panel-parametros">
 @switch (pestana()) {
   @case ('parametros') {
     @if (!puedeParam()) {
@@ -96,7 +97,7 @@
         </div>
         <div class="tabla-envoltura">
           <table class="tabla densa">
-            <thead><tr><th>Orden</th><th>Código</th><th>Nombre</th><th class="ocultar-movil">Descripción</th><th>Estado</th>@if (puedeCatalogos()) { <th></th> }</tr></thead>
+            <thead><tr><th>Orden</th><th>Código</th><th>Nombre</th><th class="ocultar-movil">Descripción</th><th>Estado</th>@if (puedeCatalogos()) { <th><span class="sr">Acciones</span></th> }</tr></thead>
             <tbody>
               @for (e of elementos(); track e.id) {
                 <tr>
@@ -125,7 +126,7 @@
       <div class="tarjeta-cab"><div><h2>Opciones del menú</h2><p>Cambie nombres, grupos, íconos, orden y el permiso que exige cada opción. Cada persona ve solo lo que sus permisos le habilitan.</p></div></div>
       <div class="tabla-envoltura">
         <table class="tabla densa">
-          <thead><tr><th>Ícono</th><th>Título</th><th>Grupo</th><th>Orden</th><th>Permiso requerido</th><th>Visible</th><th></th></tr></thead>
+          <thead><tr><th>Ícono</th><th>Título</th><th>Grupo</th><th>Orden</th><th>Permiso requerido</th><th>Visible</th><th><span class="sr">Acciones</span></th></tr></thead>
           <tbody>
             @for (o of menu(); track o.id) {
               <tr>
@@ -164,7 +165,7 @@
       </div>
       <div class="tabla-envoltura">
         <table class="tabla densa">
-          <thead><tr><th>Código</th><th>Nombre</th><th class="ocultar-movil">Depende de</th><th>Personas</th><th>Estado</th>@if (puedeUnidades()) { <th></th> }</tr></thead>
+          <thead><tr><th>Código</th><th>Nombre</th><th class="ocultar-movil">Depende de</th><th>Personas</th><th>Estado</th>@if (puedeUnidades()) { <th><span class="sr">Acciones</span></th> }</tr></thead>
           <tbody>
             @for (u of unidades(); track u.id) {
               <tr>
@@ -180,6 +181,7 @@
     </section>
   }
 }
+</div>
 
 <dialog #dlgElemento aria-labelledby="tit-elemento">
   @if (elemento(); as e) {
@@ -204,8 +206,8 @@
           </label>
           <label class="campo"><span>Orden</span><input name="orden" type="number" [ngModel]="e.orden" (ngModelChange)="campoEl('orden', $event)" /></label>
           <label class="campo"><span>Color (opcional)</span>
-            <div class="fila-btn"><input type="color" name="colorSel" [ngModel]="e.color || '#1e4fd8'" (ngModelChange)="campoEl('color', $event)" />
-              <input name="color" class="mono" placeholder="#RRGGBB" [ngModel]="e.color" (ngModelChange)="campoEl('color', $event)" /></div>
+            <div class="fila-btn"><input type="color" name="colorSel" aria-label="Elegir color" [ngModel]="e.color || '#1e4fd8'" (ngModelChange)="campoEl('color', $event)" />
+              <input name="color" class="mono" placeholder="#RRGGBB" aria-label="Color en hexadecimal (#RRGGBB)" [ngModel]="e.color" (ngModelChange)="campoEl('color', $event)" /></div>
           </label>
         </div>
         <label class="campo"><span>Descripción</span><textarea name="descripcion" rows="2" maxlength="500" [ngModel]="e.descripcion" (ngModelChange)="campoEl('descripcion', $event)"></textarea></label>

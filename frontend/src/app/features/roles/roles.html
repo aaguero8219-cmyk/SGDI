@@ -5,14 +5,15 @@
     <p>Cada rol es una combinación de permisos atómicos. Los cambios aplican de inmediato, sin cerrar sesión, y nadie puede ampliar los permisos de un rol que tiene asignado.</p>
   </div>
   <div class="fila-btn">
-    <div class="seg" role="tablist" aria-label="Vista">
-      <button type="button" role="tab" [attr.aria-pressed]="vista() === 'roles'" [attr.aria-selected]="vista() === 'roles'" (click)="vista.set('roles')">Por rol</button>
-      <button type="button" role="tab" [attr.aria-pressed]="vista() === 'matriz'" [attr.aria-selected]="vista() === 'matriz'" (click)="vista.set('matriz')">Matriz</button>
+    <div class="seg" appPestanas="panel-roles" aria-label="Vista">
+      <button type="button" role="tab" [attr.aria-selected]="vista() === 'roles'" (click)="vista.set('roles')">Por rol</button>
+      <button type="button" role="tab" [attr.aria-selected]="vista() === 'matriz'" (click)="vista.set('matriz')">Matriz</button>
     </div>
     @if (puedeGestionar()) { <button class="btn" type="button" (click)="nuevo()"><app-icono nombre="plus" [tam]="16" />Nuevo rol</button> }
   </div>
 </div>
 
+<div id="panel-roles">
 @if (vista() === 'roles') {
   <div class="rejilla r-lateral-izq">
     <nav class="tarjeta lista-roles" aria-label="Roles">
@@ -96,6 +97,7 @@
     </div>
   </section>
 }
+</div>
 
 <dialog #dlg aria-labelledby="tit-rol">
   @if (form(); as f) {

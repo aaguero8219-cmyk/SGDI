@@ -42,7 +42,7 @@ export function fechaEnDias(dias: number): string {
               <option value="Tramite">Trámite</option><option value="Copia">Copia informativa</option></select></label>
           <label class="campo"><span>Fecha límite</span>
             <input [name]="'f' + i" type="date" [ngModel]="d.fechaLimite" (ngModelChange)="cambiar(i, 'fechaLimite', $event)" [disabled]="d.tipo === 'Copia'" /></label>
-          <button class="btn fantasma chico" type="button" (click)="quitar(i)" [disabled]="filas().length === 1" aria-label="Quitar destino"><app-icono nombre="trash-2" [tam]="15" /></button>
+          <button class="btn fantasma chico" type="button" (click)="quitar(i)" [disabled]="filas().length === 1" [attr.aria-label]="'Quitar el destino ' + (i + 1)"><app-icono nombre="trash-2" [tam]="15" /></button>
           <label class="campo ancho"><span class="sr">Instrucción</span>
             <input [name]="'i' + i" maxlength="1000" placeholder="Instrucción (opcional): qué se espera de quien lo recibe" [ngModel]="d.instruccion" (ngModelChange)="cambiar(i, 'instruccion', $event)" /></label>
         </div>

@@ -1,7 +1,7 @@
 <a class="salto" href="#contenido-principal">Saltar al contenido</a>
 <header class="encabezado">
-  <button class="btn-icono btn-menu" type="button" (click)="menuAbierto.set(!menuAbierto())"
-          [attr.aria-expanded]="menuAbierto()" aria-controls="menu" aria-label="Abrir menú">
+  <button #btnMenu class="btn-icono btn-menu" type="button" (click)="alternarMenu()"
+          [attr.aria-expanded]="menuAbierto()" aria-controls="menu" aria-label="Menú principal">
     <app-icono nombre="menu" />
   </button>
   <a class="marca" routerLink="/inicio" [attr.aria-label]="config.nombreSistema() + ', ir al inicio'">
@@ -19,11 +19,11 @@
       <span>Sesión</span><b>{{ reloj() }}</b>
     </div>
     <app-campana />
-    <button class="btn-icono" type="button" (click)="accesibilidad.set(!accesibilidad())" [attr.aria-expanded]="accesibilidad()"
-            aria-label="Apariencia y accesibilidad">
+    <button #btnApariencia class="btn-icono" type="button" (click)="alternarApariencia()" [attr.aria-expanded]="accesibilidad()"
+            aria-controls="pop-apariencia" aria-label="Apariencia y accesibilidad">
       <app-icono nombre="accessibility" />
     </button>
-    <a class="usuario" routerLink="/perfil" title="Mi perfil" style="text-decoration:none;color:inherit">
+    <a class="usuario" routerLink="/perfil" title="Mi perfil" [attr.aria-label]="'Mi perfil, ' + (sesion.usuario()?.nombreCompleto ?? '')" style="text-decoration:none;color:inherit">
       <span class="avatar">{{ iniciales() }}</span>
       <span class="datos">
         <b>{{ sesion.usuario()?.nombreCompleto }}</b>
@@ -35,17 +35,17 @@
     </button>
   </div>
   @if (accesibilidad()) {
-    <div class="tarjeta pop" role="dialog" aria-label="Apariencia y accesibilidad">
+    <div class="tarjeta pop" id="pop-apariencia" role="dialog" aria-label="Apariencia y accesibilidad">
       <div><h3>Apariencia</h3><p class="pequeno tenue">WCAG 2.2 AA · Ley 7600</p></div>
-      <div class="campo"><span>Tema</span>
-        <div class="seg">
+      <div class="campo"><span id="lbl-tema">Tema</span>
+        <div class="seg" role="group" aria-labelledby="lbl-tema">
           <button type="button" [attr.aria-pressed]="config.tema() === 'sistema'" (click)="cambiarTema('sistema')">Sistema</button>
           <button type="button" [attr.aria-pressed]="config.tema() === 'claro'" (click)="cambiarTema('claro')">Claro</button>
           <button type="button" [attr.aria-pressed]="config.tema() === 'oscuro'" (click)="cambiarTema('oscuro')">Oscuro</button>
         </div>
       </div>
-      <div class="campo"><span>Tamaño del texto</span>
-        <div class="seg">
+      <div class="campo"><span id="lbl-escala">Tamaño del texto</span>
+        <div class="seg" role="group" aria-labelledby="lbl-escala">
           @for (e of [1, 1.12, 1.25]; track e) {
             <button type="button" [attr.aria-pressed]="escala() === e" (click)="cambiarEscala(e)">{{ (e * 100).toFixed(0) }} %</button>
           }
@@ -57,15 +57,17 @@
 
 <div class="cuerpo">
   <nav class="menu" id="menu" [class.abierto]="menuAbierto()" aria-label="Menú principal">
-    @for (g of grupos(); track g.grupo) {
-      <div class="grupo">{{ g.grupo }}</div>
-      @for (o of g.opciones; track o.codigo) {
-        <a [routerLink]="o.ruta" routerLinkActive #rla="routerLinkActive" [attr.aria-current]="rla.isActive ? 'page' : null">
-          <app-icono [nombre]="o.icono" [tam]="18" />
-          <span>{{ o.titulo }}</span>
-          @if (o.enConstruccion) { <span class="pronto" title="Módulo en desarrollo"></span><span class="sr">(en desarrollo)</span> }
-        </a>
-      }
+    @for (g of grupos(); track g.grupo; let i = $index) {
+      <h2 class="grupo" [id]="'grupo-menu-' + i">{{ g.grupo }}</h2>
+      <ul class="grupo-menu" [attr.aria-labelledby]="'grupo-menu-' + i">
+        @for (o of g.opciones; track o.codigo) {
+          <li><a [routerLink]="o.ruta" routerLinkActive #rla="routerLinkActive" [attr.aria-current]="rla.isActive ? 'page' : null">
+            <app-icono [nombre]="o.icono" [tam]="18" />
+            <span>{{ o.titulo }}</span>
+            @if (o.enConstruccion) { <span class="pronto" title="Módulo en desarrollo"></span><span class="sr">(en desarrollo)</span> }
+          </a></li>
+        }
+      </ul>
     }
     <div class="rol-nota">
       Roles: <b>{{ sesion.usuario()?.roles?.join(', ') || 'sin roles' }}</b>
@@ -82,6 +84,18 @@
     <span>Versión {{ config.version() }} · Toda la actividad queda registrada en la bitácora</span>
   </footer>
 </div>
+
+<dialog #dlgSesion class="aviso-sesion" role="alertdialog" aria-labelledby="tit-sesion" aria-describedby="txt-sesion" style="max-width:440px">
+  <div class="dlg-cab"><div><h2 id="tit-sesion">Su sesión está por cerrarse</h2>
+    <p id="txt-sesion">Por seguridad, la sesión se cierra tras {{ config.minutosInactividad() }} minutos sin actividad. Quedan menos de dos minutos.</p></div></div>
+  <div class="dlg-cuerpo">
+    <p class="reloj-sesion" aria-hidden="true">{{ reloj() }}</p>
+  </div>
+  <div class="dlg-pie">
+    <button class="btn sec" type="button" (click)="sesion.salir()">Cerrar sesión</button>
+    <button class="btn" type="button" (click)="seguirConectado()" autofocus>Seguir conectado</button>
+  </div>
+</dialog>
 
 <app-tostadas />
 <app-confirmacion-tarjeta />

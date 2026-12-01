@@ -27,22 +27,22 @@ type Bandeja = 'mios' | 'revisar' | 'firmar' | 'emitidos';
     </div>
     <section class="tarjeta">
       <div class="tarjeta-cab">
-        <div class="pestanas" role="tablist">
+        <div class="pestanas" role="group" aria-label="Bandeja de borradores">
           @for (b of bandejas; track b.v) {
             @if (!b.permiso || sesion.tiene(b.permiso)) {
-              <button type="button" role="tab" [attr.aria-selected]="bandeja() === b.v" (click)="bandeja.set(b.v)">{{ b.t }}</button> }
+              <button type="button" [attr.aria-pressed]="bandeja() === b.v" (click)="bandeja.set(b.v)">{{ b.t }}</button> }
           }
         </div>
       </div>
-      <ul class="lista" [class.cargando]="cargando()">
+      <ul class="lista" [class.cargando]="cargando()" [attr.aria-busy]="cargando()">
         @for (b of lista(); track b.id) {
-          <li class="fila-click" tabindex="0" [routerLink]="b.estado === 'Emitido' && b.documentoId ? ['/documentos', b.documentoId] : ['/redactar', b.id]">
+          <li class="con-boton"><a class="fila-boton" [routerLink]="b.estado === 'Emitido' && b.documentoId ? ['/documentos', b.documentoId] : ['/redactar', b.id]">
             <span class="ico-c" [class.ok]="b.estado === 'Emitido'"><app-icono [nombre]="b.estado === 'Emitido' ? 'circle-check' : 'pen-line'" /></span>
             <span class="txt"><b>{{ b.titulo }}</b>
               <small>{{ tipo(b.tipoDocumental) }}@if (b.plantilla) { · plantilla {{ b.plantilla }} }@if (bandeja() !== 'mios') { · de {{ b.autor }} }
                 @if (b.codigoDocumento) { · <span class="mono">{{ b.codigoDocumento }}</span> } · {{ (b.modificadoEn ?? b.creadoEn) | hace }}</small></span>
             <span class="fila-btn" style="align-self:center"><app-nivel [codigo]="b.nivelAcceso" /><span [class]="'pastilla ' + clase(b.estado)">{{ estado(b.estado) }}</span></span>
-          </li>
+          </a></li>
         } @empty {
           <li>@if (!cargando()) { <app-vacio icono="pen-line" [titulo]="vacio()" /> }</li>
         }

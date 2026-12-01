@@ -426,6 +426,21 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         Crear(null, fondo, 0);
         await db.SaveChangesAsync(ct);
         // Lo existente toma el área de su unidad.
+        if (!db.Database.IsRelational())
+        {
+            // Proveedor en memoria (pruebas): sin actualizaciones masivas ni SQL; se hace con entidades.
+            foreach (var e in await db.Expedientes.Where(e => e.AreaProductoraId == null && e.UnidadId != null).ToListAsync(ct))
+                if (porUnidad.TryGetValue(e.UnidadId!.Value, out var n)) e.AreaProductoraId = n.Id;
+            await db.SaveChangesAsync(ct);
+            var areas = await db.Expedientes.Select(e => new { e.Id, e.AreaProductoraId, e.ProcesoProductorId }).ToDictionaryAsync(e => e.Id, ct);
+            foreach (var d in await db.Documentos.Where(d => d.AreaProductoraId == null).ToListAsync(ct))
+            {
+                if (d.ExpedienteId is { } ex && areas.TryGetValue(ex, out var x)) { d.AreaProductoraId = x.AreaProductoraId; d.ProcesoProductorId = x.ProcesoProductorId; }
+                else if (d.ExpedienteId is null && d.UnidadId is { } u && porUnidad.TryGetValue(u, out var n)) d.AreaProductoraId = n.Id;
+            }
+            await db.SaveChangesAsync(ct);
+            return;
+        }
         foreach (var (unidad, nodo) in porUnidad)
         {
             await db.Expedientes.Where(e => e.AreaProductoraId == null && e.UnidadId == unidad).ExecuteUpdateAsync(s => s.SetProperty(e => e.AreaProductoraId, nodo.Id), ct);

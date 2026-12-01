@@ -4,6 +4,7 @@
     <h1>{{ recepcion ? 'Registrar correspondencia entrante' : 'Registrar documento' }}</h1>
     <p>@if (recepcion) { Registre lo recibido (escaneado o electrónico) y distribúyalo en el mismo paso; cada destino lo verá en su bandeja. }
       @else { El archivo se cifra con una clave propia antes de guardarse; el sistema le asigna un consecutivo y deja constancia en la bitácora. }</p>
+    <p class="pequeno">Los campos con asterisco (*) son obligatorios.</p>
   </div>
 </div>
 
@@ -89,9 +90,9 @@
 
   <section class="pila">
     <div class="tarjeta">
-      <div class="tarjeta-cab"><h2>Archivo <em class="tenue">*</em></h2></div>
+      <div class="tarjeta-cab"><h2>Archivo <em class="tenue" aria-hidden="true">*</em><span class="sr">(obligatorio)</span></h2></div>
       <label class="zona-carga" [class.encima]="encima()" (dragover)="$event.preventDefault(); encima.set(true)" (dragleave)="encima.set(false)" (drop)="soltar($event)">
-        <input type="file" class="sr" (change)="elegir($any($event.target).files?.[0])" [accept]="extensiones().map(e => '.' + e).join(',')" />
+        <input type="file" class="sr" aria-required="true" [attr.aria-invalid]="!!errores()['archivo']" [attr.aria-describedby]="errores()['archivo'] ? 'err-archivo' : null" (change)="elegir($any($event.target).files?.[0])" [accept]="extensiones().map(e => '.' + e).join(',')" />
         <span class="ico-c"><app-icono [nombre]="archivo() ? 'file-text' : 'file-plus-2'" [tam]="26" /></span>
         @if (archivo(); as f) {
           <b>{{ f.name }}</b><small class="tenue">{{ tamano(f.size) }} · haga clic para cambiarlo</small>
@@ -100,14 +101,14 @@
           <small class="tenue">Máximo {{ maxMb() }} MB · {{ extensiones().join(', ') }}</small>
         }
       </label>
-      @if (errores()['archivo']) { <small class="error-campo">{{ errores()['archivo'] }}</small> }
+      @if (errores()['archivo']) { <small class="error-campo" id="err-archivo">{{ errores()['archivo'] }}</small> }
     </div>
 
     <div class="tarjeta pila">
       <div class="aviso-banda info pequeno"><app-icono nombre="lock-keyhole" />
         <div>Se cifra con <b>AES-256-GCM</b> y una clave única para esta versión. El almacenamiento nunca recibe el contenido en claro.</div></div>
       @if (progreso() !== null) {
-        <div class="barra" role="progressbar" [attr.aria-valuenow]="progreso()" aria-valuemin="0" aria-valuemax="100"><span [style.width.%]="progreso()"></span></div>
+        <div class="barra" role="progressbar" aria-label="Progreso de la carga" [attr.aria-valuenow]="progreso()" aria-valuemin="0" aria-valuemax="100"><span [style.width.%]="progreso()"></span></div>
         <small class="tenue">{{ progreso()! < 100 ? 'Enviando ' + progreso() + ' %…' : 'Cifrando y guardando…' }}</small>
       }
       @if (errores()['general']) { <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ errores()['general'] }}</div></div> }

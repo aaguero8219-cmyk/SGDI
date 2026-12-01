@@ -86,8 +86,8 @@ const ICONO_SUJETO: Record<TipoSujeto, string> = { Usuario: 'circle-user', Unida
               @if (resultados().length) {
                 <ul class="lista compacta resultados">
                   @for (r of resultados(); track r.tipo + r.id) {
-                    <li class="fila-click" tabindex="0" (click)="sujeto.set(r)" (keydown.enter)="sujeto.set(r)">
-                      <span class="ico-c"><app-icono [nombre]="icono(r.tipo)" /></span><span class="txt"><b>{{ r.nombre }}</b><small>{{ r.detalle }}</small></span></li>
+                    <li class="con-boton"><button type="button" class="fila-boton" (click)="sujeto.set(r)">
+                      <span class="ico-c"><app-icono [nombre]="icono(r.tipo)" /></span><span class="txt"><b>{{ r.nombre }}</b><small>{{ r.detalle }}</small></span></button></li>
                   }
                 </ul>
               }

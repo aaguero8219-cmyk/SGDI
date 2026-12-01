@@ -45,7 +45,7 @@ export class HacePipe implements PipeTransform {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <nav class="paginador" aria-label="Paginación">
-      <span class="pequeno tenue">{{ desde() }}–{{ hasta() }} de {{ total() > 10000 ? 'más de 10 000' : total() }}</span>
+      <span class="pequeno tenue" aria-live="polite">{{ desde() }}–{{ hasta() }} de {{ total() > 10000 ? 'más de 10 000' : total() }}</span>
       <div class="fila-btn">
         <button class="btn sec chico" type="button" [disabled]="pagina() <= 1" (click)="pagina.set(pagina() - 1)" aria-label="Página anterior">
           <app-icono nombre="chevron-left" [tam]="16" />
@@ -76,11 +76,11 @@ export class Paginador {
   template: `
     @if (abierto()) {
       <div class="cajon-fondo" (click)="cerrar.emit()"></div>
-      <aside class="cajon" role="dialog" aria-modal="true" [attr.aria-label]="titulo()" #panel tabindex="-1">
+      <aside class="cajon" role="dialog" aria-modal="true" aria-labelledby="tit-cajon" #panel tabindex="-1" (keydown.tab)="atrapar($event)" (keydown.shift.tab)="atrapar($event)">
         <header class="cajon-cab">
           <div>
             @if (ceja()) { <span class="etiqueta">{{ ceja() }}</span> }
-            <h2 style="font-size:1.15rem;margin-top:2px">{{ titulo() }}</h2>
+            <h2 id="tit-cajon" style="font-size:1.15rem;margin-top:2px">{{ titulo() }}</h2>
           </div>
           <button class="cerrar" type="button" (click)="cerrar.emit()" aria-label="Cerrar"><app-icono nombre="x" /></button>
         </header>
@@ -95,8 +95,37 @@ export class Cajon {
   readonly ceja = input('');
   readonly cerrar = output<void>();
   private readonly panel = viewChild<ElementRef<HTMLElement>>('panel');
+  /** Elemento que tenía el foco al abrir: lo recupera al cerrar (WCAG 2.4.3). */
+  private anterior: HTMLElement | null = null;
+
   constructor() {
-    effect(() => this.panel()?.nativeElement.focus());
+    effect(() => {
+      const panel = this.panel()?.nativeElement;
+      if (panel) {
+        const activo = document.activeElement;
+        if (!this.anterior && activo instanceof HTMLElement && !panel.contains(activo)) this.anterior = activo;
+        panel.focus();
+      } else if (this.anterior) {
+        const anterior = this.anterior;
+        this.anterior = null;
+        if (anterior.isConnected) anterior.focus();
+      }
+    });
+  }
+
+  /** Mantiene el foco dentro del cajón mientras está abierto (es modal). */
+  protected atrapar(ev: Event): void {
+    const panel = this.panel()?.nativeElement;
+    if (!panel) return;
+    const enfocables = Array.from(panel.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'))
+      .filter((e) => e.offsetParent !== null);
+    if (!enfocables.length) { ev.preventDefault(); return; }
+    const primero = enfocables[0];
+    const ultimo = enfocables[enfocables.length - 1];
+    const atras = (ev as KeyboardEvent).shiftKey;
+    const activo = document.activeElement;
+    if (atras && (activo === primero || activo === panel)) { ev.preventDefault(); ultimo.focus(); }
+    else if (!atras && activo === ultimo) { ev.preventDefault(); primero.focus(); }
   }
 }
 

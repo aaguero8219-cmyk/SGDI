@@ -1,3 +1,4 @@
+import { Pestanas } from '@shared/pestanas';
 import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -10,7 +11,7 @@ import { Icono } from '@shared/icono';
 
 @Component({
   selector: 'app-roles',
-  imports: [FormsModule, Icono],
+  imports: [Pestanas, FormsModule, Icono],
   templateUrl: './roles.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

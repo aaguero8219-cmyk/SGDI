@@ -1,3 +1,4 @@
+import { Pestanas } from '@shared/pestanas';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -24,7 +25,7 @@ type Dialogo =
 
 @Component({
   selector: 'app-retencion',
-  imports: [FormsModule, RouterLink, Icono, Vacio, Cajon, FechaPipe, Nivel],
+  imports: [Pestanas, FormsModule, RouterLink, Icono, Vacio, Cajon, FechaPipe, Nivel],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
@@ -51,7 +52,7 @@ type Dialogo =
 
     <section class="tarjeta">
       <div class="tarjeta-cab">
-        <div class="pestanas" role="tablist">
+        <div class="pestanas" appPestanas="panel-retencion" aria-label="Vista de retención">
           @if (gestiona) {
             <button type="button" role="tab" [attr.aria-selected]="vista() === 'pendientes'" (click)="vista.set('pendientes')">Pendientes</button>
             <button type="button" role="tab" [attr.aria-selected]="vista() === 'proximos'" (click)="vista.set('proximos')">Próximos a vencer</button>
@@ -70,6 +71,7 @@ type Dialogo =
         }
       </div>
 
+      <div id="panel-retencion">
       @if (vista() !== 'actas') {
         @if (seleccion().size) {
           <div class="barra-accion" role="region" aria-label="Acciones sobre la selección">
@@ -82,12 +84,12 @@ type Dialogo =
             </div>
           </div>
         }
-        <div class="tabla-envoltura" [class.cargando]="cargando()">
+        <div class="tabla-envoltura" [class.cargando]="cargando()" [attr.aria-busy]="cargando()">
           <table class="tabla">
             <thead><tr>
               @if (vista() === 'pendientes') { <th class="sel"><span class="sr">Elegir</span></th> }
               <th>Expediente o documento</th><th class="ocultar-movil">Serie</th><th>Fase</th><th>{{ vista() === 'bloqueados' ? 'Motivo' : 'Vence' }}</th>
-              <th class="ocultar-movil">Disposición</th><th></th></tr></thead>
+              <th class="ocultar-movil">Disposición</th><th><span class="sr">Acciones</span></th></tr></thead>
             <tbody>
               @for (e of expedientes(); track e.id) {
                 <tr>
@@ -116,13 +118,13 @@ type Dialogo =
           </table>
         </div>
       } @else {
-        <div class="tabla-envoltura" [class.cargando]="cargando()">
+        <div class="tabla-envoltura" [class.cargando]="cargando()" [attr.aria-busy]="cargando()">
           <table class="tabla">
             <thead><tr><th>Acta</th><th>Tipo</th><th>Estado</th><th class="ocultar-movil">Propuso</th><th class="ocultar-movil">Aprobó</th><th>Expedientes</th></tr></thead>
             <tbody>
               @for (a of actas(); track a.id) {
-                <tr class="fila-click" tabindex="0" (click)="abrirActa(a.id)" (keydown.enter)="abrirActa(a.id)">
-                  <td><div class="doc"><b class="mono">{{ a.codigo }}</b><small>{{ a.creadoEn | fecha }}</small></div></td>
+                <tr class="fila-click" (click)="abrirActa(a.id)">
+                  <td><div class="doc"><b class="mono"><button type="button" class="enlace-fila" (click)="abrirActa(a.id); $event.stopPropagation()">{{ a.codigo }}</button></b><small>{{ a.creadoEn | fecha }}</small></div></td>
                   <td>{{ nombreActa(a.tipo) }}</td>
                   <td><span class="pastilla" [class]="'pastilla ' + claseEstado(a.estado)">{{ nombreEstadoActa(a.estado) }}</span></td>
                   <td class="ocultar-movil pequeno">{{ a.creador }}</td>
@@ -134,6 +136,7 @@ type Dialogo =
           </table>
         </div>
       }
+      </div>
     </section>
 
     <app-cajon [abierto]="!!acta()" [titulo]="acta()?.codigo ?? ''" [ceja]="acta() ? nombreActa(acta()!.tipo) : ''" (cerrar)="acta.set(null)">

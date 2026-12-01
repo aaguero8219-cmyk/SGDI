@@ -13,13 +13,16 @@
   --texto-tenue: #5b6a88;
   --icono: #8e9bb5;
   --borde-campo: #c9d3e6;
+  /* Borde de controles de formulario e interruptor apagado: 3:1 o más sobre el fondo (WCAG 1.4.11). */
+  --borde-control: #7885a2;
   --borde: #d6deec;
   --borde-suave: #e5eaf3;
   --sup-2: #ebeff7;
   --realce: #e6ecfa;
-  --ok: #16825d; --ok-fondo: #e3f4ec;
-  --aviso: #a85d07; --aviso-fondo: #fbefdc;
-  --error: #c23a3a; --error-fondo: #fbe7e7;
+  /* Texto de estado: 4,5:1 o más sobre su fondo y sobre blanco (WCAG 1.4.3). */
+  --ok: #126f50; --ok-fondo: #e3f4ec;
+  --aviso: #945204; --aviso-fondo: #fbefdc;
+  --error: #b03030; --error-fondo: #fbe7e7;
   --ia: #0d7680; --ia-fondo: #dff3f4;
   --marca: linear-gradient(90deg, #0b1f4b 0%, #1e4fd8 45%, #6d4bd8 100%);
   --acento: linear-gradient(135deg, #1e4fd8 0%, #4a47d6 100%);
@@ -44,7 +47,7 @@
   color-scheme: dark;
   --marino: #e4ebf8; --azul: #7aa2ff; --oro: #a48bff; --oro-texto: #b9a6ff; --niebla: #0b1222; --blanco: #121b30;
   --texto: #e4ebf8; --texto-suave: #bcc8de; --texto-tenue: #93a2c0; --icono: #7487ab;
-  --borde-campo: #33436a; --borde: #2b3858; --borde-suave: #212c47; --sup-2: #18223a; --realce: #1c2d58;
+  --borde-campo: #33436a; --borde-control: #64759f; --borde: #2b3858; --borde-suave: #212c47; --sup-2: #18223a; --realce: #1c2d58;
   --ok: #55cf96; --ok-fondo: #102b1f; --aviso: #f2b55d; --aviso-fondo: #2f2410; --error: #ff8585; --error-fondo: #361818;
   --ia: #5fd3da; --ia-fondo: #0d2b2e;
   --boton: linear-gradient(135deg, #2a3f8f 0%, #1e4fd8 130%);
@@ -57,7 +60,7 @@
   color-scheme: dark;
   --marino: #e4ebf8; --azul: #7aa2ff; --oro: #a48bff; --oro-texto: #b9a6ff; --niebla: #0b1222; --blanco: #121b30;
   --texto: #e4ebf8; --texto-suave: #bcc8de; --texto-tenue: #93a2c0; --icono: #7487ab;
-  --borde-campo: #33436a; --borde: #2b3858; --borde-suave: #212c47; --sup-2: #18223a; --realce: #1c2d58;
+  --borde-campo: #33436a; --borde-control: #64759f; --borde: #2b3858; --borde-suave: #212c47; --sup-2: #18223a; --realce: #1c2d58;
   --ok: #55cf96; --ok-fondo: #102b1f; --aviso: #f2b55d; --aviso-fondo: #2f2410; --error: #ff8585; --error-fondo: #361818;
   --ia: #5fd3da; --ia-fondo: #0d2b2e;
   --boton: linear-gradient(135deg, #2a3f8f 0%, #1e4fd8 130%);

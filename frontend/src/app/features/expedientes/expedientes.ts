@@ -166,13 +166,13 @@ const PLANTILLA_FORM = `
           <span class="pastilla info">{{ fp }} <button type="button" class="btn fantasma chico" (click)="quitarProductor()" aria-label="Quitar filtro"><app-icono nombre="x" [tam]="12" /></button></span>
         }
       </div>
-      <div class="tabla-envoltura" [class.cargando]="cargando()">
+      <div class="tabla-envoltura" [class.cargando]="cargando()" [attr.aria-busy]="cargando()">
         <table class="tabla">
           <thead><tr><th>Expediente</th><th class="ocultar-movil">Serie</th><th>Nivel</th><th>Documentos</th><th>Estado</th><th class="ocultar-movil">Apertura</th></tr></thead>
           <tbody>
             @for (e of datos()?.elementos; track e.id) {
-              <tr class="fila-click" tabindex="0" (click)="abrir(e)" (keydown.enter)="abrir(e)">
-                <td><div class="doc"><b>{{ e.titulo }}</b><small><span class="mono">{{ e.codigo }}</span>@if (e.areaProductora ?? e.unidad; as a) { · {{ a }} }@if (e.procesoProductor) { · {{ e.procesoProductor }} }@if (e.responsable) { · {{ e.responsable }} }</small></div></td>
+              <tr class="fila-click" (click)="abrir(e)">
+                <td><div class="doc"><b><button type="button" class="enlace-fila" (click)="abrir(e); $event.stopPropagation()">{{ e.titulo }}</button></b><small><span class="mono">{{ e.codigo }}</span>@if (e.areaProductora ?? e.unidad; as a) { · {{ a }} }@if (e.procesoProductor) { · {{ e.procesoProductor }} }@if (e.responsable) { · {{ e.responsable }} }</small></div></td>
                 <td class="ocultar-movil">{{ nombreSerie(e.serie) }}</td>
                 <td><app-nivel [codigo]="e.nivelAcceso" /></td>
                 <td>{{ e.documentos }}</td>
@@ -325,12 +325,12 @@ export class Expedientes extends ConFormulario {
           <div class="tarjeta-cab"><h2>Documentos ({{ e.documentos.length }})</h2><p>En orden de folio. El índice electrónico se genera y sella al cerrar el expediente.</p></div>
           <ul class="lista">
             @for (d of e.documentos; track d.id) {
-              <li class="fila-click" tabindex="0" [routerLink]="['/documentos', d.id]">
+              <li class="con-boton"><a class="fila-boton" [routerLink]="['/documentos', d.id]">
                 <span class="ico-c" [title]="d.folio ? 'Folio ' + d.folio : 'Sin folio'">@if (d.folio) { <b class="mono">{{ d.folio }}</b> } @else { <app-icono nombre="file-text" /> }</span>
                 <span class="txt"><b>{{ d.titulo }} @if (d.estado !== 'Registrado') { <span class="pastilla error">{{ d.estado }}</span> }</b>
                   <small><span class="mono">{{ d.codigo }}</span> · {{ d.creadoEn | fecha }} · {{ d.versiones }} {{ d.versiones === 1 ? 'versión' : 'versiones' }}</small></span>
                 <app-nivel [codigo]="d.nivelAcceso" />
-              </li>
+              </a></li>
             } @empty { <li><app-vacio icono="file-text" titulo="Sin documentos visibles para usted" /></li> }
           </ul>
         </section>

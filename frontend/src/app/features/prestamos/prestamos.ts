@@ -34,9 +34,9 @@ type Dialogo =
 
     <section class="tarjeta">
       <div class="tarjeta-cab">
-        <div class="pestanas" role="tablist">
-          <button type="button" role="tab" [attr.aria-selected]="ambito() === 'mios'" (click)="cambiar('mios')">Mis préstamos</button>
-          @if (gestiona) { <button type="button" role="tab" [attr.aria-selected]="ambito() === 'gestion'" (click)="cambiar('gestion')">Gestión</button> }
+        <div class="pestanas" role="group" aria-label="Qué préstamos ver">
+          <button type="button" [attr.aria-pressed]="ambito() === 'mios'" (click)="cambiar('mios')">Mis préstamos</button>
+          @if (gestiona) { <button type="button" [attr.aria-pressed]="ambito() === 'gestion'" (click)="cambiar('gestion')">Gestión</button> }
         </div>
         <div class="chips" role="group" aria-label="Filtrar por estado">
           @for (f of filtros; track f.v) { <button type="button" class="chip" [attr.aria-pressed]="estado() === f.v" (click)="estado.set(f.v); pagina.set(1)">{{ f.t }}</button> }
@@ -46,9 +46,9 @@ type Dialogo =
         <div class="filtros"><label class="campo buscar"><span class="sr">Buscar</span><app-icono nombre="search" [tam]="16" />
           <input type="search" placeholder="Préstamo, expediente o persona" [ngModel]="texto()" (ngModelChange)="texto.set($event); pagina.set(1)" /></label></div>
       }
-      <div class="tabla-envoltura" [class.cargando]="cargando()">
+      <div class="tabla-envoltura" [class.cargando]="cargando()" [attr.aria-busy]="cargando()">
         <table class="tabla">
-          <thead><tr><th>Expediente</th>@if (ambito() === 'gestion') { <th>Solicitante</th> }<th>Tipo</th><th>Estado</th><th class="ocultar-movil">Vence</th><th></th></tr></thead>
+          <thead><tr><th>Expediente</th>@if (ambito() === 'gestion') { <th>Solicitante</th> }<th>Tipo</th><th>Estado</th><th class="ocultar-movil">Vence</th><th><span class="sr">Acciones</span></th></tr></thead>
           <tbody>
             @for (p of datos()?.elementos; track p.id) {
               <tr>
@@ -117,7 +117,8 @@ type Dialogo =
                   @if (errores()['dias']) { <small class="error-campo">{{ errores()['dias'] }}</small> }</label>
               </div>
               <label class="campo"><span>Motivo <em>*</em></span>
-                <textarea name="motivo" rows="3" maxlength="1000" [ngModel]="texto2()" (ngModelChange)="texto2.set($event)" placeholder="Para qué necesita el expediente (mínimo 10 caracteres)"></textarea>
+                <textarea name="motivo" rows="3" maxlength="1000" [ngModel]="texto2()" (ngModelChange)="texto2.set($event)" aria-describedby="ayuda-motivo"></textarea>
+                <small class="ayuda" id="ayuda-motivo">Para qué necesita el expediente (mínimo 10 caracteres).</small>
                 @if (errores()['motivo']) { <small class="error-campo">{{ errores()['motivo'] }}</small> }</label>
             } @else if (d.modo === 'aprobar') {
               <p>{{ d.p.motivo }}</p>

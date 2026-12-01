@@ -1,6 +1,7 @@
 import { provideHttpClient, withFetch, withInterceptors } from '@angular/common/http';
 import { ApplicationConfig, inject, provideAppInitializer, provideBrowserGlobalErrorListeners } from '@angular/core';
 import { TitleStrategy, provideRouter, withComponentInputBinding, withInMemoryScrolling } from '@angular/router';
+import { AccesibilidadFormularios } from '@core/accesibilidad';
 import { ConfiguracionService } from '@core/configuracion.service';
 import { interceptorApi } from '@core/interceptor';
 import { TituloSgdi } from '@core/titulo';
@@ -14,5 +15,7 @@ export const appConfig: ApplicationConfig = {
     { provide: TitleStrategy, useClass: TituloSgdi },
     // Marca, colores y formatos parametrizados antes de mostrar la primera pantalla.
     provideAppInitializer(() => inject(ConfiguracionService).cargar()),
+    // Errores enlazados a sus campos, foco al primer campo inválido y campos obligatorios anunciados.
+    provideAppInitializer(() => inject(AccesibilidadFormularios).iniciar()),
   ],
 };

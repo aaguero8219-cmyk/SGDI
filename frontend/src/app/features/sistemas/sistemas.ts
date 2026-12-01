@@ -31,7 +31,7 @@ interface Rol { id: string; codigo: string; nombre: string; }
     <section class="tarjeta">
       <div class="tabla-envoltura">
         <table class="tabla">
-          <thead><tr><th>Sistema</th><th>Tipo</th><th class="ocultar-movil">Cuenta y roles</th><th>Último uso</th><th></th></tr></thead>
+          <thead><tr><th>Sistema</th><th>Tipo</th><th class="ocultar-movil">Cuenta y roles</th><th>Último uso</th><th><span class="sr">Acciones</span></th></tr></thead>
           <tbody>
             @for (c of clientes(); track c.id) {
               <tr [class.anulado]="!c.activo">

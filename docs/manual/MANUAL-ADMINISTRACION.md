@@ -1,0 +1,240 @@
+# SGDI · Manual de administración
+
+Guía para quienes configuran y operan el Sistema de Gestión Documental. Describe la puesta en marcha, cómo funciona
+SGDI y qué parametrizar, cómo gestionar la seguridad y cómo operar el servidor. Para el despliegue técnico, vea
+[deploy/LEAME.md](../../deploy/LEAME.md). Para el uso diario, el [manual de usuario](MANUAL-USUARIO.md).
+
+## Contenido
+
+1. [Primeros pasos](#1-primeros-pasos)
+2. [Usuarios, roles y permisos](#2-usuarios-roles-y-permisos)
+3. [Parametrización](#3-parametrizacion)
+4. [Organización del archivo](#4-organizacion-del-archivo)
+5. [Producción documental](#5-produccion-documental)
+6. [Firma digital certificada](#6-firma-digital-certificada)
+7. [Integraciones y sistemas conectados](#7-integraciones-y-sistemas-conectados)
+8. [Almacenamiento y cifrado](#8-almacenamiento-y-cifrado)
+9. [Bitácora y auditoría](#9-bitacora-y-auditoria)
+10. [Migración de datos](#10-migracion-de-datos)
+11. [Operación del servidor](#11-operacion-del-servidor)
+12. [Lista de verificación antes de salir a producción](#12-lista-de-verificacion-antes-de-salir-a-produccion)
+
+---
+
+## 1. Primeros pasos
+
+1. Instale SGDI según [deploy/LEAME.md](../../deploy/LEAME.md).
+2. Ingrese con la cuenta `admin` y la contraseña inicial definida en el despliegue; el sistema exige cambiarla.
+   Active la verificación en dos pasos.
+3. En **Administración › Parametrización** (grupos *General* y *Apariencia*) defina el nombre de la empresa, sus colores y la zona horaria.
+4. Cargue las **unidades** administrativas y cree las **cuentas nominales** de quienes administrarán el sistema. Luego
+   desactive `admin` o resérvela como cuenta de emergencia.
+5. Revise **Administración › Preparación para producción** hasta que no quede nada pendiente.
+
+## 2. Usuarios, roles y permisos
+
+**Seguridad y auditoría › Usuarios y › Roles y permisos.**
+
+- **Permisos.** Cada permiso habilita una acción concreta (ver documentos, gestionar expedientes, aprobar
+  disposición, etc.). Los roles agrupan permisos y una persona puede tener varios roles, con **vencimiento** opcional.
+- **Roles base:**
+
+  | Rol | Para quién |
+  | --- | --- |
+  | Administrador | Todo el sistema |
+  | Oficial de seguridad | Usuarios, roles, sesiones y bitácora |
+  | Auditor | Consulta y verificación, sin modificar nada |
+  | Gestor documental | Series, catálogos, expedientes y documentos |
+  | Jefatura | Revisa y firma los documentos de su unidad |
+  | Colaborador | Registra y consulta los documentos de su unidad |
+  | Archivista | Clasificación, retención, préstamos, recepción y secretaría del comité |
+  | Comité de disposición | Aprueba actas y tablas de plazos; ordena bloqueos legales |
+
+  Los roles base no se borran, pero se pueden ajustar. También se pueden crear roles propios.
+- **Segregación de funciones:**
+  - Nadie modifica sus propios roles.
+  - Quien propone un acta o una tabla de plazos no la aprueba.
+  - Quien digitaliza no controla su propio lote (parametrizable).
+- **Restablecer contraseña o quitar el MFA.** Solo se puede hacer sobre cuentas que no tengan permisos que usted no
+  tenga. Con la *confirmación reforzada* activa, exige su tarjeta de firma digital.
+- **Identificación (cédula).** Es la que se usa para el ingreso y la firma con tarjeta.
+- **Sesiones.** Desde la ficha de cada persona se pueden ver y cerrar sus sesiones.
+
+**Acceso a la información.**
+
+- El nivel de acceso de cada documento y expediente define quién lo ve:
+
+  | Nivel | Quién lo ve |
+  | --- | --- |
+  | Público e interno | Cualquier persona con permiso de ver documentos |
+  | Confidencial | Su unidad, quien lo registró, quien lo recibió por distribución, o el permiso de confidenciales |
+  | Restringido | Solo quien tiene el permiso de restringidos, y además su unidad, la autoría o la distribución |
+
+- Sobre eso se aplican los **accesos explícitos** (*Ver*, *Descargar*, *Editar*, *Administrar* o *Negar*), por
+  persona, unidad o rol, con vencimiento.
+
+## 3. Parametrización
+
+**Administración › Parametrización** agrupa lo que decide la organización. Lo principal:
+
+| Grupo | Parámetros destacados |
+| --- | --- |
+| General, Apariencia e Interfaz | Nombre, colores, zona horaria, filas por página |
+| Seguridad y Sesiones | Exigir verificación en dos pasos, intentos de ingreso, minutos de inactividad, políticas de contraseña, rol por defecto de SCIM |
+| Documentos | Tamaño máximo, extensiones permitidas, exigir expediente, prefijos y dígitos de los consecutivos |
+| Producción documental | Exigir revisión antes de emitir, lugar de emisión, URL de verificación |
+| Archivo | Modelo productor (área, proceso, ambos o cualquiera), validar serie por productor, **comité colegiado** y quórum, **tablas de plazos con aprobación**, control de digitalización por otra persona |
+| Firma digital | Habilitar firma, ingreso y firma remota, confirmación reforzada, minutos de la sesión de firma, días para el re-sellado, versión mínima del agente |
+| Notificaciones | Avisos por correo, resumen diario y su hora |
+| Almacenamiento, Búsqueda y Bitácora | Reglas de almacenamiento, indexación y OCR, retención de la bitácora |
+
+Cada cambio de parámetro queda en la bitácora con el valor anterior y el nuevo.
+
+## 4. Organización del archivo
+
+Configúrela en este orden:
+
+1. **Estructura archivística** (Archivo › Estructura archivística).
+   - Defina los niveles de la estructura orgánica y de la de procesos, y cree las áreas y los procesos con su vigencia
+     y su responsable.
+   - Se puede cargar todo de una vez con la **carga masiva** por CSV (descargue la plantilla).
+   - Elija el **modelo de trabajo** en la misma pantalla: área, proceso, ambos o cualquiera.
+   - La pestaña *Pendientes* muestra lo que no cumple el modelo y permite asignar el productor en bloque.
+
+   Detalle en [docs/ESTRUCTURA-ARCHIVISTICA.md](../ESTRUCTURA-ARCHIVISTICA.md).
+2. **Cuadro de clasificación.** Secciones, series y subseries con sus plazos en gestión y en central, la disposición
+   final, el nivel sugerido y la justificación. Asocie en la estructura qué series produce cada área o proceso.
+3. **Comité y tablas de plazos.**
+   - Con el **comité colegiado**, la secretaría agrega a los integrantes (personas con *Aprobar disposición*) y convoca
+     sesiones.
+   - Con las **tablas de plazos con aprobación**, los plazos solo cambian por propuesta aprobada, con historial.
+
+   Detalle en [docs/NORMATIVA-ARCHIVISTICA.md](../NORMATIVA-ARCHIVISTICA.md).
+4. **Archivo físico.** Edificios, depósitos, estantes y cajas con su capacidad.
+5. **Transferencias.** Programe el cronograma anual por área.
+
+## 5. Producción documental
+
+**Administración › Plantillas:** plantillas con variables (destinatario, asunto, fecha de emisión, consecutivo…), tipo
+documental y nivel sugerido. Defina en Parametrización si los borradores exigen **revisión** antes de emitirse.
+
+Los documentos emitidos llevan:
+
+- un **sello** del sistema verificable con su código: configure la clave de sello en el servidor;
+- opcionalmente, la **firma PAdES** con el certificado de la organización.
+
+## 6. Firma digital certificada
+
+Requiere el **servicio de firma** (contenedor `firma`). Configure en el servidor:
+
+- las **raíces oficiales** de la jerarquía nacional;
+- la **autoridad de sellado de tiempo**;
+- la clave entre la API y el servicio.
+
+Ver [docs/FIRMA-DIGITAL.md](../FIRMA-DIGITAL.md).
+
+- **Agente de firma.** Genere los instaladores firmados con `agente/empaquetar.ps1` y publíquelos en
+  **Integraciones › Agente** (versión, ruta y SHA-256). Los agentes instalados se actualizan solos y verifican la firma
+  de código. Indique en la parametrización la **versión mínima** aceptada.
+- **Firma remota.** Configure el proveedor en **Integraciones › Firma remota** y habilítela en Parametrización.
+- **Confirmación reforzada.** Al activarla, los cambios sensibles exigen confirmar con la tarjeta de quien los hace:
+  - roles que administran el sistema;
+  - identificaciones;
+  - integraciones;
+  - restablecer credenciales.
+- **Re-sellado.** El sistema renueva los sellos de tiempo de las firmas de archivo antes de que venzan. Desde
+  Almacenamiento se puede forzar.
+
+## 7. Integraciones y sistemas conectados
+
+- **Administración › Integraciones.** Configure desde la pantalla, sin tocar el servidor:
+  - correo SMTP;
+  - almacenamiento NAS, S3 o SharePoint;
+  - el servicio de firma;
+  - la firma remota;
+  - el agente;
+  - los proveedores de ingreso OIDC.
+
+  Los secretos se guardan cifrados, nunca se muestran y, si cambia el destino, se piden de nuevo. Cada integración
+  tiene un botón de **prueba**.
+- **Administración › Sistemas conectados.**
+  - **Claves de API** para que otros sistemas registren o consulten documentos con una cuenta de servicio y un rol
+    propio. Puede limitarlas por IP. La clave se muestra una sola vez.
+  - **Webhooks** firmados (HMAC) que avisan de eventos: solo por HTTPS y nunca hacia la red interna.
+  - **Aprovisionamiento SCIM 2.0** desde el directorio de la organización.
+
+  Con el modelo orgánico, un sistema que registra documentos debe indicar el área productora.
+
+Detalle en [docs/INTEGRACIONES.md](../INTEGRACIONES.md).
+
+## 8. Almacenamiento y cifrado
+
+Cada versión de cada archivo se cifra con una clave propia (AES-256-GCM), y esa clave se envuelve con la **clave
+maestra (KEK)** del servidor.
+
+- **Guarde la KEK en la bóveda de la organización.** Sin ella no se pueden leer los archivos, aunque existan
+  respaldos.
+- **Rotación.** Para rotar, agregue la KEK nueva y conserve la anterior.
+- **Reglas de almacenamiento.** En **Almacenamiento y cifrado** se define en qué proveedor se guarda cada nivel de
+  acceso.
+- **Indexación.** Desde la misma pantalla se ve el estado de la indexación del contenido y se puede **reindexar**.
+
+## 9. Bitácora y auditoría
+
+**Seguridad y auditoría › Bitácora.**
+
+- **Qué se registra.** Todo lo relevante:
+  - ingresos;
+  - consultas y descargas;
+  - cambios;
+  - firmas;
+  - actas;
+  - accesos denegados;
+  - cambios de parámetros.
+- **Integridad.** Los eventos forman una **cadena** (cada uno incluye la huella del anterior). *Verificar la cadena*
+  detecta cualquier alteración o borrado.
+- **Exportación.** Se puede exportar en CSV, y la exportación también queda registrada.
+- **Auditor.** El rol Auditor consulta sin poder modificar nada.
+
+## 10. Migración de datos
+
+**Administración › Migración de datos** importa expedientes y documentos de un sistema anterior desde un paquete ZIP
+(plantilla descargable).
+
+1. Primero **simule**: el sistema valida todo y devuelve los errores por fila, sin guardar nada.
+2. La importación es idempotente: lo ya migrado se omite.
+3. Las fechas y el foliado se conservan.
+4. Las columnas `area` y `proceso` ligan cada registro a su productor.
+
+## 11. Operación del servidor
+
+Resumen. El detalle está en [deploy/LEAME.md](../../deploy/LEAME.md).
+
+- **Respaldos.**
+  - Se hace uno diario, cifrado, con retención.
+  - Revise que *Preparación para producción* muestre el último respaldo correcto.
+  - Pruebe una restauración completa al menos cada tres meses.
+  - Copie los respaldos fuera del servidor.
+- **Monitoreo.** `deploy/monitoreo/vigilar.sh` en el cron avisa por Teams, Slack o correo si cae la salud, se acerca
+  el vencimiento del certificado, falta espacio o falla el respaldo.
+- **Actualizaciones.** Haga un respaldo antes de actualizar. Las migraciones de la base se aplican al iniciar.
+- **Seguridad.** Revise [docs/SEGURIDAD.md](../SEGURIDAD.md). Antes de exponer el sistema a Internet, contrate una
+  prueba de penetración externa.
+- **Carga.** `deploy/carga/carga.js` (k6) mide los tiempos de respuesta con volumen real en un ambiente de pruebas.
+
+## 12. Lista de verificación antes de salir a producción
+
+- [ ] *Preparación para producción* sin pendientes.
+- [ ] `admin` con la contraseña cambiada y MFA, o desactivada.
+- [ ] Todos los administradores con verificación en dos pasos.
+- [ ] Ningún proveedor de pruebas activo:
+  - [ ] ingreso OIDC;
+  - [ ] PKI y sellado de tiempo;
+  - [ ] firma remota;
+  - [ ] correo.
+- [ ] KEK, clave de sello y clave de respaldos guardadas en la bóveda.
+- [ ] Respaldo diario funcionando y una restauración probada.
+- [ ] Monitoreo con avisos configurado.
+- [ ] Estructura archivística, cuadro de clasificación y tablas de plazos cargados y aprobados.
+- [ ] Agente de firma firmado, publicado y distribuido.
+- [ ] Prueba de carga con volumen real y prueba de penetración realizadas.

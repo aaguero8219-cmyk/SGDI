@@ -1,3 +1,4 @@
+import { Pestanas } from '@shared/pestanas';
 import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, ElementRef, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -30,7 +31,7 @@ const CLASE_ESTADO: Record<Estado, string> = { Convocada: '', Abierta: 'aviso', 
 /** Comité de selección y eliminación: integrantes, sesiones, asistencia y quórum, votos y acuerdos con minuta. */
 @Component({
   selector: 'app-comite',
-  imports: [FormsModule, Icono, Vacio, FechaPipe],
+  imports: [Pestanas, FormsModule, Icono, Vacio, FechaPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
@@ -38,20 +39,20 @@ const CLASE_ESTADO: Record<Estado, string> = { Convocada: '', Abierta: 'aviso', 
         <p>El comité aprueba en sesión las actas de transferencia, conservación y eliminación y los cambios de la tabla de plazos: con quórum, cada punto se aprueba con más votos a favor que en contra.</p></div>
       @if (secretaria) { <button class="btn" type="button" (click)="convocar()"><app-icono nombre="calendar" [tam]="16" />Convocar sesión</button> }
     </div>
-    <div class="pestanas" role="tablist" style="margin-bottom:1rem">
+    <div class="pestanas" appPestanas="panel-comite" aria-label="Secciones del comité" style="margin-bottom:1rem">
       <button type="button" role="tab" [attr.aria-selected]="pestana() === 'sesiones'" (click)="pestana.set('sesiones')"><app-icono nombre="calendar" [tam]="16" />Sesiones</button>
       <button type="button" role="tab" [attr.aria-selected]="pestana() === 'miembros'" (click)="pestana.set('miembros')"><app-icono nombre="users" [tam]="16" />Integrantes</button>
     </div>
 
+    <div id="panel-comite">
     @if (pestana() === 'sesiones') {
       <div class="rejilla r-lateral-izq">
         <section class="tarjeta">
           <ul class="lista">
             @for (s of sesiones(); track s.id) {
-              <li class="fila-click" tabindex="0" [attr.aria-current]="sel()?.id === s.id" (click)="abrir(s.id)" (keydown.enter)="abrir(s.id)">
+              <li class="con-boton"><button type="button" class="fila-boton" [attr.aria-current]="sel()?.id === s.id" (click)="abrir(s.id)">
                 <span class="txt"><b>{{ s.codigo }}</b><small>{{ s.fecha | fecha }} · {{ s.puntos }} punto(s)@if (s.estado !== 'Convocada') { · {{ s.presentes }} presente(s) }</small></span>
-                <span [class]="'pastilla ' + clase(s.estado)">{{ s.estado }}</span>
-              </li>
+                <span [class]="'pastilla ' + clase(s.estado)">{{ s.estado }}</span></button></li>
             } @empty { <li><app-vacio icono="calendar" titulo="Sin sesiones" texto="Convoque una sesión con las actas y propuestas pendientes." /></li> }
           </ul>
         </section>
@@ -117,7 +118,7 @@ const CLASE_ESTADO: Record<Estado, string> = { Convocada: '', Abierta: 'aviso', 
           </div>
         }
         <div class="tabla-envoltura"><table class="tabla">
-          <thead><tr><th>Integrante</th><th>Cargo</th><th>Estado</th>@if (secretaria) { <th></th> }</tr></thead>
+          <thead><tr><th>Integrante</th><th>Cargo</th><th>Estado</th>@if (secretaria) { <th><span class="sr">Acciones</span></th> }</tr></thead>
           <tbody>
             @for (m of miembros(); track m.id) {
               <tr><td><b>{{ m.nombre }}</b>@if (m.puesto) { <br /><small class="tenue">{{ m.puesto }}</small> }</td><td>{{ m.cargo }}</td>
@@ -128,6 +129,7 @@ const CLASE_ESTADO: Record<Estado, string> = { Convocada: '', Abierta: 'aviso', 
         </table></div>
       </section>
     }
+    </div>
 
     <dialog #dlgConvocar aria-labelledby="tit-conv">
       <form (ngSubmit)="guardarSesion()" novalidate>

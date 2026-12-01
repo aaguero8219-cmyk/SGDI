@@ -44,24 +44,28 @@ const ICONO_TIPO: Record<TipoNodo, string> = { Seccion: 'folder-tree', Serie: 'f
         </div>
         <div style="margin:0 -.5rem">
           @if (raices().length) {
-            <ul class="arbol" role="tree" aria-label="Cuadro de clasificación">
+            <ul class="arbol" aria-label="Cuadro de clasificación">
               <ng-container *ngTemplateOutlet="rama; context: { $implicit: raices() }" />
             </ul>
           } @else if (!cargando()) { <app-vacio icono="folder-tree" titulo="Sin coincidencias" /> }
         </div>
         <ng-template #rama let-nodos>
           @for (n of nodos; track n.id) {
-            <li role="treeitem" [attr.aria-expanded]="tieneHijos(n) ? abiertos().has(n.id) : null">
-              <button type="button" [attr.aria-current]="sel()?.id === n.id" (click)="elegir(n)" [style.opacity]="n.activo ? 1 : .55">
-                @if (tieneHijos(n)) {
-                  <span (click)="alternar(n, $event)" style="display:inline-flex"><app-icono [nombre]="abiertos().has(n.id) || filtrando() ? 'chevron-down' : 'chevron-right'" [tam]="14" /></span>
-                } @else { <span style="width:14px"></span> }
-                <app-icono [nombre]="icono(n.tipo)" />
-                <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ n.nombre }}</span>
-                <span class="cod">{{ n.codigo }}</span>
-              </button>
+            <li>
+              <div class="arbol-fila">
+                  @if (tieneHijos(n)) {
+                    <button type="button" class="arbol-alternar" [attr.aria-expanded]="abiertos().has(n.id) || filtrando()"
+                      [attr.aria-label]="(abiertos().has(n.id) || filtrando() ? 'Contraer ' : 'Expandir ') + n.nombre" (click)="alternar(n, $event)">
+                      <app-icono [nombre]="abiertos().has(n.id) || filtrando() ? 'chevron-down' : 'chevron-right'" [tam]="14" /></button>
+                  } @else { <span class="arbol-hueco"></span> }
+                  <button type="button" class="arbol-elegir" [attr.aria-current]="sel()?.id === n.id" (click)="elegir(n)" [style.opacity]="n.activo ? 1 : .55">
+                    <app-icono [nombre]="icono(n.tipo)" />
+                    <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ n.nombre }}</span>
+                    <span class="cod">{{ n.codigo }}</span>
+                  </button>
+                </div>
               @if (tieneHijos(n) && (abiertos().has(n.id) || filtrando())) {
-                <ul role="group"><ng-container *ngTemplateOutlet="rama; context: { $implicit: hijos(n.id) }" /></ul>
+                <ul><ng-container *ngTemplateOutlet="rama; context: { $implicit: hijos(n.id) }" /></ul>
               }
             </li>
           }
@@ -108,11 +112,10 @@ const ICONO_TIPO: Record<TipoNodo, string> = { Seccion: 'folder-tree', Serie: 'f
             <div class="tarjeta-cab"><h3 style="font-size:.95rem">Contiene</h3></div>
             <ul class="lista">
               @for (h of hijos(n.id); track h.id) {
-                <li class="fila-click" tabindex="0" (click)="elegir(h)" (keydown.enter)="elegir(h)">
+                <li class="con-boton"><button type="button" class="fila-boton" (click)="elegir(h)">
                   <span class="ico-c"><app-icono [nombre]="icono(h.tipo)" /></span>
                   <span class="txt"><b>{{ h.nombre }}</b><small><span class="mono">{{ h.codigo }}</span> · {{ tipoNombre(h.tipo) }}
-                    @if (h.tipo !== 'Seccion') { · {{ h.plazoGestionAnios }} + {{ h.plazoCentralAnios }} años · {{ disposicion(h.disposicion) }} }</small></span>
-                </li>
+                    @if (h.tipo !== 'Seccion') { · {{ h.plazoGestionAnios }} + {{ h.plazoCentralAnios }} años · {{ disposicion(h.disposicion) }} }</small></span></button></li>
               }
             </ul>
           }
@@ -130,9 +133,9 @@ const ICONO_TIPO: Record<TipoNodo, string> = { Seccion: 'folder-tree', Serie: 'f
             <button class="cerrar" type="button" (click)="dlg.close()" aria-label="Cerrar"><app-icono nombre="x" /></button></div>
           <div class="dlg-cuerpo">
             @if (tiposPosibles(f).length > 1) {
-              <div class="pestanas" role="tablist" style="margin-bottom:.8rem">
+              <div class="pestanas" role="group" aria-label="Tipo de nodo" style="margin-bottom:.8rem">
                 @for (t of tiposPosibles(f); track t) {
-                  <button type="button" role="tab" [attr.aria-selected]="f.tipo === t" (click)="campo('tipo', t)">{{ tipoNombre(t) }}</button> }
+                  <button type="button" [attr.aria-pressed]="f.tipo === t" (click)="campo('tipo', t)">{{ tipoNombre(t) }}</button> }
               </div>
             }
             <div class="rejilla-campos">

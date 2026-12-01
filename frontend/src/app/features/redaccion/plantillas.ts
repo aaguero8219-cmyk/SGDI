@@ -29,8 +29,8 @@ interface Form { id: string | null; codigo: string; nombre: string; descripcion:
           <thead><tr><th>Plantilla</th><th>Tipo</th><th>Nivel sugerido</th><th>Estado</th><th class="ocultar-movil">Modificada</th></tr></thead>
           <tbody>
             @for (p of lista(); track p.id) {
-              <tr class="fila-click" tabindex="0" (click)="editar(p)" (keydown.enter)="editar(p)">
-                <td><div class="doc"><b>{{ p.nombre }}</b><small><span class="mono">{{ p.codigo }}</span>@if (p.descripcion) { · {{ p.descripcion }} }</small></div></td>
+              <tr class="fila-click" (click)="editar(p)">
+                <td><div class="doc"><b><button type="button" class="enlace-fila" (click)="editar(p); $event.stopPropagation()">{{ p.nombre }}</button></b><small><span class="mono">{{ p.codigo }}</span>@if (p.descripcion) { · {{ p.descripcion }} }</small></div></td>
                 <td>{{ tipo(p.tipoDocumental) }}</td>
                 <td><app-nivel [codigo]="p.nivelAccesoSugerido" /></td>
                 <td>@if (p.activa) { <span class="pastilla ok">Activa</span> } @else { <span class="pastilla">Inactiva</span> }</td>

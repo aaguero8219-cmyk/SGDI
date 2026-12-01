@@ -37,9 +37,9 @@ import { ProductorService } from '@core/estructura';
       </div>
     }
     <section class="tarjeta">
-      <div class="pestanas" role="tablist" style="margin-bottom:1rem">
-        <button type="button" role="tab" [attr.aria-selected]="modo() === 'datos'" (click)="filtrar(() => modo.set('datos'))"><app-icono nombre="tags" [tam]="14" />Datos del documento</button>
-        <button type="button" role="tab" [attr.aria-selected]="modo() === 'contenido'" (click)="filtrar(() => modo.set('contenido'))"><app-icono nombre="file-text" [tam]="14" />Dentro del archivo</button>
+      <div class="pestanas" role="group" aria-label="Dónde buscar" style="margin-bottom:1rem">
+        <button type="button" [attr.aria-pressed]="modo() === 'datos'" (click)="filtrar(() => modo.set('datos'))"><app-icono nombre="tags" [tam]="14" />Datos del documento</button>
+        <button type="button" [attr.aria-pressed]="modo() === 'contenido'" (click)="filtrar(() => modo.set('contenido'))"><app-icono nombre="file-text" [tam]="14" />Dentro del archivo</button>
       </div>
       <div class="filtros">
         <label class="campo buscar"><span class="sr">Buscar</span><app-icono nombre="search" [tam]="16" />
@@ -69,15 +69,15 @@ import { ProductorService } from '@core/estructura';
         }
       </div>
       @if (modo() === 'contenido') {
-        <ul class="lista" [class.cargando]="cargando()">
+        <ul class="lista" [class.cargando]="cargando()" [attr.aria-busy]="cargando()">
           @for (r of resultados()?.elementos; track r.documentoId) {
-            <li class="fila-click" tabindex="0" [routerLink]="['/documentos', r.documentoId]">
+            <li class="con-boton"><a class="fila-boton" [routerLink]="['/documentos', r.documentoId]">
               <span class="ico-c"><app-icono nombre="file-text" /></span>
               <span class="txt"><b>{{ r.titulo }} @if (r.estado !== 'Registrado') { <span class="pastilla error">{{ r.estado }}</span> }</b>
                 <small><span class="mono">{{ r.codigo }}</span> · {{ nombreTipo(r.tipoDocumental) }} · versión {{ r.versionNumero }} · {{ r.creadoEn | fecha: false }}</small>
                 <small class="fragmento">@for (p of partes(r.fragmento); track $index) { @if (p.marca) { <mark>{{ p.texto }}</mark> } @else { {{ p.texto }} } }</small></span>
               <app-nivel [codigo]="r.nivelAcceso" />
-            </li>
+            </a></li>
           } @empty {
             <li>@if (!cargando()) { <app-vacio icono="search" [titulo]="texto().trim().length < 2 ? 'Escriba lo que busca dentro de los archivos' : 'Sin coincidencias en el contenido'"
               texto="Se buscan las variantes de cada palabra en español. Solo se indexan los niveles de acceso que la empresa habilitó." /> }</li>
@@ -85,17 +85,17 @@ import { ProductorService } from '@core/estructura';
         </ul>
         <app-paginador [pagina]="pagina()" (paginaChange)="pagina.set($event)" [total]="resultados()?.total ?? 0" [tamano]="20" />
       } @else {
-      <div class="tabla-envoltura" [class.cargando]="cargando()">
+      <div class="tabla-envoltura" [class.cargando]="cargando()" [attr.aria-busy]="cargando()">
         <table class="tabla">
           <thead><tr>@if (puedeLote) { <th class="sel"><span class="sr">Elegir para firmar</span></th> }<th>Documento</th><th class="ocultar-movil">Tipo</th><th>Nivel</th><th class="ocultar-movil">Expediente</th><th class="ocultar-movil">Registrado</th></tr></thead>
           <tbody>
             @for (d of datos()?.elementos; track d.id) {
-              <tr class="fila-click" tabindex="0" (click)="abrir(d)" (keydown.enter)="abrir(d)" [class.anulado]="d.estado === 'Anulado'">
+              <tr class="fila-click" (click)="abrir(d)" [class.anulado]="d.estado === 'Anulado'">
                 @if (puedeLote) {
-                  <td class="sel" (click)="$event.stopPropagation()"><input type="checkbox" [attr.aria-label]="'Elegir ' + d.codigo + ' para firmar'" [disabled]="d.estado !== 'Registrado'"
-                    [checked]="seleccion().includes(d.id)" (change)="alternar(d.id)" /></td>
+                  <td class="sel" (click)="$event.stopPropagation()"><label><input type="checkbox" [attr.aria-label]="'Elegir ' + d.codigo + ' para firmar'" [disabled]="d.estado !== 'Registrado'"
+                    [checked]="seleccion().includes(d.id)" (change)="alternar(d.id)" /></label></td>
                 }
-                <td><div class="doc"><b>{{ d.titulo }} @if (d.estado === 'Anulado') { <span class="pastilla error">Anulado</span> }</b>
+                <td><div class="doc"><b><button type="button" class="enlace-fila" (click)="abrir(d); $event.stopPropagation()">{{ d.titulo }}</button> @if (d.estado === 'Anulado') { <span class="pastilla error">Anulado</span> }</b>
                   <small><span class="mono">{{ d.codigo }}</span>@if (d.remitente) { · {{ d.remitente }} } · {{ d.versiones }} {{ d.versiones === 1 ? 'versión' : 'versiones' }}</small></div></td>
                 <td class="ocultar-movil">{{ nombreTipo(d.tipoDocumental) }}</td>
                 <td><app-nivel [codigo]="d.nivelAcceso" /></td>

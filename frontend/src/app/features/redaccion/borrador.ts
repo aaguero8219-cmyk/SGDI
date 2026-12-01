@@ -69,19 +69,20 @@ interface Form {
           </div>
           <div class="campo">
             <div class="fila-btn" style="justify-content:space-between;align-items:end">
-              <span style="font-size:.8rem;font-weight:600">Contenido</span>
+              <label for="cuerpo-borrador" style="font-size:.8rem;font-weight:600">Contenido</label>
               @if (editable()) {
                 <span class="fila-btn">
-                  <button class="btn fantasma chico" type="button" (click)="insertar('**', '**')" title="Negrita"><b>N</b></button>
-                  <button class="btn fantasma chico" type="button" (click)="insertar('\n- ', '')" title="Viñeta"><app-icono nombre="list-checks" [tam]="14" /></button>
+                  <button class="btn fantasma chico" type="button" (click)="insertar('**', '**')" title="Negrita" aria-label="Negrita"><b aria-hidden="true">N</b></button>
+                  <button class="btn fantasma chico" type="button" (click)="insertar('\n- ', '')" title="Viñeta" aria-label="Viñeta"><app-icono nombre="list-checks" [tam]="14" /></button>
                   <select class="chico" aria-label="Insertar variable" (change)="variable($any($event.target)); $any($event.target).value = ''">
                     <option value="">Insertar variable…</option>
                     @for (v of variables(); track v.nombre) { <option [value]="v.nombre">{{ v.descripcion }}</option> }</select>
                 </span>
               }
             </div>
-            <textarea #area name="cuerpo" rows="18" maxlength="100000" class="editor" [ngModel]="f().cuerpo" (ngModelChange)="campo('cuerpo', $event)" [disabled]="!editable()"
-              placeholder="Escriba el documento. Línea en blanco = párrafo nuevo; «- » = viñeta; **texto** = negrita."></textarea>
+            <textarea #area id="cuerpo-borrador" aria-describedby="ayuda-cuerpo" name="cuerpo" rows="18" maxlength="100000" class="editor" [ngModel]="f().cuerpo" (ngModelChange)="campo('cuerpo', $event)" [disabled]="!editable()"
+              placeholder="Escriba el documento."></textarea>
+            <small class="ayuda" id="ayuda-cuerpo">Línea en blanco = párrafo nuevo; «- » = viñeta; **texto** = negrita.</small>
             @if (b.variablesPendientes.length) {
               <small class="error-campo">Variables por completar: @for (v of b.variablesPendientes; track v) { <span class="mono">{{ llave(v) }}</span> }</small> }
             @if (errores()['cuerpo']) { <small class="error-campo">{{ errores()['cuerpo'] }}</small> }
@@ -127,7 +128,8 @@ interface Form {
             }
             @if (b.estado === 'EnRevision' && soyRevisor()) {
               <label class="campo"><span>Observación</span>
-                <textarea name="obs" rows="3" maxlength="1000" [ngModel]="observacion()" (ngModelChange)="observacion.set($event)" placeholder="Obligatoria si lo devuelve"></textarea></label>
+                <textarea name="obs" rows="3" maxlength="1000" [ngModel]="observacion()" (ngModelChange)="observacion.set($event)" aria-describedby="ayuda-obs"></textarea>
+                <small class="ayuda" id="ayuda-obs">Obligatoria si lo devuelve.</small></label>
               <div class="fila-btn">
                 <button class="btn" type="button" (click)="revisar(true)" [disabled]="ocupado()"><app-icono nombre="circle-check" [tam]="16" />Aprobar</button>
                 <button class="btn sec" type="button" (click)="revisar(false)" [disabled]="ocupado() || !observacion().trim()"><app-icono nombre="undo-2" [tam]="16" />Devolver</button>

@@ -43,10 +43,9 @@ const CLASE_ESTADO: Record<EstadoPropuesta, string> = { Borrador: '', EnRevision
       <section class="tarjeta">
         <ul class="lista">
           @for (p of lista(); track p.id) {
-            <li class="fila-click" tabindex="0" [attr.aria-current]="sel()?.id === p.id" (click)="abrir(p.id)" (keydown.enter)="abrir(p.id)">
+            <li class="con-boton"><button type="button" class="fila-boton" [attr.aria-current]="sel()?.id === p.id" (click)="abrir(p.id)">
               <span class="txt"><b>{{ p.codigo }}</b><small>{{ p.series }} serie(s) · {{ p.creador }} · {{ p.creadoEn | fecha: false }}</small></span>
-              <span [class]="'pastilla ' + clase(p.estado)">{{ nombre(p.estado) }}</span>
-            </li>
+              <span [class]="'pastilla ' + clase(p.estado)">{{ nombre(p.estado) }}</span></button></li>
           } @empty { <li><app-vacio icono="calendar-clock" titulo="Sin propuestas" texto="Las propuestas de cambio de plazos aparecerán aquí." /></li> }
         </ul>
       </section>

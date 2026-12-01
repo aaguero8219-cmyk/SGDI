@@ -36,15 +36,15 @@
     </label>
   </div>
 
-  <div class="tabla-envoltura" [class.cargando]="cargando()">
+  <div class="tabla-envoltura" [class.cargando]="cargando()" [attr.aria-busy]="cargando()">
     <table class="tabla">
       <thead>
         <tr><th>Persona</th><th class="ocultar-movil">Unidad</th><th>Roles</th><th>Estado</th><th class="ocultar-movil">Último ingreso</th></tr>
       </thead>
       <tbody>
         @for (u of datos()?.elementos; track u.id) {
-          <tr class="fila-click" tabindex="0" (click)="abrir(u)" (keydown.enter)="abrir(u)">
-            <td><div class="doc"><b>{{ u.nombreCompleto }}</b><small class="mono">{{ u.nombreUsuario }} · {{ u.correo }}</small></div></td>
+          <tr class="fila-click" (click)="abrir(u)">
+            <td><div class="doc"><b><button type="button" class="enlace-fila" (click)="abrir(u); $event.stopPropagation()">{{ u.nombreCompleto }}</button></b><small class="mono">{{ u.nombreUsuario }} · {{ u.correo }}</small></div></td>
             <td class="ocultar-movil">{{ u.unidad ?? '—' }}</td>
             <td>
               @for (r of u.roles; track r.rolId) {

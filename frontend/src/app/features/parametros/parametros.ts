@@ -1,3 +1,4 @@
+import { Pestanas } from '@shared/pestanas';
 import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -18,7 +19,7 @@ const NOMBRES_CATALOGO: Record<string, string> = {
 
 @Component({
   selector: 'app-parametros',
-  imports: [FormsModule, Icono, FechaPipe],
+  imports: [Pestanas, FormsModule, Icono, FechaPipe],
   templateUrl: './parametros.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

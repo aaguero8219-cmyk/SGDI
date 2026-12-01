@@ -33,11 +33,11 @@ type Filtro = 'pendientes' | 'atendidas' | 'devueltas' | 'todas';
     }
     <section class="tarjeta">
       <div class="tarjeta-cab">
-        <div class="pestanas" role="tablist">
-          @for (f of filtros; track f.v) { <button type="button" role="tab" [attr.aria-selected]="filtro() === f.v" (click)="filtro.set(f.v); pagina.set(1)">{{ f.t }}</button> }
+        <div class="pestanas" role="group" aria-label="Filtrar la bandeja">
+          @for (f of filtros; track f.v) { <button type="button" [attr.aria-pressed]="filtro() === f.v" (click)="filtro.set(f.v); pagina.set(1)">{{ f.t }}</button> }
         </div>
       </div>
-      <ul class="lista" [class.cargando]="cargando()">
+      <ul class="lista" [class.cargando]="cargando()" [attr.aria-busy]="cargando()">
         @for (d of datos()?.elementos; track d.id) {
           <li>
             <span class="ico-c" [class.error]="d.vencida"><app-icono [nombre]="d.tipo === 'Tramite' ? 'file-text' : 'copy'" /></span>

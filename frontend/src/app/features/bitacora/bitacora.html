@@ -40,7 +40,7 @@
     </div>
     <div class="tarjeta">
       <div class="espacio"><b class="pequeno">Actividad por hora (24 h)</b><span class="pequeno tenue"><span class="sev alta"></span>denegados</span></div>
-      <div class="histograma" role="img" [attr.aria-label]="'Eventos por hora en las últimas 24 horas, máximo ' + maxHora()">
+      <div class="histograma" aria-hidden="true">
         @for (h of horas(); track h.hora) {
           <span [style.height.%]="altura(h.total)" [title]="(h.hora | fecha) + ': ' + h.total + ' eventos, ' + h.denegados + ' denegados'">
             @if (h.denegados) { <i class="den" [style.height.%]="(h.denegados / h.total) * 100"></i> }
@@ -48,6 +48,11 @@
         }
       </div>
       <div class="histo-eje"><span>hace 24 h</span><span>ahora</span></div>
+      <table class="sr">
+        <caption>Eventos por hora en las últimas 24 horas</caption>
+        <thead><tr><th scope="col">Hora</th><th scope="col">Eventos</th><th scope="col">Denegados</th></tr></thead>
+        <tbody>@for (h of horas(); track h.hora) { <tr><td>{{ h.hora | fecha }}</td><td>{{ h.total }}</td><td>{{ h.denegados }}</td></tr> }</tbody>
+      </table>
     </div>
   </section>
 }
@@ -90,14 +95,14 @@
     </div>
   }
 
-  <div class="tabla-envoltura" [class.cargando]="cargando()">
+  <div class="tabla-envoltura" [class.cargando]="cargando()" [attr.aria-busy]="cargando()">
     <table class="tabla densa">
       <thead><tr><th>Fecha</th><th>Evento</th><th class="ocultar-movil">Usuario</th><th class="ocultar-movil">Entidad</th><th>Resultado</th><th class="ocultar-movil">Sello</th></tr></thead>
       <tbody>
         @for (e of datos()?.elementos; track e.id) {
-          <tr class="fila-click" tabindex="0" (click)="seleccion.set(e)" (keydown.enter)="seleccion.set(e)">
+          <tr class="fila-click" (click)="seleccion.set(e)">
             <td class="pequeno nowrap">{{ e.fecha | fecha }}</td>
-            <td><div class="doc"><b><span class="sev" [class]="'sev ' + e.severidad.toLowerCase()"></span><span class="mono">{{ e.accion }}</span></b>
+            <td><div class="doc"><b><span class="sev" [class]="'sev ' + e.severidad.toLowerCase()"></span><span class="sr">Severidad {{ e.severidad }}: </span><button type="button" class="enlace-fila mono" (click)="seleccion.set(e); $event.stopPropagation()">{{ e.accion }}</button></b>
               <small>{{ e.descripcion ?? nombreCategoria(e.categoria) }}</small></div></td>
             <td class="ocultar-movil"><span class="mono pequeno">{{ e.usuario ?? '—' }}</span><br /><small class="tenue">{{ e.ip }}</small></td>
             <td class="ocultar-movil pequeno">{{ e.entidadTipo ?? '—' }}</td>

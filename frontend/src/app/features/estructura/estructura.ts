@@ -1,3 +1,4 @@
+import { Pestanas } from '@shared/pestanas';
 import { HttpClient } from '@angular/common/http';
 import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
@@ -34,7 +35,7 @@ interface Pendientes { modelo: ModeloProductor; totalExpedientes: number; totalD
  */
 @Component({
   selector: 'app-estructura',
-  imports: [FormsModule, NgTemplateOutlet, RouterLink, Icono, Vacio, FechaPipe],
+  imports: [Pestanas, FormsModule, NgTemplateOutlet, RouterLink, Icono, Vacio, FechaPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
@@ -62,7 +63,7 @@ interface Pendientes { modelo: ModeloProductor; totalExpedientes: number; totalD
       </div>
     </section>
 
-    <div class="pestanas" role="tablist" style="margin-bottom:1rem">
+    <div class="pestanas" appPestanas="panel-estructura" aria-label="Vista de la estructura" style="margin-bottom:1rem">
       <button type="button" role="tab" [attr.aria-selected]="pestana() === 'Organica'" (click)="cambiarPestana('Organica')"><app-icono nombre="network" [tam]="16" />Orgánica</button>
       <button type="button" role="tab" [attr.aria-selected]="pestana() === 'Procesos'" (click)="cambiarPestana('Procesos')"><app-icono nombre="workflow" [tam]="16" />Por procesos</button>
       @if (gestiona) {
@@ -71,6 +72,7 @@ interface Pendientes { modelo: ModeloProductor; totalExpedientes: number; totalD
       }
     </div>
 
+    <div id="panel-estructura">
     @if (pestana() !== 'Pendientes') {
       <div class="rejilla r-lateral-izq">
         <section class="tarjeta">
@@ -82,7 +84,7 @@ interface Pendientes { modelo: ModeloProductor; totalExpedientes: number; totalD
           <p class="pequeno tenue" style="margin:.2rem 0 .6rem">Niveles: @for (n of nivelesDe(dim()); track n.id) { @if (!$first) { › } <span [class.tenue]="!n.admiteDocumentos">{{ n.nombre }}</span> }</p>
           <div style="margin:0 -.5rem">
             @if (raices().length) {
-              <ul class="arbol" role="tree" [attr.aria-label]="nombreDim(dim())">
+              <ul class="arbol" [attr.aria-label]="nombreDim(dim())">
                 <ng-container *ngTemplateOutlet="rama; context: { $implicit: raices() }" />
               </ul>
             } @else if (!cargando()) {
@@ -92,17 +94,21 @@ interface Pendientes { modelo: ModeloProductor; totalExpedientes: number; totalD
           </div>
           <ng-template #rama let-nodos>
             @for (n of nodos; track n.id) {
-              <li role="treeitem" [attr.aria-expanded]="tieneHijos(n) ? abiertos().has(n.id) : null">
-                <button type="button" [attr.aria-current]="sel()?.id === n.id" (click)="elegir(n)" [style.opacity]="n.vigente ? 1 : .55">
+              <li>
+                <div class="arbol-fila">
                   @if (tieneHijos(n)) {
-                    <span (click)="alternar(n, $event)" style="display:inline-flex"><app-icono [nombre]="abiertos().has(n.id) || filtrando() ? 'chevron-down' : 'chevron-right'" [tam]="14" /></span>
-                  } @else { <span style="width:14px"></span> }
-                  <app-icono [nombre]="n.admiteDocumentos ? 'folder-open' : 'folder-tree'" />
-                  <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ n.nombre }}</span>
-                  <span class="cod">{{ n.codigo }}</span>
-                </button>
+                    <button type="button" class="arbol-alternar" [attr.aria-expanded]="abiertos().has(n.id) || filtrando()"
+                      [attr.aria-label]="(abiertos().has(n.id) || filtrando() ? 'Contraer ' : 'Expandir ') + n.nombre" (click)="alternar(n, $event)">
+                      <app-icono [nombre]="abiertos().has(n.id) || filtrando() ? 'chevron-down' : 'chevron-right'" [tam]="14" /></button>
+                  } @else { <span class="arbol-hueco"></span> }
+                  <button type="button" class="arbol-elegir" [attr.aria-current]="sel()?.id === n.id" (click)="elegir(n)" [style.opacity]="n.vigente ? 1 : .55">
+                    <app-icono [nombre]="n.admiteDocumentos ? 'folder-open' : 'folder-tree'" />
+                    <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ n.nombre }}</span>
+                    <span class="cod">{{ n.codigo }}</span>
+                  </button>
+                </div>
                 @if (tieneHijos(n) && (abiertos().has(n.id) || filtrando())) {
-                  <ul role="group"><ng-container *ngTemplateOutlet="rama; context: { $implicit: hijos(n.id) }" /></ul>
+                  <ul><ng-container *ngTemplateOutlet="rama; context: { $implicit: hijos(n.id) }" /></ul>
                 }
               </li>
             }
@@ -146,10 +152,9 @@ interface Pendientes { modelo: ModeloProductor; totalExpedientes: number; totalD
               <div class="tarjeta-cab"><h3 style="font-size:.95rem">Contiene</h3></div>
               <ul class="lista">
                 @for (h of hijos(n.id); track h.id) {
-                  <li class="fila-click" tabindex="0" (click)="elegir(h)" (keydown.enter)="elegir(h)">
+                  <li class="con-boton"><button type="button" class="fila-boton" (click)="elegir(h)">
                     <span class="ico-c"><app-icono [nombre]="h.admiteDocumentos ? 'folder-open' : 'folder-tree'" /></span>
-                    <span class="txt"><b>{{ h.nombre }}</b><small><span class="mono">{{ h.codigo }}</span> · {{ h.nivel }} · {{ h.expedientes }} exp.@if (!h.vigente) { · cerrado }</small></span>
-                  </li>
+                    <span class="txt"><b>{{ h.nombre }}</b><small><span class="mono">{{ h.codigo }}</span> · {{ h.nivel }} · {{ h.expedientes }} exp.@if (!h.vigente) { · cerrado }</small></span></button></li>
                 }
               </ul>
             }
@@ -163,9 +168,9 @@ interface Pendientes { modelo: ModeloProductor; totalExpedientes: number; totalD
         @if (pend(); as p) {
           <div class="tarjeta-cab"><div><h2>Sin productor según el modelo</h2>
             <p>{{ p.totalExpedientes }} expediente(s) y {{ p.totalDocumentos }} documento(s) suelto(s) no cumplen «{{ nombreModelo(p.modelo) }}». Los documentos de un expediente heredan lo que se le asigne.</p></div></div>
-          <div class="pestanas" role="tablist" style="margin-bottom:.8rem">
-            <button type="button" role="tab" [attr.aria-selected]="tipoPend() === 'Expediente'" (click)="tipoPend.set('Expediente'); marcados.set([])">Expedientes ({{ p.totalExpedientes }})</button>
-            <button type="button" role="tab" [attr.aria-selected]="tipoPend() === 'Documento'" (click)="tipoPend.set('Documento'); marcados.set([])">Documentos sueltos ({{ p.totalDocumentos }})</button>
+          <div class="pestanas" role="group" aria-label="Qué mostrar" style="margin-bottom:.8rem">
+            <button type="button" [attr.aria-pressed]="tipoPend() === 'Expediente'" (click)="tipoPend.set('Expediente'); marcados.set([])">Expedientes ({{ p.totalExpedientes }})</button>
+            <button type="button" [attr.aria-pressed]="tipoPend() === 'Documento'" (click)="tipoPend.set('Documento'); marcados.set([])">Documentos sueltos ({{ p.totalDocumentos }})</button>
           </div>
           <div class="fila-form" style="align-items:end;margin-bottom:.8rem">
             <label class="campo"><span>Área productora</span>
@@ -199,6 +204,7 @@ interface Pendientes { modelo: ModeloProductor; totalExpedientes: number; totalD
         }
       </section>
     }
+    </div>
 
     <dialog #dlgNodo aria-labelledby="tit-nodo">
       @if (form(); as f) {
@@ -286,9 +292,9 @@ interface Pendientes { modelo: ModeloProductor; totalExpedientes: number; totalD
                 <label class="campo" style="flex:1"><span class="sr">Nombre del nivel {{ i + 1 }}</span>
                   <input [name]="'nivel' + i" maxlength="80" [ngModel]="n.nombre" (ngModelChange)="nivelCampo(i, 'nombre', $event)" /></label>
                 <label class="interruptor pequeno"><input type="checkbox" [name]="'admite' + i" [ngModel]="n.admiteDocumentos" (ngModelChange)="nivelCampo(i, 'admiteDocumentos', $event)" /><span>Admite documentos</span></label>
-                <button class="btn fantasma chico" type="button" (click)="moverNivel(i, -1)" [disabled]="i === 0" aria-label="Subir"><app-icono nombre="chevron-up" [tam]="14" /></button>
-                <button class="btn fantasma chico" type="button" (click)="moverNivel(i, 1)" [disabled]="i === filasNivel().length - 1" aria-label="Bajar"><app-icono nombre="chevron-down" [tam]="14" /></button>
-                <button class="btn fantasma chico" type="button" (click)="quitarNivel(i)" [disabled]="filasNivel().length === 1" aria-label="Quitar"><app-icono nombre="trash-2" [tam]="14" /></button>
+                <button class="btn fantasma chico" type="button" (click)="moverNivel(i, -1)" [disabled]="i === 0" [attr.aria-label]="'Subir el nivel ' + (i + 1)"><app-icono nombre="chevron-up" [tam]="14" /></button>
+                <button class="btn fantasma chico" type="button" (click)="moverNivel(i, 1)" [disabled]="i === filasNivel().length - 1" [attr.aria-label]="'Bajar el nivel ' + (i + 1)"><app-icono nombre="chevron-down" [tam]="14" /></button>
+                <button class="btn fantasma chico" type="button" (click)="quitarNivel(i)" [disabled]="filasNivel().length === 1" [attr.aria-label]="'Quitar el nivel ' + (i + 1)"><app-icono nombre="trash-2" [tam]="14" /></button>
               </li>
             }
           </ol>

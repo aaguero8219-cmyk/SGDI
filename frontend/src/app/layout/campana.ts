@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, inject, signal, viewChild } from '@angular/core';
 import { NavigationEnd, Router } from '@angular/router';
 import { filter, firstValueFrom } from 'rxjs';
 import { Pagina } from '@core/modelos';
@@ -13,17 +13,17 @@ interface Aviso { id: string; tipo: string; titulo: string; mensaje: string | nu
   selector: 'app-campana',
   imports: [Icono, HacePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { style: 'position:relative;display:inline-flex', '(document:pointerdown)': 'fuera($event)', '(document:keydown.escape)': 'abierta.set(false)' },
+  host: { style: 'position:relative;display:inline-flex', '(document:pointerdown)': 'fuera($event)', '(document:keydown.escape)': 'escape()' },
   template: `
-    <button class="btn-icono" type="button" (click)="alternar()" [attr.aria-expanded]="abierta()"
+    <button #boton class="btn-icono" type="button" (click)="alternar()" [attr.aria-expanded]="abierta()" aria-controls="pop-avisos"
       [attr.aria-label]="conteo() ? conteo() + ' avisos sin leer' : 'Avisos'" [title]="conteo() ? conteo() + ' avisos sin leer' : 'Avisos'">
       <app-icono nombre="bell" />
       @if (conteo()) { <span class="globo" aria-hidden="true">{{ conteo() > 99 ? '99+' : conteo() }}</span> }
     </button>
     @if (abierta()) {
-      <div class="tarjeta pop avisos" role="dialog" aria-label="Avisos">
+      <div class="tarjeta pop avisos" id="pop-avisos" role="dialog" aria-labelledby="tit-avisos">
         <div class="fila-btn" style="justify-content:space-between;margin-bottom:.4rem">
-          <h3 style="font-size:.95rem">Avisos</h3>
+          <h3 id="tit-avisos" tabindex="-1" style="font-size:.95rem">Avisos</h3>
           @if (conteo()) { <button class="btn fantasma chico" type="button" (click)="leerTodas()">Marcar todo como leído</button> }
         </div>
         <ul class="lista-avisos">
@@ -48,6 +48,7 @@ export class Campana {
   protected readonly conteo = signal(0);
   protected readonly abierta = signal(false);
   protected readonly lista = signal<Aviso[]>([]);
+  private readonly boton = viewChild<ElementRef<HTMLButtonElement>>('boton');
 
   constructor() {
     void this.contar();
@@ -63,8 +64,18 @@ export class Campana {
 
   protected async alternar(): Promise<void> {
     this.abierta.set(!this.abierta());
-    if (this.abierta())
+    if (this.abierta()) {
+      // El foco entra al panel para que el teclado y el lector de pantalla lleguen a los avisos.
+      setTimeout(() => this.host.nativeElement.querySelector<HTMLElement>('#pop-avisos button, #pop-avisos h3')?.focus());
       this.lista.set((await firstValueFrom(this.http.get<Pagina<Aviso>>('/api/notificaciones', { params: { tamano: 12 } }))).elementos);
+    }
+  }
+
+  /** Escape cierra el panel y devuelve el foco a la campana. */
+  protected escape(): void {
+    if (!this.abierta()) return;
+    this.abierta.set(false);
+    this.boton()?.nativeElement.focus();
   }
 
   protected fuera(ev: Event): void {

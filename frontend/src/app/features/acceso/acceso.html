@@ -21,7 +21,7 @@
   </div>
 </section>
 
-<section class="login-panel">
+<main class="login-panel">
   <div class="tarjeta login-tarjeta">
     @if (paso() === 'credenciales') {
       <form (ngSubmit)="ingresar()" style="display:grid;gap:18px" novalidate>
@@ -90,6 +90,6 @@
       </form>
     }
   </div>
-</section>
+</main>
 <app-tostadas />
 <app-agente-firma titulo="Ingresar con firma digital" subtitulo="Con el certificado de AUTENTICACIÓN de su tarjeta, mediante el agente de firma." />

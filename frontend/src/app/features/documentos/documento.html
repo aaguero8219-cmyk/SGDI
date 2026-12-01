@@ -297,15 +297,15 @@
       @else if (comparacion(); as c) {
         <div class="tabla-envoltura">
           <table class="tabla comparacion">
-            <thead><tr><th></th><th>v{{ c.a.numero }}</th><th>v{{ c.b.numero }}</th></tr></thead>
+            <thead><tr><th>Campo</th><th>v{{ c.a.numero }}</th><th>v{{ c.b.numero }}</th></tr></thead>
             <tbody>
-              <tr [class.cambia]="c.a.nombreArchivo !== c.b.nombreArchivo"><th>Archivo</th><td>{{ c.a.nombreArchivo }}</td><td>{{ c.b.nombreArchivo }}</td></tr>
-              <tr [class.cambia]="c.a.tipoContenido !== c.b.tipoContenido"><th>Formato</th><td>{{ c.a.tipoContenido }}</td><td>{{ c.b.tipoContenido }}</td></tr>
-              <tr [class.cambia]="c.a.tamano !== c.b.tamano"><th>Tamaño</th><td>{{ tamano(c.a.tamano) }}</td><td>{{ tamano(c.b.tamano) }}</td></tr>
-              <tr [class.cambia]="c.a.paginas !== c.b.paginas"><th>Páginas</th><td>{{ c.a.paginas ?? '—' }}</td><td>{{ c.b.paginas ?? '—' }}</td></tr>
+              <tr [class.cambia]="c.a.nombreArchivo !== c.b.nombreArchivo"><th>Archivo @if (c.a.nombreArchivo !== c.b.nombreArchivo) { <span class="sr">(cambia)</span> }</th><td>{{ c.a.nombreArchivo }}</td><td>{{ c.b.nombreArchivo }}</td></tr>
+              <tr [class.cambia]="c.a.tipoContenido !== c.b.tipoContenido"><th>Formato @if (c.a.tipoContenido !== c.b.tipoContenido) { <span class="sr">(cambia)</span> }</th><td>{{ c.a.tipoContenido }}</td><td>{{ c.b.tipoContenido }}</td></tr>
+              <tr [class.cambia]="c.a.tamano !== c.b.tamano"><th>Tamaño @if (c.a.tamano !== c.b.tamano) { <span class="sr">(cambia)</span> }</th><td>{{ tamano(c.a.tamano) }}</td><td>{{ tamano(c.b.tamano) }}</td></tr>
+              <tr [class.cambia]="c.a.paginas !== c.b.paginas"><th>Páginas @if (c.a.paginas !== c.b.paginas) { <span class="sr">(cambia)</span> }</th><td>{{ c.a.paginas ?? '—' }}</td><td>{{ c.b.paginas ?? '—' }}</td></tr>
               <tr><th>Registró</th><td>{{ c.a.creadoPor }} · {{ c.a.creadoEn | fecha }}</td><td>{{ c.b.creadoPor }} · {{ c.b.creadoEn | fecha }}</td></tr>
               <tr><th>Comentario</th><td>{{ c.a.comentario ?? '—' }}</td><td>{{ c.b.comentario ?? '—' }}</td></tr>
-              <tr [class.cambia]="c.a.huellaSha256 !== c.b.huellaSha256"><th>SHA-256</th><td class="mono hash">{{ c.a.huellaSha256 }}</td><td class="mono hash">{{ c.b.huellaSha256 }}</td></tr>
+              <tr [class.cambia]="c.a.huellaSha256 !== c.b.huellaSha256"><th>SHA-256 @if (c.a.huellaSha256 !== c.b.huellaSha256) { <span class="sr">(cambia)</span> }</th><td class="mono hash">{{ c.a.huellaSha256 }}</td><td class="mono hash">{{ c.b.huellaSha256 }}</td></tr>
               <tr><th>Texto</th><td>{{ c.a.estadoTexto }}</td><td>{{ c.b.estadoTexto }}</td></tr>
             </tbody>
           </table>

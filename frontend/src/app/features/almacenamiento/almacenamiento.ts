@@ -112,7 +112,7 @@ interface EstadoBusqueda { estados: { estado: string; cantidad: number }[]; pend
             <span class="pastilla">{{ b.pendientes }} versiones en cola</span>
           </div>
           <table class="tabla densa">
-            <thead><tr><th>Resultado</th><th>Versiones</th><th></th></tr></thead>
+            <thead><tr><th>Resultado</th><th>Versiones</th><th><span class="sr">Acciones</span></th></tr></thead>
             <tbody>
               @for (x of b.estados; track x.estado) {
                 <tr><td>{{ nombreEstado(x.estado) }}</td><td>{{ x.cantidad }}</td>

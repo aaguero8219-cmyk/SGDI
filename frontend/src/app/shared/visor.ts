@@ -20,7 +20,7 @@ export function claseVista(tipo: string, nombre: string): 'pdf' | 'imagen' | 'te
  */
 @Component({
   selector: 'app-visor',
-  host: { style: 'display:block;min-width:0' },
+  host: { style: 'display:block;min-width:0', '(document:keydown.escape)': 'completo() && completo.set(false)' },
   imports: [Icono],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
@@ -28,7 +28,7 @@ export function claseVista(tipo: string, nombre: string): 'pdf' | 'imagen' | 'te
       <div class="visor-barra">
         <span class="pequeno"><b>{{ nombre() }}</b></span>
         <span class="fila-btn">
-          <button class="btn fantasma chico" type="button" (click)="completo.set(!completo())" [attr.aria-label]="completo() ? 'Salir de pantalla completa' : 'Pantalla completa'">
+          <button class="btn fantasma chico" type="button" (click)="completo.set(!completo())" [attr.aria-pressed]="completo()">
             <app-icono [nombre]="completo() ? 'x' : 'monitor'" [tam]="14" />{{ completo() ? 'Cerrar' : 'Ampliar' }}</button>
         </span>
       </div>

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter } from 'rxjs';
@@ -9,6 +9,9 @@ import { Tostadas } from './tostadas';
 import { ConfirmacionTarjeta } from '@shared/confirmacion-tarjeta';
 import { Campana } from './campana';
 
+/** Segundos antes del cierre por inactividad en que se avisa y se ofrece seguir conectado (WCAG 2.2.1). */
+const AVISO_SESION = 120;
+
 @Component({
   selector: 'app-shell',
   imports: [RouterOutlet, RouterLink, RouterLinkActive, Icono, Tostadas, Campana, ConfirmacionTarjeta],
@@ -18,13 +21,14 @@ import { Campana } from './campana';
     class: 'app',
     '(document:pointerdown)': 'actividad()',
     '(document:keydown)': 'actividad()',
-    '(document:keydown.escape)': 'menuAbierto.set(false); accesibilidad.set(false)',
+    '(document:keydown.escape)': 'escape()',
   },
 })
 export class Shell {
   protected readonly sesion = inject(SesionService);
   protected readonly config = inject(ConfiguracionService);
   private readonly router = inject(Router);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   protected readonly menuAbierto = signal(false);
   protected readonly accesibilidad = signal(false);
@@ -32,6 +36,10 @@ export class Shell {
   protected readonly titulo = signal('');
   private readonly ultimaActividad = signal(Date.now());
   private readonly ahora = signal(Date.now());
+
+  private readonly btnMenu = viewChild<ElementRef<HTMLButtonElement>>('btnMenu');
+  private readonly btnApariencia = viewChild<ElementRef<HTMLButtonElement>>('btnApariencia');
+  private readonly dlgSesion = viewChild<ElementRef<HTMLDialogElement>>('dlgSesion');
 
   protected readonly grupos = computed(() => {
     const mapa = new Map<string, ReturnType<SesionService['menu']>>();
@@ -52,12 +60,21 @@ export class Shell {
     const s = this.restante();
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   });
+  /** El aviso de cierre se muestra durante los últimos dos minutos. */
+  protected readonly avisoSesion = computed(() => this.restante() <= AVISO_SESION && this.restante() > 0 && this.sesion.autenticado());
 
   constructor() {
     const destruir = inject(DestroyRef);
+    let rutaAnterior = this.router.url.split('?')[0];
     this.router.events.pipe(filter((e) => e instanceof NavigationEnd), takeUntilDestroyed()).subscribe(() => {
       this.menuAbierto.set(false);
       this.titulo.set(this.tituloActual());
+      // Al cambiar de pantalla (no solo de filtros), el foco pasa al contenido para que el lector anuncie la nueva página.
+      const ruta = this.router.url.split('?')[0];
+      if (ruta !== rutaAnterior) {
+        rutaAnterior = ruta;
+        setTimeout(() => this.host.nativeElement.querySelector<HTMLElement>('#contenido-principal')?.focus({ preventScroll: true }));
+      }
     });
     this.titulo.set(this.tituloActual());
     const intervalo = setInterval(() => {
@@ -66,10 +83,46 @@ export class Shell {
     }, 1000);
     destruir.onDestroy(() => clearInterval(intervalo));
     try { this.cambiarEscala(Number(localStorage.getItem('sgdi.escala') ?? 1)); } catch { /* sin almacenamiento */ }
+
+    // Aviso modal de cierre de sesión: se abre a los dos minutos del cierre y se cierra al haber actividad.
+    effect(() => {
+      const dlg = this.dlgSesion()?.nativeElement;
+      if (!dlg) return;
+      const aviso = this.avisoSesion();
+      if (aviso && !dlg.open) dlg.showModal();
+      else if (!aviso && dlg.open) dlg.close();
+    });
   }
 
   protected actividad(): void {
     this.ultimaActividad.set(Date.now());
+  }
+
+  protected seguirConectado(): void {
+    this.actividad();
+    this.dlgSesion()?.nativeElement.close();
+  }
+
+  protected alternarMenu(): void {
+    this.menuAbierto.set(!this.menuAbierto());
+    if (this.menuAbierto()) setTimeout(() => this.host.nativeElement.querySelector<HTMLElement>('#menu a')?.focus());
+  }
+
+  protected alternarApariencia(): void {
+    this.accesibilidad.set(!this.accesibilidad());
+    if (this.accesibilidad()) setTimeout(() => this.host.nativeElement.querySelector<HTMLElement>('#pop-apariencia button')?.focus());
+  }
+
+  /** Escape cierra el menú móvil o el panel de apariencia y devuelve el foco a su botón. */
+  protected escape(): void {
+    if (this.menuAbierto()) {
+      this.menuAbierto.set(false);
+      this.btnMenu()?.nativeElement.focus();
+    }
+    if (this.accesibilidad()) {
+      this.accesibilidad.set(false);
+      this.btnApariencia()?.nativeElement.focus();
+    }
   }
 
   protected cambiarTema(t: Tema): void {

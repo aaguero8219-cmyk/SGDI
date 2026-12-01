@@ -1,7 +1,7 @@
 /* Alto contraste (preferencia de accesibilidad de la persona usuaria) */
 :root.alto-contraste { --texto-suave: var(--texto); --texto-tenue: var(--texto-suave); --borde: var(--texto-tenue); --borde-suave: var(--borde-campo); --icono: var(--texto-suave); }
-:root.sin-movimiento *, :root.sin-movimiento *::before { transition: none !important; animation: none !important; }
-@media (prefers-reduced-motion: reduce) { *, *::before { transition: none !important; animation: none !important; } }
+:root.sin-movimiento *, :root.sin-movimiento *::before, :root.sin-movimiento *::after { transition: none !important; animation: none !important; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
 
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; }
@@ -51,7 +51,7 @@ i[data-lucide], svg.lucide { width: 18px; height: 18px; stroke-width: 1.7; flex:
 
 .cuerpo { display: grid; grid-template-columns: var(--ancho-menu) minmax(0,1fr); grid-template-rows: 1fr auto; grid-template-areas: 'menu contenido' 'pie pie'; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--borde-campo) transparent; }
 .menu { grid-area: menu; position: sticky; top: 0; align-self: start; display: flex; flex-direction: column; gap: 2px; height: calc(100dvh - var(--alto-barra)); padding: 16px 14px; overflow-y: auto; background: var(--blanco); box-shadow: inset -1px 0 var(--borde-suave); box-sizing: border-box; }
-.menu .grupo { padding: 14px 12px 6px; font-size: .66rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--icono); }
+.menu .grupo { margin: 0; padding: 14px 12px 6px; font-size: .66rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--texto-tenue); }
 .menu a { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-radius: var(--r-md); font-size: .86rem; font-weight: 500; color: var(--texto-suave); text-decoration: none; }
 .menu a i, .menu a svg { color: var(--icono); }
 .menu a:hover { background: var(--sup-2); color: var(--texto); }
@@ -107,9 +107,9 @@ i[data-lucide], svg.lucide { width: 18px; height: 18px; stroke-width: 1.7; flex:
 .campo { display: grid; gap: .3rem; min-width: 0; }
 .campo > span { font-size: .8rem; font-weight: 600; color: var(--texto-suave); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .campo > span em { font-style: normal; color: var(--error); }
-.campo input, .campo select, .campo textarea, .entrada { box-sizing: border-box; width: 100%; min-height: 42px; padding: .55rem .75rem; font: inherit; font-size: .875rem; color: var(--texto); background: var(--blanco); border: 1px solid var(--borde-campo); border-radius: var(--r-md); }
+.campo input, .campo select, .campo textarea, .entrada { box-sizing: border-box; width: 100%; min-height: 42px; padding: .55rem .75rem; font: inherit; font-size: .875rem; color: var(--texto); background: var(--blanco); border: 1px solid var(--borde-control); border-radius: var(--r-md); }
 .campo textarea { min-height: 80px; resize: vertical; }
-.campo :is(input, select, textarea):focus, .entrada:focus { outline: none; border-color: var(--azul); box-shadow: 0 0 0 3px color-mix(in srgb, var(--azul) 15%, transparent); }
+.campo :is(input, select, textarea):focus, .entrada:focus { outline: none; border-color: var(--azul); box-shadow: 0 0 0 1px var(--azul), 0 0 0 4px color-mix(in srgb, var(--azul) 15%, transparent); }
 .campo input[readonly] { background: var(--niebla); color: var(--texto-suave); }
 .campo .ayuda { font-size: .74rem; color: var(--texto-tenue); }
 .rejilla-campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
@@ -234,7 +234,7 @@ dialog::backdrop { background: rgba(15, 22, 48, .45); backdrop-filter: blur(3px)
 .seg button { flex: 1; font: inherit; font-size: .78rem; font-weight: 600; border: 0; background: transparent; color: var(--texto-suave); padding: .35rem; border-radius: 8px; cursor: pointer; }
 .seg button[aria-pressed="true"] { background: var(--blanco); color: var(--texto); box-shadow: 0 1px 3px rgba(29,41,88,.12); }
 .interruptor { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: .84rem; cursor: pointer; }
-.interruptor input { appearance: none; width: 38px; height: 22px; border-radius: 999px; background: var(--borde-campo); position: relative; cursor: pointer; flex: none; margin: 0; transition: background .15s; }
+.interruptor input { appearance: none; width: 38px; height: 22px; border-radius: 999px; background: var(--borde-control); position: relative; cursor: pointer; flex: none; margin: 0; transition: background .15s; }
 .interruptor input::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
 .interruptor input:checked { background: var(--azul); }
 .interruptor input:checked::after { transform: translateX(16px); }
@@ -333,7 +333,7 @@ tr.desglosado td:last-child, tr.desglosado td:first-child { text-decoration: non
 .firma-item.contra::before { content: ''; position: absolute; left: -14px; top: -10px; width: 12px; height: 28px; border-left: 2px solid var(--borde); border-bottom: 2px solid var(--borde); border-bottom-left-radius: 8px; }
 
 /* ═════ Búsqueda ═════ */
-.busqueda-grande { display: flex; gap: 10px; align-items: center; padding: 8px 8px 8px 16px; border-radius: 999px; background: var(--blanco); border: 1px solid var(--borde-campo); box-shadow: var(--sombra-tarjeta); }
+.busqueda-grande { display: flex; gap: 10px; align-items: center; padding: 8px 8px 8px 16px; border-radius: 999px; background: var(--blanco); border: 1px solid var(--borde-control); box-shadow: var(--sombra-tarjeta); }
 .busqueda-grande:focus-within { border-color: var(--azul); box-shadow: 0 0 0 4px var(--realce); }
 .busqueda-grande input { flex: 1; min-width: 0; border: 0; background: transparent; font: inherit; font-size: .95rem; color: var(--texto); outline: none; }
 .facetas { display: grid; gap: 18px; }

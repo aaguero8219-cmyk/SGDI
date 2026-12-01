@@ -22,7 +22,7 @@ pre.codigo .c { color: #7f8db0; } pre.codigo .k { color: #8fb4ff; } pre.codigo .
 code.en-linea { font-family: var(--mono); font-size: .8em; padding: .05rem .35rem; border-radius: 5px; background: var(--sup-2); color: var(--texto); }
 
 /* Barra de consulta de la bitácora */
-.consulta { display: flex; gap: 8px; align-items: center; padding: 6px 6px 6px 12px; border: 1px solid var(--borde-campo); border-radius: var(--r-md); background: var(--blanco); }
+.consulta { display: flex; gap: 8px; align-items: center; padding: 6px 6px 6px 12px; border: 1px solid var(--borde-control); border-radius: var(--r-md); background: var(--blanco); }
 .consulta:focus-within { border-color: var(--azul); box-shadow: 0 0 0 3px var(--realce); }
 .consulta input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; font-family: var(--mono); font-size: .8rem; color: var(--texto); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
