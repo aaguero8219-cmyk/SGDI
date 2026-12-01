@@ -7,13 +7,18 @@ import { mensajeError } from '@core/interceptor';
 import { NotificacionesService } from '@core/notificaciones.service';
 import { SesionService } from '@core/sesion.service';
 import { Icono } from '@shared/icono';
+import { FechaPipe } from '@shared/comunes';
 import { Nivel } from '@shared/nivel';
 
+interface EstadoFirmaDigital {
+  servicio: { anclas: string[]; tsa: string | null; puedeFirmar: boolean } | null; error: string | null; inventario: number; firmas: number; sinIdentificacion: number;
+  porVencer: { documentoId: string; codigo: string | null; versionNumero: number; selloVence: string; ultimoError: string | null; intentos: number }[];
+}
 interface EstadoBusqueda { estados: { estado: string; cantidad: number }[]; pendientes: number; ocrImagenes: boolean; ocrPdf: boolean; }
 
 @Component({
   selector: 'app-almacenamiento',
-  imports: [RouterLink, Icono, Nivel],
+  imports: [RouterLink, Icono, Nivel, FechaPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
@@ -60,6 +65,42 @@ interface EstadoBusqueda { estados: { estado: string; cantidad: number }[]; pend
         </table>
       </section>
     }
+    @if (sesion.tiene('firma_digital.administrar')) {
+      <section class="tarjeta">
+        <div class="tarjeta-cab fila-entre"><div><h2>Firma digital certificada</h2><p>Servicio interno de firma (PAdES B-LTA), anclas de confianza e inventario de sellos para la conservación a largo plazo.</p></div>
+          <span class="fila-btn">
+            <button class="btn sec chico" type="button" (click)="cargarFirma()"><app-icono nombre="refresh-cw" [tam]="14" />Actualizar</button>
+            <button class="btn sec chico" type="button" (click)="resellar()" [disabled]="resellando()"><app-icono nombre="stamp" [tam]="14" [class.giro]="resellando()" />Volver a sellar ahora</button>
+          </span></div>
+        @if (firma(); as f) {
+          @if (f.error) { <div class="aviso-banda error pequeno"><app-icono nombre="circle-alert" /><div>{{ f.error }}</div></div> }
+          @if (f.servicio; as s) {
+            <div class="fila-btn" style="margin-bottom:.8rem">
+              <span class="pastilla" [class.ok]="s.puedeFirmar" [class.error]="!s.puedeFirmar"><app-icono [nombre]="s.puedeFirmar ? 'circle-check' : 'circle-alert'" [tam]="12" />{{ s.puedeFirmar ? 'Puede firmar' : 'No puede firmar' }}</span>
+              <span class="pastilla">TSA: {{ s.tsa ?? 'sin configurar' }}</span>
+              <span class="pastilla">{{ f.firmas }} firmas certificadas</span>
+              <span class="pastilla">{{ f.inventario }} documentos en el inventario de sellos</span>
+              @if (f.sinIdentificacion) { <span class="pastilla aviso" title="Sin identificación no pueden firmar ni ingresar con firma digital">{{ f.sinIdentificacion }} cuentas activas sin identificación</span> }
+            </div>
+            @if (s.tsa?.includes('PRUEBAS')) {
+              <div class="aviso-banda aviso pequeno" style="margin-bottom:.8rem"><app-icono nombre="triangle-alert" /><div><b>Modo de pruebas.</b> La raíz y la TSA son de pruebas: estas firmas NO son firma digital certificada. En producción cargue las raíces oficiales y la TSA nacional.</div></div>
+            }
+            <b class="pequeno">Anclas de confianza (compare cada huella con la publicación oficial)</b>
+            <ul class="pequeno mono" style="margin:.3rem 0 .8rem 1rem;overflow-wrap:anywhere">@for (a of s.anclas; track a) { <li>{{ a }}</li> } @empty { <li>Ninguna: no se puede validar ni firmar.</li> }</ul>
+          }
+          <b class="pequeno">Sellos por vencer dentro del margen</b>
+          <table class="tabla densa">
+            <thead><tr><th>Documento</th><th>Versión</th><th>Sello vence</th><th>Estado</th></tr></thead>
+            <tbody>
+              @for (x of f.porVencer; track x.documentoId) {
+                <tr><td><a [routerLink]="['/documentos', x.documentoId]" class="mono">{{ x.codigo }}</a></td><td>{{ x.versionNumero }}</td><td>{{ x.selloVence | fecha: false }}</td>
+                  <td>@if (x.ultimoError) { <span class="pastilla error" [title]="x.ultimoError">Error ({{ x.intentos }})</span> } @else { <span class="pastilla aviso">Pendiente</span> }</td></tr>
+              } @empty { <tr><td colspan="4" class="tenue pequeno">Ningún sello vence dentro del margen.</td></tr> }
+            </tbody>
+          </table>
+        }
+      </section>
+    }
     @if (sesion.tiene('busqueda.administrar')) {
       <section class="tarjeta">
         <div class="tarjeta-cab fila-entre"><div><h2>Búsqueda en el contenido</h2><p>Texto extraído para buscar dentro de los archivos (solo niveles público e interno). Los escaneos se reconocen con OCR.</p></div>
@@ -101,6 +142,7 @@ export class Almacenamiento {
   constructor() {
     void this.probar();
     if (this.sesion.tiene('busqueda.administrar')) void this.cargarBusqueda();
+    if (this.sesion.tiene('firma_digital.administrar')) void this.cargarFirma();
   }
 
   async probar(): Promise<void> {
@@ -137,6 +179,31 @@ export class Almacenamiento {
       this.avisos.error(mensajeError(e));
     } finally {
       this.reindexando.set(false);
+    }
+  }
+
+  protected readonly firma = signal<EstadoFirmaDigital | null>(null);
+  protected readonly resellando = signal(false);
+
+  async cargarFirma(): Promise<void> {
+    try {
+      this.firma.set(await firstValueFrom(this.http.get<EstadoFirmaDigital>('/api/firma-digital/estado')));
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    }
+  }
+
+  async resellar(): Promise<void> {
+    this.resellando.set(true);
+    try {
+      const r = await firstValueFrom(this.http.post<{ resellados: number; fallidos: number }>('/api/firma-digital/resellar', {}));
+      if (r.fallidos) this.avisos.error(`${r.resellados} re-sellados, ${r.fallidos} con error.`);
+      else this.avisos.ok(r.resellados ? `${r.resellados} documento(s) re-sellados.` : 'No había sellos por vencer dentro del margen.');
+      await this.cargarFirma();
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    } finally {
+      this.resellando.set(false);
     }
   }
 

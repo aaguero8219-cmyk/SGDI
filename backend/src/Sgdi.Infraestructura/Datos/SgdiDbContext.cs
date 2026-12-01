@@ -46,6 +46,9 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<ItemLote> ItemsLote => Set<ItemLote>();
     public DbSet<VinculoExterno> VinculosExternos => Set<VinculoExterno>();
     public DbSet<TareaProgramada> Tareas => Set<TareaProgramada>();
+    public DbSet<Dominio.FirmaDigital.SesionFirmaDigital> SesionesFirma => Set<Dominio.FirmaDigital.SesionFirmaDigital>();
+    public DbSet<Dominio.FirmaDigital.FirmaCertificada> FirmasCertificadas => Set<Dominio.FirmaDigital.FirmaCertificada>();
+    public DbSet<Dominio.FirmaDigital.SelloArchivo> SellosArchivo => Set<Dominio.FirmaDigital.SelloArchivo>();
 
     /// <summary>Configuración de búsqueda: español con raíces y sin distinguir tildes (ver migración BusquedaSinTildes).</summary>
     public const string ConfiguracionTexto = "sgdi_es";
@@ -55,6 +58,9 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
         m.Entity<Usuario>(e =>
         {
             e.ToTable("usuarios");
+            e.Property(x => x.Identificacion).HasMaxLength(30);
+            // Una identificación pertenece a una sola cuenta (el ingreso con firma exige exactamente una).
+            e.HasIndex(x => x.Identificacion).IsUnique().HasFilter("identificacion IS NOT NULL");
             e.Property(x => x.NombreUsuario).HasMaxLength(80);
             e.Property(x => x.NombreCompleto).HasMaxLength(160);
             e.Property(x => x.Correo).HasMaxLength(200);
@@ -501,6 +507,46 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.Correo).HasMaxLength(200);
             e.HasIndex(x => new { x.Proveedor, x.Sujeto }).IsUnique();
             e.HasOne(x => x.Usuario).WithMany().HasForeignKey(x => x.UsuarioId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        m.Entity<Dominio.FirmaDigital.SesionFirmaDigital>(e =>
+        {
+            e.ToTable("sesiones_firma_digital");
+            e.Property(x => x.Tipo).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.HuellaToken).HasMaxLength(64);
+            e.HasIndex(x => x.HuellaToken).IsUnique();
+            e.Property(x => x.Codigo).HasMaxLength(12);
+            e.Property(x => x.Origen).HasMaxLength(200);
+            e.Property(x => x.Calidad).HasMaxLength(20);
+            e.Property(x => x.Desafio).HasMaxLength(100);
+            e.Property(x => x.HuellaNavegador).HasMaxLength(64);
+            e.Property(x => x.Error).HasMaxLength(500);
+            e.Property(x => x.Ip).HasMaxLength(60);
+            e.HasIndex(x => x.VenceEn);
+        });
+
+        m.Entity<Dominio.FirmaDigital.FirmaCertificada>(e =>
+        {
+            e.ToTable("firmas_certificadas");
+            e.Property(x => x.Calidad).HasMaxLength(20);
+            e.Property(x => x.NombreCertificado).HasMaxLength(300);
+            e.Property(x => x.Identificacion).HasMaxLength(30);
+            e.Property(x => x.SerieCertificado).HasMaxLength(80);
+            e.Property(x => x.EmisorCertificado).HasMaxLength(400);
+            e.Property(x => x.Nivel).HasMaxLength(40);
+            e.Property(x => x.Indicacion).HasMaxLength(40);
+            e.HasIndex(x => new { x.DocumentoId, x.VersionResultado });
+            e.HasOne<Documento>().WithMany().HasForeignKey(x => x.DocumentoId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        m.Entity<Dominio.FirmaDigital.SelloArchivo>(e =>
+        {
+            e.ToTable("sellos_archivo");
+            e.HasKey(x => x.DocumentoId);
+            e.Property(x => x.UltimoError).HasMaxLength(500);
+            e.HasIndex(x => x.SelloVence);
+            e.HasOne<Documento>().WithMany().HasForeignKey(x => x.DocumentoId).OnDelete(DeleteBehavior.Restrict);
         });
 
         m.Entity<TareaProgramada>(e =>

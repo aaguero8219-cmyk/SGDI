@@ -198,6 +198,14 @@ Navegador (Angular 22)  ──HTTPS──▶  nginx  ──/api──▶  API .N
   devolver el lote para corregir. Al cerrarlo, lo aprobado se registra como documentos (foliados si van a un expediente) sin
   volver a cifrar, y lo rechazado se destruye.
 
+## Firma digital certificada (fase 8)
+
+Detalle en [FIRMA-DIGITAL.md](FIRMA-DIGITAL.md). En resumen: la API orquesta sesiones de un solo uso entre el navegador y el
+agente de escritorio (token en el enlace, código corto anti-relevo, vida corta); el servicio interno DSS prepara, arma y valida
+PAdES B-LTA con anclas de confianza propias y revocación tomada de cada certificado; el PDF firmado es una versión nueva; un
+inventario de sellos dispara el re-sellado. El ingreso con firma digital usa un reto atado a una cookie `HttpOnly` y exige
+exactamente una cuenta activa con la identificación del certificado. Nunca se recibe el PIN ni llaves privadas de personas.
+
 ## Integraciones (fase 5)
 
 - **Avisos** (`notificaciones`): cada evento relevante crea un aviso para quien debe actuar, nunca para quien lo provocó:
@@ -244,5 +252,5 @@ con `weed shell` → `s3.bucket.create -name sgdi`.
 
 ## Próximas fases
 
-Firma con certificado personal desde el equipo del firmante (componente local o servicio de firma remota) y, si se
-requiriera, SAML 2.0.
+XAdES y CAdES (hoy solo PDF), agente para macOS y Linux, firma remota o en el teléfono cuando el BCCR la ofrezca (API CSC),
+confirmación reforzada con tarjeta para cambios sensibles y, si se requiriera, SAML 2.0.

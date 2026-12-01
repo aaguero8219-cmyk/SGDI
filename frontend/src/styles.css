@@ -271,3 +271,15 @@ pre.diff-texto > span { display: block; padding: 0 .8rem; }
 @media (max-width: 640px) { .item-lote { grid-template-columns: 1fr; } .visor iframe { height: 70vh; } }
 .dlg-cuerpo .fila-form > .campo, .lote-items .fila-form > .campo { flex: 1 1 180px; min-width: 0; }
 .tarjeta-cab p.hash { overflow-wrap: anywhere; font-size: .7rem; }
+
+/* Firma digital certificada */
+.pasos-agente { margin: 0 0 .4rem 1.1rem; display: grid; gap: 4px; font-size: .9rem; }
+.codigo-agente { font-family: var(--mono); font-size: 2.4rem; letter-spacing: .45em; text-align: center; font-weight: 700; padding: .6rem 0 .6rem .45em; margin: .4rem auto; border: 2px dashed var(--borde); border-radius: var(--r-lg); max-width: 340px; color: var(--texto); background: var(--niebla); }
+.firma-verificada { border: 1px solid var(--borde-suave); border-left: 4px solid var(--borde); border-radius: var(--r-md); padding: .7rem .9rem; margin-top: .7rem; display: grid; gap: 6px; }
+.firma-verificada header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.firma-verificada header .pastilla { margin-left: auto; }
+.firma-verificada.ok { border-left-color: var(--ok); }
+.firma-verificada.error { border-left-color: var(--error); }
+.firma-verificada.aviso { border-left-color: var(--aviso); }
+.firma-certificada-linea { display: flex; gap: 6px; align-items: center; font-size: .78rem; color: var(--ok); flex-wrap: wrap; }
+.etiqueta-simple { font-size: .7rem; color: var(--texto-tenue); border: 1px solid var(--borde-suave); border-radius: 99px; padding: 0 .45rem; }

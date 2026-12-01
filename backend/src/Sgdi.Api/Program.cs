@@ -83,6 +83,13 @@ builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationM
 builder.Services.AddAuthorization();
 builder.Services.AddHttpClient("oidc", c => c.Timeout = TimeSpan.FromSeconds(15));
 builder.Services.AddScoped<ServicioIndice>();
+builder.Services.AddHttpClient<Sgdi.Infraestructura.FirmaDigital.ClienteFirmaDigital>(c =>
+{
+    if (Uri.TryCreate(config["FirmaDigital:Servicio"], UriKind.Absolute, out var u)) c.BaseAddress = u;
+    c.DefaultRequestHeaders.Add("X-Clave-Servicio", config["FirmaDigital:Clave"] ?? "");
+    // La firma B-LTA consulta revocación y pide sellos de tiempo: puede tardar.
+    c.Timeout = TimeSpan.FromSeconds(config.GetValue("FirmaDigital:SegundosEspera", 120));
+});
 
 builder.Services.AddRateLimiter(o =>
 {
@@ -90,6 +97,10 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy("auth", http => RateLimitPartition.GetFixedWindowLimiter(
         http.Connection.RemoteIpAddress?.ToString() ?? "anonimo",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = config.GetValue("Seguridad:LimiteIngresosPorMinuto", 20), Window = TimeSpan.FromMinutes(1) }));
+    // Agente de firma y consulta del ingreso con firma: el navegador consulta cada pocos segundos mientras espera.
+    o.AddPolicy("agente", http => RateLimitPartition.GetFixedWindowLimiter(
+        http.Connection.RemoteIpAddress?.ToString() ?? "anonimo",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = config.GetValue("Seguridad:LimiteAgentePorMinuto", 120), Window = TimeSpan.FromMinutes(1) }));
 });
 
 var origenes = config.GetSection("Cors:Origenes").Get<string[]>() ?? [];
@@ -165,6 +176,7 @@ Accesos.Mapear(app);
 IndiceExpediente.Mapear(app);
 ArchivoFisico.Mapear(app);
 Digitalizacion.Mapear(app);
+FirmaDigitalApi.Mapear(app);
 Publico.Mapear(app);
 
 app.Run();

@@ -45,6 +45,7 @@ public static class Permisos
     public const string DigitalizacionGestionar = "digitalizacion.gestionar";
     public const string DigitalizacionControlar = "digitalizacion.controlar";
     public const string BusquedaAdministrar = "busqueda.administrar";
+    public const string FirmaDigitalAdministrar = "firma_digital.administrar";
 
     public sealed record Definicion(string Codigo, string Modulo, string Nombre, string Descripcion, bool Critico = false);
 
@@ -88,6 +89,7 @@ public static class Permisos
         new(DigitalizacionGestionar, "Archivo", "Digitalizar por lotes", "Crear lotes de digitalización y cargar imágenes o PDF escaneados."),
         new(DigitalizacionControlar, "Archivo", "Control de calidad de digitalización", "Aprobar o rechazar lo digitalizado por otra persona y registrar el lote."),
         new(BusquedaAdministrar, "Documentos", "Administrar la búsqueda de contenido", "Ver el estado de la indexación y volver a indexar."),
+        new(FirmaDigitalAdministrar, "Producción documental", "Administrar la firma digital certificada", "Ver el servicio de firma, sus anclas de confianza y el inventario de sellos, y volver a sellar."),
         new(ReportesVer, "Reportes", "Ver reportes", "Consultar indicadores agregados y exportarlos (la exportación queda registrada)."),
     ];
 }

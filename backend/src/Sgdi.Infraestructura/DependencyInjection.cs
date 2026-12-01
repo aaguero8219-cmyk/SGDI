@@ -73,6 +73,11 @@ public static class DependencyInjection
             s.AddHostedService(sp => sp.GetRequiredService<ResumenDiario>());
         }
         if (config.GetValue("Busqueda:Indexar", true)) s.AddHostedService(sp => sp.GetRequiredService<IndexadorContenido>());
+
+        // Firma digital certificada: el cliente HTTP se registra en la API; aquí, el acceso a versiones y el re-sellado.
+        s.AddScoped<FirmaDigital.VersionesFirmadas>();
+        s.AddSingleton<FirmaDigital.ReselladoArchivo>();
+        if (config.GetValue("FirmaDigital:Resellar", true)) s.AddHostedService(sp => sp.GetRequiredService<FirmaDigital.ReselladoArchivo>());
         return s;
     }
 }

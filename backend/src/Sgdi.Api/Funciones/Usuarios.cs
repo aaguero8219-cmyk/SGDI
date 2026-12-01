@@ -12,7 +12,7 @@ namespace Sgdi.Api.Funciones;
 public sealed record AsignacionRol(Guid RolId, DateTimeOffset? VigenteHasta);
 public sealed record RolAsignadoDto(Guid RolId, string Codigo, string Nombre, DateTimeOffset? VigenteHasta);
 public sealed record UsuarioListaDto(Guid Id, string NombreUsuario, string NombreCompleto, string Correo, string? Cargo, Guid? UnidadId, string? Unidad,
-    bool Activo, bool Bloqueado, bool MfaActivo, DateTimeOffset? UltimoIngreso, IReadOnlyList<RolAsignadoDto> Roles);
+    bool Activo, bool Bloqueado, bool MfaActivo, DateTimeOffset? UltimoIngreso, IReadOnlyList<RolAsignadoDto> Roles, string? Identificacion = null);
 public sealed record UsuarioDetalleDto(UsuarioListaDto Usuario, bool DebeCambiarContrasena, DateTimeOffset? ContrasenaCambiadaEn, DateTimeOffset CreadoEn,
     DateTimeOffset? ModificadoEn, int SesionesActivas, IReadOnlyList<string> PermisosEfectivos);
 
@@ -22,10 +22,11 @@ public sealed record SolicitudUsuario(
     [Required, EmailAddress, MaxLength(200)] string Correo,
     [MaxLength(120)] string? Cargo,
     Guid? UnidadId,
-    IReadOnlyList<AsignacionRol>? Roles);
+    IReadOnlyList<AsignacionRol>? Roles,
+    [MaxLength(30)] string? Identificacion = null);
 
 public sealed record SolicitudEditarUsuario([Required, MaxLength(160)] string NombreCompleto, [Required, EmailAddress, MaxLength(200)] string Correo,
-    [MaxLength(120)] string? Cargo, Guid? UnidadId);
+    [MaxLength(120)] string? Cargo, Guid? UnidadId, [MaxLength(30)] string? Identificacion = null);
 
 public sealed record UsuarioCreado(Guid Id, string ContrasenaTemporal);
 public sealed record ContrasenaTemporal(string Contrasena);
@@ -52,7 +53,7 @@ public static class Usuarios
     private static IQueryable<UsuarioListaDto> Proyectar(IQueryable<Usuario> q, DateTimeOffset ahora) => q.Select(u => new UsuarioListaDto(
         u.Id, u.NombreUsuario, u.NombreCompleto, u.Correo, u.Cargo, u.UnidadId, u.Unidad != null ? u.Unidad.Nombre : null,
         u.Activo, u.BloqueadoHasta != null && u.BloqueadoHasta > ahora, u.MfaActivo, u.UltimoIngreso,
-        u.Roles.OrderBy(r => r.Rol!.Nombre).Select(r => new RolAsignadoDto(r.RolId, r.Rol!.Codigo, r.Rol.Nombre, r.VigenteHasta)).ToList()));
+        u.Roles.OrderBy(r => r.Rol!.Nombre).Select(r => new RolAsignadoDto(r.RolId, r.Rol!.Codigo, r.Rol.Nombre, r.VigenteHasta)).ToList(), u.Identificacion));
 
     private static async Task<IResult> Listar(SgdiDbContext db, TimeProvider reloj, CancellationToken ct,
         string? texto = null, bool? activo = null, Guid? rolId = null, Guid? unidadId = null, int pagina = 1, int tamano = 25)
@@ -94,8 +95,10 @@ public static class Usuarios
         var correo = s.Correo.Trim().ToLowerInvariant();
         if (await db.Usuarios.AnyAsync(u => u.NombreUsuario == nombre, ct)) return Respuestas.Validacion("nombreUsuario", "Ya existe un usuario con ese nombre.");
         if (await db.Usuarios.AnyAsync(u => u.Correo == correo, ct)) return Respuestas.Validacion("correo", "Ya existe un usuario con ese correo.");
+        var ident = Dominio.FirmaDigital.Identificaciones.Normalizar(s.Identificacion);
+        if (ident is not null && await db.Usuarios.AnyAsync(x => x.Identificacion == ident, ct)) return Respuestas.Validacion("identificacion", "Esa identificación ya pertenece a otra cuenta.");
         var temporal = ServicioContrasenas.Temporal();
-        var u = new Usuario { NombreUsuario = nombre, NombreCompleto = s.NombreCompleto.Trim(), Correo = correo, Cargo = s.Cargo?.Trim(), UnidadId = s.UnidadId, DebeCambiarContrasena = true };
+        var u = new Usuario { NombreUsuario = nombre, NombreCompleto = s.NombreCompleto.Trim(), Correo = correo, Cargo = s.Cargo?.Trim(), UnidadId = s.UnidadId, DebeCambiarContrasena = true, Identificacion = ident };
         u.HashContrasena = contrasenas.Hash(u, temporal);
         var error = await AplicarRolesAsync(db, u, s.Roles ?? [], http.User.IdObligatorio(), reloj.GetUtcNow(), ct);
         if (error is not null) return error;
@@ -106,16 +109,35 @@ public static class Usuarios
         return Results.Created($"/api/usuarios/{u.Id}", new UsuarioCreado(u.Id, temporal));
     }
 
-    private static async Task<IResult> Editar(Guid id, SolicitudEditarUsuario s, SgdiDbContext db, CancellationToken ct)
+    private static async Task<IResult> Editar(Guid id, SolicitudEditarUsuario s, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora, CancellationToken ct)
     {
         var u = await db.Usuarios.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (u is null) return Respuestas.NoEncontrado("El usuario");
+        var ident = Dominio.FirmaDigital.Identificaciones.Normalizar(s.Identificacion);
+        var cambiaIdent = ident != u.Identificacion;
+        if (cambiaIdent)
+        {
+            // La identificación decide quién ingresa y firma con certificado: nadie cambia la suya.
+            if (id == http.User.IdObligatorio()) return Respuestas.Error("No puede cambiar su propia identificación. Pídalo a otra persona administradora.", 403);
+            if (ident is not null && await db.Usuarios.AnyAsync(x => x.Identificacion == ident && x.Id != id, ct)) return Respuestas.Validacion("identificacion", "Esa identificación ya pertenece a otra cuenta.");
+        }
         var correo = s.Correo.Trim().ToLowerInvariant();
         if (await db.Usuarios.AnyAsync(x => x.Correo == correo && x.Id != id, ct)) return Respuestas.Validacion("correo", "Ya existe un usuario con ese correo.");
         u.NombreCompleto = s.NombreCompleto.Trim();
         u.Correo = correo;
         u.Cargo = s.Cargo?.Trim();
         u.UnidadId = s.UnidadId;
+        if (cambiaIdent)
+        {
+            var anterior = u.Identificacion;
+            u.Identificacion = ident;
+            u.SelloSeguridad++;
+            await db.SaveChangesAsync(ct);
+            await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Seguridad, "usuario.identificacion", Severidad: SeveridadEvento.Alta,
+                Descripcion: $"Cambio de identificación de {u.NombreUsuario}: {Dominio.FirmaDigital.Identificaciones.Enmascarar(anterior)} → {Dominio.FirmaDigital.Identificaciones.Enmascarar(ident)}.",
+                EntidadTipo: "Usuario", EntidadId: u.Id.ToString()), ct);
+            return Results.NoContent();
+        }
         await db.SaveChangesAsync(ct);
         return Results.NoContent();
     }

@@ -17,6 +17,10 @@ import { Firma } from '@core/produccion';
 import { CredencialFirma, Reautenticar } from '@shared/reautenticar';
 import { Compartir, NOMBRE_NIVEL, alcanza } from '@shared/compartir';
 import { Visor, claseVista } from '@shared/visor';
+import { AgenteFirma } from '@shared/agente-firma';
+import { ResultadoFirmas } from '@shared/resultado-firmas';
+import { EstadoSesionFirma, FirmaCertificada, SesionFirmaCreada, VerificacionPdf } from '@core/firma-digital';
+import { ConfiguracionService } from '@core/configuracion.service';
 import { LineaDiff, diferencias } from '@shared/diferencias';
 import { OpcionSerie, SeriesService } from '@core/archivo';
 
@@ -27,7 +31,7 @@ interface Edicion {
 
 @Component({
   selector: 'app-documento',
-  imports: [FormsModule, RouterLink, Icono, FechaPipe, HacePipe, Nivel, Distribuir, Reautenticar, Compartir, Visor],
+  imports: [FormsModule, RouterLink, Icono, FechaPipe, HacePipe, Nivel, Distribuir, Reautenticar, Compartir, Visor, AgenteFirma, ResultadoFirmas],
   templateUrl: './documento.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -67,6 +71,15 @@ export class Documento {
   private readonly dlgMover = viewChild<ElementRef<HTMLDialogElement>>('dlgMover');
   private readonly dlgComparar = viewChild<ElementRef<HTMLDialogElement>>('dlgComparar');
   private readonly seriesSrv = inject(SeriesService);
+  protected readonly config = inject(ConfiguracionService);
+
+  // Firma digital certificada
+  private readonly agente = viewChild(AgenteFirma);
+  private readonly dlgValidacion = viewChild<ElementRef<HTMLDialogElement>>('dlgValidacion');
+  protected readonly firmasCert = signal<FirmaCertificada[]>([]);
+  protected readonly validacion = signal<VerificacionPdf | null>(null);
+  protected readonly validando = signal<number | null>(null);
+  protected readonly esPdf = (v: VersionDocumento) => v.tipoContenido === 'application/pdf' || v.nombreArchivo.toLowerCase().endsWith('.pdf');
 
   // Visor integrado
   protected readonly viendo = signal<VersionDocumento | null>(null);
@@ -134,6 +147,7 @@ export class Documento {
       this.historial.set(await firstValueFrom(this.http.get<EventoHistorial[]>(`/api/documentos/${this.id()}/historial`)));
       this.distribuciones.set(await firstValueFrom(this.http.get<Distribucion[]>(`/api/documentos/${this.id()}/distribuciones`)).catch(() => []));
       this.firmas.set(await firstValueFrom(this.http.get<Firma[]>(`/api/documentos/${this.id()}/firmas`)).catch(() => []));
+      this.firmasCert.set(await firstValueFrom(this.http.get<FirmaCertificada[]>(`/api/documentos/${this.id()}/firmas-certificadas`)).catch(() => []));
     } catch (e) {
       this.error.set(mensajeError(e, 'No se pudo cargar el documento.'));
     }
@@ -333,12 +347,48 @@ export class Documento {
       });
   }
 
+  protected async firmarDigital(v: VersionDocumento, calidad: 'Firma' | 'VistoBueno'): Promise<void> {
+    let sesion: SesionFirmaCreada;
+    try {
+      sesion = await firstValueFrom(this.http.post<SesionFirmaCreada>(`/api/documentos/${this.id()}/versiones/${v.numero}/firma-digital`, { calidad }));
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+      return;
+    }
+    this.agente()?.abrir<number>({
+      sesion,
+      consultar: async () => {
+        const estado = await firstValueFrom(this.http.get<EstadoSesionFirma>(`/api/firma-digital/sesiones/${sesion.id}`));
+        return { estado, resultado: estado.estado === 'Completada' ? estado.versionResultado ?? undefined : undefined };
+      },
+      cancelar: async () => { await firstValueFrom(this.http.post(`/api/firma-digital/sesiones/${sesion.id}/cancelar`, {})); },
+      alTerminar: (version) => {
+        this.avisos.ok(`Firma digital certificada incrustada: versión ${version}.`);
+        void this.cargar();
+      },
+    }, 'La firma se incrustó en el PDF (PAdES B-LTA) y se validó. El documento firmado quedó como versión nueva.');
+  }
+
+  protected async validarFirmas(v: VersionDocumento): Promise<void> {
+    this.validando.set(v.numero);
+    try {
+      this.validacion.set(await firstValueFrom(this.http.post<VerificacionPdf>(`/api/documentos/${this.id()}/versiones/${v.numero}/validar-firmas`, {})));
+      this.dlgValidacion()?.nativeElement.showModal();
+      void this.recargarHistorial();
+    } catch (e) {
+      this.avisos.error(mensajeError(e, 'No se pudieron validar las firmas.'));
+    } finally {
+      this.validando.set(null);
+    }
+  }
+
   protected distribuido(n: number): void {
     this.avisos.ok(`Distribuido a ${n} destino(s).`);
     void this.cargar();
   }
 
   protected icono(accion: string): string {
+    if (accion.includes('firma_certificada') || accion.includes('firma_digital')) return 'shield-check';
     if (accion.includes('firma') || accion.includes('emision')) return 'pen-line';
     if (accion.includes('distribucion') || accion.includes('recibo') || accion.includes('atencion')) return 'send';
     if (accion.includes('descarga') || accion.includes('visualizacion')) return 'download';

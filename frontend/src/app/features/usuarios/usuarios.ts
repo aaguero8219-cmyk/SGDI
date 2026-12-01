@@ -16,6 +16,7 @@ interface Formulario {
   nombreCompleto: string;
   correo: string;
   cargo: string;
+  identificacion: string;
   unidadId: string;
   roles: Record<string, { activo: boolean; vigenteHasta: string }>;
 }
@@ -104,7 +105,7 @@ export class Usuarios {
 
   nuevo(): void {
     this.errores.set({});
-    this.form.set({ id: null, nombreUsuario: '', nombreCompleto: '', correo: '', cargo: '', unidadId: '', roles: {} });
+    this.form.set({ id: null, nombreUsuario: '', nombreCompleto: '', correo: '', cargo: '', identificacion: '', unidadId: '', roles: {} });
     this.dlgForm()?.nativeElement.showModal();
   }
 
@@ -112,7 +113,7 @@ export class Usuarios {
     this.errores.set({});
     const u = d.usuario;
     this.form.set({
-      id: u.id, nombreUsuario: u.nombreUsuario, nombreCompleto: u.nombreCompleto, correo: u.correo, cargo: u.cargo ?? '', unidadId: u.unidadId ?? '',
+      id: u.id, nombreUsuario: u.nombreUsuario, nombreCompleto: u.nombreCompleto, correo: u.correo, cargo: u.cargo ?? '', identificacion: u.identificacion ?? '', unidadId: u.unidadId ?? '',
       roles: Object.fromEntries(u.roles.map((r) => [r.rolId, { activo: true, vigenteHasta: r.vigenteHasta?.slice(0, 10) ?? '' }])),
     });
     this.dlgForm()?.nativeElement.showModal();
@@ -145,7 +146,7 @@ export class Usuarios {
     this.errores.set({});
     const roles = Object.entries(f.roles).filter(([, r]) => r.activo)
       .map(([rolId, r]) => ({ rolId, vigenteHasta: r.vigenteHasta ? new Date(`${r.vigenteHasta}T23:59:59`).toISOString() : null }));
-    const datos = { nombreCompleto: f.nombreCompleto, correo: f.correo, cargo: f.cargo || null, unidadId: f.unidadId || null };
+    const datos = { nombreCompleto: f.nombreCompleto, correo: f.correo, cargo: f.cargo || null, unidadId: f.unidadId || null, identificacion: f.identificacion.trim() || null };
     try {
       if (f.id) {
         await firstValueFrom(this.http.put(`/api/usuarios/${f.id}`, datos));

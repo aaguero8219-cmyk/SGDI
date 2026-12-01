@@ -66,6 +66,12 @@ public static class ClavesParametro
     public const string PrefijoLote = "archivo.prefijo_lote";
     public const string OcrPaginasMaximas = "busqueda.ocr_paginas_maximas";
     public const string DigitalizacionControlSeparado = "digitalizacion.control_separado";
+    public const string FirmaDigitalHabilitada = "firma_digital.habilitada";
+    public const string FirmaDigitalIngreso = "firma_digital.ingreso";
+    public const string FirmaDigitalMinutosSesion = "firma_digital.minutos_sesion";
+    public const string FirmaDigitalDiasResellado = "firma_digital.dias_resellado";
+    public const string FirmaDigitalMostrarIdentificacion = "firma_digital.mostrar_identificacion";
+    public const string FirmaDigitalVersionAgente = "firma_digital.version_agente";
     public const string FilasPorPagina = "interfaz.filas_por_pagina";
     public const string FormatoFecha = "interfaz.formato_fecha";
 }

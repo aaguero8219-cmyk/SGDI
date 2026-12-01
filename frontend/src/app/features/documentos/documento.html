@@ -86,8 +86,15 @@
                 <small>{{ tamano(v.tamano) }}@if (v.paginas) { · {{ v.paginas }} pág. } · {{ v.creadoPor }} · {{ v.creadoEn | fecha }}@if (v.comentario) { · «{{ v.comentario }}» }</small>
                 <small class="tenue"><app-icono nombre="lock-keyhole" [tam]="12" /> {{ proveedor(v.proveedor) }} · {{ v.algoritmo }} · clave maestra {{ v.kekId }}</small>
                 <small class="mono hash" title="SHA-256 del original">SHA-256 {{ v.huellaSha256 }}</small>
+                @for (fc of firmasCert(); track fc.id) {
+                  @if (fc.versionResultado === v.numero) {
+                    <span class="firma-certificada-linea"><app-icono nombre="shield-check" [tam]="13" />
+                      <b>{{ fc.calidad }} digital certificada</b> de {{ fc.nombreCertificado }} · {{ fc.firmadoEn | fecha }} · <span class="mono">{{ fc.identificacion }}</span>
+                      · {{ fc.nivel.replace('PAdES_BASELINE_', 'B-') }}</span>
+                  }
+                }
                 @for (fi of firmasDe(v.numero); track fi.id) {
-                  <span class="firma-linea" [class.invalida]="!fi.valida || !fi.coincideVersion">
+                  <span class="firma-linea" [class.invalida]="!fi.valida || !fi.coincideVersion"><span class="etiqueta-simple" title="Sello del sistema: firma electrónica simple, no es firma digital certificada">Firma electrónica simple</span>
                     <app-icono [nombre]="fi.valida && fi.coincideVersion ? 'shield-check' : 'shield-alert'" [tam]="13" />
                     <b>{{ fi.calidad }}</b> de {{ fi.nombreFirmante }} · {{ fi.firmadoEn | fecha }} · <span class="mono">{{ fi.codigoVerificacion }}</span>
                     @if (fi.certificadoPades) { · <span title="{{ fi.certificadoPades }}">PAdES</span> }
@@ -108,6 +115,14 @@
                     <button class="btn sec chico" type="button" (click)="ver(v)" [class.activo]="viendo()?.numero === v.numero"><app-icono nombre="eye" [tam]="14" />{{ viendo()?.numero === v.numero ? 'Ocultar' : 'Ver' }}</button>
                   }
                   <button class="btn sec chico" type="button" (click)="descargar(v)"><app-icono nombre="download" [tam]="14" />Descargar</button>
+                }
+                @if (esPdf(v) && sesion.tiene('documentos.descargar') && alcanza(nivel(), 'Descargar')) {
+                  <button class="btn fantasma chico" type="button" (click)="validarFirmas(v)" [disabled]="validando() === v.numero" title="Validar las firmas digitales del PDF">
+                    <app-icono [nombre]="validando() === v.numero ? 'refresh-cw' : 'shield-check'" [tam]="14" [class.giro]="validando() === v.numero" />Validar firmas</button>
+                }
+                @if (config.firmaDigital() && editable() && esPdf(v) && v.numero === vigentes()[0]?.numero && sesion.tiene('documentos.firmar')) {
+                  <button class="btn chico" type="button" (click)="firmarDigital(v, 'Firma')" title="Firma digital certificada con su tarjeta (PAdES B-LTA)">
+                    <app-icono nombre="shield-check" [tam]="14" />Firma digital</button>
                 }
                 @if (editable() && sesion.tiene('documentos.firmar') && !yaFirme(v.numero)) {
                   <button class="btn sec chico" type="button" (click)="firmar(v, firmasDe(v.numero).length ? 'VistoBueno' : 'Firma')"><app-icono nombre="pen-line" [tam]="14" />{{ firmasDe(v.numero).length ? 'Visto bueno' : 'Firmar' }}</button>
@@ -165,6 +180,13 @@
   <app-distribuir (distribuido)="distribuido($event)" />
   <app-reautenticar titulo="Firmar versión" accion="Firmar" />
   <app-compartir tipo="documentos" [id]="d.id" [codigo]="d.codigo" (cambiado)="cargar()" />
+  <app-agente-firma />
+  <dialog #dlgValidacion aria-labelledby="tit-validacion" class="ancho">
+    <div class="dlg-cab"><div><h2 id="tit-validacion">Validación de firmas digitales</h2><p>Integridad, cadena hasta la raíz de confianza, vigencia y revocación a la fecha del sello de tiempo.</p></div>
+      <button class="cerrar" type="button" (click)="dlgValidacion.close()" aria-label="Cerrar"><app-icono nombre="x" /></button></div>
+    <div class="dlg-cuerpo"><app-resultado-firmas [r]="validacion()" /></div>
+    <div class="dlg-pie"><button class="btn sec" type="button" (click)="dlgValidacion.close()">Cerrar</button></div>
+  </dialog>
 
   <dialog #dlgEditar aria-labelledby="tit-editar" class="ancho">
     @if (ed(); as e) {

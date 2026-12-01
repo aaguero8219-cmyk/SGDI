@@ -15,6 +15,7 @@ y con bitácora encadenada e inalterable.
 | 5 · Integraciones | Avisos en la aplicación y por correo (cola con reintentos, resumen diario), ingreso con OpenID Connect, firma PAdES incrustada con certificado | Listo |
 | 6 · Permisos por documento | Niveles Ver/Descargar/Editar/Administrar por persona, unidad o rol, negación explícita, vencimiento y herencia del expediente | Listo |
 | 7 · Funciones de archivo | Foliado e índice electrónico sellado del expediente, archivo físico (ubicación topográfica, capacidad y movimientos), edición y reclasificación de la ficha, retención de documentos sueltos, OCR de PDF escaneados y reindexación, visor integrado y comparación de versiones, digitalización por lotes con control de calidad | Listo |
+| 8 · Firma digital certificada | Firma de PDF en PAdES B-LTA con la tarjeta (agente de escritorio y servicio DSS), verificación válida/no válida/indeterminada, re-sellado de archivo e ingreso con firma digital ([docs/FIRMA-DIGITAL.md](docs/FIRMA-DIGITAL.md)) | Listo (con PKI de pruebas) |
 
 ## Estructura
 
@@ -22,6 +23,8 @@ y con bitácora encadenada e inalterable.
 | --- | --- |
 | `backend/` | Solución .NET 11 (`Sgdi.slnx`): Dominio, Infraestructura, Api y Pruebas |
 | `frontend/` | Aplicación Angular 22 (`sgdi-web`) |
+| `firma-servicio/` | Servicio interno de firma digital (Java, DSS 6.5.1) |
+| `agente/SgdiFirmador/` | Agente de firma para Windows (protocolo `sgdi-firma://`) |
 | `prototipo/` | Prototipo HTML aprobado (`node construir.js` genera `index.html`) |
 | `docs/ARQUITECTURA.md` | Decisiones de arquitectura, seguridad y bitácora |
 | `compose.yaml` | PostgreSQL para desarrollo; con `--profile app` también API y web |

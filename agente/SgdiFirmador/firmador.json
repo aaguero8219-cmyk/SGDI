@@ -1,0 +1,8 @@
+{
+  "_comentario": "Servidores con los que el agente acepta hablar. Se fija al instalar; el agente rechaza cualquier otro. Solo se admite http para localhost.",
+  "servidores": [
+    "http://localhost:4410",
+    "http://localhost:5450",
+    "http://localhost:8096"
+  ]
+}

@@ -22,6 +22,8 @@ public sealed class Usuario : Entidad, IAuditable, IConFechas
     public bool Activo { get; set; } = true;
     /// <summary>Preferencia personal: recibir los avisos también por correo.</summary>
     public bool NotificarPorCorreo { get; set; } = true;
+    /// <summary>Identificación normalizada (cédula, DIMEX…). La usa el ingreso con firma digital y la firma certificada.</summary>
+    public string? Identificacion { get; set; }
     public int IntentosFallidos { get; set; }
     public DateTimeOffset? BloqueadoHasta { get; set; }
     public DateTimeOffset? UltimoIngreso { get; set; }

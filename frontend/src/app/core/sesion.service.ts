@@ -39,6 +39,11 @@ export class SesionService {
     return r;
   }
 
+  /** Ingreso con firma digital: la API entrega la sesión cuando el agente validó el certificado. */
+  async aceptarIngreso(r: RespuestaIngreso): Promise<void> {
+    if (r.token && r.usuario) await this.aplicar(r);
+  }
+
   /** Renueva el token con la cookie. Varias llamadas simultáneas comparten la misma renovación. */
   renovar(): Promise<boolean> {
     this.renovacionEnCurso ??= firstValueFrom(this.http.post<RespuestaIngreso>('/api/auth/renovar', {}, { withCredentials: true }))

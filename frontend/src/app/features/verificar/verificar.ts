@@ -8,11 +8,13 @@ import { mensajeError } from '@core/interceptor';
 import { VerificacionPades, VerificacionPublica } from '@core/produccion';
 import { FechaPipe } from '@shared/comunes';
 import { Icono } from '@shared/icono';
+import { ResultadoFirmas } from '@shared/resultado-firmas';
+import { VerificacionPdf } from '@core/firma-digital';
 
 /** Página pública (sin sesión) para verificar la firma de un documento con su código y, opcionalmente, el archivo. */
 @Component({
   selector: 'app-verificar',
-  imports: [FormsModule, Icono, FechaPipe],
+  imports: [FormsModule, Icono, FechaPipe, ResultadoFirmas],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <main class="verificar">
@@ -59,6 +61,16 @@ import { Icono } from '@shared/icono';
           </div>
         }
       </section>
+      <section class="tarjeta pila">
+        <h2 style="font-size:1.15rem">Verificar un PDF con firma digital certificada</h2>
+        <p class="tenue pequeno">Comprueba cada firma PAdES del archivo: integridad, cadena hasta la raíz de confianza, vigencia y revocación a la fecha del sello de tiempo.
+          El resultado es <b>válida</b>, <b>no válida</b> o <b>indeterminada</b> (no se pudo comprobar todo). El archivo no se guarda.</p>
+        <label class="btn sec" style="justify-self:start" [class.deshabilitado]="validandoPdf()">
+          <input type="file" accept="application/pdf,.pdf" class="sr" [disabled]="validandoPdf()" (change)="validarPdf($any($event.target).files?.[0]); $any($event.target).value = ''" />
+          <app-icono [nombre]="validandoPdf() ? 'refresh-cw' : 'file-plus-2'" [tam]="16" [class.giro]="validandoPdf()" />{{ validandoPdf() ? 'Validando…' : 'Elegir PDF firmado' }}</label>
+        @if (errorPdf()) { <div class="aviso-banda error" role="alert"><app-icono nombre="circle-alert" /><div>{{ errorPdf() }}</div></div> }
+        <app-resultado-firmas [r]="resultadoPdf()" />
+      </section>
     </main>
   `,
 })
@@ -91,6 +103,26 @@ export class Verificar {
       this.error.set(mensajeError(e, 'No se encontró ese código.'));
     } finally {
       this.buscando.set(false);
+    }
+  }
+
+  protected readonly resultadoPdf = signal<VerificacionPdf | null>(null);
+  protected readonly validandoPdf = signal(false);
+  protected readonly errorPdf = signal('');
+
+  protected async validarPdf(f: File | undefined): Promise<void> {
+    if (!f) return;
+    const form = new FormData();
+    form.append('archivo', f, f.name);
+    this.validandoPdf.set(true);
+    this.errorPdf.set('');
+    this.resultadoPdf.set(null);
+    try {
+      this.resultadoPdf.set(await firstValueFrom(this.http.post<VerificacionPdf>('/api/publico/firma-digital/verificar', form)));
+    } catch (e) {
+      this.errorPdf.set(mensajeError(e, 'No se pudo validar el PDF.'));
+    } finally {
+      this.validandoPdf.set(false);
     }
   }
 

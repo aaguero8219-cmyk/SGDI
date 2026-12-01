@@ -134,7 +134,7 @@ public static class Autenticacion
         return await CompletarIngresoAsync(u, http, db, tokens, permisos, parametros, bitacora, ahora, "contraseña + TOTP", ct);
     }
 
-    private static async Task<IResult> CompletarIngresoAsync(Usuario u, HttpContext http, SgdiDbContext db, ServicioTokens tokens, ServicioPermisos permisos,
+    internal static async Task<IResult> CompletarIngresoAsync(Usuario u, HttpContext http, SgdiDbContext db, ServicioTokens tokens, ServicioPermisos permisos,
         IServicioParametros parametros, IRegistroBitacora bitacora, DateTimeOffset ahora, string metodo, CancellationToken ct)
     {
         u.UltimoIngreso = ahora;

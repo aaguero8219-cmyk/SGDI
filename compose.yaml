@@ -90,6 +90,8 @@ services:
       Correo__Smtp__Usuario: ${SGDI_SMTP_USUARIO:-}
       Correo__Smtp__Contrasena: ${SGDI_SMTP_CLAVE:-}
       Correo__Smtp__Remitente: ${SGDI_SMTP_REMITENTE:-}
+      FirmaDigital__Servicio: http://firma:8095
+      FirmaDigital__Clave: ${SGDI_FIRMA_SERVICIO_CLAVE:-}
     volumes:
       - sgdi-archivos:/datos/archivos
 
@@ -103,7 +105,29 @@ services:
     ports:
       - "127.0.0.1:${SGDI_WEB_PUERTO:-8096}:8080"
 
+  # Servicio interno de firma digital certificada (DSS). Solo lo llama la API. En desarrollo publica el puerto 8097
+  # para la API que corre en el equipo; en producción no se publica.
+  firma:
+    profiles: [firma, app]
+    build:
+      context: ./firma-servicio
+    restart: unless-stopped
+    environment:
+      SGDI_FIRMA_CLAVE: ${SGDI_FIRMA_SERVICIO_CLAVE:?Defina SGDI_FIRMA_SERVICIO_CLAVE en .env}
+      # true = PKI y TSA de PRUEBAS (raíz propia, nunca vale como firma certificada). En producción: false.
+      SGDI_FIRMA_PRUEBAS: ${SGDI_FIRMA_PRUEBAS:-false}
+      # TSA de la jerarquía nacional (RFC 3161). Vacía y sin modo pruebas = no se puede firmar.
+      SGDI_FIRMA_TSA_URL: ${SGDI_FIRMA_TSA_URL:-}
+      SGDI_FIRMA_URL_PKI: http://firma:8095
+    volumes:
+      - sgdi-firma:/datos
+      # Anclas de confianza: certificados raíz oficiales (.cer) descargados del BCCR, cadena anterior y nueva.
+      - ./firma-servicio/anclas:/datos/anclas:ro
+    ports:
+      - "127.0.0.1:8097:8095"
+
 volumes:
   sgdi-datos:
   sgdi-objetos:
   sgdi-archivos:
+  sgdi-firma:

@@ -8,10 +8,13 @@ import { mensajeError } from '@core/interceptor';
 import { SesionService } from '@core/sesion.service';
 import { Icono } from '@shared/icono';
 import { Tostadas } from '../../layout/tostadas';
+import { AgenteFirma } from '@shared/agente-firma';
+import { EstadoSesionFirma, SesionFirmaCreada } from '@core/firma-digital';
+import { RespuestaIngreso } from '@core/modelos';
 
 @Component({
   selector: 'app-acceso',
-  imports: [FormsModule, Icono, Tostadas],
+  imports: [FormsModule, Icono, Tostadas, AgenteFirma],
   templateUrl: './acceso.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'login', style: 'display:grid' },
@@ -21,6 +24,8 @@ export class Acceso {
   private readonly sesion = inject(SesionService);
   private readonly router = inject(Router);
   private readonly ruta = inject(ActivatedRoute);
+  private readonly http = inject(HttpClient);
+  private readonly agente = viewChild(AgenteFirma);
 
   protected readonly paso = signal<'credenciales' | 'mfa'>('credenciales');
   protected readonly usuario = signal('');
@@ -91,6 +96,30 @@ export class Acceso {
     } finally {
       this.enviando.set(false);
     }
+  }
+
+  /** Ingreso con el certificado de AUTENTICACIÓN de la tarjeta, mediante el agente de firma. */
+  protected async ingresarConFirma(): Promise<void> {
+    this.error.set('');
+    let s: SesionFirmaCreada;
+    try {
+      s = await firstValueFrom(this.http.post<SesionFirmaCreada>('/api/auth/firma-digital/iniciar', {}, { withCredentials: true }));
+    } catch (e) {
+      this.error.set(mensajeError(e, 'No se pudo iniciar el ingreso con firma digital.'));
+      return;
+    }
+    this.agente()?.abrir<RespuestaIngreso>({
+      sesion: s,
+      consultar: async () => {
+        const r = await firstValueFrom(this.http.post<RespuestaIngreso & EstadoSesionFirma>('/api/auth/firma-digital/estado', {}, { withCredentials: true }));
+        return r.token ? { estado: { estado: 'Completada', error: null }, resultado: r } : { estado: r };
+      },
+      alTerminar: async (r) => {
+        if (!r) return;
+        await this.sesion.aceptarIngreso(r);
+        await this.continuar();
+      },
+    }, 'Identidad verificada con su certificado. Entrando…');
   }
 
   protected volver(): void {

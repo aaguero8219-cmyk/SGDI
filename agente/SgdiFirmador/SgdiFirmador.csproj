@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>SgdiFirmador</AssemblyName>
+    <RootNamespace>Sgdi.Firmador</RootNamespace>
+    <Version>1.0.0</Version>
+    <Product>Agente de firma de SGDI</Product>
+    <Company>SGDI</Company>
+    <Description>Firma con el certificado de la tarjeta o del almacén de Windows para el sistema de gestión documental.</Description>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Update="firmador.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

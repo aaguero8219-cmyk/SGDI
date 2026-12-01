@@ -57,8 +57,13 @@
           <app-icono [nombre]="enviando() ? 'refresh-cw' : 'log-in'" [tam]="16" [class.giro]="enviando()" />
           {{ enviando() ? 'Verificando…' : 'Ingresar' }}
         </button>
-        @if (proveedores().length) {
+        @if (proveedores().length || config.ingresoFirmaDigital()) {
           <div class="separador-o" aria-hidden="true"><span>o</span></div>
+        }
+        @if (config.ingresoFirmaDigital()) {
+          <button class="btn sec" type="button" (click)="ingresarConFirma()"><app-icono nombre="shield-check" [tam]="16" />Ingresar con firma digital</button>
+        }
+        @if (proveedores().length) {
           @for (p of proveedores(); track p.id) {
             <a class="btn sec" [href]="urlExterna(p.id)"><app-icono nombre="building-2" [tam]="16" />Ingresar con {{ p.nombre }}</a>
           }
@@ -87,3 +92,4 @@
   </div>
 </section>
 <app-tostadas />
+<app-agente-firma titulo="Ingresar con firma digital" subtitulo="Con el certificado de AUTENTICACIÓN de su tarjeta, mediante el agente de firma." />

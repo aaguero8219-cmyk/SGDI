@@ -53,6 +53,7 @@ export interface UsuarioLista {
   mfaActivo: boolean;
   ultimoIngreso: string | null;
   roles: RolAsignado[];
+  identificacion?: string | null;
 }
 
 export interface UsuarioDetalle {

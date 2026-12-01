@@ -26,6 +26,8 @@ export class ConfiguracionService {
   readonly formatoFecha = computed(() => this.parametros()['interfaz.formato_fecha'] ?? 'dd/MM/yyyy');
   readonly minutosInactividad = computed(() => Number(this.parametros()['seguridad.sesion.minutos_inactividad'] ?? 30));
   readonly zonaHoraria = computed(() => this.parametros()['sistema.zona_horaria'] ?? 'America/Costa_Rica');
+  readonly firmaDigital = computed(() => this.parametros()['firma_digital.habilitada'] === 'true');
+  readonly ingresoFirmaDigital = computed(() => this.parametros()['firma_digital.ingreso'] === 'true');
 
   readonly tema = signal<Tema>('sistema');
 
