@@ -27,6 +27,7 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         await CuadroAsync(ct);
         await PlantillasAsync(ct);
         await MenuAsync(ct);
+        await EstructuraAsync(ct);
         await AdministradorAsync(ct);
     }
 
@@ -60,7 +61,7 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
              Permisos.ExpedientesVer, Permisos.ExpedientesGestionar, Permisos.CatalogosGestionar, Permisos.ParametrosVer, Permisos.AlmacenamientoVer,
              Permisos.ClasificacionGestionar, Permisos.DisposicionGestionar, Permisos.PrestamosSolicitar, Permisos.PrestamosGestionar, Permisos.RecepcionGestionar,
              Permisos.PlantillasGestionar, Permisos.DocumentosRevisar, Permisos.DocumentosFirmar, Permisos.ReportesVer, Permisos.AccesosGestionarTodos,
-             Permisos.ArchivoFisicoGestionar, Permisos.DigitalizacionGestionar, Permisos.DigitalizacionControlar, Permisos.BusquedaAdministrar, Permisos.FirmaDigitalAdministrar]),
+             Permisos.ArchivoFisicoGestionar, Permisos.DigitalizacionGestionar, Permisos.DigitalizacionControlar, Permisos.BusquedaAdministrar, Permisos.FirmaDigitalAdministrar, Permisos.EstructuraGestionar]),
         ("jefatura", "Jefatura", "Revisa y firma los documentos de su unidad; consulta reportes.",
             [Permisos.DocumentosVer, Permisos.DocumentosCrear, Permisos.DocumentosDescargar, Permisos.ExpedientesVer, Permisos.ExpedientesGestionar,
              Permisos.PrestamosSolicitar, Permisos.DocumentosRevisar, Permisos.DocumentosFirmar, Permisos.ReportesVer]),
@@ -184,8 +185,16 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         P(ClavesParametro.OcrPaginasMaximas, "Búsqueda", 4, "Páginas máximas para OCR de PDF escaneados", TipoParametro.Entero, "30", "Los PDF sin texto se convierten a imagen página por página (requiere Poppler y Tesseract).", min: 1, max: 1000),
         P(ClavesParametro.PrefijoLote, "Archivo", 7, "Prefijo de los lotes de digitalización", TipoParametro.Texto, "LOT", max: 10),
         P(ClavesParametro.DigitalizacionControlSeparado, "Archivo", 8, "El control de calidad lo hace otra persona", TipoParametro.Booleano, "true", "Quien digitaliza no aprueba su propio trabajo."),
+        P(ClavesParametro.ModeloProductor, "Archivo", 1, "Cómo se organiza el archivo", TipoParametro.Lista, "Organico",
+            "Organico: cada documento y expediente lleva su área productora. Procesos: su proceso productor. Ambos: los dos. Cualquiera: al menos uno.",
+            opciones: "Organico|Procesos|Ambos|Cualquiera", publico: true),
+        P(ClavesParametro.ValidarSerieProductor, "Archivo", 2, "La serie debe ser del área o proceso productor", TipoParametro.Booleano, "false",
+            "Si el área o el proceso tienen series asignadas, solo se pueden usar esas."),
+        P(ClavesParametro.ScimRolPorDefecto, "Seguridad", 30, "Rol de las cuentas aprovisionadas por el directorio (SCIM)", TipoParametro.Texto, "colaborador", "Código del rol que reciben las cuentas nuevas que crea el directorio; vacío = sin rol.", max: 60),
         P(ClavesParametro.FirmaDigitalHabilitada, "Firma digital", 1, "Firma digital certificada", TipoParametro.Booleano, "false", "Permite firmar PDF con el certificado de firma de la persona (PAdES B-LTA) mediante el agente de escritorio. Requiere el servicio de firma.", publico: true),
         P(ClavesParametro.FirmaDigitalIngreso, "Firma digital", 2, "Ingresar con firma digital", TipoParametro.Booleano, "false", "Muestra el ingreso con el certificado de autenticación. La identificación del certificado debe coincidir con la de exactamente una cuenta activa.", publico: true),
+        P(ClavesParametro.FirmaDigitalRemota, "Firma digital", 8, "Firma remota (proveedor CSC)", TipoParametro.Booleano, "false", "Firma con un certificado custodiado por un proveedor autorizado (API del Cloud Signature Consortium). El proveedor pide el PIN u OTP en su propia página. Se configura en Integraciones.", publico: true),
+        P(ClavesParametro.FirmaDigitalConfirmacionReforzada, "Firma digital", 7, "Confirmar con tarjeta los cambios sensibles", TipoParametro.Booleano, "false", "Cambiar la identificación de una persona, dar roles que administran el sistema o modificar integraciones exige volver a pasar la tarjeta de quien hace el cambio."),
         P(ClavesParametro.FirmaDigitalMinutosSesion, "Firma digital", 3, "Vigencia de la solicitud al agente (minutos)", TipoParametro.Entero, "5", "Tiempo para completar la firma o el ingreso en el agente.", min: 1, max: 30),
         P(ClavesParametro.FirmaDigitalDiasResellado, "Firma digital", 4, "Margen para volver a sellar (días)", TipoParametro.Entero, "180", "Se vuelve a sellar (B-LTA) cuando el último sello vence dentro de este margen.", min: 7, max: 1825),
         P(ClavesParametro.FirmaDigitalMostrarIdentificacion, "Firma digital", 5, "Mostrar la identificación completa en la verificación pública", TipoParametro.Booleano, "false", "Por omisión solo se muestran los tres últimos dígitos (datos personales)."),
@@ -344,11 +353,12 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         ("recepcion", "Recepción y distribución", "Trabajo", "/recepcion", "mail-plus", Permisos.RecepcionGestionar, false),
         ("expedientes", "Expedientes", "Trabajo", "/expedientes", "folder-open", Permisos.ExpedientesVer, false),
         ("buscar", "Documentos", "Trabajo", "/buscar", "search", Permisos.DocumentosVer, false),
+        ("estructura", "Estructura archivística", "Archivo", "/estructura", "folder-tree", Permisos.ExpedientesVer, false),
         ("clasificacion", "Cuadro de clasificación", "Archivo", "/clasificacion", "network", Permisos.ExpedientesVer, false),
         ("retencion", "Retención y disposición", "Archivo", "/retencion", "hourglass", Permisos.DisposicionGestionar, false),
         ("prestamos", "Préstamos", "Archivo", "/prestamos", "book-open", Permisos.PrestamosSolicitar, false),
         ("archivo_fisico", "Archivo físico", "Archivo", "/archivo-fisico", "archive", Permisos.ExpedientesVer, false),
-        ("digitalizacion", "Digitalización", "Archivo", "/digitalizacion", "copy", Permisos.DigitalizacionGestionar, false),
+        ("digitalizacion", "Digitalización", "Archivo", "/digitalizacion", "copy", Permisos.DigitalizacionGestionar + "|" + Permisos.DigitalizacionControlar, false),
         ("usuarios", "Usuarios", "Seguridad y auditoría", "/usuarios", "users", Permisos.UsuariosVer, false),
         ("roles", "Roles y permisos", "Seguridad y auditoría", "/roles", "shield-check", Permisos.RolesVer, false),
         ("bitacora", "Bitácora y auditoría", "Seguridad y auditoría", "/bitacora", "scroll-text", Permisos.BitacoraVer, false),
@@ -356,8 +366,66 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         ("parametros", "Parametrización", "Administración", "/parametros", "sliders-horizontal", Permisos.ParametrosVer, false),
         ("plantillas", "Plantillas", "Administración", "/plantillas", "file-text", Permisos.PlantillasGestionar, false),
         ("reportes", "Reportes", "Administración", "/reportes", "chart-column", Permisos.ReportesVer, false),
+        ("integraciones", "Integraciones", "Administración", "/integraciones", "network", Permisos.IntegracionesGestionar, false),
+        ("sistemas", "Sistemas conectados", "Administración", "/sistemas", "key-round", Permisos.IntegracionesGestionar, false),
+        ("migracion", "Migración de datos", "Administración", "/migracion", "folder-input", Permisos.MigracionEjecutar, false),
         ("perfil", "Mi perfil", "Mi cuenta", "/perfil", "circle-user", null, false),
     ];
+
+    /// <summary>
+    /// Niveles por omisión de las dos estructuras y, la primera vez, una estructura orgánica que refleja las unidades
+    /// (Fondo › Sección › Subsección). Los expedientes y documentos existentes reciben el área de su unidad; lo que no se
+    /// pueda deducir queda pendiente para asignarlo a mano.
+    /// </summary>
+    private async Task EstructuraAsync(CancellationToken ct)
+    {
+        if (!await db.NivelesEstructura.AnyAsync(ct))
+        {
+            (DimensionProductor D, int O, string N, bool Docs)[] niveles =
+            [
+                (DimensionProductor.Organica, 1, "Fondo", false), (DimensionProductor.Organica, 2, "Subfondo", false),
+                (DimensionProductor.Organica, 3, "Sección", true), (DimensionProductor.Organica, 4, "Subsección", true),
+                (DimensionProductor.Procesos, 1, "Macroproceso", false), (DimensionProductor.Procesos, 2, "Proceso", true),
+                (DimensionProductor.Procesos, 3, "Subproceso", true), (DimensionProductor.Procesos, 4, "Procedimiento", true),
+            ];
+            foreach (var (d, o, n, docs) in niveles) db.NivelesEstructura.Add(new NivelEstructura { Dimension = d, Orden = o, Nombre = n, AdmiteDocumentos = docs });
+            await db.SaveChangesAsync(ct);
+        }
+        if (await db.NodosProductores.AnyAsync(n => n.Dimension == DimensionProductor.Organica, ct)) return;
+        var nivel = await db.NivelesEstructura.Where(n => n.Dimension == DimensionProductor.Organica).OrderBy(n => n.Orden).ToListAsync(ct);
+        var fondo = new NodoProductor { Dimension = DimensionProductor.Organica, NivelId = nivel[0].Id, Codigo = "FONDO", Nombre = "Fondo documental de la organización" };
+        db.NodosProductores.Add(fondo);
+        var unidades = await db.Unidades.AsNoTracking().OrderBy(u => u.Codigo).ToListAsync(ct);
+        var seccion = nivel.First(n => n.AdmiteDocumentos);
+        var subseccion = nivel.LastOrDefault(n => n.AdmiteDocumentos && n.Orden > seccion.Orden) ?? seccion;
+        var porUnidad = new Dictionary<Guid, NodoProductor>();
+        void Crear(Guid? padreUnidad, NodoProductor padreNodo, int profundidad)
+        {
+            foreach (var u in unidades.Where(x => x.UnidadPadreId == padreUnidad))
+            {
+                var n = new NodoProductor
+                {
+                    Dimension = DimensionProductor.Organica, NivelId = profundidad == 0 ? seccion.Id : subseccion.Id, Codigo = u.Codigo, Nombre = u.Nombre,
+                    PadreId = padreNodo.Id, UnidadId = u.Id, Activo = u.Activa,
+                };
+                db.NodosProductores.Add(n);
+                porUnidad[u.Id] = n;
+                if (profundidad < 6) Crear(u.Id, n, profundidad + 1);
+            }
+        }
+        Crear(null, fondo, 0);
+        await db.SaveChangesAsync(ct);
+        // Lo existente toma el área de su unidad.
+        foreach (var (unidad, nodo) in porUnidad)
+        {
+            await db.Expedientes.Where(e => e.AreaProductoraId == null && e.UnidadId == unidad).ExecuteUpdateAsync(s => s.SetProperty(e => e.AreaProductoraId, nodo.Id), ct);
+            await db.Documentos.Where(d => d.AreaProductoraId == null && d.ExpedienteId == null && d.UnidadId == unidad).ExecuteUpdateAsync(s => s.SetProperty(d => d.AreaProductoraId, nodo.Id), ct);
+        }
+        // Los documentos de un expediente heredan su productor.
+        await db.Database.ExecuteSqlRawAsync(
+            "UPDATE documentos d SET area_productora_id = e.area_productora_id, proceso_productor_id = e.proceso_productor_id FROM expedientes e WHERE d.expediente_id = e.id AND d.area_productora_id IS NULL",
+            ct);
+    }
 
     private async Task MenuAsync(CancellationToken ct)
     {
@@ -373,6 +441,8 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
                 if (actual.EnConstruccion && !enConstruccion) { actual.Permiso = permiso; actual.Icono = icono; }
                 actual.EnConstruccion = enConstruccion;
                 if (!enConstruccion && actual.Permiso == Permisos.ParametrosGestionar && permiso != actual.Permiso) actual.Permiso = permiso;
+                // Opciones que pasaron a admitir varios permisos («a|b»): se amplía si conserva el permiso original.
+                if (permiso is not null && permiso.Contains('|') && actual.Permiso == permiso.Split('|')[0]) actual.Permiso = permiso;
                 continue;
             }
             db.Menu.Add(new OpcionMenu { Codigo = codigo, Titulo = titulo, Grupo = grupo, Ruta = ruta, Icono = icono, Permiso = permiso, Orden = orden, EnConstruccion = enConstruccion });

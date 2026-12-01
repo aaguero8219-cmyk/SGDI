@@ -206,6 +206,15 @@ PAdES B-LTA con anclas de confianza propias y revocación tomada de cada certifi
 inventario de sellos dispara el re-sellado. El ingreso con firma digital usa un reto atado a una cookie `HttpOnly` y exige
 exactamente una cuenta activa con la identificación del certificado. Nunca se recibe el PIN ni llaves privadas de personas.
 
+## Integraciones y sistemas conectados (fase 9)
+
+Detalle en [INTEGRACIONES.md](INTEGRACIONES.md). Los ajustes de integración guardados en pantalla viven en `ajustes_integracion`
+(secretos cifrados con Data Protection) y se cargan como una fuente de configuración con prioridad sobre archivos y variables;
+al guardar se recarga en caliente. Los sistemas conectados se autentican con un esquema propio (`ClaveApi`) que se elige por
+la cabecera, frente al token de sesión de las personas; actúan con una cuenta de servicio, así que reutilizan permisos y
+accesos por documento. Los webhooks se encolan desde la bitácora (solo eventos publicables y exitosos) y un servicio de fondo
+los entrega con reintentos. SCIM y la migración son módulos de administración con su propio permiso.
+
 ## Integraciones (fase 5)
 
 - **Avisos** (`notificaciones`): cada evento relevante crea un aviso para quien debe actuar, nunca para quien lo provocó:

@@ -11,14 +11,18 @@ import { NotificacionesService } from '@core/notificaciones.service';
 import { Borrador as ModeloBorrador, CLASE_ESTADO_BORRADOR, NOMBRE_ESTADO_BORRADOR, PersonaOpcion, VariablePlantilla } from '@core/produccion';
 import { SesionService } from '@core/sesion.service';
 import { FechaPipe } from '@shared/comunes';
+import { Productor } from '@shared/productor';
 import { Icono } from '@shared/icono';
 import { CredencialFirma, Reautenticar } from '@shared/reautenticar';
 
-interface Form { titulo: string; tipoDocumental: string; nivelAcceso: string; destinatario: string; asunto: string; cuerpo: string; expedienteId: string; firmanteId: string; }
+interface Form {
+  titulo: string; tipoDocumental: string; nivelAcceso: string; destinatario: string; asunto: string; cuerpo: string; expedienteId: string; firmanteId: string;
+  areaProductoraId: string; procesoProductorId: string;
+}
 
 @Component({
   selector: 'app-borrador',
-  imports: [FormsModule, RouterLink, Icono, FechaPipe, Reautenticar],
+  imports: [FormsModule, RouterLink, Icono, FechaPipe, Reautenticar, Productor],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(document:keydown.control.s)': 'atajoGuardar($event)' },
   template: `
@@ -104,6 +108,11 @@ interface Form { titulo: string; tipoDocumental: string; nivelAcceso: string; de
                 <option value="">Sin expediente</option>
                 @for (e of expedientes(); track e.id) { <option [value]="e.id">{{ e.codigo }} · {{ e.titulo }}</option> }</select>
               @if (errores()['expedienteId']) { <small class="error-campo">{{ errores()['expedienteId'] }}</small> }</label>
+            @if (editable()) {
+              <app-productor [heredado]="!!f().expedienteId" [sugerir]="false" [errores]="errores()"
+                [area]="f().areaProductoraId" (areaChange)="campo('areaProductoraId', $event)"
+                [proceso]="f().procesoProductorId" (procesoChange)="campo('procesoProductorId', $event)" />
+            }
 
             @if (esAutor() && editable()) {
               <label class="campo"><span>Revisor</span>
@@ -147,7 +156,9 @@ export class Borrador {
   private readonly reaut = viewChild(Reautenticar);
 
   protected readonly b = signal<ModeloBorrador | null>(null);
-  protected readonly f = signal<Form>({ titulo: '', tipoDocumental: '', nivelAcceso: 'INT', destinatario: '', asunto: '', cuerpo: '', expedienteId: '', firmanteId: '' });
+  protected readonly f = signal<Form>({
+    titulo: '', tipoDocumental: '', nivelAcceso: 'INT', destinatario: '', asunto: '', cuerpo: '', expedienteId: '', firmanteId: '', areaProductoraId: '', procesoProductorId: '',
+  });
   protected readonly error = signal('');
   protected readonly errores = signal<Record<string, string>>({});
   protected readonly sucio = signal(false);
@@ -197,7 +208,8 @@ export class Borrador {
       const b = await firstValueFrom(this.http.get<ModeloBorrador>(`/api/borradores/${this.id()}`));
       this.b.set(b);
       this.f.set({ titulo: b.titulo, tipoDocumental: b.tipoDocumental, nivelAcceso: b.nivelAcceso, destinatario: b.destinatario ?? '', asunto: b.asunto ?? '',
-        cuerpo: b.cuerpo, expedienteId: b.expedienteId ?? '', firmanteId: b.firmanteId ?? '' });
+        cuerpo: b.cuerpo, expedienteId: b.expedienteId ?? '', firmanteId: b.firmanteId ?? '',
+        areaProductoraId: b.areaProductoraId ?? '', procesoProductorId: b.procesoProductorId ?? '' });
       this.revisorId.set(b.revisorId ?? '');
       this.sucio.set(false);
     } catch (e) {
@@ -227,6 +239,7 @@ export class Borrador {
       const r = await firstValueFrom(this.http.put<{ revision: number }>(`/api/borradores/${b.id}`, {
         titulo: f.titulo.trim() || 'Sin título', tipoDocumental: f.tipoDocumental, nivelAcceso: f.nivelAcceso, destinatario: f.destinatario || null,
         asunto: f.asunto || null, cuerpo: f.cuerpo, expedienteId: f.expedienteId || null, firmanteId: f.firmanteId || null, revision: b.revision,
+        areaProductoraId: f.expedienteId ? null : f.areaProductoraId || null, procesoProductorId: f.expedienteId ? null : f.procesoProductorId || null,
       }));
       this.errores.set({});
       // Si cambió algo mientras se guardaba, queda sucio para el siguiente guardado.

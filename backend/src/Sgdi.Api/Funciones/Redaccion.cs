@@ -8,6 +8,7 @@ using Sgdi.Dominio.Produccion;
 using Sgdi.Dominio.Seguridad;
 using Sgdi.Infraestructura.Almacenamiento;
 using Sgdi.Infraestructura.Bitacora;
+using Sgdi.Infraestructura.Archivo;
 using Sgdi.Infraestructura.Datos;
 using Sgdi.Infraestructura.Documentos;
 using Sgdi.Infraestructura.Firmas;
@@ -28,10 +29,12 @@ public sealed record BorradorListaDto(Guid Id, string Titulo, string TipoDocumen
 public sealed record BorradorDto(Guid Id, Guid? PlantillaId, string? Plantilla, string Titulo, string TipoDocumental, string NivelAcceso, string? Destinatario, string? Asunto,
     string Cuerpo, Guid? ExpedienteId, string? Expediente, Guid AutorId, string? Autor, Guid? RevisorId, string? Revisor, Guid? FirmanteId, string? Firmante,
     EstadoBorrador Estado, string? ObservacionRevision, DateTimeOffset? EnviadoEn, DateTimeOffset? RevisadoEn, Guid? DocumentoId, string? CodigoDocumento,
-    int Revision, DateTimeOffset CreadoEn, DateTimeOffset? ModificadoEn, IReadOnlyList<string> VariablesPendientes);
+    int Revision, DateTimeOffset CreadoEn, DateTimeOffset? ModificadoEn, IReadOnlyList<string> VariablesPendientes,
+    Guid? AreaProductoraId = null, Guid? ProcesoProductorId = null);
 public sealed record SolicitudNuevoBorrador(Guid? PlantillaId, [MaxLength(300)] string? Titulo, Guid? ExpedienteId);
 public sealed record SolicitudBorrador([Required, MaxLength(300)] string Titulo, [Required, MaxLength(60)] string TipoDocumental, [Required, MaxLength(10)] string NivelAcceso,
-    [MaxLength(500)] string? Destinatario, [MaxLength(500)] string? Asunto, [MaxLength(100000)] string Cuerpo, Guid? ExpedienteId, Guid? FirmanteId, int Revision);
+    [MaxLength(500)] string? Destinatario, [MaxLength(500)] string? Asunto, [MaxLength(100000)] string Cuerpo, Guid? ExpedienteId, Guid? FirmanteId, int Revision,
+    Guid? AreaProductoraId = null, Guid? ProcesoProductorId = null);
 public sealed record SolicitudEnviar(Guid RevisorId);
 public sealed record SolicitudObservacionRevision([MaxLength(1000)] string? Observacion);
 public sealed record SolicitudReautenticar([MaxLength(10)] string? Codigo, [MaxLength(200)] string? Contrasena);
@@ -161,7 +164,7 @@ public static class Redaccion
         var pendientes = VariablesPlantilla.Pendientes(b.Cuerpo).Where(v => !Reservadas.Contains(v.ToLowerInvariant())).ToList();
         return new BorradorDto(b.Id, b.PlantillaId, x.Plantilla, b.Titulo, b.TipoDocumental, b.NivelAcceso, b.Destinatario, b.Asunto, b.Cuerpo, b.ExpedienteId, x.Expediente,
             b.AutorId, x.Autor, b.RevisorId, x.Revisor, b.FirmanteId, x.Firmante, b.Estado, b.ObservacionRevision, b.EnviadoEn, b.RevisadoEn, b.DocumentoId, x.Codigo,
-            b.Revision, b.CreadoEn, b.ModificadoEn, pendientes);
+            b.Revision, b.CreadoEn, b.ModificadoEn, pendientes, b.AreaProductoraId, b.ProcesoProductorId);
     }
 
     private static async Task<IResult> Obtener(Guid id, HttpContext http, SgdiDbContext db, CancellationToken ct)
@@ -215,7 +218,7 @@ public static class Redaccion
     }
 
     private static async Task<IResult> Guardar(Guid id, SolicitudBorrador s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IServicioParametros parametros,
-        TimeProvider reloj, CancellationToken ct)
+        TimeProvider reloj, ServicioProductor productor, CancellationToken ct)
     {
         var yo = http.User.IdObligatorio();
         var b = await db.Borradores.FirstOrDefaultAsync(x => x.Id == id && x.AutorId == yo, ct);
@@ -231,11 +234,15 @@ public static class Redaccion
             return Respuestas.Validacion("expedienteId", "El expediente no existe, no tiene acceso o está cerrado.");
         if (s.FirmanteId is { } fid && fid != yo && (await ConPermisoAsync(db, Permisos.DocumentosFirmar, ct)).All(p => p.Id != fid))
             return Respuestas.Validacion("firmanteId", "Esa persona no puede firmar documentos.");
+        // En el borrador solo se valida lo indicado; lo que exige el modelo se comprueba al emitir.
+        if (s.ExpedienteId is null && await productor.ValidarNodosAsync(s.AreaProductoraId, s.ProcesoProductorId, ct) is { Ok: false } pv)
+            return Respuestas.Validacion(pv.Campo!, pv.Error!);
         // Lo que se escriba como destinatario o asunto completa esas variables si siguen en el cuerpo.
         var vars = await VariablesAsync(db, parametros, b.AutorId, s.Destinatario, s.Asunto, reloj, ct);
         b.Titulo = s.Titulo.Trim(); b.TipoDocumental = s.TipoDocumental; b.NivelAcceso = s.NivelAcceso; b.Destinatario = s.Destinatario?.Trim(); b.Asunto = s.Asunto?.Trim();
         b.Cuerpo = VariablesPlantilla.Aplicar(s.Cuerpo ?? "", vars.Where(v => v.Key is "destinatario" or "asunto").ToDictionary());
         b.ExpedienteId = s.ExpedienteId; b.FirmanteId = s.FirmanteId; b.Revision++;
+        b.AreaProductoraId = s.ExpedienteId is null ? s.AreaProductoraId : null; b.ProcesoProductorId = s.ExpedienteId is null ? s.ProcesoProductorId : null;
         await db.SaveChangesAsync(ct);
         return Results.Ok(new { b.Revision });
     }
@@ -348,7 +355,7 @@ public static class Redaccion
     /// </summary>
     private static async Task<IResult> Emitir(Guid id, SolicitudReautenticar s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso,
         ServicioConsecutivos consecutivos, ServicioAlmacenamiento almacenamiento, ServicioFirma firmas, ServicioMfa mfa, ServicioContrasenas contrasenas,
-        IServicioParametros parametros, IRegistroBitacora bitacora, FirmaPades pades, ServicioNotificaciones avisos, ILogger<Borrador> log, CancellationToken ct)
+        IServicioParametros parametros, IRegistroBitacora bitacora, FirmaPades pades, ServicioNotificaciones avisos, ServicioProductor productor, ILogger<Borrador> log, CancellationToken ct)
     {
         var yo = http.User.IdObligatorio();
         var b = await db.Borradores.FirstOrDefaultAsync(x => x.Id == id, ct);
@@ -363,6 +370,9 @@ public static class Redaccion
             return Respuestas.Validacion("expedienteId", "El expediente ya no está abierto.");
 
         var firmante = await db.Usuarios.FirstAsync(u => u.Id == yo, ct);
+        // El documento emitido queda ligado a su productor (el del expediente, el del borrador o el área de la unidad).
+        var prod = await productor.ResolverAsync(b.AreaProductoraId, b.ProcesoProductorId, b.ExpedienteId, b.UnidadId ?? firmante.UnidadId, null, ct);
+        if (!prod.Ok) return Respuestas.Validacion(prod.Campo!, prod.Error!);
         var (metodo, error) = await ReautenticarAsync(firmante, s, mfa, contrasenas, parametros, bitacora, ct);
         if (error is not null) return error;
 
@@ -398,6 +408,7 @@ public static class Redaccion
                 Codigo = codigo, Titulo = b.Titulo, Asunto = b.Asunto, TipoDocumental = b.TipoDocumental, NivelAcceso = b.NivelAcceso, Soporte = "ELE",
                 Remitente = unidad is null ? firmante.NombreCompleto : $"{firmante.NombreCompleto} ({unidad})", Destinatario = b.Destinatario,
                 FechaDocumento = FechaLocal(fecha, zona), ExpedienteId = b.ExpedienteId, UnidadId = b.UnidadId ?? firmante.UnidadId, CreadoPor = b.AutorId,
+                AreaProductoraId = prod.AreaId, ProcesoProductorId = prod.ProcesoId,
                 Folio = b.ExpedienteId is { } expFolio ? await consecutivos.SiguienteFolioAsync(expFolio, ct) : null,
             };
             doc.Versiones.Add(new VersionDocumento

@@ -78,6 +78,10 @@ public static class DependencyInjection
         s.AddScoped<FirmaDigital.VersionesFirmadas>();
         s.AddSingleton<FirmaDigital.ReselladoArchivo>();
         if (config.GetValue("FirmaDigital:Resellar", true)) s.AddHostedService(sp => sp.GetRequiredService<FirmaDigital.ReselladoArchivo>());
+
+        // Sistemas conectados: entregas de webhooks con reintentos.
+        s.AddSingleton<Integraciones.EnviadorWebhooks>();
+        if (config.GetValue("Webhooks:Enviar", true)) s.AddHostedService(sp => sp.GetRequiredService<Integraciones.EnviadorWebhooks>());
         return s;
     }
 }

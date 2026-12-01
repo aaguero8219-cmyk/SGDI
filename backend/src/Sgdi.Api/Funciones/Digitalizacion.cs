@@ -10,6 +10,7 @@ using Sgdi.Dominio.Seguridad;
 using Sgdi.Infraestructura.Almacenamiento;
 using Sgdi.Infraestructura.Bitacora;
 using Sgdi.Infraestructura.Busqueda;
+using Sgdi.Infraestructura.Archivo;
 using Sgdi.Infraestructura.Datos;
 using Sgdi.Infraestructura.Documentos;
 using Sgdi.Infraestructura.Parametrizacion;
@@ -21,9 +22,10 @@ public sealed record LoteListaDto(Guid Id, string Codigo, string Descripcion, Es
 public sealed record ItemLoteDto(Guid Id, int Orden, string Titulo, DateOnly? FechaDocumento, string NombreArchivo, string TipoContenido, long Tamano, int? Paginas,
     string? Alertas, EstadoItemLote Estado, string? Observacion, Guid? DocumentoId, string HuellaSha256);
 public sealed record LoteDto(Guid Id, string Codigo, string Descripcion, EstadoLote Estado, Guid? ExpedienteId, string? Expediente, string TipoDocumental, string NivelAcceso,
-    string? Serie, Guid CreadoPor, string? Creador, string? Controlador, DateTimeOffset CreadoEn, DateTimeOffset? CerradoEn, IReadOnlyList<ItemLoteDto> Items);
+    string? Serie, Guid CreadoPor, string? Creador, string? Controlador, DateTimeOffset CreadoEn, DateTimeOffset? CerradoEn, IReadOnlyList<ItemLoteDto> Items,
+    string? AreaProductora = null, string? ProcesoProductor = null);
 public sealed record SolicitudLote([Required, MaxLength(500)] string Descripcion, Guid? ExpedienteId, [Required, MaxLength(60)] string TipoDocumental,
-    [Required, MaxLength(10)] string NivelAcceso, [MaxLength(60)] string? Serie, Guid? UnidadId);
+    [Required, MaxLength(10)] string NivelAcceso, [MaxLength(60)] string? Serie, Guid? UnidadId, Guid? AreaProductoraId = null, Guid? ProcesoProductorId = null);
 public sealed record SolicitudItem([Required, MaxLength(300)] string Titulo, DateOnly? FechaDocumento);
 public sealed record SolicitudControl(bool Aprobado, [MaxLength(500)] string? Observacion);
 
@@ -70,13 +72,15 @@ public static class Digitalizacion
             l.Creador != null ? l.Creador.NombreCompleto : null, db.Usuarios.Where(u => u.Id == l.ControladoPor).Select(u => u.NombreCompleto).FirstOrDefault(),
             l.CreadoEn, l.CerradoEn,
             l.Items.OrderBy(i => i.Orden).Select(i => new ItemLoteDto(i.Id, i.Orden, i.Titulo, i.FechaDocumento, i.NombreArchivo, i.TipoContenido, i.Tamano, i.Paginas,
-                i.Alertas, i.Estado, i.Observacion, i.DocumentoId, i.HuellaSha256)).ToList())).FirstOrDefaultAsync(ct);
+                i.Alertas, i.Estado, i.Observacion, i.DocumentoId, i.HuellaSha256)).ToList(),
+            db.NodosProductores.Where(n => n.Id == (l.Expediente != null ? l.Expediente.AreaProductoraId : l.AreaProductoraId)).Select(n => n.Nombre).FirstOrDefault(),
+            db.NodosProductores.Where(n => n.Id == (l.Expediente != null ? l.Expediente.ProcesoProductorId : l.ProcesoProductorId)).Select(n => n.Nombre).FirstOrDefault())).FirstOrDefaultAsync(ct);
 
     private static async Task<IResult> Obtener(Guid id, SgdiDbContext db, CancellationToken ct)
         => await DtoAsync(db, id, ct) is { } l ? Results.Ok(l) : Respuestas.NoEncontrado("El lote");
 
     private static async Task<IResult> Crear(SolicitudLote s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, ServicioConsecutivos consecutivos,
-        IRegistroBitacora bitacora, CancellationToken ct)
+        IRegistroBitacora bitacora, ServicioProductor productor, CancellationToken ct)
     {
         var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
         if (!await db.Catalogos.AnyAsync(c => c.Catalogo == "tipo_documental" && c.Codigo == s.TipoDocumental && c.Activo, ct)) return Respuestas.Validacion("tipoDocumental", "Tipo documental no válido.");
@@ -89,8 +93,12 @@ public static class Digitalizacion
         }
         else if (s.Serie is not null && !await db.Clasificacion.AnyAsync(n => n.Codigo == s.Serie && n.Activo && n.Tipo != TipoNodoClasificacion.Seccion, ct))
             return Respuestas.Validacion("serie", "Serie no válida.");
+        // Lo digitalizado queda ligado a su productor: el del expediente destino o el que se indica para los sueltos.
+        var prod = await productor.ResolverAsync(s.AreaProductoraId, s.ProcesoProductorId, s.ExpedienteId, s.UnidadId ?? sol.UnidadId, s.ExpedienteId is null ? s.Serie : null, ct);
+        if (!prod.Ok) return Respuestas.Validacion(prod.Campo!, prod.Error!);
         var lote = new LoteDigitalizacion
         {
+            AreaProductoraId = s.ExpedienteId is null ? prod.AreaId : null, ProcesoProductorId = s.ExpedienteId is null ? prod.ProcesoId : null,
             Codigo = await consecutivos.SiguienteAsync("lote", ct), Descripcion = s.Descripcion.Trim(), ExpedienteId = s.ExpedienteId, TipoDocumental = s.TipoDocumental,
             NivelAcceso = s.NivelAcceso, Serie = s.ExpedienteId is null ? s.Serie : null, UnidadId = s.UnidadId ?? sol.UnidadId, CreadoPor = sol.UsuarioId,
         };
@@ -306,6 +314,9 @@ public static class Digitalizacion
         if (lote.Items.Any(i => i.Estado == EstadoItemLote.Pendiente)) return Respuestas.Error("Hay ítems sin controlar.", 409);
         if (lote.ExpedienteId is { } eid && !await db.Expedientes.AnyAsync(x => x.Id == eid && x.Estado == EstadoExpediente.Abierto, ct))
             return Respuestas.Error("El expediente destino ya no está abierto.", 409);
+        var productorExp = lote.ExpedienteId is { } ex2
+            ? await db.Expedientes.AsNoTracking().Where(x => x.Id == ex2).Select(x => new { x.AreaProductoraId, x.ProcesoProductorId }).FirstAsync(ct)
+            : new { lote.AreaProductoraId, lote.ProcesoProductorId };
 
         var registrados = new List<string>();
         foreach (var item in lote.Items.Where(i => i.Estado == EstadoItemLote.Aprobado).OrderBy(i => i.Orden))
@@ -315,6 +326,7 @@ public static class Digitalizacion
                 Codigo = await consecutivos.SiguienteAsync("documento", ct), Titulo = item.Titulo, TipoDocumental = lote.TipoDocumental, NivelAcceso = lote.NivelAcceso,
                 Soporte = "HIB", FechaDocumento = item.FechaDocumento, ExpedienteId = lote.ExpedienteId, UnidadId = lote.UnidadId, CreadoPor = lote.CreadoPor,
                 Serie = lote.ExpedienteId is null ? lote.Serie : null, Asunto = $"Digitalizado en el lote {lote.Codigo}.",
+                AreaProductoraId = productorExp.AreaProductoraId, ProcesoProductorId = productorExp.ProcesoProductorId,
                 Folio = lote.ExpedienteId is { } ef ? await consecutivos.SiguienteFolioAsync(ef, ct) : null,
             };
             doc.Versiones.Add(new VersionDocumento

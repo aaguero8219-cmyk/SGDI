@@ -37,6 +37,50 @@ el certificado de **autenticación** y **verificar** cualquier PDF firmado.
 Las firmas del sistema que ya existían (sello ECDSA de SGDI) se rotulan **«Firma electrónica simple»**: sirven para pasos
 internos, pero no son firma digital certificada (art. 9: los documentos públicos electrónicos requieren firma certificada).
 
+## Formatos
+
+| Contenido | Formato | Resultado |
+| --- | --- | --- |
+| PDF | PAdES B-LTA | `…-firmado.pdf` (firmas siguientes por actualización incremental) |
+| XML | XAdES B-LTA envuelta | `…-firmado.xml` |
+| Cualquier otro archivo | CAdES B-LTA envolvente | `archivo.ext.p7m` (firmas paralelas en el mismo .p7m) |
+
+Los PDF que genera SGDI (emisión e índice electrónico) salen en **PDF/A-2b**. Al validar un PDF se informa además su
+conformidad PDF/A (perfil y errores), sin convertir el archivo firmado.
+
+## Firma por lote
+
+En *Documentos* se eligen hasta 50 documentos y se firman con **una sola autorización** de la tarjeta: el agente firma cada
+uno (el controlador pide el PIN una vez) y cada documento recibe su propia firma, sello y validación. El resultado se informa
+por documento.
+
+## Firma remota (CSC)
+
+Con un proveedor que implemente la API del **Cloud Signature Consortium v2** (*Integraciones → Firma remota* y el parámetro
+*Firma remota*). La llave vive en el HSM del proveedor y es **el proveedor quien pide el PIN u OTP en su propia página**:
+
+1. SGDI redirige al proveedor para elegir la credencial (alcance `service`) y lee su certificado.
+2. Valida el certificado (uso no repudio, identificación de la cuenta, cadena y revocación) y calcula lo que se firma.
+3. Redirige de nuevo para autorizar **esas** huellas (alcance `credential`, número de firmas y hashes).
+4. Pide al proveedor `signatures/signHash` y arma el B-LTA; el resultado se valida antes de guardarse.
+
+El regreso está atado al navegador con una cookie `HttpOnly` y no se puede reutilizar. En modo pruebas el servicio de firma
+incluye un proveedor CSC **simulado** (`/csc/v2`, OTP `123456`) con las personas de prueba. A noviembre de 2026 no se halló un
+proveedor nacional que ofrezca firma remota para personas físicas `[VERIFICAR con la DCFD]`: el diseño permite integrarlo sin
+cambiar el flujo.
+
+## Confirmación reforzada con tarjeta
+
+Con el parámetro *Confirmar con tarjeta los cambios sensibles*, estas acciones exigen volver a pasar la tarjeta de quien
+hace el cambio: cambiar la identificación de una persona, dar un rol que administra cuentas, roles, parámetros o
+integraciones, y modificar integraciones.
+
+- La API responde **428** con una sesión para el agente; el navegador muestra el código y abre el agente.
+- El agente firma un reto que incluye la **huella del cambio exacto** con el certificado de **autenticación**; la
+  identificación del certificado debe ser la de la cuenta que hace el cambio, y el certificado se valida en ese momento.
+- El navegador repite la misma solicitud con `X-Confirmacion`; el servidor comprueba que sea el mismo cambio, de la misma
+  persona, sin vencer, y la consume (**un solo uso**). El cambio no se guarda en el navegador.
+
 ## Ingreso con firma digital
 
 El navegador pide un reto atado a una cookie `HttpOnly` y `SameSite=Strict`. El agente firma el reto con el certificado de
@@ -84,6 +128,19 @@ la **identificación** de cada persona en *Usuarios* (debe coincidir con la de s
 
 ### Agente de firma (cada equipo)
 
+**Actualización verificada.** En *Integraciones → Agente de firma* se publican la versión, la ruta del instalador en el
+mismo servidor y su SHA-256. El agente de Windows, al abrirse, ofrece actualizarse solo si la versión es mayor; descarga
+únicamente del servidor autorizado, compara la huella y exige una firma Authenticode válida cuyo certificado coincida con
+`huellaFirmaCodigo` de `firmador.json`. Sin esa huella configurada no se instala solo.
+
+**Linux y macOS.** `agente/SgdiFirmadorCli` (`sgdi-firmador`) usa la biblioteca PKCS#11 del controlador de la tarjeta
+(campo `pkcs11` de `~/.config/sgdi/firmador.json` o `/etc/sgdi/firmador.json`). El PIN lo pide el lector con teclado o el
+controlador mediante la ruta de autenticación protegida; si el controlador no la ofrece, el agente no pide el PIN y lo
+indica `[VERIFICAR con el controlador del BCCR en Linux]`. En Linux, `sgdi-firmador --registrar` asocia `sgdi-firma://`
+(abre una terminal); en macOS el esquema se registra empaquetándolo como .app.
+
+**Windows.**
+
 ```powershell
 dotnet publish agente/SgdiFirmador -c Release -r win-x64 --self-contained
 ```
@@ -104,9 +161,6 @@ pruebas en el almacén personal de Windows; **nunca** cargue la raíz de pruebas
 
 ## Límites conocidos
 
-- Solo PDF (PAdES). XML (XAdES) y otros formatos (CAdES) quedan para una fase posterior.
-- El agente es para Windows; macOS y Linux necesitarían su propia versión.
-- La firma con el certificado en el teléfono (GAUDI Móvil) y la firma remota dependen de la oferta del BCCR: el diseño separa
-  «calcular lo que se firma» de «quién lo firma» para integrarlas sin cambiar el flujo PAdES.
-- La confirmación reforzada con tarjeta para cambios sensibles (por ejemplo, la identificación de una persona administradora)
-  todavía no está implementada: hoy esos cambios exigen otra persona administradora y quedan en la bitácora de seguridad.
+- El agente de Linux y macOS no se ha probado con una tarjeta real (solo con certificados de prueba en archivo).
+- La firma con el certificado en el teléfono (GAUDI Móvil) depende de que el BCCR la exponga por una API; la firma remota ya
+  funciona con cualquier proveedor CSC v2.

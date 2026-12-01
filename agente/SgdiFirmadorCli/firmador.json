@@ -1,0 +1,5 @@
+{
+  "_comentario": "Servidores permitidos (solo http para localhost) y biblioteca PKCS#11 del controlador de la tarjeta (por ejemplo la del BCCR).",
+  "servidores": [ "http://localhost:4410", "http://localhost:5450" ],
+  "pkcs11": "/usr/lib/x64-athena/libASEP11.so"
+}

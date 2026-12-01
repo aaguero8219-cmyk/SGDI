@@ -29,6 +29,7 @@ export class SesionService {
 
   async ingresar(usuario: string, contrasena: string): Promise<RespuestaIngreso> {
     const r = await firstValueFrom(this.http.post<RespuestaIngreso>('/api/auth/ingresar', { usuario, contrasena }, { withCredentials: true }));
+    this.marcarMetodo('contrasena');
     if (r.token && r.usuario) await this.aplicar(r);
     return r;
   }
@@ -39,9 +40,17 @@ export class SesionService {
     return r;
   }
 
+  /** Cómo entró la persona en esta pestaña: con contraseña, con un proveedor externo o con firma digital. */
+  readonly metodoIngreso = signal<'contrasena' | 'externo' | 'firma'>(leerMetodo());
+
+  marcarMetodo(m: 'contrasena' | 'externo' | 'firma'): void {
+    this.metodoIngreso.set(m);
+    try { sessionStorage.setItem('sgdi.metodo', m); } catch { /* sin almacenamiento */ }
+  }
+
   /** Ingreso con firma digital: la API entrega la sesión cuando el agente validó el certificado. */
   async aceptarIngreso(r: RespuestaIngreso): Promise<void> {
-    if (r.token && r.usuario) await this.aplicar(r);
+    if (r.token && r.usuario) { this.marcarMetodo('firma'); await this.aplicar(r); }
   }
 
   /** Renueva el token con la cookie. Varias llamadas simultáneas comparten la misma renovación. */
@@ -98,5 +107,14 @@ export class SesionService {
     this.token.set(null);
     this.usuario.set(null);
     this.menu.set([]);
+  }
+}
+
+function leerMetodo(): 'contrasena' | 'externo' | 'firma' {
+  try {
+    const v = sessionStorage.getItem('sgdi.metodo');
+    return v === 'externo' || v === 'firma' ? v : 'contrasena';
+  } catch {
+    return 'contrasena';
   }
 }

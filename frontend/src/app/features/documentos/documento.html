@@ -69,6 +69,8 @@
           <dt>Expediente</dt><dd>@if (d.expedienteId) { <a [routerLink]="['/expedientes', d.expedienteId]">{{ d.expediente }}</a>@if (d.folio) { · folio <b>{{ d.folio }}</b> } } @else { Documento suelto }</dd>
           @if (!d.expedienteId) { <dt>Serie</dt><dd>{{ d.serie ?? 'Sin serie (no tiene plazo de retención)' }}</dd> }
           <dt>Fase de archivo</dt><dd>{{ d.fase === 'Gestion' ? 'Gestión' : d.fase }}</dd>
+          <dt>Área productora</dt><dd>{{ d.areaProductora ?? '—' }}</dd>
+          @if (d.procesoProductor) { <dt>Proceso productor</dt><dd>{{ d.procesoProductor }}</dd> }
           <dt>Unidad</dt><dd>{{ d.unidad ?? '—' }}</dd>
           @if (d.palabrasClave) { <dt>Palabras clave</dt><dd>{{ d.palabrasClave }}</dd> }
           <dt>Registró</dt><dd>{{ d.creadoPor }} · {{ d.creadoEn | fecha }}</dd>
@@ -116,13 +118,17 @@
                   }
                   <button class="btn sec chico" type="button" (click)="descargar(v)"><app-icono nombre="download" [tam]="14" />Descargar</button>
                 }
-                @if (esPdf(v) && sesion.tiene('documentos.descargar') && alcanza(nivel(), 'Descargar')) {
+                @if (validable(v) && sesion.tiene('documentos.descargar') && alcanza(nivel(), 'Descargar')) {
                   <button class="btn fantasma chico" type="button" (click)="validarFirmas(v)" [disabled]="validando() === v.numero" title="Validar las firmas digitales del PDF">
                     <app-icono [nombre]="validando() === v.numero ? 'refresh-cw' : 'shield-check'" [tam]="14" [class.giro]="validando() === v.numero" />Validar firmas</button>
                 }
-                @if (config.firmaDigital() && editable() && esPdf(v) && v.numero === vigentes()[0]?.numero && sesion.tiene('documentos.firmar')) {
-                  <button class="btn chico" type="button" (click)="firmarDigital(v, 'Firma')" title="Firma digital certificada con su tarjeta (PAdES B-LTA)">
+                @if (config.firmaDigital() && editable() && v.numero === vigentes()[0]?.numero && sesion.tiene('documentos.firmar')) {
+                  <button class="btn chico" type="button" (click)="firmarDigital(v, 'Firma')" title="Firma digital certificada con su tarjeta (B-LTA)">
                     <app-icono nombre="shield-check" [tam]="14" />Firma digital</button>
+                  @if (config.firmaRemota()) {
+                    <button class="btn sec chico" type="button" (click)="firmarRemota(v)" title="Con un certificado custodiado por su proveedor de firma remota">
+                      <app-icono nombre="smartphone" [tam]="14" />Firma remota</button>
+                  }
                 }
                 @if (editable() && sesion.tiene('documentos.firmar') && !yaFirme(v.numero)) {
                   <button class="btn sec chico" type="button" (click)="firmar(v, firmasDe(v.numero).length ? 'VistoBueno' : 'Firma')"><app-icono nombre="pen-line" [tam]="14" />{{ firmasDe(v.numero).length ? 'Visto bueno' : 'Firmar' }}</button>
@@ -224,6 +230,9 @@
             <small class="ayuda">Define el plazo de retención del documento suelto.</small>
             @if (erroresEd()['serie']) { <small class="error-campo">{{ erroresEd()['serie'] }}</small> }</label>
         }
+        <app-productor [heredado]="d.expedienteId ? (d.areaProductora ?? d.procesoProductor ?? true) : false" [sugerir]="false" [actuales]="e.actuales" [errores]="erroresEd()"
+          [area]="e.areaProductoraId" (areaChange)="campoEd('areaProductoraId', $event)"
+          [proceso]="e.procesoProductorId" (procesoChange)="campoEd('procesoProductorId', $event)" />
         <fieldset class="grupo-campos">
           <legend>Clasificación</legend>
           <div class="fila-form">

@@ -11,11 +11,12 @@ export type DisposicionFinal = 'Conservacion' | 'Eliminacion' | 'Seleccion';
 export interface ExpedienteLista {
   id: string; codigo: string; titulo: string; serie: string | null; nivelAcceso: string; unidad: string | null; responsable: string | null;
   estado: EstadoExpediente; documentos: number; creadoEn: string; cerradoEn: string | null; fase: FaseArchivo; bloqueoLegal: boolean;
+  areaProductora?: string | null; procesoProductor?: string | null;
 }
 export interface DocumentoLista {
   id: string; codigo: string; titulo: string; tipoDocumental: string; nivelAcceso: string; estado: EstadoDocumento; remitente: string | null;
   destinatario: string | null; fechaDocumento: string | null; expediente: string | null; expedienteId: string | null; unidad: string | null;
-  versiones: number; creadoEn: string; folio?: number | null;
+  versiones: number; creadoEn: string; folio?: number | null; areaProductora?: string | null; procesoProductor?: string | null;
 }
 export interface ExpedienteDetalle {
   id: string; codigo: string; titulo: string; descripcion: string | null; serie: string | null; nivelAcceso: string; unidadId: string | null;
@@ -24,6 +25,7 @@ export interface ExpedienteDetalle {
   retencion: { plazoGestionAnios: number; plazoCentralAnios: number; disposicion: DisposicionFinal; venceGestion: string | null; venceCentral: string | null } | null;
   documentos: DocumentoLista[];
   tieneFisico: boolean; ubicacion: string | null; ubicacionId?: string | null; prestadoA: string | null; indiceDocumentoId: string | null;
+  areaProductoraId?: string | null; areaProductora?: string | null; procesoProductorId?: string | null; procesoProductor?: string | null;
   miNivel: 'Ninguno' | 'Ver' | 'Descargar' | 'Editar' | 'Administrar';
 }
 export interface VersionDocumento {
@@ -37,6 +39,7 @@ export interface DocumentoDetalle {
   folio: number | null; serie: string | null; fase: string; bloqueoLegal: boolean; motivoBloqueo: string | null;
   motivoAnulacion: string | null; creadoPor: string | null; creadoEn: string; versiones: VersionDocumento[];
   miNivel: 'Ninguno' | 'Ver' | 'Descargar' | 'Editar' | 'Administrar'; heredaPermisos: boolean;
+  areaProductoraId?: string | null; areaProductora?: string | null; procesoProductorId?: string | null; procesoProductor?: string | null;
 }
 export interface OpcionExpediente { id: string; codigo: string; titulo: string; nivelAcceso: string; }
 export interface EventoHistorial { id: number; fecha: string; accion: string; resultado: string; usuario: string | null; descripcion: string | null; ip: string | null; }

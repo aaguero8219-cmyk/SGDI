@@ -10,17 +10,19 @@ import { ElementoCatalogo } from '@core/modelos';
 import { NotificacionesService } from '@core/notificaciones.service';
 import { SesionService } from '@core/sesion.service';
 import { Icono } from '@shared/icono';
+import { Productor } from '@shared/productor';
 import { Destinos } from '../recepcion/distribuir';
 import { OpcionSerie, SeriesService } from '@core/archivo';
 
 interface Datos {
   titulo: string; asunto: string; tipoDocumental: string; nivelAcceso: string; soporte: string; canalRecepcion: string;
   remitente: string; destinatario: string; fechaDocumento: string; palabrasClave: string; expedienteId: string; serie: string;
+  areaProductoraId: string; procesoProductorId: string;
 }
 
 @Component({
   selector: 'app-captura',
-  imports: [FormsModule, Icono, Destinos],
+  imports: [FormsModule, Icono, Destinos, Productor],
   templateUrl: './captura.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -47,6 +49,7 @@ export class Captura {
   protected readonly datos = signal<Datos>({
     titulo: '', asunto: '', tipoDocumental: '', nivelAcceso: 'INT', soporte: 'ELE', canalRecepcion: '', remitente: '', destinatario: '',
     fechaDocumento: new Date().toISOString().slice(0, 10), palabrasClave: '', expedienteId: this.ruta.get('expediente') ?? '', serie: '',
+    areaProductoraId: '', procesoProductorId: '',
   });
   protected readonly archivo = signal<File | null>(null);
   protected readonly encima = signal(false);
@@ -117,6 +120,7 @@ export class Captura {
       canalRecepcion: d.canalRecepcion || null, remitente: d.remitente || null, destinatario: d.destinatario || null,
       fechaDocumento: d.fechaDocumento || null, palabrasClave: d.palabrasClave || null, expedienteId: d.expedienteId || null,
       serie: d.expedienteId ? null : d.serie || null,
+      areaProductoraId: d.expedienteId ? null : d.areaProductoraId || null, procesoProductorId: d.expedienteId ? null : d.procesoProductorId || null,
     }));
     form.append('archivo', f!, f!.name);
     this.progreso.set(0);

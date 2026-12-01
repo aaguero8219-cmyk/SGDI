@@ -27,11 +27,14 @@ import { OpcionSerie, SeriesService } from '@core/archivo';
 interface Edicion {
   titulo: string; asunto: string; tipoDocumental: string; nivelAcceso: string; soporte: string; canalRecepcion: string; remitente: string;
   destinatario: string; fechaDocumento: string; palabrasClave: string; unidadId: string; serie: string; motivo: string;
+  areaProductoraId: string; procesoProductorId: string; actuales: OpcionProductor[];
 }
 
+import { Productor } from '@shared/productor';
+import { OpcionProductor } from '@core/estructura';
 @Component({
   selector: 'app-documento',
-  imports: [FormsModule, RouterLink, Icono, FechaPipe, HacePipe, Nivel, Distribuir, Reautenticar, Compartir, Visor, AgenteFirma, ResultadoFirmas],
+  imports: [FormsModule, RouterLink, Icono, FechaPipe, HacePipe, Nivel, Distribuir, Reautenticar, Compartir, Visor, AgenteFirma, ResultadoFirmas, Productor],
   templateUrl: './documento.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -80,6 +83,8 @@ export class Documento {
   protected readonly validacion = signal<VerificacionPdf | null>(null);
   protected readonly validando = signal<number | null>(null);
   protected readonly esPdf = (v: VersionDocumento) => v.tipoContenido === 'application/pdf' || v.nombreArchivo.toLowerCase().endsWith('.pdf');
+  /** Formatos con firma digital incrustada que se pueden validar: PDF (PAdES), XML (XAdES) y .p7m (CAdES). */
+  protected readonly validable = (v: VersionDocumento) => this.esPdf(v) || /\.(xml|p7m)$/i.test(v.nombreArchivo);
 
   // Visor integrado
   protected readonly viendo = signal<VersionDocumento | null>(null);
@@ -135,6 +140,11 @@ export class Documento {
   protected readonly editable = computed(() => this.doc()?.estado === 'Registrado');
 
   ngOnInit(): void {
+    // Regreso de la firma remota: el resultado llega en el fragmento (#), que no viaja al servidor.
+    const f = new URLSearchParams(location.hash.slice(1));
+    if (f.has('firma-remota-ok')) this.avisos.ok(`Firma remota incrustada: versión ${f.get('firma-remota-ok')}.`);
+    if (f.has('firma-remota-error')) this.avisos.error(`La firma remota no se completó: ${f.get('firma-remota-error')}`);
+    if (location.hash) history.replaceState(null, '', location.pathname + location.search);
     void this.catalogos.mapa('tipo_documental').then((m) => this.tipos.set(m));
     void this.catalogos.mapa('canal_recepcion').then((m) => this.canales.set(m));
     void this.catalogos.mapa('soporte').then((m) => this.soportes.set(m));
@@ -246,6 +256,11 @@ export class Documento {
       titulo: d.titulo, asunto: d.asunto ?? '', tipoDocumental: d.tipoDocumental, nivelAcceso: d.nivelAcceso, soporte: d.soporte ?? '',
       canalRecepcion: d.canalRecepcion ?? '', remitente: d.remitente ?? '', destinatario: d.destinatario ?? '', fechaDocumento: d.fechaDocumento ?? '',
       palabrasClave: d.palabrasClave ?? '', unidadId: d.unidadId ?? '', serie: d.serie ?? '', motivo: '',
+      areaProductoraId: d.areaProductoraId ?? '', procesoProductorId: d.procesoProductorId ?? '',
+      actuales: [
+        ...(d.areaProductoraId ? [{ id: d.areaProductoraId, codigo: '', ruta: d.areaProductora ?? '' }] : []),
+        ...(d.procesoProductorId ? [{ id: d.procesoProductorId, codigo: '', ruta: d.procesoProductor ?? '' }] : []),
+      ],
     });
     this.dlgEditar()?.nativeElement.showModal();
     await Promise.all([
@@ -274,6 +289,7 @@ export class Documento {
         titulo: e.titulo.trim(), asunto: vacio(e.asunto), tipoDocumental: e.tipoDocumental, nivelAcceso: e.nivelAcceso, soporte: vacio(e.soporte),
         canalRecepcion: vacio(e.canalRecepcion), remitente: vacio(e.remitente), destinatario: vacio(e.destinatario), fechaDocumento: vacio(e.fechaDocumento),
         palabrasClave: vacio(e.palabrasClave), unidadId: vacio(e.unidadId), serie: vacio(e.serie), motivo: vacio(e.motivo),
+        areaProductoraId: vacio(e.areaProductoraId), procesoProductorId: vacio(e.procesoProductorId),
       }));
       this.dlgEditar()?.nativeElement.close();
       this.avisos.ok(reclasifico ? 'Documento reclasificado. El cambio quedó en la bitácora.' : 'Ficha actualizada.');
@@ -367,6 +383,16 @@ export class Documento {
         void this.cargar();
       },
     }, 'La firma se incrustó en el PDF (PAdES B-LTA) y se validó. El documento firmado quedó como versión nueva.');
+  }
+
+  /** Firma remota: el navegador va a la página del proveedor (que pide su PIN u OTP) y vuelve a la ficha. */
+  protected async firmarRemota(v: VersionDocumento): Promise<void> {
+    try {
+      const r = await firstValueFrom(this.http.post<{ url: string }>(`/api/documentos/${this.id()}/versiones/${v.numero}/firma-remota`, {}, { withCredentials: true }));
+      window.location.assign(r.url);
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    }
   }
 
   protected async validarFirmas(v: VersionDocumento): Promise<void> {

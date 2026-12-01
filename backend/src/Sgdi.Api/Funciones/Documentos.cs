@@ -9,6 +9,7 @@ using Sgdi.Dominio.Documentos;
 using Sgdi.Dominio.Seguridad;
 using Sgdi.Infraestructura.Almacenamiento;
 using Sgdi.Infraestructura.Bitacora;
+using Sgdi.Infraestructura.Archivo;
 using Sgdi.Infraestructura.Datos;
 using Sgdi.Infraestructura.Documentos;
 using Sgdi.Infraestructura.Parametrizacion;
@@ -17,25 +18,25 @@ namespace Sgdi.Api.Funciones;
 
 public sealed record DocumentoListaDto(Guid Id, string Codigo, string Titulo, string TipoDocumental, string NivelAcceso, EstadoDocumento Estado,
     string? Remitente, string? Destinatario, DateOnly? FechaDocumento, string? Expediente, Guid? ExpedienteId, string? Unidad, int Versiones, DateTimeOffset CreadoEn,
-    int? Folio = null);
+    int? Folio = null, string? AreaProductora = null, string? ProcesoProductor = null);
 public sealed record VersionDto(int Numero, string NombreArchivo, string TipoContenido, long Tamano, string HuellaSha256, string Proveedor, string KekId,
     string Algoritmo, string? Comentario, string? CreadoPor, DateTimeOffset CreadoEn, DateTimeOffset? DestruidaEn, int? Paginas = null);
 public sealed record DocumentoDetalleDto(Guid Id, string Codigo, string Titulo, string? Asunto, string TipoDocumental, string NivelAcceso, string Soporte,
     string? CanalRecepcion, string? Remitente, string? Destinatario, DateOnly? FechaDocumento, string? PalabrasClave, Guid? ExpedienteId, string? Expediente,
     int? Folio, string? Serie, FaseArchivo Fase, bool BloqueoLegal, string? MotivoBloqueo,
     Guid? UnidadId, string? Unidad, EstadoDocumento Estado, string? MotivoAnulacion, string? CreadoPor, DateTimeOffset CreadoEn, IReadOnlyList<VersionDto> Versiones,
-    NivelPermiso MiNivel, bool HeredaPermisos);
+    NivelPermiso MiNivel, bool HeredaPermisos, Guid? AreaProductoraId = null, string? AreaProductora = null, Guid? ProcesoProductorId = null, string? ProcesoProductor = null);
 public sealed record DatosDocumento(
     [Required, MaxLength(300)] string Titulo, [MaxLength(2000)] string? Asunto, [Required, MaxLength(60)] string TipoDocumental,
     [Required, MaxLength(10)] string NivelAcceso, [MaxLength(10)] string? Soporte, [MaxLength(60)] string? CanalRecepcion,
     [MaxLength(250)] string? Remitente, [MaxLength(250)] string? Destinatario, DateOnly? FechaDocumento, [MaxLength(500)] string? PalabrasClave,
-    Guid? ExpedienteId, Guid? UnidadId, [MaxLength(60)] string? Serie = null);
+    Guid? ExpedienteId, Guid? UnidadId, [MaxLength(60)] string? Serie = null, Guid? AreaProductoraId = null, Guid? ProcesoProductorId = null);
 public sealed record SolicitudAnular([Required, MinLength(10), MaxLength(500)] string Motivo);
 public sealed record SolicitudEditarDocumento(
     [Required, MaxLength(300)] string Titulo, [MaxLength(2000)] string? Asunto, [Required, MaxLength(60)] string TipoDocumental,
     [Required, MaxLength(10)] string NivelAcceso, [MaxLength(10)] string? Soporte, [MaxLength(60)] string? CanalRecepcion,
     [MaxLength(250)] string? Remitente, [MaxLength(250)] string? Destinatario, DateOnly? FechaDocumento, [MaxLength(500)] string? PalabrasClave,
-    Guid? UnidadId, [MaxLength(60)] string? Serie, [MaxLength(500)] string? Motivo);
+    Guid? UnidadId, [MaxLength(60)] string? Serie, [MaxLength(500)] string? Motivo, Guid? AreaProductoraId = null, Guid? ProcesoProductorId = null);
 public sealed record SolicitudMover(Guid? ExpedienteId, [Required, MinLength(10), MaxLength(500)] string Motivo);
 public sealed record LadoComparacion(int Numero, string NombreArchivo, string TipoContenido, long Tamano, string HuellaSha256, int? Paginas, string? CreadoPor,
     DateTimeOffset CreadoEn, string? Comentario, string? Texto, string EstadoTexto);
@@ -68,7 +69,8 @@ public static class Documentos
 
     internal static IQueryable<DocumentoListaDto> ProyectarLista(IQueryable<Documento> q) => q.Select(d => new DocumentoListaDto(
         d.Id, d.Codigo, d.Titulo, d.TipoDocumental, d.NivelAcceso, d.Estado, d.Remitente, d.Destinatario, d.FechaDocumento,
-        d.Expediente != null ? d.Expediente.Codigo : null, d.ExpedienteId, d.Unidad != null ? d.Unidad.Nombre : null, d.Versiones.Count, d.CreadoEn, d.Folio));
+        d.Expediente != null ? d.Expediente.Codigo : null, d.ExpedienteId, d.Unidad != null ? d.Unidad.Nombre : null, d.Versiones.Count, d.CreadoEn, d.Folio,
+        d.AreaProductora != null ? d.AreaProductora.Nombre : null, d.ProcesoProductor != null ? d.ProcesoProductor.Nombre : null));
 
     /// <summary>
     /// La persona ve el recurso, pero su nivel no alcanza para la acción: 403 con la explicación, y queda en la bitácora.
@@ -95,9 +97,9 @@ public static class Documentos
         return Respuestas.NoEncontrado(tipo == "Expediente" ? "El expediente" : "El documento");
     }
 
-    private static async Task<IResult> Listar(HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, CancellationToken ct,
+    private static async Task<IResult> Listar(HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, ServicioProductor productor, CancellationToken ct,
         string? texto = null, string? tipo = null, string? nivel = null, Guid? expedienteId = null, EstadoDocumento? estado = null,
-        DateOnly? desde = null, DateOnly? hasta = null, int pagina = 1, int tamano = 25)
+        DateOnly? desde = null, DateOnly? hasta = null, Guid? area = null, Guid? proceso = null, int pagina = 1, int tamano = 25)
     {
         tamano = Math.Clamp(tamano, 5, 200);
         pagina = Math.Max(1, pagina);
@@ -117,12 +119,15 @@ public static class Documentos
         if (estado is not null) q = q.Where(d => d.Estado == estado);
         if (desde is not null) q = q.Where(d => d.FechaDocumento >= desde);
         if (hasta is not null) q = q.Where(d => d.FechaDocumento <= hasta);
+        if (area is { } a) { var ids = await productor.ConDescendientesAsync(a, ct); q = q.Where(d => d.AreaProductoraId != null && ids.Contains(d.AreaProductoraId.Value)); }
+        if (proceso is { } pr) { var ids = await productor.ConDescendientesAsync(pr, ct); q = q.Where(d => d.ProcesoProductorId != null && ids.Contains(d.ProcesoProductorId.Value)); }
         var total = await q.CountAsync(ct);
         var lista = await ProyectarLista(q.OrderByDescending(d => d.CreadoEn).Skip((pagina - 1) * tamano).Take(tamano)).ToListAsync(ct);
         return Results.Ok(new Pagina<DocumentoListaDto>(lista, total, pagina, tamano));
     }
 
-    private static async Task<IResult> Obtener(Guid id, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora, CancellationToken ct)
+    private static async Task<IResult> Obtener(Guid id, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora,
+        ServicioProductor productor, CancellationToken ct)
     {
         var s = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
         var d = await ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), s).Where(x => x.Id == id).Select(x => new DocumentoDetalleDto(
@@ -132,10 +137,12 @@ public static class Documentos
             x.Unidad != null ? x.Unidad.Nombre : null, x.Estado, x.MotivoAnulacion, x.Creador != null ? x.Creador.NombreCompleto : null, x.CreadoEn,
             x.Versiones.OrderByDescending(v => v.Numero).Select(v => new VersionDto(v.Numero, v.NombreArchivo, v.TipoContenido, v.Tamano, v.HuellaSha256,
                 v.Proveedor, v.KekId, v.Algoritmo, v.Comentario, db.Usuarios.Where(u => u.Id == v.CreadoPor).Select(u => u.NombreCompleto).FirstOrDefault(), v.CreadoEn, v.DestruidaEn, v.Paginas)).ToList(),
-            NivelPermiso.Ninguno, x.HeredaPermisos))
+            NivelPermiso.Ninguno, x.HeredaPermisos, x.AreaProductoraId, null, x.ProcesoProductorId, null))
             .FirstOrDefaultAsync(ct);
         if (d is null) return await NoVisibleAsync(bitacora, "Documento", id, ct);
-        d = d with { MiNivel = await acceso.NivelDocumentoAsync(s, id, ct) };
+        var rutas = d.AreaProductoraId is null && d.ProcesoProductorId is null ? null : await productor.ResumenesAsync(ct);
+        string? Ruta(Guid? n) => n is { } v && rutas is not null && rutas.TryGetValue(v, out var r) ? r.Ruta : null;
+        d = d with { MiNivel = await acceso.NivelDocumentoAsync(s, id, ct), AreaProductora = Ruta(d.AreaProductoraId), ProcesoProductor = Ruta(d.ProcesoProductorId) };
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "documento.consulta", Descripcion: $"Consulta de la ficha de {d.Codigo}.",
             EntidadTipo: "Documento", EntidadId: id.ToString()), ct);
         return Results.Ok(d);
@@ -176,7 +183,7 @@ public static class Documentos
     }
 
     private static async Task<IResult> Registrar(HttpRequest req, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, ServicioConsecutivos consecutivos,
-        ServicioAlmacenamiento almacenamiento, IServicioParametros parametros, IRegistroBitacora bitacora, ILogger<DocumentoListaDto> log, CancellationToken ct)
+        ServicioAlmacenamiento almacenamiento, IServicioParametros parametros, IRegistroBitacora bitacora, ServicioProductor productor, ILogger<DocumentoListaDto> log, CancellationToken ct)
     {
         if (!req.HasFormContentType) return Respuestas.Error("Envíe el documento como formulario multipart.");
         var form = await req.ReadFormAsync(ct);
@@ -195,6 +202,10 @@ public static class Documentos
         if (await ValidarDatosAsync(datos, db, sol, parametros, ct) is { } errDatos) return errDatos;
         if (datos.ExpedienteId is { } expId && await acceso.NivelExpedienteAsync(sol.SinPrestamos(), expId, ct) is var nivelExp && nivelExp < NivelPermiso.Editar)
             return Respuestas.Validacion("expedienteId", "Su acceso a ese expediente no le permite agregarle documentos.");
+        // Todo documento queda ligado a su productor: el del expediente o el que se indica (o el área de la unidad).
+        var prod = await productor.ResolverAsync(datos.AreaProductoraId, datos.ProcesoProductorId, datos.ExpedienteId, datos.UnidadId ?? sol.UnidadId,
+            datos.ExpedienteId is null ? datos.Serie : null, ct);
+        if (!prod.Ok) return Respuestas.Validacion(prod.Campo!, prod.Error!);
 
         ArchivoGuardado guardado;
         await using (var flujo = archivo!.OpenReadStream())
@@ -207,6 +218,7 @@ public static class Documentos
             Soporte = datos.Soporte ?? "ELE", CanalRecepcion = datos.CanalRecepcion, Remitente = datos.Remitente?.Trim(), Destinatario = datos.Destinatario?.Trim(),
             FechaDocumento = datos.FechaDocumento, PalabrasClave = datos.PalabrasClave?.Trim(), ExpedienteId = datos.ExpedienteId,
             UnidadId = datos.UnidadId ?? sol.UnidadId, CreadoPor = sol.UsuarioId,
+            AreaProductoraId = prod.AreaId, ProcesoProductorId = prod.ProcesoId,
             Serie = datos.ExpedienteId is null ? datos.Serie : null,
             Folio = datos.ExpedienteId is { } eFolio ? await consecutivos.SiguienteFolioAsync(eFolio, ct) : null,
         };
@@ -369,7 +381,7 @@ public static class Documentos
     /// El archivo cifrado no se mueve de proveedor: la regla de almacenamiento se aplica a las versiones nuevas.
     /// </summary>
     private static async Task<IResult> Editar(Guid id, SolicitudEditarDocumento s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso,
-        IRegistroBitacora bitacora, CancellationToken ct)
+        IRegistroBitacora bitacora, ServicioProductor productor, CancellationToken ct)
     {
         var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
         var doc = await ControlAccesoDocumentos.Filtrar(db.Documentos, sol).FirstOrDefaultAsync(d => d.Id == id, ct);
@@ -396,6 +408,15 @@ public static class Documentos
         if (datos.Serie is not null && !await db.Clasificacion.AnyAsync(n => n.Codigo == datos.Serie && n.Activo && n.Tipo != Dominio.Archivo.TipoNodoClasificacion.Seccion, ct))
             return Respuestas.Validacion("serie", "Elija una serie o subserie activa del cuadro de clasificación.");
         if (datos.UnidadId is { } uid && !await db.Unidades.AnyAsync(u => u.Id == uid, ct)) return Respuestas.Validacion("unidadId", "La unidad no existe.");
+        // Dentro de un expediente el productor es el del expediente; suelto, se puede corregir (lo ya asignado se conserva aunque el nodo haya cerrado).
+        var antes = (doc.AreaProductoraId, doc.ProcesoProductorId);
+        if (doc.ExpedienteId is null)
+        {
+            var prod = await productor.ResolverAsync(s.AreaProductoraId ?? doc.AreaProductoraId, s.ProcesoProductorId ?? doc.ProcesoProductorId, null, s.UnidadId,
+                datos.Serie, ct, [doc.AreaProductoraId, doc.ProcesoProductorId]);
+            if (!prod.Ok) return Respuestas.Validacion(prod.Campo!, prod.Error!);
+            doc.AreaProductoraId = prod.AreaId; doc.ProcesoProductorId = prod.ProcesoId;
+        }
 
         var nivelAnterior = doc.NivelAcceso;
         doc.Titulo = s.Titulo.Trim(); doc.Asunto = s.Asunto?.Trim(); doc.TipoDocumental = s.TipoDocumental; doc.NivelAcceso = s.NivelAcceso;
@@ -407,6 +428,10 @@ public static class Documentos
         if (reclasifica)
             await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Seguridad, "documento.reclasificacion", Severidad: SeveridadEvento.Alta,
                 Descripcion: $"Reclasificación de {doc.Codigo}: nivel {nivelAnterior} → {doc.NivelAcceso}. Motivo: {s.Motivo!.Trim()}", EntidadTipo: "Documento", EntidadId: id.ToString()), ct);
+        if (antes != (doc.AreaProductoraId, doc.ProcesoProductorId))
+            await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "documento.productor", Severidad: SeveridadEvento.Media,
+                Descripcion: $"Cambio del productor de {doc.Codigo}.", EntidadTipo: "Documento", EntidadId: id.ToString(),
+                Detalle: new { antes = new { area = antes.AreaProductoraId, proceso = antes.ProcesoProductorId }, despues = new { area = doc.AreaProductoraId, proceso = doc.ProcesoProductorId } }), ct);
         return Results.NoContent();
     }
 
@@ -428,11 +453,13 @@ public static class Documentos
         string? destino = null;
         if (s.ExpedienteId is { } eid)
         {
-            var e = await db.Expedientes.AsNoTracking().Where(x => x.Id == eid).Select(x => new { x.Codigo, x.Estado }).FirstOrDefaultAsync(ct);
+            var e = await db.Expedientes.AsNoTracking().Where(x => x.Id == eid).Select(x => new { x.Codigo, x.Estado, x.AreaProductoraId, x.ProcesoProductorId }).FirstOrDefaultAsync(ct);
             if (e is null || await acceso.NivelExpedienteAsync(sol.SinPrestamos(), eid, ct) < NivelPermiso.Editar)
                 return Respuestas.Validacion("expedienteId", "El expediente no existe o su acceso no le permite agregarle documentos.");
             if (e.Estado == EstadoExpediente.Cerrado) return Respuestas.Validacion("expedienteId", "El expediente de destino está cerrado.");
             destino = e.Codigo;
+            // Al entrar a un expediente, el documento hereda su productor; al quedar suelto conserva el que tenía.
+            doc.AreaProductoraId = e.AreaProductoraId; doc.ProcesoProductorId = e.ProcesoProductorId;
         }
         var origen = doc.Expediente?.Codigo;
         var folioAnterior = doc.Folio;

@@ -1,5 +1,5 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -11,10 +11,14 @@ import { ResultadoBusqueda, partesResaltadas } from '@core/produccion';
 import { FechaPipe, Paginador, Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { Nivel } from '@shared/nivel';
+import { AgenteFirma } from '@shared/agente-firma';
+import { EstadoSesionFirma, SesionFirmaCreada } from '@core/firma-digital';
+import { NotificacionesService } from '@core/notificaciones.service';
+import { mensajeError } from '@core/interceptor';
 
 @Component({
   selector: 'app-documentos',
-  imports: [FormsModule, RouterLink, Icono, Paginador, Vacio, FechaPipe, Nivel],
+  imports: [FormsModule, RouterLink, Icono, Paginador, Vacio, FechaPipe, Nivel, AgenteFirma],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
@@ -22,6 +26,15 @@ import { Nivel } from '@shared/nivel';
         <p>Solo aparecen los documentos que su nivel de acceso y su unidad le permiten ver. Cada consulta de una ficha queda en la bitácora.</p></div>
       @if (sesion.tiene('documentos.crear')) { <a class="btn" routerLink="/captura"><app-icono nombre="file-plus-2" [tam]="16" />Registrar documento</a> }
     </div>
+    @if (seleccion().length) {
+      <div class="barra-accion" role="region" aria-label="Firma por lote">
+        <span><b>{{ seleccion().length }}</b> {{ seleccion().length === 1 ? 'documento seleccionado' : 'documentos seleccionados' }} (máximo 50)</span>
+        <div class="fila-btn">
+          <button class="btn chico" type="button" (click)="firmarLote()" [disabled]="seleccion().length > 50"><app-icono nombre="shield-check" [tam]="14" />Firmar con firma digital</button>
+          <button class="btn fantasma chico" type="button" (click)="seleccion.set([])">Quitar selección</button>
+        </div>
+      </div>
+    }
     <section class="tarjeta">
       <div class="pestanas" role="tablist" style="margin-bottom:1rem">
         <button type="button" role="tab" [attr.aria-selected]="modo() === 'datos'" (click)="filtrar(() => modo.set('datos'))"><app-icono nombre="tags" [tam]="14" />Datos del documento</button>
@@ -63,10 +76,14 @@ import { Nivel } from '@shared/nivel';
       } @else {
       <div class="tabla-envoltura" [class.cargando]="cargando()">
         <table class="tabla">
-          <thead><tr><th>Documento</th><th class="ocultar-movil">Tipo</th><th>Nivel</th><th class="ocultar-movil">Expediente</th><th class="ocultar-movil">Registrado</th></tr></thead>
+          <thead><tr>@if (puedeLote) { <th class="sel"><span class="sr">Elegir para firmar</span></th> }<th>Documento</th><th class="ocultar-movil">Tipo</th><th>Nivel</th><th class="ocultar-movil">Expediente</th><th class="ocultar-movil">Registrado</th></tr></thead>
           <tbody>
             @for (d of datos()?.elementos; track d.id) {
               <tr class="fila-click" tabindex="0" (click)="abrir(d)" (keydown.enter)="abrir(d)" [class.anulado]="d.estado === 'Anulado'">
+                @if (puedeLote) {
+                  <td class="sel" (click)="$event.stopPropagation()"><input type="checkbox" [attr.aria-label]="'Elegir ' + d.codigo + ' para firmar'" [disabled]="d.estado !== 'Registrado'"
+                    [checked]="seleccion().includes(d.id)" (change)="alternar(d.id)" /></td>
+                }
                 <td><div class="doc"><b>{{ d.titulo }} @if (d.estado === 'Anulado') { <span class="pastilla error">Anulado</span> }</b>
                   <small><span class="mono">{{ d.codigo }}</span>@if (d.remitente) { · {{ d.remitente }} } · {{ d.versiones }} {{ d.versiones === 1 ? 'versión' : 'versiones' }}</small></div></td>
                 <td class="ocultar-movil">{{ nombreTipo(d.tipoDocumental) }}</td>
@@ -75,7 +92,7 @@ import { Nivel } from '@shared/nivel';
                 <td class="ocultar-movil pequeno">{{ d.creadoEn | fecha }}</td>
               </tr>
             } @empty {
-              <tr><td colspan="5">@if (!cargando()) { <app-vacio icono="file-text" titulo="No hay documentos con esos filtros" /> }</td></tr>
+              <tr><td [attr.colspan]="puedeLote ? 6 : 5">@if (!cargando()) { <app-vacio icono="file-text" titulo="No hay documentos con esos filtros" /> }</td></tr>
             }
           </tbody>
         </table>
@@ -83,14 +100,45 @@ import { Nivel } from '@shared/nivel';
       <app-paginador [pagina]="pagina()" (paginaChange)="pagina.set($event)" [total]="datos()?.total ?? 0" [tamano]="tamano()" />
       }
     </section>
+    <app-agente-firma titulo="Firma digital por lote" subtitulo="Una sola autorización de su tarjeta; cada documento recibe su propia firma, sello y validación." />
   `,
 })
 export class Documentos {
   private readonly http = inject(HttpClient);
+  private readonly avisos = inject(NotificacionesService);
+  private readonly agente = viewChild(AgenteFirma);
+  protected readonly seleccion = signal<string[]>([]);
+
+  protected alternar(id: string): void {
+    this.seleccion.update((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]));
+  }
+
+  protected async firmarLote(): Promise<void> {
+    let sesion: SesionFirmaCreada;
+    try {
+      sesion = await firstValueFrom(this.http.post<SesionFirmaCreada>('/api/firma-digital/lote', { documentos: this.seleccion(), calidad: 'Firma' }));
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+      return;
+    }
+    this.agente()?.abrir<EstadoSesionFirma>({
+      sesion,
+      consultar: async () => {
+        const estado = await firstValueFrom(this.http.get<EstadoSesionFirma>(`/api/firma-digital/sesiones/${sesion.id}`));
+        return { estado, resultado: estado.estado === 'Completada' ? estado : undefined };
+      },
+      cancelar: async () => { await firstValueFrom(this.http.post(`/api/firma-digital/sesiones/${sesion.id}/cancelar`, {})); },
+      alTerminar: () => {
+        this.avisos.ok(`${this.seleccion().length} documento(s) firmados con firma digital certificada.`);
+        this.seleccion.set([]);
+      },
+    }, 'Cada documento quedó firmado (B-LTA) y validado como versión nueva.');
+  }
   private readonly router = inject(Router);
   private readonly catalogos = inject(CatalogosService);
   private readonly config = inject(ConfiguracionService);
   protected readonly sesion = inject(SesionService);
+  protected readonly puedeLote = this.sesion.tiene('documentos.firmar') && this.config.firmaDigital();
 
   protected readonly modo = signal<'datos' | 'contenido'>('datos');
   protected readonly resultados = signal<Pagina<ResultadoBusqueda> | null>(null);

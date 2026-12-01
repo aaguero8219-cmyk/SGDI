@@ -22,7 +22,7 @@ import { Icono } from '@shared/icono';
       </div>
     </div>
 
-    @if (!sesion.usuario()?.mfaActivo) {
+    @if (!sesion.usuario()?.mfaActivo && sesion.metodoIngreso() === 'contrasena') {
       <div class="aviso-banda aviso" style="margin-bottom:1.2rem">
         <app-icono nombre="shield-alert" />
         <div><b>Proteja su cuenta.</b> Active la verificación en dos pasos desde <a routerLink="/perfil">Mi perfil</a>; toma menos de un minuto.</div>

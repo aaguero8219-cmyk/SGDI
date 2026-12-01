@@ -4,6 +4,7 @@ import { catchError, from, switchMap, throwError } from 'rxjs';
 import { Problema } from './modelos';
 import { NotificacionesService } from './notificaciones.service';
 import { SesionService } from './sesion.service';
+import { ConfirmacionService, PedidoConfirmacion } from './confirmacion.service';
 
 const SIN_TOKEN = ['/api/auth/ingresar', '/api/auth/mfa', '/api/auth/renovar', '/api/auth/salir', '/api/publico/'];
 
@@ -18,6 +19,7 @@ function conToken(req: HttpRequest<unknown>, token: string | null): HttpRequest<
 export const interceptorApi: HttpInterceptorFn = (req, next) => {
   const sesion = inject(SesionService);
   const avisos = inject(NotificacionesService);
+  const confirmaciones = inject(ConfirmacionService);
   if (!req.url.startsWith('/api/')) return next(req);
   const publica = SIN_TOKEN.some((r) => req.url.startsWith(r));
 
@@ -26,6 +28,13 @@ export const interceptorApi: HttpInterceptorFn = (req, next) => {
       if (!(err instanceof HttpErrorResponse)) return throwError(() => err);
       const p = (err.error ?? {}) as Problema;
 
+      // Cambio sensible: confirmar con la tarjeta y repetir la MISMA solicitud con la confirmación.
+      if (err.status === 428 && (err.error as { confirmacion?: PedidoConfirmacion })?.confirmacion) {
+        const pedido = (err.error as { confirmacion: PedidoConfirmacion }).confirmacion;
+        return from(confirmaciones.confirmar(pedido)).pipe(
+          switchMap((ok) => (ok ? next(conToken(req.clone({ setHeaders: { 'X-Confirmacion': pedido.id } }), sesion.token())) : throwError(() => err))),
+        );
+      }
       if (err.status === 401 && !publica) {
         return from(sesion.renovar()).pipe(
           switchMap((ok) => {

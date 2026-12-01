@@ -49,7 +49,12 @@ builder.Services.AddProblemDetails(o => o.CustomizeProblemDetails = c =>
 builder.Services.AddExceptionHandler<ManejadorErrores>();
 builder.Services.AddOpenApi();
 
-builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(o =>
+// Esquema compuesto: claves de API de sistemas conectados (sgdi_…) o el token de sesión de las personas.
+builder.Services.AddAuthentication(o => { o.DefaultScheme = "Sgdi"; o.DefaultChallengeScheme = "Sgdi"; })
+    .AddPolicyScheme("Sgdi", "Sesión o clave de API", p => p.ForwardDefaultSelector = ctx =>
+        AutenticacionClaveApi.ClaveDe(ctx.Request) is null ? JwtBearerDefaults.AuthenticationScheme : AutenticacionClaveApi.Esquema)
+    .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, AutenticacionClaveApi>(AutenticacionClaveApi.Esquema, null)
+    .AddJwtBearer(o =>
 {
     o.MapInboundClaims = false;
     o.TokenValidationParameters = new TokenValidationParameters
@@ -83,17 +88,27 @@ builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationM
 builder.Services.AddAuthorization();
 builder.Services.AddHttpClient("oidc", c => c.Timeout = TimeSpan.FromSeconds(15));
 builder.Services.AddScoped<ServicioIndice>();
-builder.Services.AddHttpClient<Sgdi.Infraestructura.FirmaDigital.ClienteFirmaDigital>(c =>
-{
-    if (Uri.TryCreate(config["FirmaDigital:Servicio"], UriKind.Absolute, out var u)) c.BaseAddress = u;
-    c.DefaultRequestHeaders.Add("X-Clave-Servicio", config["FirmaDigital:Clave"] ?? "");
-    // La firma B-LTA consulta revocación y pide sellos de tiempo: puede tardar.
-    c.Timeout = TimeSpan.FromSeconds(config.GetValue("FirmaDigital:SegundosEspera", 120));
-});
+builder.Services.AddScoped<ServicioMigracion>();
+builder.Services.AddScoped<Sgdi.Infraestructura.Archivo.ServicioProductor>();
+builder.Services.AddScoped<ConfirmacionReforzada>();
+// La firma B-LTA consulta revocación y pide sellos de tiempo: puede tardar. URL y clave se leen en cada solicitud.
+builder.Services.AddHttpClient<Sgdi.Infraestructura.FirmaDigital.ClienteFirmaDigital>(c => c.Timeout = TimeSpan.FromSeconds(config.GetValue("FirmaDigital:SegundosEspera", 120)))
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
+
+// Ajustes de integraciones guardados desde la pantalla: van al final para ganar a archivos y variables de entorno.
+var fuenteAjustes = new Sgdi.Infraestructura.Integraciones.FuenteAjustesBd();
+config.Sources.Add(fuenteAjustes);
+builder.Services.AddSingleton(fuenteAjustes);
+builder.Services.AddScoped<Sgdi.Infraestructura.Integraciones.ServicioAjustes>();
 
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    // Cada sistema conectado tiene su cupo (por prefijo de clave); las personas no pasan por este límite global.
+    o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(http => AutenticacionClaveApi.ClaveDe(http.Request) is { } k
+        ? RateLimitPartition.GetFixedWindowLimiter("api:" + (Sgdi.Infraestructura.Integraciones.ClavesApi.PrefijoDe(k) ?? "invalida"),
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = config.GetValue("Seguridad:LimiteApiPorMinuto", 600), Window = TimeSpan.FromMinutes(1) })
+        : RateLimitPartition.GetNoLimiter("persona"));
     o.AddPolicy("auth", http => RateLimitPartition.GetFixedWindowLimiter(
         http.Connection.RemoteIpAddress?.ToString() ?? "anonimo",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = config.GetValue("Seguridad:LimiteIngresosPorMinuto", 20), Window = TimeSpan.FromMinutes(1) }));
@@ -129,6 +144,9 @@ if (config.GetValue("Datos:MigrarAlIniciar", false))
     else await db.Database.EnsureCreatedAsync();
     await alcance.ServiceProvider.GetRequiredService<Semilla>().EjecutarAsync();
 }
+// Ajustes de integración guardados desde la pantalla (si la base no está lista, rige la configuración del servidor).
+try { await Sgdi.Infraestructura.Integraciones.ServicioAjustes.CargarAsync(app.Services); }
+catch (Exception ex) when (ex is not OperationCanceledException) { app.Logger.LogWarning(ex, "No se pudieron cargar los ajustes de integración guardados en la base."); }
 
 // ── Canalización HTTP ─────────────────────────────────────────────────────
 app.UseForwardedHeaders();
@@ -177,6 +195,12 @@ IndiceExpediente.Mapear(app);
 ArchivoFisico.Mapear(app);
 Digitalizacion.Mapear(app);
 FirmaDigitalApi.Mapear(app);
+IntegracionesApi.Mapear(app);
+SistemasApi.Mapear(app);
+ScimApi.Mapear(app);
+MigracionApi.Mapear(app);
+EstructuraApi.Mapear(app);
+FirmaRemotaApi.Mapear(app);
 Publico.Mapear(app);
 
 app.Run();

@@ -6,11 +6,12 @@ import { ConfiguracionService, Tema } from '@core/configuracion.service';
 import { SesionService } from '@core/sesion.service';
 import { Icono } from '@shared/icono';
 import { Tostadas } from './tostadas';
+import { ConfirmacionTarjeta } from '@shared/confirmacion-tarjeta';
 import { Campana } from './campana';
 
 @Component({
   selector: 'app-shell',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icono, Tostadas, Campana],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icono, Tostadas, Campana, ConfirmacionTarjeta],
   templateUrl: './shell.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {

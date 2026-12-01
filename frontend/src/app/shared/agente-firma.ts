@@ -9,6 +9,8 @@ export interface OperacionAgente<T> {
   consultar: () => Promise<{ estado: EstadoSesionFirma; resultado?: T }>;
   cancelar?: () => Promise<void>;
   alTerminar: (r: T | undefined) => void;
+  /** Se llama al cerrar el diálogo (con o sin éxito). */
+  alCerrar?: () => void;
 }
 
 /**
@@ -102,6 +104,8 @@ export class AgenteFirma {
         this.detener();
         this.estado.set('listo');
         this.operacion.alTerminar(resultado);
+        // La confirmación se cierra sola: la solicitud original sigue su curso.
+        if (resultado === true) setTimeout(() => { if (this.dlg().nativeElement.open) this.dlg().nativeElement.close(); }, 900);
       } else if (estado.estado === 'Fallida' || estado.estado === 'Vencida' || estado.estado === 'Cancelada') {
         this.detener();
         this.estado.set('error');
@@ -120,6 +124,7 @@ export class AgenteFirma {
     if (this.estado() === 'esperando') await this.operacion?.cancelar?.().catch(() => undefined);
     this.detener();
     this.dlg().nativeElement.close();
+    this.operacion?.alCerrar?.();
   }
 
   protected detener(): void {

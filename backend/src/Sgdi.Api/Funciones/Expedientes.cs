@@ -14,14 +14,16 @@ using Sgdi.Infraestructura.Parametrizacion;
 namespace Sgdi.Api.Funciones;
 
 public sealed record ExpedienteListaDto(Guid Id, string Codigo, string Titulo, string? Serie, string NivelAcceso, string? Unidad, string? Responsable,
-    EstadoExpediente Estado, int Documentos, DateTimeOffset CreadoEn, DateTimeOffset? CerradoEn, FaseArchivo Fase, bool BloqueoLegal);
+    EstadoExpediente Estado, int Documentos, DateTimeOffset CreadoEn, DateTimeOffset? CerradoEn, FaseArchivo Fase, bool BloqueoLegal,
+    string? AreaProductora = null, string? ProcesoProductor = null);
 public sealed record ExpedienteDetalleDto(Guid Id, string Codigo, string Titulo, string? Descripcion, string? Serie, string NivelAcceso, Guid? UnidadId, string? Unidad,
     Guid? ResponsableId, string? Responsable, EstadoExpediente Estado, DateTimeOffset CreadoEn, DateTimeOffset? CerradoEn, FaseArchivo Fase, DateTimeOffset? TransferidoEn,
     bool BloqueoLegal, string? MotivoBloqueo, string? NombreSerie, RetencionExpedienteDto? Retencion, bool PorPrestamo, IReadOnlyList<DocumentoListaDto> Documentos,
-    NivelPermiso MiNivel, bool TieneFisico = false, string? Ubicacion = null, string? PrestadoA = null, Guid? IndiceDocumentoId = null);
+    NivelPermiso MiNivel, bool TieneFisico = false, string? Ubicacion = null, string? PrestadoA = null, Guid? IndiceDocumentoId = null,
+    Guid? AreaProductoraId = null, string? AreaProductora = null, Guid? ProcesoProductorId = null, string? ProcesoProductor = null);
 public sealed record RetencionExpedienteDto(int PlazoGestionAnios, int PlazoCentralAnios, DisposicionFinal Disposicion, DateTimeOffset? VenceGestion, DateTimeOffset? VenceCentral);
 public sealed record SolicitudExpediente([Required, MaxLength(250)] string Titulo, [MaxLength(2000)] string? Descripcion, [MaxLength(60)] string? Serie,
-    [Required, MaxLength(10)] string NivelAcceso, Guid? UnidadId, Guid? ResponsableId);
+    [Required, MaxLength(10)] string NivelAcceso, Guid? UnidadId, Guid? ResponsableId, Guid? AreaProductoraId = null, Guid? ProcesoProductorId = null);
 public sealed record OpcionExpediente(Guid Id, string Codigo, string Titulo, string NivelAcceso);
 
 public static class Expedientes
@@ -38,8 +40,9 @@ public static class Expedientes
         g.MapPost("/{id:guid}/reabrir", (Guid id, HttpContext h, SgdiDbContext db, ControlAccesoDocumentos c, IRegistroBitacora b, TimeProvider r, ServicioIndice i, IServicioParametros p, CancellationToken ct) => CambiarEstado(id, false, h, db, c, b, r, i, p, ct)).RequierePermiso(Permisos.ExpedientesGestionar);
     }
 
-    private static async Task<IResult> Listar(HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, CancellationToken ct,
-        string? texto = null, EstadoExpediente? estado = null, string? serie = null, FaseArchivo? fase = null, int pagina = 1, int tamano = 25)
+    private static async Task<IResult> Listar(HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, ServicioProductor productor, CancellationToken ct,
+        string? texto = null, EstadoExpediente? estado = null, string? serie = null, FaseArchivo? fase = null, Guid? area = null, Guid? proceso = null,
+        int pagina = 1, int tamano = 25)
     {
         tamano = Math.Clamp(tamano, 5, 200);
         pagina = Math.Max(1, pagina);
@@ -55,10 +58,14 @@ public static class Expedientes
         if (estado is not null) q = q.Where(e => e.Estado == estado);
         if (!string.IsNullOrWhiteSpace(serie)) q = q.Where(e => e.Serie == serie);
         if (fase is not null) q = q.Where(e => e.Fase == fase);
+        // Por área o proceso se incluye todo lo que está debajo en la estructura.
+        if (area is { } a) { var ids = await productor.ConDescendientesAsync(a, ct); q = q.Where(e => e.AreaProductoraId != null && ids.Contains(e.AreaProductoraId.Value)); }
+        if (proceso is { } p) { var ids = await productor.ConDescendientesAsync(p, ct); q = q.Where(e => e.ProcesoProductorId != null && ids.Contains(e.ProcesoProductorId.Value)); }
         var total = await q.CountAsync(ct);
         var lista = await q.OrderByDescending(e => e.CreadoEn).Skip((pagina - 1) * tamano).Take(tamano)
             .Select(e => new ExpedienteListaDto(e.Id, e.Codigo, e.Titulo, e.Serie, e.NivelAcceso, e.Unidad != null ? e.Unidad.Nombre : null,
-                e.Responsable != null ? e.Responsable.NombreCompleto : null, e.Estado, e.Documentos.Count, e.CreadoEn, e.CerradoEn, e.Fase, e.BloqueoLegal))
+                e.Responsable != null ? e.Responsable.NombreCompleto : null, e.Estado, e.Documentos.Count, e.CreadoEn, e.CerradoEn, e.Fase, e.BloqueoLegal,
+                e.AreaProductora != null ? e.AreaProductora.Nombre : null, e.ProcesoProductor != null ? e.ProcesoProductor.Nombre : null))
             .ToListAsync(ct);
         return Results.Ok(new Pagina<ExpedienteListaDto>(lista, total, pagina, tamano));
     }
@@ -71,7 +78,7 @@ public static class Expedientes
             .Select(e => new OpcionExpediente(e.Id, e.Codigo, e.Titulo, e.NivelAcceso)).ToListAsync(ct));
     }
 
-    private static async Task<IResult> Obtener(Guid id, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora, CancellationToken ct)
+    private static async Task<IResult> Obtener(Guid id, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora, ServicioProductor productor, CancellationToken ct)
     {
         var s = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
         var e = await ControlAccesoDocumentos.Filtrar(db.Expedientes.AsNoTracking(), s).Where(x => x.Id == id)
@@ -90,10 +97,13 @@ public static class Expedientes
         var retencion = serie is { LlevaRetencion: true }
             ? new RetencionExpedienteDto(serie.PlazoGestionAnios, serie.PlazoCentralAnios, serie.Disposicion, Retencion.VenceGestion(e.x, serie), Retencion.VenceCentral(e.x, serie))
             : null;
+        var rutas = e.x.AreaProductoraId is null && e.x.ProcesoProductorId is null ? null : await productor.ResumenesAsync(ct);
+        string? Ruta(Guid? n) => n is { } v && rutas is not null && rutas.TryGetValue(v, out var r) ? r.Ruta : null;
         return Results.Ok(new ExpedienteDetalleDto(e.x.Id, e.x.Codigo, e.x.Titulo, e.x.Descripcion, e.x.Serie, e.x.NivelAcceso, e.x.UnidadId, e.Unidad,
             e.x.ResponsableId, e.Responsable, e.x.Estado, e.x.CreadoEn, e.x.CerradoEn, e.x.Fase, e.x.TransferidoEn, e.x.BloqueoLegal, e.x.MotivoBloqueo, serie?.Nombre,
             retencion, porPrestamo, docs, await acceso.NivelExpedienteAsync(s, id, ct), e.x.TieneFisico,
-            ubicaciones is null ? null : ArchivoFisico.Ruta(e.x.UbicacionId, ubicaciones), prestadoA, e.x.IndiceDocumentoId));
+            ubicaciones is null ? null : ArchivoFisico.Ruta(e.x.UbicacionId, ubicaciones), prestadoA, e.x.IndiceDocumentoId,
+            e.x.AreaProductoraId, Ruta(e.x.AreaProductoraId), e.x.ProcesoProductorId, Ruta(e.x.ProcesoProductorId)));
     }
 
     private static async Task<IResult?> ValidarAsync(SolicitudExpediente s, SgdiDbContext db, Solicitante sol, CancellationToken ct)
@@ -108,15 +118,19 @@ public static class Expedientes
     }
 
     private static async Task<IResult> Crear(SolicitudExpediente s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, ServicioConsecutivos consecutivos,
-        IRegistroBitacora bitacora, CancellationToken ct)
+        IRegistroBitacora bitacora, ServicioProductor productor, CancellationToken ct)
     {
         var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
         if (await ValidarAsync(s, db, sol, ct) is { } error) return error;
+        var unidad = s.UnidadId ?? sol.UnidadId;
+        var r = await productor.ResolverAsync(s.AreaProductoraId, s.ProcesoProductorId, null, unidad, s.Serie, ct);
+        if (!r.Ok) return Respuestas.Validacion(r.Campo!, r.Error!);
         var e = new Expediente
         {
             Codigo = await consecutivos.SiguienteAsync("expediente", ct),
             Titulo = s.Titulo.Trim(), Descripcion = s.Descripcion?.Trim(), Serie = s.Serie, NivelAcceso = s.NivelAcceso,
-            UnidadId = s.UnidadId ?? sol.UnidadId, ResponsableId = s.ResponsableId ?? sol.UsuarioId, CreadoPor = sol.UsuarioId,
+            UnidadId = unidad, ResponsableId = s.ResponsableId ?? sol.UsuarioId, CreadoPor = sol.UsuarioId,
+            AreaProductoraId = r.AreaId, ProcesoProductorId = r.ProcesoId,
         };
         db.Expedientes.Add(e);
         await db.SaveChangesAsync(ct);
@@ -125,7 +139,8 @@ public static class Expedientes
         return Results.Created($"/api/expedientes/{e.Id}", new { e.Id, e.Codigo });
     }
 
-    private static async Task<IResult> Editar(Guid id, SolicitudExpediente s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora, CancellationToken ct)
+    private static async Task<IResult> Editar(Guid id, SolicitudExpediente s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora,
+        ServicioProductor productor, CancellationToken ct)
     {
         var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
         var e = await ControlAccesoDocumentos.Filtrar(db.Expedientes, sol).FirstOrDefaultAsync(x => x.Id == id, ct);
@@ -134,9 +149,24 @@ public static class Expedientes
         if (nivel < NivelPermiso.Editar) return await Documentos.NivelInsuficienteAsync(bitacora, "Expediente", id, nivel, NivelPermiso.Editar, ct);
         if (e.Estado == EstadoExpediente.Cerrado) return Respuestas.Error("El expediente está cerrado. Reábralo para modificarlo.", 409);
         if (await ValidarAsync(s, db, sol, ct) is { } error) return error;
+        // Si no se indica productor se conserva el que tiene (un nodo ya cerrado sigue valiendo para lo producido).
+        var r = await productor.ResolverAsync(s.AreaProductoraId ?? e.AreaProductoraId, s.ProcesoProductorId ?? e.ProcesoProductorId, null, s.UnidadId, s.Serie, ct,
+            [e.AreaProductoraId, e.ProcesoProductorId]);
+        if (!r.Ok) return Respuestas.Validacion(r.Campo!, r.Error!);
+        var (area, proceso) = (r.AreaId, r.ProcesoId);
+        var antes = (e.AreaProductoraId, e.ProcesoProductorId);
         e.Titulo = s.Titulo.Trim(); e.Descripcion = s.Descripcion?.Trim(); e.Serie = s.Serie; e.NivelAcceso = s.NivelAcceso;
         e.UnidadId = s.UnidadId; e.ResponsableId = s.ResponsableId;
+        e.AreaProductoraId = area; e.ProcesoProductorId = proceso;
         await db.SaveChangesAsync(ct);
+        if (antes != (area, proceso))
+        {
+            // Los documentos del expediente heredan su productor.
+            await db.Documentos.Where(d => d.ExpedienteId == id).ExecuteUpdateAsync(u => u.SetProperty(d => d.AreaProductoraId, area).SetProperty(d => d.ProcesoProductorId, proceso), ct);
+            await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "expediente.productor", Severidad: SeveridadEvento.Media,
+                Descripcion: $"Cambio del productor del expediente {e.Codigo} (y de sus documentos).", EntidadTipo: "Expediente", EntidadId: id.ToString(),
+                Detalle: new { antes = new { area = antes.AreaProductoraId, proceso = antes.ProcesoProductorId }, despues = new { area, proceso } }), ct);
+        }
         return Results.NoContent();
     }
 

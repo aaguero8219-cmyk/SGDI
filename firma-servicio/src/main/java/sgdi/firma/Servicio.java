@@ -51,13 +51,18 @@ public final class Servicio {
         final PkiPruebas pkiFinal = pki;
         if (pki != null) srv.createContext("/pki/", x -> servirPki(x, pkiFinal));
         srv.createContext("/estado", x -> protegido(x, clave, j -> motor.estado()));
-        srv.createContext("/firma/preparar", x -> protegido(x, clave, j -> motor.preparar(b64(j, "documento"), b64(j, "certificado"), lista(j, "cadena"),
+        srv.createContext("/firma/preparar", x -> protegido(x, clave, j -> motor.preparar(texto(j, "formato"), b64(j, "documento"), b64(j, "certificado"), lista(j, "cadena"),
                 j.path("fechaFirma").asLong(), texto(j, "motivo"), texto(j, "lugar"), texto(j, "nombre"))));
-        srv.createContext("/firma/completar", x -> protegido(x, clave, j -> motor.completar(b64(j, "documento"), b64(j, "certificado"), lista(j, "cadena"),
+        srv.createContext("/firma/completar", x -> protegido(x, clave, j -> motor.completar(texto(j, "formato"), b64(j, "documento"), b64(j, "certificado"), lista(j, "cadena"),
                 j.path("fechaFirma").asLong(), texto(j, "motivo"), texto(j, "lugar"), texto(j, "nombre"), b64(j, "valorFirma"))));
-        srv.createContext("/firma/extender", x -> protegido(x, clave, j -> motor.extender(b64(j, "documento"))));
+        srv.createContext("/firma/extender", x -> protegido(x, clave, j -> motor.extender(texto(j, "formato"), b64(j, "documento"))));
         srv.createContext("/validar", x -> protegido(x, clave, j -> motor.validar(b64(j, "documento"), politica)));
         srv.createContext("/certificado/validar", x -> protegido(x, clave, j -> motor.validarCertificado(b64(j, "certificado"), lista(j, "cadena"))));
+        if (pkiFinal != null) {
+            // Proveedor CSC simulado (firma remota) solo en modo pruebas.
+            new CscPruebas(pkiFinal, env("SGDI_FIRMA_PRUEBAS_CLAVE", "pruebas").toCharArray(), env("SGDI_FIRMA_CSC_CLIENTE", "sgdi"), env("SGDI_FIRMA_CSC_SECRETO", "secreto-csc-de-pruebas")).registrar(srv);
+            System.out.println("[firma] proveedor CSC de PRUEBAS en /csc/v2 (OTP 123456).");
+        }
         srv.start();
         System.out.println("[firma] escuchando en el puerto " + puerto);
     }

@@ -21,16 +21,20 @@ namespace Sgdi.Api.Funciones;
 
 public sealed record SolicitudFirmaDigital([MaxLength(20)] string? Calidad);
 public sealed record SesionFirmaCreada(Guid Id, string Codigo, string Enlace, DateTimeOffset VenceEn);
-public sealed record EstadoSesionDto(string Estado, string? Error, int? VersionResultado, DateTimeOffset VenceEn);
-public sealed record SesionAgenteDto(string Tipo, string Sitio, string Descripcion, string? Persona, string UsoRequerido, DateTimeOffset VenceEn, string VersionMinima);
+public sealed record ResultadoItemLote(Guid DocumentoId, string Codigo, bool Ok, int? Version, string? Nivel, string? Error);
+public sealed record EstadoSesionDto(string Estado, string? Error, int? VersionResultado, DateTimeOffset VenceEn, IReadOnlyList<ResultadoItemLote>? Resultados = null);
+public sealed record SolicitudLoteFirma([Required] IReadOnlyList<Guid> Documentos, [MaxLength(20)] string? Calidad);
+public sealed record ItemLoteFirma(Guid DocumentoId, int Version, string Formato);
+public sealed record DatoLote(int Indice, string Documento, string DatosAFirmar);
+public sealed record SesionAgenteDto(string Tipo, string Sitio, string Descripcion, string? Persona, string UsoRequerido, DateTimeOffset VenceEn, string VersionMinima, int Cantidad = 1);
 public sealed record SolicitudCertificadoAgente([Required, MaxLength(12)] string Codigo, [Required, MaxLength(20000)] string Certificado,
     IReadOnlyList<string>? Cadena, [MaxLength(20)] string? VersionAgente);
-public sealed record SolicitudValorFirma([Required, MaxLength(4000)] string ValorFirma);
+public sealed record SolicitudValorFirma([MaxLength(4000)] string? ValorFirma, IReadOnlyList<string>? Valores = null);
 public sealed record FirmaCertificadaDto(Guid Id, int VersionFirmada, int VersionResultado, string Calidad, string NombreCertificado, string Identificacion,
     string EmisorCertificado, DateTimeOffset CertificadoVence, string Nivel, DateTimeOffset FirmadoEn, string Indicacion, string? Firmante);
 public sealed record FirmaVerificadaDto(string Resultado, string Explicacion, string? Firmante, string? Identificacion, DateTimeOffset? FechaFirma, string? Nivel,
     string? NivelExplicado, DateTimeOffset? CertificadoVence, IReadOnlyList<string> Detalles, IReadOnlyList<SelloTiempo> Sellos, bool UsoFirmaCorrecto);
-public sealed record VerificacionPdfDto(int Firmas, string ResultadoGeneral, IReadOnlyList<FirmaVerificadaDto> Detalle, SelloTiempo? UltimoSello, string Aviso);
+public sealed record VerificacionPdfDto(int Firmas, string ResultadoGeneral, IReadOnlyList<FirmaVerificadaDto> Detalle, SelloTiempo? UltimoSello, string Aviso, InfoPdfA? Pdfa = null);
 
 /// <summary>
 /// Firma digital certificada (Ley 8454): firma de PDF en PAdES B-LTA con el certificado de FIRMA de la persona, mediante el
@@ -48,6 +52,7 @@ public static class FirmaDigitalApi
     {
         var d = app.MapGroup("/api/documentos/{id:guid}").WithTags("Firma digital");
         d.MapPost("/versiones/{numero:int}/firma-digital", IniciarFirma).RequierePermiso(Permisos.DocumentosFirmar);
+        app.MapPost("/api/firma-digital/lote", IniciarLote).WithTags("Firma digital").RequierePermiso(Permisos.DocumentosFirmar);
         d.MapGet("/firmas-certificadas", Listar).RequierePermiso(Permisos.DocumentosVer);
         d.MapPost("/versiones/{numero:int}/validar-firmas", ValidarVersion).RequierePermiso(Permisos.DocumentosDescargar);
 
@@ -65,6 +70,9 @@ public static class FirmaDigitalApi
 
         app.MapPost("/api/auth/firma-digital/iniciar", IniciarIngreso).WithTags("Autenticación").AllowAnonymous().RequireRateLimiting("auth");
         app.MapPost("/api/auth/firma-digital/estado", EstadoIngreso).WithTags("Autenticación").AllowAnonymous().RequireRateLimiting("agente");
+        // Versión vigente del agente (para la actualización verificada): solo datos públicos.
+        app.MapGet("/api/publico/agente", (IConfiguration config) => Results.Ok(new { version = config["Agente:Version"], url = config["Agente:Url"], sha256 = config["Agente:Sha256"] }))
+            .WithTags("Público").AllowAnonymous();
         app.MapPost("/api/publico/firma-digital/verificar", VerificarPublico).WithTags("Público").AllowAnonymous().RequireRateLimiting("auth").DisableAntiforgery();
     }
 
@@ -167,46 +175,94 @@ public static class FirmaDigitalApi
         var detalle = r.Firmas.Select(f => Verificada(f, mostrarId)).ToList();
         var general = detalle.Count == 0 ? "Sin firmas" : detalle.Any(x => x.Resultado == "No válida") ? "No válida"
             : detalle.All(x => x.Resultado == "Válida") ? "Válida" : "Indeterminada";
-        return new VerificacionPdfDto(detalle.Count, general, detalle, r.UltimoSello, AvisoLegal);
+        return new VerificacionPdfDto(detalle.Count, general, detalle, r.UltimoSello, AvisoLegal, r.Pdfa);
     }
 
     // ───────────── firma de documentos (navegador) ─────────────
 
-    private static async Task<IResult> IniciarFirma(Guid id, int numero, SolicitudFirmaDigital s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso,
-        ClienteFirmaDigital cliente, IServicioParametros parametros, IRegistroBitacora bitacora, TimeProvider reloj, CancellationToken ct)
+    /// <summary>Comprueba que la persona pueda firmar la versión más reciente del documento. Devuelve el error o los datos.</summary>
+    private static async Task<(IResult? Error, Documento? Doc, VersionDocumento? Version)> ValidarFirmableAsync(Guid id, int? numero, Solicitante sol,
+        SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora, CancellationToken ct)
+    {
+        var doc = await ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), sol.SinPrestamos()).FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (doc is null) return (await Documentos.NoVisibleAsync(bitacora, "Documento", id, ct), null, null);
+        var nivel = await acceso.NivelDocumentoAsync(sol.SinPrestamos(), id, ct);
+        if (nivel < NivelPermiso.Descargar) return (await Documentos.NivelInsuficienteAsync(bitacora, "Documento", id, nivel, NivelPermiso.Descargar, ct), null, null);
+        if (doc.Estado != EstadoDocumento.Registrado) return (Respuestas.Error($"{doc.Codigo}: solo se firman documentos vigentes.", 409), null, null);
+        var ultima = await db.Versiones.AsNoTracking().Where(x => x.DocumentoId == id && x.DestruidaEn == null).OrderByDescending(x => x.Numero).FirstOrDefaultAsync(ct);
+        if (ultima is null) return (Respuestas.NoEncontrado("La versión"), null, null);
+        if (numero is { } n && n != ultima.Numero) return (Respuestas.Error("Solo se firma la versión más reciente: así cada firma se agrega sin romper las anteriores.", 409), null, null);
+        return (null, doc, ultima);
+    }
+
+    private static async Task<IResult?> ValidarFirmanteAsync(Guid yo, SgdiDbContext db, ClienteFirmaDigital cliente, IServicioParametros parametros, CancellationToken ct)
     {
         if (!await HabilitadaAsync(parametros, ClavesParametro.FirmaDigitalHabilitada, ct)) return Respuestas.Error("La firma digital certificada no está habilitada.", 409);
         if (!cliente.Configurado) return Respuestas.Error("El servicio de firma digital no está configurado en el servidor.", 503);
-        var yo = http.User.IdObligatorio();
-        var sol = await acceso.SolicitanteAsync(yo, ct);
-        var doc = await ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), sol.SinPrestamos()).FirstOrDefaultAsync(x => x.Id == id, ct);
-        if (doc is null) return await Documentos.NoVisibleAsync(bitacora, "Documento", id, ct);
-        var nivel = await acceso.NivelDocumentoAsync(sol.SinPrestamos(), id, ct);
-        if (nivel < NivelPermiso.Descargar) return await Documentos.NivelInsuficienteAsync(bitacora, "Documento", id, nivel, NivelPermiso.Descargar, ct);
-        if (doc.Estado != EstadoDocumento.Registrado) return Respuestas.Error("Solo se firman documentos vigentes.", 409);
-        var v = await db.Versiones.AsNoTracking().FirstOrDefaultAsync(x => x.DocumentoId == id && x.Numero == numero, ct);
-        if (v is null || v.DestruidaEn is not null) return Respuestas.NoEncontrado("La versión");
-        if (v.TipoContenido != "application/pdf" && !v.NombreArchivo.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
-            return Respuestas.Error("La firma digital certificada de SGDI se aplica a PDF (PAdES). Convierta el documento a PDF y súbalo como versión nueva.", 409);
-        var ultima = await db.Versiones.Where(x => x.DocumentoId == id && x.DestruidaEn == null).MaxAsync(x => x.Numero, ct);
-        if (numero != ultima) return Respuestas.Error("Solo se firma la versión más reciente: así cada firma se agrega sin romper las anteriores.", 409);
-        var yoUsuario = await db.Usuarios.AsNoTracking().FirstAsync(u => u.Id == yo, ct);
-        if (string.IsNullOrEmpty(yoUsuario.Identificacion))
-            return Respuestas.Error("Su cuenta no tiene número de identificación registrado. Pídale a la persona administradora que lo agregue: se compara con el de su certificado.", 409);
+        var u = await db.Usuarios.AsNoTracking().FirstAsync(x => x.Id == yo, ct);
+        return string.IsNullOrEmpty(u.Identificacion)
+            ? Respuestas.Error("Su cuenta no tiene número de identificación registrado. Pídale a la persona administradora que lo agregue: se compara con el de su certificado.", 409)
+            : null;
+    }
 
-        var ahora = reloj.GetUtcNow();
+    private static async Task<SesionFirmaCreada> CrearSesionFirmaAsync(HttpContext http, SgdiDbContext db, IServicioParametros parametros, TimeProvider reloj, Guid yo,
+        string? calidad, Guid? documento, int? version, IReadOnlyList<ItemLoteFirma>? lote, CancellationToken ct)
+    {
         var token = TokenNuevo();
         var sesion = new SesionFirmaDigital
         {
-            Tipo = TipoSesionFirma.Firma, HuellaToken = Huella(token), Codigo = CodigoNuevo(), Origen = Origen(http), UsuarioId = yo, DocumentoId = id,
-            VersionNumero = numero, Calidad = s.Calidad == "VistoBueno" ? "Visto bueno" : "Firma", Ip = http.Connection.RemoteIpAddress?.ToString(),
-            VenceEn = ahora.AddMinutes(await parametros.EnteroAsync(ClavesParametro.FirmaDigitalMinutosSesion, 5, ct)),
+            Tipo = TipoSesionFirma.Firma, HuellaToken = Huella(token), Codigo = CodigoNuevo(), Origen = Origen(http), UsuarioId = yo, DocumentoId = documento,
+            VersionNumero = version, Calidad = calidad == "VistoBueno" ? "Visto bueno" : "Firma", Ip = http.Connection.RemoteIpAddress?.ToString(),
+            Lote = lote is null ? null : JsonSerializer.Serialize(lote),
+            VenceEn = reloj.GetUtcNow().AddMinutes(await parametros.EnteroAsync(ClavesParametro.FirmaDigitalMinutosSesion, 5, ct)),
         };
         db.SesionesFirma.Add(sesion);
         await db.SaveChangesAsync(ct);
-        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "firma_digital.solicitud", Descripcion: $"Solicitud de firma digital certificada de {doc.Codigo} versión {numero}.",
-            EntidadTipo: "Documento", EntidadId: id.ToString(), Detalle: new { sesion = sesion.Id, numero }), ct);
-        return Results.Ok(new SesionFirmaCreada(sesion.Id, sesion.Codigo, Enlace("firmar", sesion.Origen, token), sesion.VenceEn));
+        return new SesionFirmaCreada(sesion.Id, sesion.Codigo, Enlace("firmar", sesion.Origen, token), sesion.VenceEn);
+    }
+
+    /// <summary>Documentos de la sesión: el lote, o el documento único.</summary>
+    private static List<ItemLoteFirma> Items(SesionFirmaDigital s, string? formatoUnico = null) => s.Lote is { } l
+        ? JsonSerializer.Deserialize<List<ItemLoteFirma>>(l) ?? []
+        : [new ItemLoteFirma(s.DocumentoId!.Value, s.VersionNumero!.Value, formatoUnico ?? FormatosFirma.Pades)];
+
+    private static async Task<IResult> IniciarFirma(Guid id, int numero, SolicitudFirmaDigital s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso,
+        ClienteFirmaDigital cliente, IServicioParametros parametros, IRegistroBitacora bitacora, TimeProvider reloj, CancellationToken ct)
+    {
+        var yo = http.User.IdObligatorio();
+        if (await ValidarFirmanteAsync(yo, db, cliente, parametros, ct) is { } e1) return e1;
+        var (e2, doc, v) = await ValidarFirmableAsync(id, numero, await acceso.SolicitanteAsync(yo, ct), db, acceso, bitacora, ct);
+        if (e2 is not null) return e2;
+        var formato = FormatosFirma.De(v!.NombreArchivo, v.TipoContenido);
+        var creada = await CrearSesionFirmaAsync(http, db, parametros, reloj, yo, s.Calidad, null, null, [new ItemLoteFirma(id, numero, formato)], ct);
+        await db.SesionesFirma.Where(x => x.Id == creada.Id).ExecuteUpdateAsync(u => u.SetProperty(x => x.DocumentoId, id).SetProperty(x => x.VersionNumero, numero), ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "firma_digital.solicitud", Descripcion: $"Solicitud de firma digital certificada ({formato}) de {doc!.Codigo} versión {numero}.",
+            EntidadTipo: "Documento", EntidadId: id.ToString(), Detalle: new { sesion = creada.Id, numero, formato }), ct);
+        return Results.Ok(creada);
+    }
+
+    /// <summary>Firma por lote: varios documentos con una sola autorización de la tarjeta; cada uno recibe su propia firma, sello y validación.</summary>
+    private static async Task<IResult> IniciarLote(SolicitudLoteFirma s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, ClienteFirmaDigital cliente,
+        IServicioParametros parametros, IRegistroBitacora bitacora, TimeProvider reloj, CancellationToken ct)
+    {
+        var ids = s.Documentos.Distinct().ToList();
+        if (ids.Count is 0 or > 50) return Respuestas.Validacion("documentos", "Elija entre 1 y 50 documentos.");
+        var yo = http.User.IdObligatorio();
+        if (await ValidarFirmanteAsync(yo, db, cliente, parametros, ct) is { } e1) return e1;
+        var sol = await acceso.SolicitanteAsync(yo, ct);
+        var items = new List<ItemLoteFirma>();
+        var codigos = new List<string>();
+        foreach (var id in ids)
+        {
+            var (e, doc, v) = await ValidarFirmableAsync(id, null, sol, db, acceso, bitacora, ct);
+            if (e is not null) return e;
+            items.Add(new ItemLoteFirma(id, v!.Numero, FormatosFirma.De(v.NombreArchivo, v.TipoContenido)));
+            codigos.Add(doc!.Codigo);
+        }
+        var creada = await CrearSesionFirmaAsync(http, db, parametros, reloj, yo, s.Calidad, null, null, items, ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "firma_digital.solicitud", Descripcion: $"Solicitud de firma digital certificada por lote de {items.Count} documentos: {string.Join(", ", codigos)}.",
+            Detalle: new { sesion = creada.Id, documentos = ids }), ct);
+        return Results.Ok(creada);
     }
 
     private static async Task<IResult> EstadoSesion(Guid sid, HttpContext http, SgdiDbContext db, TimeProvider reloj, CancellationToken ct)
@@ -215,7 +271,8 @@ public static class FirmaDigitalApi
         var s = await db.SesionesFirma.FirstOrDefaultAsync(x => x.Id == sid && x.UsuarioId == yo, ct);
         if (s is null) return Respuestas.NoEncontrado("La solicitud");
         var estado = s.Estado is EstadoSesionFirma.Pendiente or EstadoSesionFirma.Preparada && s.VenceEn < reloj.GetUtcNow() ? "Vencida" : s.Estado.ToString();
-        return Results.Ok(new EstadoSesionDto(estado, s.Error, s.VersionResultado, s.VenceEn));
+        var resultados = s.Resultado is { } res ? JsonSerializer.Deserialize<List<ResultadoItemLote>>(res) : null;
+        return Results.Ok(new EstadoSesionDto(estado, s.Error, s.VersionResultado, s.VenceEn, resultados));
     }
 
     private static async Task<IResult> Cancelar(Guid sid, HttpContext http, SgdiDbContext db, CancellationToken ct)
@@ -247,7 +304,6 @@ public static class FirmaDigitalApi
         if (nivel < NivelPermiso.Descargar) return await Documentos.NivelInsuficienteAsync(bitacora, "Documento", id, nivel, NivelPermiso.Descargar, ct);
         var v = await db.Versiones.AsNoTracking().FirstOrDefaultAsync(x => x.DocumentoId == id && x.Numero == numero && x.DestruidaEn == null, ct);
         if (v is null) return Respuestas.NoEncontrado("La versión");
-        if (!v.NombreArchivo.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) && v.TipoContenido != "application/pdf") return Respuestas.Error("Solo se validan firmas PAdES en PDF.", 409);
         try
         {
             var r = await cliente.ValidarAsync(await versiones.LeerAsync(v, ct), ct);
@@ -267,13 +323,26 @@ public static class FirmaDigitalApi
         if (s is null) return Respuestas.NoEncontrado("La solicitud");
         if (Vigente(s, reloj.GetUtcNow()) is { } err) return err;
         var minima = await parametros.TextoAsync(ClavesParametro.FirmaDigitalVersionAgente, ct) ?? "1.0.0";
+        if (s.Tipo == TipoSesionFirma.Confirmacion)
+        {
+            var quien = await db.Usuarios.AsNoTracking().Where(u => u.Id == s.UsuarioId).Select(u => u.NombreCompleto).FirstOrDefaultAsync(ct);
+            return Results.Ok(new SesionAgenteDto("confirmacion", s.Origen, $"Confirmar con su certificado de AUTENTICACIÓN: {s.Descripcion}", quien, "digitalSignature", s.VenceEn, minima));
+        }
         if (s.Tipo == TipoSesionFirma.Ingreso)
             return Results.Ok(new SesionAgenteDto("ingreso", s.Origen, "Ingresar al sistema de gestión documental con su certificado de AUTENTICACIÓN.", null, "digitalSignature", s.VenceEn, minima));
-        var d = await db.Documentos.AsNoTracking().Where(x => x.Id == s.DocumentoId).Select(x => new { x.Codigo, x.Titulo }).FirstAsync(ct);
-        var v = await db.Versiones.AsNoTracking().Where(x => x.DocumentoId == s.DocumentoId && x.Numero == s.VersionNumero).Select(x => x.NombreArchivo).FirstAsync(ct);
+        var items = Items(s);
         var persona = await db.Usuarios.AsNoTracking().Where(u => u.Id == s.UsuarioId).Select(u => u.NombreCompleto).FirstOrDefaultAsync(ct);
-        return Results.Ok(new SesionAgenteDto("firma", s.Origen, $"{s.Calidad} digital certificada de {d.Codigo} «{d.Titulo}», versión {s.VersionNumero} ({v}).",
-            persona, "nonRepudiation", s.VenceEn, minima));
+        var ids = items.Select(i => i.DocumentoId).ToList();
+        var docs = await db.Documentos.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Codigo, x.Titulo }).ToListAsync(ct);
+        string descripcion;
+        if (items.Count == 1)
+        {
+            var d = docs.Single();
+            var v = await db.Versiones.AsNoTracking().Where(x => x.DocumentoId == d.Id && x.Numero == items[0].Version).Select(x => x.NombreArchivo).FirstAsync(ct);
+            descripcion = $"{s.Calidad} digital certificada de {d.Codigo} «{d.Titulo}», versión {items[0].Version} ({v}).";
+        }
+        else descripcion = $"{s.Calidad} digital certificada de {items.Count} documentos: {string.Join(", ", docs.Select(d => d.Codigo))}. Cada uno recibe su propia firma.";
+        return Results.Ok(new SesionAgenteDto("firma", s.Origen, descripcion, persona, "nonRepudiation", s.VenceEn, minima, items.Count));
     }
 
     private static async Task<IResult> CertificadoDelAgente(string token, SolicitudCertificadoAgente req, HttpContext http, SgdiDbContext db, ClienteFirmaDigital cliente,
@@ -300,14 +369,14 @@ public static class FirmaDigitalApi
         var usos = Usos(cert);
         var cadena = req.Cadena?.Where(c => !string.IsNullOrWhiteSpace(c)).Take(10).ToList() ?? [];
 
-        if (s.Tipo == TipoSesionFirma.Ingreso)
+        if (s.Tipo is TipoSesionFirma.Ingreso or TipoSesionFirma.Confirmacion)
         {
-            if (!usos.HasFlag(X509KeyUsageFlags.DigitalSignature)) return Respuestas.Error("Para ingresar use el certificado de AUTENTICACIÓN de su tarjeta (no el de firma).", 422);
+            if (!usos.HasFlag(X509KeyUsageFlags.DigitalSignature)) return Respuestas.Error("Use el certificado de AUTENTICACIÓN de su tarjeta (no el de firma).", 422);
             s.CertificadoDer = req.Certificado;
             s.Cadena = JsonSerializer.Serialize(cadena);
             s.Estado = EstadoSesionFirma.Preparada;
             await db.SaveChangesAsync(ct);
-            return Results.Ok(new { datosAFirmar = Convert.ToBase64String(Encoding.UTF8.GetBytes(TextoIngreso(s))), algoritmo = "RSA_SHA256" });
+            return Results.Ok(new { datosAFirmar = Convert.ToBase64String(Encoding.UTF8.GetBytes(TextoReto(s))), algoritmo = "RSA_SHA256" });
         }
 
         // Firma de documento: certificado de FIRMA (no repudio) de la misma persona que la pidió.
@@ -331,16 +400,24 @@ public static class FirmaDigitalApi
                     $"Certificado rechazado antes de firmar: {motivo}", "SesionFirmaDigital", s.Id.ToString(), Detalle: new { serie = cert.SerialNumber, emisor = cert.Issuer }), ct);
                 return Respuestas.Error(motivo, 422);
             }
-            var v = await db.Versiones.AsNoTracking().FirstAsync(x => x.DocumentoId == s.DocumentoId && x.Numero == s.VersionNumero, ct);
-            var codigo = await db.Documentos.AsNoTracking().Where(x => x.Id == s.DocumentoId).Select(x => x.Codigo).FirstAsync(ct);
             var fecha = ahora.ToUnixTimeMilliseconds();
-            var datos = await cliente.PrepararAsync(await versiones.LeerAsync(v, ct), req.Certificado, cadena, fecha, $"{s.Calidad} · {codigo}", null, cert.GetNameInfo(X509NameType.SimpleName, false), ct);
+            var lote = new List<DatoLote>();
+            var indice = 0;
+            foreach (var item in Items(s))
+            {
+                var v = await db.Versiones.AsNoTracking().FirstAsync(x => x.DocumentoId == item.DocumentoId && x.Numero == item.Version, ct);
+                var codigo = await db.Documentos.AsNoTracking().Where(x => x.Id == item.DocumentoId).Select(x => x.Codigo).FirstAsync(ct);
+                var datos = await cliente.PrepararAsync(item.Formato, await versiones.LeerAsync(v, ct), req.Certificado, cadena, fecha, $"{s.Calidad} · {codigo}", null,
+                    cert.GetNameInfo(X509NameType.SimpleName, false), ct);
+                lote.Add(new DatoLote(indice++, codigo, Convert.ToBase64String(datos)));
+            }
             s.CertificadoDer = req.Certificado;
             s.Cadena = JsonSerializer.Serialize(cadena);
             s.FechaFirmaMs = fecha;
             s.Estado = EstadoSesionFirma.Preparada;
             await db.SaveChangesAsync(ct);
-            return Results.Ok(new { datosAFirmar = Convert.ToBase64String(datos), algoritmo = "RSA_SHA256" });
+            // Compatibilidad: con un solo documento también se devuelve «datosAFirmar» directo.
+            return Results.Ok(new { datosAFirmar = lote.Count == 1 ? lote[0].DatosAFirmar : null, lote, algoritmo = "RSA_SHA256" });
         }
         catch (ServicioFirmaException ex)
         {
@@ -348,6 +425,9 @@ public static class FirmaDigitalApi
             return Respuestas.Error($"No se puede firmar con este certificado: {ex.Message}", ex.Estado >= 500 ? 503 : 422);
         }
     }
+
+    internal static Task<string?> RevisarCertificadoPublicoAsync(ClienteFirmaDigital cliente, string certificado, List<string> cadena, CancellationToken ct)
+        => RevisarCertificadoAsync(cliente, certificado, cadena, ct);
 
     /// <summary>Devuelve el motivo para no aceptar el certificado, o null si está vigente, es confiable y no está revocado.</summary>
     private static async Task<string?> RevisarCertificadoAsync(ClienteFirmaDigital cliente, string certificado, List<string> cadena, CancellationToken ct)
@@ -360,7 +440,9 @@ public static class FirmaDigitalApi
         return null;
     }
 
-    private static string TextoIngreso(SesionFirmaDigital s) => $"SGDI-INGRESO|v1|{s.Origen}|{s.Id}|{s.Desafio}";
+    private static string TextoReto(SesionFirmaDigital s) => s.Tipo == TipoSesionFirma.Confirmacion
+        ? $"SGDI-CONFIRMACION|v1|{s.Origen}|{s.Id}|{s.Desafio}|{s.HuellaCambio}"
+        : $"SGDI-INGRESO|v1|{s.Origen}|{s.Id}|{s.Desafio}";
 
     private static async Task<IResult> FirmaDelAgente(string token, SolicitudValorFirma req, HttpContext http, SgdiDbContext db, ClienteFirmaDigital cliente,
         VersionesFirmadas versiones, IRegistroBitacora bitacora, TimeProvider reloj, CancellationToken ct)
@@ -369,30 +451,44 @@ public static class FirmaDigitalApi
         if (s is null) return Respuestas.NoEncontrado("La solicitud");
         if (Vigente(s, reloj.GetUtcNow()) is { } err) return err;
         if (s.Estado != EstadoSesionFirma.Preparada || s.CertificadoDer is null) return Respuestas.Error("Primero envíe el certificado.", 409);
-        byte[] valor;
-        try { valor = Convert.FromBase64String(req.ValorFirma); } catch (FormatException) { return Respuestas.Validacion("valorFirma", "Valor de firma inválido."); }
+        var valores = req.Valores is { Count: > 0 } vs ? vs : req.ValorFirma is { } uno ? [uno] : [];
         var cadena = JsonSerializer.Deserialize<List<string>>(s.Cadena ?? "[]") ?? [];
-        return s.Tipo == TipoSesionFirma.Ingreso
-            ? await CompletarIngresoAgenteAsync(s, valor, cadena, db, cliente, bitacora, ct)
-            : await CompletarFirmaAsync(s, req.ValorFirma, cadena, db, cliente, versiones, bitacora, ct);
-    }
-
-    private static async Task<IResult> CompletarFirmaAsync(SesionFirmaDigital s, string valorFirma, List<string> cadena, SgdiDbContext db, ClienteFirmaDigital cliente,
-        VersionesFirmadas versiones, IRegistroBitacora bitacora, CancellationToken ct)
-    {
-        var doc = await db.Documentos.FirstAsync(x => x.Id == s.DocumentoId, ct);
-        var ultima = await db.Versiones.Where(x => x.DocumentoId == doc.Id && x.DestruidaEn == null).MaxAsync(x => x.Numero, ct);
-        if (ultima != s.VersionNumero || doc.Estado != EstadoDocumento.Registrado)
+        if (s.Tipo is TipoSesionFirma.Ingreso or TipoSesionFirma.Confirmacion)
         {
-            await FallarAsync(db, s, "El documento cambió mientras se firmaba (otra firma o versión). Vuelva a firmar la versión más reciente.", ct);
-            return Respuestas.Error(s.Error!, 409);
+            byte[] valor;
+            try { valor = Convert.FromBase64String(valores.FirstOrDefault() ?? ""); } catch (FormatException) { return Respuestas.Validacion("valorFirma", "Valor de firma inválido."); }
+            return await CompletarIngresoAgenteAsync(s, valor, cadena, db, cliente, bitacora, ct);
         }
+        var items = Items(s);
+        if (valores.Count != items.Count) return Respuestas.Validacion("valores", $"Se esperaban {items.Count} valores de firma.");
         using var cert = Certificado(s.CertificadoDer!)!;
         var usuario = await db.Usuarios.AsNoTracking().FirstAsync(u => u.Id == s.UsuarioId, ct);
+        var resultados = new List<ResultadoItemLote>();
+        for (var i = 0; i < items.Count; i++) resultados.Add(await FirmarItemAsync(s, items[i], valores[i], cadena, cert, usuario, db, cliente, versiones, bitacora, ct));
+        var ok = resultados.Count(r => r.Ok);
+        s.Resultado = JsonSerializer.Serialize(resultados);
+        s.VersionResultado = items.Count == 1 ? resultados[0].Version : null;
+        s.Estado = ok == items.Count ? EstadoSesionFirma.Completada : EstadoSesionFirma.Fallida;
+        if (ok != items.Count) s.Error = items.Count == 1 ? resultados[0].Error : $"Se firmaron {ok} de {items.Count} documentos.";
+        await db.SaveChangesAsync(ct);
+        if (items.Count == 1)
+            return resultados[0].Ok ? Results.Ok(new { resultado = "Válida", version = resultados[0].Version, nivel = resultados[0].Nivel }) : Respuestas.Error(resultados[0].Error!, 422);
+        return Results.Ok(new { resultado = ok == items.Count ? "Válida" : $"{ok} de {items.Count} firmados", documentos = resultados });
+    }
+
+    /// <summary>Arma la firma de un documento, la valida con la política del verificador y solo entonces guarda la versión nueva.</summary>
+    internal static async Task<ResultadoItemLote> FirmarItemAsync(SesionFirmaDigital s, ItemLoteFirma item, string valorFirma, List<string> cadena, X509Certificate2 cert,
+        Usuario usuario, SgdiDbContext db, ClienteFirmaDigital cliente, VersionesFirmadas versiones, IRegistroBitacora bitacora, CancellationToken ct)
+    {
+        var doc = await db.Documentos.FirstAsync(x => x.Id == item.DocumentoId, ct);
+        ResultadoItemLote Mal(string e) => new(doc.Id, doc.Codigo, false, null, null, e);
+        var ultima = await db.Versiones.Where(x => x.DocumentoId == doc.Id && x.DestruidaEn == null).MaxAsync(x => x.Numero, ct);
+        if (ultima != item.Version || doc.Estado != EstadoDocumento.Registrado)
+            return Mal("El documento cambió mientras se firmaba (otra firma o versión). Vuelva a firmar la versión más reciente.");
         try
         {
-            var v = await db.Versiones.AsNoTracking().FirstAsync(x => x.DocumentoId == doc.Id && x.Numero == s.VersionNumero, ct);
-            var firmado = await cliente.CompletarAsync(await versiones.LeerAsync(v, ct), s.CertificadoDer!, cadena, s.FechaFirmaMs!.Value, $"{s.Calidad} · {doc.Codigo}", null,
+            var v = await db.Versiones.AsNoTracking().FirstAsync(x => x.DocumentoId == doc.Id && x.Numero == item.Version, ct);
+            var firmado = await cliente.CompletarAsync(item.Formato, await versiones.LeerAsync(v, ct), s.CertificadoDer!, cadena, s.FechaFirmaMs!.Value, $"{s.Calidad} · {doc.Codigo}", null,
                 cert.GetNameInfo(X509NameType.SimpleName, false), valorFirma, ct);
             // Antes de entregarlo se valida con la misma política del verificador.
             var validacion = await cliente.ValidarAsync(firmado, ct);
@@ -401,13 +497,13 @@ public static class FirmaDigitalApi
             if (mia is null || mia.Indicacion != "TOTAL_PASSED")
             {
                 var (resultado, explicacion) = mia is null ? ("No válida", "No se encontró la firma en el resultado.") : Traducir(mia.Indicacion, mia.Subindicacion);
-                await FallarAsync(db, s, $"La firma resultante es {resultado.ToLowerInvariant()}: {explicacion}", ct);
+                var error = $"La firma resultante es {resultado.ToLowerInvariant()}: {explicacion}";
                 await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "documento.firma_certificada", ResultadoEvento.Fallo, SeveridadEvento.Alta,
-                    $"Firma certificada de {doc.Codigo} rechazada: {s.Error}", "Documento", doc.Id.ToString()), ct);
-                return Respuestas.Error(s.Error!, 422);
+                    $"Firma certificada de {doc.Codigo} rechazada: {error}", "Documento", doc.Id.ToString()), ct);
+                return Mal(error);
             }
-            var nueva = await versiones.GuardarAsync(doc, firmado, VersionesFirmadas.NombreFirmado(v.NombreArchivo), usuario.Id,
-                $"{s.Calidad} digital certificada de {mia.NombreComun} ({ExplicarNivel(mia.Nivel)?.Split(':')[0]}).", ct);
+            var nueva = await versiones.GuardarAsync(doc, firmado, FormatosFirma.NombreFirmado(v.NombreArchivo, item.Formato), usuario.Id,
+                $"{s.Calidad} digital certificada de {mia.NombreComun} ({ExplicarNivel(mia.Nivel)?.Split(':')[0]}).", ct, FormatosFirma.TipoContenido(item.Formato, v.TipoContenido));
             db.FirmasCertificadas.Add(new FirmaCertificada
             {
                 DocumentoId = doc.Id, VersionFirmada = v.Numero, VersionResultado = nueva.Numero, FirmanteId = usuario.Id, Calidad = s.Calidad ?? "Firma",
@@ -420,20 +516,16 @@ public static class FirmaDigitalApi
             sello.VersionNumero = nueva.Numero;
             sello.SelloVence = validacion.UltimoSello?.Vence ?? cert.NotAfter.ToUniversalTime();
             sello.UltimoError = null;
-            s.Estado = EstadoSesionFirma.Completada;
-            await db.SaveChangesAsync(ct);
-            s.VersionResultado = nueva.Numero;
             await db.SaveChangesAsync(ct);
             await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "documento.firma_certificada", Severidad: SeveridadEvento.Media,
                 Descripcion: $"{s.Calidad} digital certificada de {doc.Codigo} por {mia.NombreComun}: versión {v.Numero} → {nueva.Numero} ({mia.Nivel}).",
                 EntidadTipo: "Documento", EntidadId: doc.Id.ToString(),
-                Detalle: new { versionFirmada = v.Numero, versionResultado = nueva.Numero, nivel = mia.Nivel, serie = cert.SerialNumber, emisor = cert.Issuer, sello = mia.FechaFirma }), ct);
-            return Results.Ok(new { resultado = "Válida", version = nueva.Numero, nivel = mia.Nivel });
+                Detalle: new { versionFirmada = v.Numero, versionResultado = nueva.Numero, nivel = mia.Nivel, formato = item.Formato, serie = cert.SerialNumber, emisor = cert.Issuer, sello = mia.FechaFirma }), ct);
+            return new ResultadoItemLote(doc.Id, doc.Codigo, true, nueva.Numero, mia.Nivel, null);
         }
         catch (ServicioFirmaException ex)
         {
-            await FallarAsync(db, s, ex.Message, ct);
-            return Respuestas.Error($"No se pudo completar la firma: {ex.Message}", ex.Estado >= 500 ? 503 : 422);
+            return Mal($"No se pudo completar la firma: {ex.Message}");
         }
     }
 
@@ -474,7 +566,7 @@ public static class FirmaDigitalApi
                 $"Ingreso con firma digital rechazado: {motivo}.", "SesionFirmaDigital", s.Id.ToString(), Detalle: new { serie = cert.SerialNumber, emisor = cert.Issuer }), ct);
             return Respuestas.Error(publico, 403);
         }
-        if (rsa is null || !rsa.VerifyData(Encoding.UTF8.GetBytes(TextoIngreso(s)), valor, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1))
+        if (rsa is null || !rsa.VerifyData(Encoding.UTF8.GetBytes(TextoReto(s)), valor, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1))
             return await Negar("la firma del reto no corresponde al certificado", "La firma del reto no corresponde al certificado.");
         CertificadoValidado c;
         try { c = await cliente.ValidarCertificadoAsync(s.CertificadoDer!, cadena, ct); }
@@ -487,6 +579,17 @@ public static class FirmaDigitalApi
         if (!c.Usos.Contains("digitalSignature")) return await Negar("uso de llave incorrecto", "Use el certificado de AUTENTICACIÓN.");
         var id = Identificaciones.Normalizar(c.NumeroSerieSujeto);
         if (id is null) return await Negar("certificado sin identificación", "El certificado no trae número de identificación.");
+        if (s.Tipo == TipoSesionFirma.Confirmacion)
+        {
+            // La cédula del certificado debe ser la de la cuenta que hace el cambio.
+            var propia = await db.Usuarios.AsNoTracking().Where(u => u.Id == s.UsuarioId).Select(u => u.Identificacion).FirstOrDefaultAsync(ct);
+            if (propia is null || propia != id) return await Negar("la tarjeta no es de quien hace el cambio", "La tarjeta no corresponde a la persona que solicitó el cambio.");
+            s.Estado = EstadoSesionFirma.Completada;
+            await db.SaveChangesAsync(ct);
+            await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Seguridad, "confirmacion.tarjeta", Severidad: SeveridadEvento.Media,
+                Descripcion: $"Cambio confirmado con tarjeta: {s.Descripcion}", EntidadTipo: "SesionFirmaDigital", EntidadId: s.Id.ToString(), Detalle: new { s.Accion, serie = cert.SerialNumber }), ct);
+            return Results.Ok(new { resultado = "Confirmado. Vuelva al navegador." });
+        }
         var cuentas = await db.Usuarios.Where(u => u.Identificacion == id && u.Activo).Select(u => u.Id).Take(2).ToListAsync(ct);
         if (cuentas.Count != 1) return await Negar(cuentas.Count == 0 ? "sin cuenta activa con esa identificación" : "más de una cuenta",
             "Su certificado es válido, pero no hay una cuenta activa asociada a su identificación. Solicítela a la persona administradora.");
@@ -534,7 +637,10 @@ public static class FirmaDigitalApi
         using var ms = new MemoryStream();
         await archivo.CopyToAsync(ms, ct);
         var bytes = ms.ToArray();
-        if (bytes.Length < 5 || Encoding.ASCII.GetString(bytes, 0, 5) != "%PDF-") return Respuestas.Validacion("archivo", "El archivo no es un PDF.");
+        var esPdf = bytes.Length > 5 && Encoding.ASCII.GetString(bytes, 0, 5) == "%PDF-";
+        var esXml = bytes.Length > 1 && (bytes[0] == (byte)'<' || bytes.Length > 3 && bytes[0] == 0xEF && bytes[3] == (byte)'<');
+        var esCms = bytes.Length > 1 && bytes[0] == 0x30;
+        if (!esPdf && !esXml && !esCms) return Respuestas.Validacion("archivo", "Adjunte un PDF, un XML firmado o un archivo .p7m.");
         try
         {
             var r = await cliente.ValidarAsync(bytes, ct);

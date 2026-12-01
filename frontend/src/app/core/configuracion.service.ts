@@ -28,6 +28,7 @@ export class ConfiguracionService {
   readonly zonaHoraria = computed(() => this.parametros()['sistema.zona_horaria'] ?? 'America/Costa_Rica');
   readonly firmaDigital = computed(() => this.parametros()['firma_digital.habilitada'] === 'true');
   readonly ingresoFirmaDigital = computed(() => this.parametros()['firma_digital.ingreso'] === 'true');
+  readonly firmaRemota = computed(() => this.parametros()['firma_digital.remota'] === 'true');
 
   readonly tema = signal<Tema>('sistema');
 

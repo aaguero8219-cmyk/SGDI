@@ -38,6 +38,8 @@ public sealed class Borrador : Entidad, IAuditable, IConFechas
     public Guid? ExpedienteId { get; set; }
     public Expediente? Expediente { get; set; }
     public Guid? UnidadId { get; set; }
+    public Guid? AreaProductoraId { get; set; }
+    public Guid? ProcesoProductorId { get; set; }
     public Guid AutorId { get; set; }
     public Usuario? Autor { get; set; }
     public Guid? RevisorId { get; set; }

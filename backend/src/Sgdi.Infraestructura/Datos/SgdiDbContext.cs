@@ -49,6 +49,14 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<Dominio.FirmaDigital.SesionFirmaDigital> SesionesFirma => Set<Dominio.FirmaDigital.SesionFirmaDigital>();
     public DbSet<Dominio.FirmaDigital.FirmaCertificada> FirmasCertificadas => Set<Dominio.FirmaDigital.FirmaCertificada>();
     public DbSet<Dominio.FirmaDigital.SelloArchivo> SellosArchivo => Set<Dominio.FirmaDigital.SelloArchivo>();
+    public DbSet<AjusteIntegracion> Ajustes => Set<AjusteIntegracion>();
+    public DbSet<ImportacionMigracion> Importaciones => Set<ImportacionMigracion>();
+    public DbSet<NivelEstructura> NivelesEstructura => Set<NivelEstructura>();
+    public DbSet<NodoProductor> NodosProductores => Set<NodoProductor>();
+    public DbSet<SerieProductor> SeriesProductores => Set<SerieProductor>();
+    public DbSet<Dominio.Integraciones.ClienteApi> ClientesApi => Set<Dominio.Integraciones.ClienteApi>();
+    public DbSet<Dominio.Integraciones.SuscripcionWebhook> Webhooks => Set<Dominio.Integraciones.SuscripcionWebhook>();
+    public DbSet<Dominio.Integraciones.EntregaWebhook> EntregasWebhook => Set<Dominio.Integraciones.EntregaWebhook>();
 
     /// <summary>Configuración de búsqueda: español con raíces y sin distinguir tildes (ver migración BusquedaSinTildes).</summary>
     public const string ConfiguracionTexto = "sgdi_es";
@@ -523,6 +531,9 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.HuellaNavegador).HasMaxLength(64);
             e.Property(x => x.Error).HasMaxLength(500);
             e.Property(x => x.Ip).HasMaxLength(60);
+            e.Property(x => x.Accion).HasMaxLength(60);
+            e.Property(x => x.HuellaCambio).HasMaxLength(64);
+            e.Property(x => x.Descripcion).HasMaxLength(300);
             e.HasIndex(x => x.VenceEn);
         });
 
@@ -547,6 +558,94 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.UltimoError).HasMaxLength(500);
             e.HasIndex(x => x.SelloVence);
             e.HasOne<Documento>().WithMany().HasForeignKey(x => x.DocumentoId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        m.Entity<Dominio.Integraciones.ClienteApi>(e =>
+        {
+            e.ToTable("clientes_api");
+            e.Property(x => x.Nombre).HasMaxLength(160);
+            e.Property(x => x.Descripcion).HasMaxLength(500);
+            e.Property(x => x.Tipo).HasConversion<string>().HasMaxLength(10);
+            e.Property(x => x.Prefijo).HasMaxLength(10);
+            e.HasIndex(x => x.Prefijo).IsUnique();
+            e.Property(x => x.HuellaClave).HasMaxLength(64);
+            e.Property(x => x.IpsPermitidas).HasMaxLength(500);
+            e.Property(x => x.UltimaIp).HasMaxLength(60);
+            e.HasOne<Usuario>().WithMany().HasForeignKey(x => x.UsuarioServicioId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        m.Entity<Dominio.Integraciones.SuscripcionWebhook>(e =>
+        {
+            e.ToTable("suscripciones_webhook");
+            e.Property(x => x.Url).HasMaxLength(500);
+            e.Property(x => x.Eventos).HasMaxLength(1000);
+            e.Property(x => x.SecretoCifrado).HasMaxLength(1000);
+            e.HasOne(x => x.Cliente).WithMany().HasForeignKey(x => x.ClienteApiId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        m.Entity<Dominio.Integraciones.EntregaWebhook>(e =>
+        {
+            e.ToTable("entregas_webhook");
+            e.Property(x => x.Evento).HasMaxLength(60);
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.UltimoError).HasMaxLength(400);
+            e.HasIndex(x => new { x.Estado, x.ProximoIntento });
+            e.HasIndex(x => x.SuscripcionId);
+            e.HasOne<Dominio.Integraciones.SuscripcionWebhook>().WithMany().HasForeignKey(x => x.SuscripcionId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        m.Entity<NivelEstructura>(e =>
+        {
+            e.ToTable("niveles_estructura");
+            e.Property(x => x.Dimension).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Nombre).HasMaxLength(80);
+            e.HasIndex(x => new { x.Dimension, x.Orden }).IsUnique();
+        });
+        m.Entity<NodoProductor>(e =>
+        {
+            e.ToTable("nodos_productores");
+            e.Property(x => x.Dimension).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Codigo).HasMaxLength(40);
+            e.Property(x => x.Nombre).HasMaxLength(200);
+            e.Property(x => x.Descripcion).HasMaxLength(1000);
+            e.HasIndex(x => new { x.Dimension, x.Codigo }).IsUnique();
+            e.HasOne(x => x.Nivel).WithMany().HasForeignKey(x => x.NivelId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Padre).WithMany().HasForeignKey(x => x.PadreId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Unidad).WithMany().HasForeignKey(x => x.UnidadId).OnDelete(DeleteBehavior.SetNull);
+            e.HasMany(x => x.Series).WithOne().HasForeignKey(s => s.NodoId).OnDelete(DeleteBehavior.Cascade);
+        });
+        m.Entity<SerieProductor>(e =>
+        {
+            e.ToTable("series_productores");
+            e.HasKey(x => new { x.NodoId, x.SerieId });
+            e.HasOne(x => x.Serie).WithMany().HasForeignKey(x => x.SerieId).OnDelete(DeleteBehavior.Cascade);
+        });
+        foreach (var tipo in new[] { typeof(Expediente), typeof(Documento) })
+        {
+            m.Entity(tipo).HasOne(typeof(NodoProductor), "AreaProductora").WithMany().HasForeignKey("AreaProductoraId").OnDelete(DeleteBehavior.Restrict);
+            m.Entity(tipo).HasOne(typeof(NodoProductor), "ProcesoProductor").WithMany().HasForeignKey("ProcesoProductorId").OnDelete(DeleteBehavior.Restrict);
+            m.Entity(tipo).HasIndex("AreaProductoraId");
+            m.Entity(tipo).HasIndex("ProcesoProductorId");
+        }
+
+        m.Entity<ImportacionMigracion>(e =>
+        {
+            e.ToTable("importaciones_migracion");
+            e.Property(x => x.NombreArchivo).HasMaxLength(200);
+            e.Property(x => x.HuellaSha256).HasMaxLength(64);
+            e.Property(x => x.Estado).HasMaxLength(40);
+        });
+        m.Entity<Expediente>().Property(x => x.ReferenciaMigracion).HasMaxLength(120);
+        m.Entity<Expediente>().HasIndex(x => x.ReferenciaMigracion).IsUnique().HasFilter("referencia_migracion IS NOT NULL");
+        m.Entity<Documento>().Property(x => x.ReferenciaMigracion).HasMaxLength(120);
+        m.Entity<Documento>().HasIndex(x => x.ReferenciaMigracion).IsUnique().HasFilter("referencia_migracion IS NOT NULL");
+
+        m.Entity<AjusteIntegracion>(e =>
+        {
+            e.ToTable("ajustes_integracion");
+            e.HasKey(x => x.Clave);
+            e.Property(x => x.Clave).HasMaxLength(200);
+            e.Property(x => x.Valor).HasMaxLength(8000);
         });
 
         m.Entity<TareaProgramada>(e =>

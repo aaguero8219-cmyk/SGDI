@@ -71,6 +71,8 @@ public sealed class LoteDigitalizacion : Entidad, IAuditable, IConFechas
     public string NivelAcceso { get; set; } = NivelesAcceso.Interno;
     public string? Serie { get; set; }
     public Guid? UnidadId { get; set; }
+    public Guid? AreaProductoraId { get; set; }
+    public Guid? ProcesoProductorId { get; set; }
     public EstadoLote Estado { get; set; } = EstadoLote.Abierto;
     public Guid CreadoPor { get; set; }
     public Usuario? Creador { get; set; }

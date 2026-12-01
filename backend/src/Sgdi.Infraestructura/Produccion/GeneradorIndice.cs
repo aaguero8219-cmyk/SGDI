@@ -110,6 +110,6 @@ public static class GeneradorIndice
                 });
                 r.ConstantItem(60).AlignRight().Text(t => { t.DefaultTextStyle(s => s.FontSize(7).FontColor("#6b7280")); t.CurrentPageNumber(); t.Span(" / "); t.TotalPages(); });
             });
-        })).GeneratePdf();
+        })).WithSettings(new DocumentSettings { PDFA_Conformance = PDFA_Conformance.PDFA_2B }).GeneratePdf();
     }
 }

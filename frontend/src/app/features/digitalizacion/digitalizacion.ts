@@ -10,6 +10,7 @@ import { ElementoCatalogo } from '@core/modelos';
 import { NotificacionesService } from '@core/notificaciones.service';
 import { SesionService } from '@core/sesion.service';
 import { FechaPipe, Vacio } from '@shared/comunes';
+import { Productor } from '@shared/productor';
 import { Icono } from '@shared/icono';
 import { Nivel } from '@shared/nivel';
 import { Visor } from '@shared/visor';
@@ -27,7 +28,7 @@ export interface ItemLote {
 export interface Lote {
   id: string; codigo: string; descripcion: string; estado: EstadoLote; expedienteId: string | null; expediente: string | null; tipoDocumental: string;
   nivelAcceso: string; serie: string | null; creadoPor: string; creador: string | null; controlador: string | null; creadoEn: string; cerradoEn: string | null;
-  items: ItemLote[];
+  items: ItemLote[]; areaProductora?: string | null; procesoProductor?: string | null;
 }
 const NOMBRE_ESTADO: Record<EstadoLote, string> = { Abierto: 'En carga', EnControl: 'En control de calidad', Cerrado: 'Cerrado', Anulado: 'Anulado' };
 const CLASE_ESTADO: Record<EstadoLote, string> = { Abierto: '', EnControl: 'aviso', Cerrado: 'ok', Anulado: 'error' };
@@ -35,7 +36,7 @@ const CLASE_ESTADO: Record<EstadoLote, string> = { Abierto: '', EnControl: 'avis
 /** Lista de lotes de digitalización y alta de un lote nuevo. */
 @Component({
   selector: 'app-digitalizacion',
-  imports: [FormsModule, RouterLink, Icono, Vacio, Nivel, FechaPipe],
+  imports: [FormsModule, RouterLink, Icono, Vacio, Nivel, FechaPipe, Productor],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
@@ -83,6 +84,7 @@ const CLASE_ESTADO: Record<EstadoLote, string> = { Abierto: '', EnControl: 'avis
               <select name="serie" [ngModel]="serie()" (ngModelChange)="serie.set($event)"><option value="">Sin serie</option>
                 @for (s of series(); track s.codigo) { <option [value]="s.codigo">{{ s.ruta }}</option> }</select></label>
           }
+          <app-productor [heredado]="!!expedienteId()" [errores]="errores()" [area]="area()" (areaChange)="area.set($event)" [proceso]="proceso()" (procesoChange)="proceso.set($event)" />
           <div class="fila-form">
             <label class="campo"><span>Tipo documental <em>*</em></span>
               <select name="tipo" [ngModel]="tipo()" (ngModelChange)="tipo.set($event)" [attr.aria-invalid]="!!errores()['tipoDocumental']"><option value="">Elija…</option>
@@ -118,6 +120,8 @@ export class Digitalizacion {
   protected readonly descripcion = signal('');
   protected readonly expedienteId = signal('');
   protected readonly serie = signal('');
+  protected readonly area = signal('');
+  protected readonly proceso = signal('');
   protected readonly tipo = signal('');
   protected readonly nivel = signal('');
   protected readonly errores = signal<Record<string, string>>({});
@@ -132,7 +136,7 @@ export class Digitalizacion {
   }
 
   protected abrir(): void {
-    this.descripcion.set(''); this.expedienteId.set(''); this.serie.set(''); this.tipo.set(''); this.nivel.set(''); this.errores.set({});
+    this.descripcion.set(''); this.expedienteId.set(''); this.serie.set(''); this.area.set(''); this.proceso.set(''); this.tipo.set(''); this.nivel.set(''); this.errores.set({});
     this.dlg()?.nativeElement.showModal();
     void firstValueFrom(this.http.get<OpcionExpediente[]>('/api/expedientes/abiertos')).then((l) => this.expedientes.set(l));
     void this.seriesSrv.lista().then((s) => this.series.set(s)).catch(() => null);
@@ -145,6 +149,7 @@ export class Digitalizacion {
       const r = await firstValueFrom(this.http.post<{ id: string }>('/api/lotes', {
         descripcion: this.descripcion().trim(), expedienteId: this.expedienteId() || null, tipoDocumental: this.tipo(), nivelAcceso: this.nivel(),
         serie: this.expedienteId() ? null : this.serie() || null,
+        areaProductoraId: this.expedienteId() ? null : this.area() || null, procesoProductorId: this.expedienteId() ? null : this.proceso() || null,
       }));
       this.dlg()?.nativeElement.close();
       void this.router.navigate(['/digitalizacion', r.id]);
@@ -252,6 +257,7 @@ export class Digitalizacion {
             <div class="tarjeta-cab"><h2>Datos del lote</h2></div>
             <dl class="dl">
               <dt>Destino</dt><dd>@if (l.expedienteId) { <a [routerLink]="['/expedientes', l.expedienteId]">{{ l.expediente }}</a> } @else { Documentos sueltos@if (l.serie) { · serie {{ l.serie }} } }</dd>
+              @if (l.areaProductora || l.procesoProductor) { <dt>Productor</dt><dd>{{ l.areaProductora }}@if (l.areaProductora && l.procesoProductor) { · }{{ l.procesoProductor }}</dd> }
               <dt>Tipo</dt><dd>{{ l.tipoDocumental }}</dd>
               <dt>Digitalizó</dt><dd>{{ l.creador }} · {{ l.creadoEn | fecha }}</dd>
               @if (l.controlador) { <dt>Control</dt><dd>{{ l.controlador }}</dd> }

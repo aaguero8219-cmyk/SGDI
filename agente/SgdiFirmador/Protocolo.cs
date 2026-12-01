@@ -7,8 +7,13 @@ using System.Text.Json.Serialization;
 namespace Sgdi.Firmador;
 
 public sealed record Solicitud(Uri Servidor, string Token, string Accion);
-public sealed record SesionAgente(string Tipo, string Sitio, string Descripcion, string? Persona, string UsoRequerido, DateTimeOffset VenceEn, string VersionMinima);
-public sealed record DatosFirma(string DatosAFirmar, string Algoritmo);
+public sealed record SesionAgente(string Tipo, string Sitio, string Descripcion, string? Persona, string UsoRequerido, DateTimeOffset VenceEn, string VersionMinima, int Cantidad = 1);
+public sealed record DatoLote(int Indice, string Documento, string DatosAFirmar);
+public sealed record DatosFirma(string? DatosAFirmar, string Algoritmo, List<DatoLote>? Lote = null)
+{
+    /// <summary>Lo que hay que firmar, en orden: un elemento por documento (o el reto del ingreso/confirmación).</summary>
+    public List<byte[]> Elementos() => Lote is { Count: > 0 } l ? l.OrderBy(x => x.Indice).Select(x => Convert.FromBase64String(x.DatosAFirmar)).ToList() : [Convert.FromBase64String(DatosAFirmar!)];
+}
 
 public sealed class ErrorAgente(string mensaje) : Exception(mensaje);
 
@@ -26,7 +31,7 @@ public static class Protocolo
     {
         if (!Uri.TryCreate(enlace, UriKind.Absolute, out var u) || u.Scheme != "sgdi-firma") throw new ErrorAgente("El enlace no es una solicitud de firma de SGDI.");
         var accion = u.Host.ToLowerInvariant();
-        if (accion is not ("firmar" or "ingresar")) throw new ErrorAgente("Acción desconocida.");
+        if (accion is not ("firmar" or "ingresar" or "confirmar")) throw new ErrorAgente("Acción desconocida.");
         var q = System.Web.HttpUtility.ParseQueryString(u.Query);
         var token = q["token"];
         if (string.IsNullOrWhiteSpace(token) || token.Length > 100) throw new ErrorAgente("Falta el token de la solicitud.");
@@ -59,9 +64,9 @@ public static class Protocolo
             codigo, certificado = Convert.ToBase64String(cert.RawData), cadena = Cadena(cert), versionAgente = Version,
         }, Json, ct), ct);
 
-    public static async Task<string> EnviarFirmaAsync(HttpClient c, string token, byte[] valor, CancellationToken ct)
+    public static async Task<string> EnviarFirmaAsync(HttpClient c, string token, IReadOnlyList<byte[]> valores, CancellationToken ct)
     {
-        var r = await c.PostAsJsonAsync($"api/agente/sesiones/{token}/firma", new { valorFirma = Convert.ToBase64String(valor) }, Json, ct);
+        var r = await c.PostAsJsonAsync($"api/agente/sesiones/{token}/firma", new { valores = valores.Select(Convert.ToBase64String).ToList() }, Json, ct);
         var j = await LeerAsync<JsonElement>(r, ct);
         return j.TryGetProperty("resultado", out var res) ? res.GetString() ?? "Listo" : "Listo";
     }

@@ -109,7 +109,7 @@ public static class Usuarios
         return Results.Created($"/api/usuarios/{u.Id}", new UsuarioCreado(u.Id, temporal));
     }
 
-    private static async Task<IResult> Editar(Guid id, SolicitudEditarUsuario s, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora, CancellationToken ct)
+    private static async Task<IResult> Editar(Guid id, SolicitudEditarUsuario s, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora, ConfirmacionReforzada confirmacion, CancellationToken ct)
     {
         var u = await db.Usuarios.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (u is null) return Respuestas.NoEncontrado("El usuario");
@@ -120,6 +120,7 @@ public static class Usuarios
             // La identificación decide quién ingresa y firma con certificado: nadie cambia la suya.
             if (id == http.User.IdObligatorio()) return Respuestas.Error("No puede cambiar su propia identificación. Pídalo a otra persona administradora.", 403);
             if (ident is not null && await db.Usuarios.AnyAsync(x => x.Identificacion == ident && x.Id != id, ct)) return Respuestas.Validacion("identificacion", "Esa identificación ya pertenece a otra cuenta.");
+            if (await confirmacion.RequerirAsync(http, "usuario.editar", new { id, s }, $"cambiar la identificación de {u.NombreUsuario}", ct) is { } pendiente) return pendiente;
         }
         var correo = s.Correo.Trim().ToLowerInvariant();
         if (await db.Usuarios.AnyAsync(x => x.Correo == correo && x.Id != id, ct)) return Respuestas.Validacion("correo", "Ya existe un usuario con ese correo.");
@@ -143,13 +144,19 @@ public static class Usuarios
     }
 
     private static async Task<IResult> AsignarRoles(Guid id, IReadOnlyList<AsignacionRol> roles, HttpContext http, SgdiDbContext db, ServicioPermisos permisos,
-        TimeProvider reloj, CancellationToken ct)
+        TimeProvider reloj, ConfirmacionReforzada confirmacion, CancellationToken ct)
     {
         var actor = http.User.IdObligatorio();
         // Segregación de funciones: nadie modifica sus propios privilegios.
         if (actor == id) return Respuestas.Error("No puede modificar sus propios roles. Pida a otra persona administradora que lo haga.", 403);
         var u = await db.Usuarios.Include(x => x.Roles).FirstOrDefaultAsync(x => x.Id == id, ct);
         if (u is null) return Respuestas.NoEncontrado("El usuario");
+        // Dar un rol que administra el sistema es un cambio sensible: con la confirmación reforzada activa, exige la tarjeta.
+        string[] sensibles = [Permisos.UsuariosGestionar, Permisos.RolesGestionar, Permisos.IntegracionesGestionar, Permisos.ParametrosGestionar, "*"];
+        var nuevos = roles.Select(r => r.RolId).Except(u.Roles.Select(r => r.RolId)).ToList();
+        if (nuevos.Count > 0 && await db.Roles.AnyAsync(r => nuevos.Contains(r.Id) && (r.Codigo == "administrador" || r.Permisos.Any(p => sensibles.Contains(p.PermisoCodigo))), ct)
+            && await confirmacion.RequerirAsync(http, "usuario.roles", new { id, roles }, $"dar a {u.NombreUsuario} un rol que administra el sistema", ct) is { } pendiente)
+            return pendiente;
         var error = await AplicarRolesAsync(db, u, roles, actor, reloj.GetUtcNow(), ct);
         if (error is not null) return error;
         await db.SaveChangesAsync(ct);
@@ -157,7 +164,7 @@ public static class Usuarios
         return Results.NoContent();
     }
 
-    private static async Task<IResult?> AplicarRolesAsync(SgdiDbContext db, Usuario u, IReadOnlyList<AsignacionRol> roles, Guid actor, DateTimeOffset ahora, CancellationToken ct)
+    internal static async Task<IResult?> AplicarRolesAsync(SgdiDbContext db, Usuario u, IReadOnlyList<AsignacionRol> roles, Guid actor, DateTimeOffset ahora, CancellationToken ct)
     {
         var ids = roles.Select(r => r.RolId).Distinct().ToList();
         var existentes = await db.Roles.Where(r => ids.Contains(r.Id) && r.Activo).Select(r => r.Id).ToListAsync(ct);

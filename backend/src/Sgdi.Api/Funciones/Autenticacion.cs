@@ -206,7 +206,8 @@ public static class Autenticacion
     {
         var estado = await permisos.EstadoAsync(http.User.IdObligatorio(), ct);
         var opciones = await db.Menu.AsNoTracking().Where(m => m.Activa).OrderBy(m => m.Orden).ToListAsync(ct);
-        return Results.Ok(opciones.Where(m => m.Permiso is null || estado.Permisos.Contains(m.Permiso))
+        // «a|b»: basta con uno de los permisos.
+        return Results.Ok(opciones.Where(m => m.Permiso is null || m.Permiso.Split('|').Any(estado.Permisos.Contains))
             .Select(m => new OpcionMenuDto(m.Codigo, m.Titulo, m.Grupo, m.Ruta, m.Icono, m.EnConstruccion)));
     }
 

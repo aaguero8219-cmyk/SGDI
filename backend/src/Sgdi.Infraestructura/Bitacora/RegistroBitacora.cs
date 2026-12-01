@@ -35,6 +35,13 @@ public sealed class RegistroBitacora(IServiceScopeFactory fabrica, IContextoUsua
     /// <summary>PostgreSQL guarda microsegundos: se trunca antes para que la huella sea reproducible.</summary>
     public static DateTimeOffset Truncar(DateTimeOffset f) => new(f.Ticks - f.Ticks % 10, TimeSpan.Zero);
 
+    /// <summary>Encola webhooks de los eventos publicables. Un fallo aquí no afecta la operación ni la bitácora (ya guardada).</summary>
+    private async Task PublicarAsync(SgdiDbContext db, EventoBitacora e)
+    {
+        try { await Integraciones.PublicadorWebhooks.EncolarAsync(db, e.Accion, e.EntidadTipo, e.EntidadId, e.Fecha, CancellationToken.None); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { log.LogWarning(ex, "No se pudieron encolar los webhooks de {Accion}.", e.Accion); }
+    }
+
     public async Task RegistrarAsync(NuevoEvento ev, CancellationToken ct = default)
     {
         var entidad = new EventoBitacora
@@ -62,6 +69,7 @@ public sealed class RegistroBitacora(IServiceScopeFactory fabrica, IContextoUsua
             var db = alcance.ServiceProvider.GetRequiredService<SgdiDbContext>();
             db.Bitacora.Add(entidad);
             await db.SaveChangesAsync(CancellationToken.None);
+            if (ev.Resultado == ResultadoEvento.Exito) await PublicarAsync(db, entidad);
         }
         catch (Exception ex)
         {

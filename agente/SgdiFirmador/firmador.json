@@ -1,5 +1,7 @@
 {
   "_comentario": "Servidores con los que el agente acepta hablar. Se fija al instalar; el agente rechaza cualquier otro. Solo se admite http para localhost.",
+  "_huella": "SHA-256 del certificado de firma de código de la organización. Sin ella, el agente no se actualiza solo.",
+  "huellaFirmaCodigo": "",
   "servidores": [
     "http://localhost:4410",
     "http://localhost:5450",

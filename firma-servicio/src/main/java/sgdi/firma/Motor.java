@@ -30,6 +30,13 @@ import eu.europa.esig.dss.model.ToBeSigned;
 import eu.europa.esig.dss.model.x509.CertificateToken;
 import eu.europa.esig.dss.pades.PAdESSignatureParameters;
 import eu.europa.esig.dss.pades.signature.PAdESService;
+import eu.europa.esig.dss.cades.CAdESSignatureParameters;
+import eu.europa.esig.dss.cades.signature.CAdESService;
+import eu.europa.esig.dss.xades.XAdESSignatureParameters;
+import eu.europa.esig.dss.xades.signature.XAdESService;
+import eu.europa.esig.dss.enumerations.SignaturePackaging;
+import eu.europa.esig.dss.signature.AbstractSignatureParameters;
+import eu.europa.esig.dss.pdfa.validation.PDFADocumentValidator;
 import eu.europa.esig.dss.service.crl.OnlineCRLSource;
 import eu.europa.esig.dss.service.http.commons.CommonsDataLoader;
 import eu.europa.esig.dss.service.http.commons.OCSPDataLoader;
@@ -118,19 +125,79 @@ final class Motor {
         return v;
     }
 
-    private PAdESSignatureParameters parametros(CertificateToken cert, List<CertificateToken> cadena, long fechaFirma, String motivo, String lugar, String nombre) {
-        PAdESSignatureParameters p = new PAdESSignatureParameters();
-        p.setSignatureLevel(SignatureLevel.PAdES_BASELINE_LTA);
+    /** PAdES (PDF), XAdES envuelta (XML) o CAdES envolvente (.p7m, cualquier archivo); siempre nivel B-LTA. */
+    enum Formato { PADES, XADES, CADES }
+
+    static Formato formato(String f) {
+        if (f == null || f.isBlank()) return Formato.PADES;
+        return Formato.valueOf(f.trim().toUpperCase());
+    }
+
+    private static String nombreDe(Formato f) {
+        return switch (f) { case XADES -> "documento.xml"; case CADES -> "documento.p7m"; default -> "documento.pdf"; };
+    }
+
+    private AbstractSignatureParameters<?> parametros(Formato f, CertificateToken cert, List<CertificateToken> cadena, long fechaFirma, String motivo, String lugar, String nombre) {
+        AbstractSignatureParameters<?> p;
+        switch (f) {
+            case XADES -> {
+                XAdESSignatureParameters x = new XAdESSignatureParameters();
+                x.setSignatureLevel(SignatureLevel.XAdES_BASELINE_LTA);
+                x.setSignaturePackaging(SignaturePackaging.ENVELOPED);
+                p = x;
+            }
+            case CADES -> {
+                CAdESSignatureParameters c = new CAdESSignatureParameters();
+                c.setSignatureLevel(SignatureLevel.CAdES_BASELINE_LTA);
+                c.setSignaturePackaging(SignaturePackaging.ENVELOPING);
+                p = c;
+            }
+            default -> {
+                PAdESSignatureParameters pa = new PAdESSignatureParameters();
+                pa.setSignatureLevel(SignatureLevel.PAdES_BASELINE_LTA);
+                if (motivo != null) pa.setReason(motivo);
+                if (lugar != null) pa.setLocation(lugar);
+                if (nombre != null) pa.setSignerName(nombre);
+                pa.setAppName("SGDI");
+                pa.setContentSize(reservaFirma);
+                p = pa;
+            }
+        }
         p.setDigestAlgorithm(DigestAlgorithm.SHA256);
         p.setSigningCertificate(cert);
         p.setCertificateChain(cadena);
         p.bLevel().setSigningDate(new Date(fechaFirma));
-        if (motivo != null) p.setReason(motivo);
-        if (lugar != null) p.setLocation(lugar);
-        if (nombre != null) p.setSignerName(nombre);
-        p.setAppName("SGDI");
-        p.setContentSize(reservaFirma);
         return p;
+    }
+
+    private ToBeSigned datosAFirmar(Formato f, DSSDocument doc, AbstractSignatureParameters<?> p, List<CertificateToken> chain) {
+        return switch (f) {
+            case XADES -> xades(chain).getDataToSign(doc, (XAdESSignatureParameters) p);
+            case CADES -> cades(chain).getDataToSign(doc, (CAdESSignatureParameters) p);
+            default -> servicio(chain).getDataToSign(doc, (PAdESSignatureParameters) p);
+        };
+    }
+
+    private DSSDocument firmar(Formato f, DSSDocument doc, AbstractSignatureParameters<?> p, List<CertificateToken> chain, SignatureValue v) {
+        return switch (f) {
+            case XADES -> xades(chain).signDocument(doc, (XAdESSignatureParameters) p, v);
+            case CADES -> cades(chain).signDocument(doc, (CAdESSignatureParameters) p, v);
+            default -> servicio(chain).signDocument(doc, (PAdESSignatureParameters) p, v);
+        };
+    }
+
+    private XAdESService xades(List<CertificateToken> adjuntos) {
+        if (tsp == null) throw new ErrorServicio(503, "No hay autoridad de sellado de tiempo configurada (SGDI_FIRMA_TSA_URL).");
+        XAdESService s = new XAdESService(verificador(adjuntos));
+        s.setTspSource(tsp);
+        return s;
+    }
+
+    private CAdESService cades(List<CertificateToken> adjuntos) {
+        if (tsp == null) throw new ErrorServicio(503, "No hay autoridad de sellado de tiempo configurada (SGDI_FIRMA_TSA_URL).");
+        CAdESService s = new CAdESService(verificador(adjuntos));
+        s.setTspSource(tsp);
+        return s;
     }
 
     private PAdESService servicio(List<CertificateToken> adjuntos) {
@@ -141,28 +208,47 @@ final class Motor {
     }
 
     /** Paso 1: lo que el firmante debe firmar con su certificado de firma (bytes de los atributos firmados). */
-    Map<String, Object> preparar(byte[] pdf, byte[] certificado, List<byte[]> cadena, long fecha, String motivo, String lugar, String nombre) {
+    Map<String, Object> preparar(String formato, byte[] pdf, byte[] certificado, List<byte[]> cadena, long fecha, String motivo, String lugar, String nombre) {
         CertificateToken cert = DSSUtils.loadCertificate(certificado);
         List<CertificateToken> chain = cadenaDe(cert, cadena);
-        ToBeSigned tbs = servicio(chain).getDataToSign(new InMemoryDocument(pdf, "documento.pdf"), parametros(cert, chain, fecha, motivo, lugar, nombre));
+        Formato f = formato(formato);
+        ToBeSigned tbs = datosAFirmar(f, new InMemoryDocument(pdf, nombreDe(f)), parametros(f, cert, chain, fecha, motivo, lugar, nombre), chain);
         return Map.of("datosAFirmar", Base64.getEncoder().encodeToString(tbs.getBytes()), "algoritmo", "RSA_SHA256");
     }
 
     /** Paso 2: con el valor de firma del agente arma el PAdES, pide el sello de tiempo e incrusta la validación (B-LTA). */
-    Map<String, Object> completar(byte[] pdf, byte[] certificado, List<byte[]> cadena, long fecha, String motivo, String lugar, String nombre, byte[] valorFirma) {
+    Map<String, Object> completar(String formato, byte[] pdf, byte[] certificado, List<byte[]> cadena, long fecha, String motivo, String lugar, String nombre, byte[] valorFirma) {
         CertificateToken cert = DSSUtils.loadCertificate(certificado);
         List<CertificateToken> chain = cadenaDe(cert, cadena);
-        DSSDocument firmado = servicio(chain).signDocument(new InMemoryDocument(pdf, "documento.pdf"), parametros(cert, chain, fecha, motivo, lugar, nombre),
+        Formato f = formato(formato);
+        DSSDocument firmado = firmar(f, new InMemoryDocument(pdf, nombreDe(f)), parametros(f, cert, chain, fecha, motivo, lugar, nombre), chain,
                 new SignatureValue(SignatureAlgorithm.RSA_SHA256, valorFirma));
         return Map.of("documento", Base64.getEncoder().encodeToString(DSSUtils.toByteArray(firmado)));
     }
 
     /** Re-sellado: agrega la validación del último sello y un sello de archivo nuevo (B-LTA). */
-    Map<String, Object> extender(byte[] pdf) {
-        PAdESSignatureParameters p = new PAdESSignatureParameters();
-        p.setSignatureLevel(SignatureLevel.PAdES_BASELINE_LTA);
-        p.setContentSize(reservaFirma);
-        DSSDocument ext = servicio(List.of()).extendDocument(new InMemoryDocument(pdf, "documento.pdf"), p);
+    Map<String, Object> extender(String formato, byte[] pdf) {
+        Formato f = formato(formato);
+        DSSDocument doc = new InMemoryDocument(pdf, nombreDe(f));
+        DSSDocument ext;
+        switch (f) {
+            case XADES -> {
+                XAdESSignatureParameters p = new XAdESSignatureParameters();
+                p.setSignatureLevel(SignatureLevel.XAdES_BASELINE_LTA);
+                ext = xades(List.of()).extendDocument(doc, p);
+            }
+            case CADES -> {
+                CAdESSignatureParameters p = new CAdESSignatureParameters();
+                p.setSignatureLevel(SignatureLevel.CAdES_BASELINE_LTA);
+                ext = cades(List.of()).extendDocument(doc, p);
+            }
+            default -> {
+                PAdESSignatureParameters p = new PAdESSignatureParameters();
+                p.setSignatureLevel(SignatureLevel.PAdES_BASELINE_LTA);
+                p.setContentSize(reservaFirma);
+                ext = servicio(List.of()).extendDocument(doc, p);
+            }
+        }
         return Map.of("documento", Base64.getEncoder().encodeToString(DSSUtils.toByteArray(ext)));
     }
 
@@ -231,8 +317,12 @@ final class Motor {
     }
 
     /** Valida todas las firmas de un PDF con la política de validación (por omisión, la de DSS; configurable). */
+    private static boolean esPdf(byte[] b) { return b.length > 4 && b[0] == 0x25 && b[1] == 0x50 && b[2] == 0x44 && b[3] == 0x46; }
+
     Map<String, Object> validar(byte[] pdf, Path politica) throws Exception {
-        SignedDocumentValidator v = SignedDocumentValidator.fromDocument(new InMemoryDocument(pdf, "documento.pdf"));
+        InMemoryDocument documento = new InMemoryDocument(pdf, esPdf(pdf) ? "documento.pdf" : "documento");
+        // Los PDF se validan además contra PDF/A (conformidad para conservación a largo plazo).
+        SignedDocumentValidator v = esPdf(pdf) ? new PDFADocumentValidator(documento) : SignedDocumentValidator.fromDocument(documento);
         CommonCertificateVerifier cv = verificador(List.of());
         cv.setAlertOnMissingRevocationData(new eu.europa.esig.dss.alert.SilentOnStatusAlert());
         cv.setAlertOnRevokedCertificate(new eu.europa.esig.dss.alert.SilentOnStatusAlert());
@@ -270,6 +360,13 @@ final class Motor {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("firmas", firmas);
         m.put("ultimoSello", ultimo == null ? null : sello(ultimo));
+        if (dd.isPDFAValidationPerformed()) {
+            Map<String, Object> pdfa = new LinkedHashMap<>();
+            pdfa.put("perfil", dd.getPDFAProfileId());
+            pdfa.put("conforme", dd.isPDFACompliant());
+            pdfa.put("errores", dd.getPDFAValidationErrors() == null ? List.of() : dd.getPDFAValidationErrors().stream().limit(10).toList());
+            m.put("pdfa", pdfa);
+        }
         return m;
     }
 

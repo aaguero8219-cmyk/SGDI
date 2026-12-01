@@ -143,7 +143,7 @@
                   <select [attr.aria-label]="'Permiso de ' + o.titulo" [ngModel]="o.permiso ?? ''" (ngModelChange)="campoMenu(o, 'permiso', $event)">
                     <option value="">Cualquier persona autenticada</option>
                     @for (p of permisos(); track p.codigo) { <option [value]="p.codigo">{{ p.modulo }} · {{ p.nombre }}</option> }
-                    @if (o.permiso && !permisos().length) { <option [value]="o.permiso">{{ o.permiso }}</option> }
+                    @if (o.permiso && !tienePermiso(o.permiso)) { <option [value]="o.permiso">{{ o.permiso.includes('|') ? 'Cualquiera de: ' + o.permiso.split('|').join(', ') : o.permiso }}</option> }
                   </select>
                 </td>
                 <td><label class="interruptor"><span class="sr">Visible</span><input type="checkbox" [disabled]="o.codigo === 'inicio' || o.codigo === 'perfil'" [checked]="o.activa" (change)="campoMenu(o, 'activa', $any($event.target).checked)" /></label></td>

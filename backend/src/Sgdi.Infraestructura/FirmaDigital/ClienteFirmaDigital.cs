@@ -21,7 +21,8 @@ public sealed record SelloTiempo(string? Tipo, DateTimeOffset? Fecha, string? Ts
 public sealed record FirmaValidada(string Id, string Indicacion, string? Subindicacion, string? FirmadoPor, DateTimeOffset? FechaFirma, DateTimeOffset? FechaDeclarada,
     string? Nivel, IReadOnlyList<string> Errores, IReadOnlyList<string> Advertencias, string? NombreComun, string? NumeroSerieSujeto, DateTimeOffset? CertificadoVence,
     IReadOnlyList<string>? Usos, IReadOnlyList<SelloTiempo> Sellos);
-public sealed record ResultadoValidacion(IReadOnlyList<FirmaValidada> Firmas, SelloTiempo? UltimoSello);
+public sealed record InfoPdfA(string? Perfil, bool Conforme, IReadOnlyList<string> Errores);
+public sealed record ResultadoValidacion(IReadOnlyList<FirmaValidada> Firmas, SelloTiempo? UltimoSello, InfoPdfA? Pdfa = null);
 public sealed record CertificadoValidado(string Indicacion, string? Subindicacion, IReadOnlyList<string> Usos, string Sujeto, string Emisor, string Serie,
     DateTimeOffset Vence, DateTimeOffset Inicio, string? NombreComun, string? NumeroSerieSujeto, string? Nombres, string? Apellidos, bool Confiable,
     string? Revocacion, IReadOnlyList<string> Errores);
@@ -47,7 +48,10 @@ public sealed class ClienteFirmaDigital(HttpClient http, IConfiguration config)
     {
         if (!Configurado) throw new ServicioFirmaException("El servicio de firma digital no está configurado (FirmaDigital:Servicio y FirmaDigital:Clave).", 503);
         HttpResponseMessage r;
-        try { r = await http.PostAsJsonAsync(ruta, cuerpo, Json, ct); }
+        // La URL y la clave se leen en cada solicitud: se pueden cambiar desde la pantalla de integraciones.
+        using var m = new HttpRequestMessage(HttpMethod.Post, new Uri(new Uri(config["FirmaDigital:Servicio"]!), ruta)) { Content = JsonContent.Create(cuerpo, options: Json) };
+        m.Headers.Add("X-Clave-Servicio", config["FirmaDigital:Clave"]);
+        try { r = await http.SendAsync(m, ct); }
         catch (HttpRequestException ex) { throw new ServicioFirmaException($"El servicio de firma digital no responde ({ex.Message}).", 503); }
         catch (TaskCanceledException) when (!ct.IsCancellationRequested) { throw new ServicioFirmaException("El servicio de firma digital tardó demasiado en responder.", 504); }
         if (!r.IsSuccessStatusCode)
@@ -65,21 +69,21 @@ public sealed class ClienteFirmaDigital(HttpClient http, IConfiguration config)
     private sealed record RespuestaPreparar(string DatosAFirmar, string Algoritmo);
     private sealed record RespuestaDocumento(string Documento);
 
-    public async Task<byte[]> PrepararAsync(byte[] pdf, string certificado, IReadOnlyList<string> cadena, long fechaMs, string? motivo, string? lugar, string? nombre, CancellationToken ct)
+    public async Task<byte[]> PrepararAsync(string formato, byte[] pdf, string certificado, IReadOnlyList<string> cadena, long fechaMs, string? motivo, string? lugar, string? nombre, CancellationToken ct)
         => Convert.FromBase64String((await PostAsync<RespuestaPreparar>("/firma/preparar", new
         {
-            documento = Convert.ToBase64String(pdf), certificado, cadena, fechaFirma = fechaMs, motivo, lugar, nombre,
+            formato, documento = Convert.ToBase64String(pdf), certificado, cadena, fechaFirma = fechaMs, motivo, lugar, nombre,
         }, ct)).DatosAFirmar);
 
-    public async Task<byte[]> CompletarAsync(byte[] pdf, string certificado, IReadOnlyList<string> cadena, long fechaMs, string? motivo, string? lugar, string? nombre,
+    public async Task<byte[]> CompletarAsync(string formato, byte[] pdf, string certificado, IReadOnlyList<string> cadena, long fechaMs, string? motivo, string? lugar, string? nombre,
         string valorFirma, CancellationToken ct)
         => Convert.FromBase64String((await PostAsync<RespuestaDocumento>("/firma/completar", new
         {
-            documento = Convert.ToBase64String(pdf), certificado, cadena, fechaFirma = fechaMs, motivo, lugar, nombre, valorFirma,
+            formato, documento = Convert.ToBase64String(pdf), certificado, cadena, fechaFirma = fechaMs, motivo, lugar, nombre, valorFirma,
         }, ct)).Documento);
 
-    public async Task<byte[]> ExtenderAsync(byte[] pdf, CancellationToken ct)
-        => Convert.FromBase64String((await PostAsync<RespuestaDocumento>("/firma/extender", new { documento = Convert.ToBase64String(pdf) }, ct)).Documento);
+    public async Task<byte[]> ExtenderAsync(string formato, byte[] pdf, CancellationToken ct)
+        => Convert.FromBase64String((await PostAsync<RespuestaDocumento>("/firma/extender", new { formato, documento = Convert.ToBase64String(pdf) }, ct)).Documento);
 
     public Task<ResultadoValidacion> ValidarAsync(byte[] pdf, CancellationToken ct)
         => PostAsync<ResultadoValidacion>("/validar", new { documento = Convert.ToBase64String(pdf) }, ct);
@@ -99,14 +103,14 @@ public sealed class VersionesFirmadas(SgdiDbContext db, ServicioAlmacenamiento a
         return ms.ToArray();
     }
 
-    public async Task<VersionDocumento> GuardarAsync(Documento doc, byte[] pdf, string nombreArchivo, Guid usuario, string comentario, CancellationToken ct)
+    public async Task<VersionDocumento> GuardarAsync(Documento doc, byte[] pdf, string nombreArchivo, Guid usuario, string comentario, CancellationToken ct, string tipoContenido = "application/pdf")
     {
         ArchivoGuardado g;
         using (var ms = new MemoryStream(pdf, writable: false)) g = await almacenamiento.GuardarAsync(ms, doc.NivelAcceso, ct);
         var numero = (await db.Versiones.Where(x => x.DocumentoId == doc.Id).MaxAsync(x => (int?)x.Numero, ct) ?? 0) + 1;
         var v = new VersionDocumento
         {
-            DocumentoId = doc.Id, Numero = numero, NombreArchivo = nombreArchivo, TipoContenido = "application/pdf", Tamano = g.Cifrado.Tamano,
+            DocumentoId = doc.Id, Numero = numero, NombreArchivo = nombreArchivo, TipoContenido = tipoContenido, Tamano = g.Cifrado.Tamano,
             HuellaSha256 = g.Cifrado.HuellaSha256, Proveedor = g.Proveedor, Ubicacion = g.Ubicacion, DekEnvuelta = g.Cifrado.DekEnvuelta,
             KekId = g.Cifrado.KekId, Comentario = comentario.Length > 500 ? comentario[..500] : comentario, CreadoPor = usuario,
         };
@@ -169,9 +173,10 @@ public sealed class ReselladoArchivo(IServiceScopeFactory fabrica, ILogger<Resel
                 var doc = await db.Documentos.FirstAsync(d => d.Id == s.DocumentoId, ct);
                 if (doc.Estado != EstadoDocumento.Registrado) { db.SellosArchivo.Remove(s); await db.SaveChangesAsync(ct); continue; }
                 var v = await db.Versiones.FirstAsync(x => x.DocumentoId == s.DocumentoId && x.Numero == s.VersionNumero, ct);
-                var extendido = await cliente.ExtenderAsync(await versiones.LeerAsync(v, ct), ct);
+                var formato = FormatosFirma.De(v.NombreArchivo, v.TipoContenido);
+                var extendido = await cliente.ExtenderAsync(formato, await versiones.LeerAsync(v, ct), ct);
                 var validacion = await cliente.ValidarAsync(extendido, ct);
-                var nueva = await versiones.GuardarAsync(doc, extendido, v.NombreArchivo, v.CreadoPor, $"Re-sellado de archivo de la versión {v.Numero} (B-LTA).", ct);
+                var nueva = await versiones.GuardarAsync(doc, extendido, v.NombreArchivo, v.CreadoPor, $"Re-sellado de archivo de la versión {v.Numero} (B-LTA).", ct, v.TipoContenido);
                 s.VersionNumero = nueva.Numero;
                 s.SelloVence = validacion.UltimoSello?.Vence ?? s.SelloVence;
                 s.UltimoResellado = ahora;

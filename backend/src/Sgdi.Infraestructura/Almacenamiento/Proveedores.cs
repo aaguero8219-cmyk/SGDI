@@ -35,7 +35,8 @@ public static class CodigosProveedor
 /// <summary>Carpeta local o recurso compartido de un NAS (ruta UNC <c>\\nas\sgdi</c> o montaje SMB/NFS).</summary>
 public sealed class ProveedorSistemaArchivos(IConfiguration config) : IProveedorAlmacenamiento
 {
-    private readonly string? _raiz = config["Almacenamiento:SistemaArchivos:Ruta"];
+    // Se lee en cada uso: la ruta se puede cambiar desde la pantalla de integraciones.
+    private string? _raiz => config["Almacenamiento:SistemaArchivos:Ruta"];
     public string Codigo => CodigosProveedor.SistemaArchivos;
     public string Nombre => "Sistema de archivos / NAS";
     public bool Configurado => !string.IsNullOrWhiteSpace(_raiz);
@@ -97,28 +98,41 @@ public sealed class ProveedorSistemaArchivos(IConfiguration config) : IProveedor
 }
 
 /// <summary>Amazon S3 o compatible (MinIO, Wasabi, Ceph). Con Object Lock en el bucket, los objetos quedan en modo WORM.</summary>
-public sealed class ProveedorS3 : IProveedorAlmacenamiento, IDisposable
+public sealed class ProveedorS3(IConfiguration config) : IProveedorAlmacenamiento, IDisposable
 {
-    private readonly string? _bucket;
-    private readonly string _prefijo;
-    private readonly AmazonS3Client? _cliente;
+    private readonly Lock _bloqueo = new();
+    private (string Firma, AmazonS3Client? Cliente, string? Bucket, string Prefijo) _actual = ("", null, null, "sgdi/");
     public string Codigo => CodigosProveedor.S3;
     public string Nombre => "Amazon S3 (o compatible)";
-    public bool Configurado => _cliente is not null;
+    public bool Configurado => Actual().Cliente is not null;
+    private AmazonS3Client? _cliente => Actual().Cliente;
+    private string? _bucket => Actual().Bucket;
+    private string _prefijo => Actual().Prefijo;
 
-    public ProveedorS3(IConfiguration config)
+    /// <summary>El cliente se vuelve a crear si cambió la configuración (por ejemplo, desde la pantalla de integraciones).</summary>
+    private (string Firma, AmazonS3Client? Cliente, string? Bucket, string Prefijo) Actual()
     {
         var s = config.GetSection("Almacenamiento:S3");
-        _bucket = s["Bucket"];
-        _prefijo = (s["Prefijo"] ?? "sgdi/").TrimStart('/');
-        if (string.IsNullOrWhiteSpace(_bucket)) return;
-        var cfg = new AmazonS3Config { ForcePathStyle = s.GetValue("RutaEstilo", false) };
-        if (!string.IsNullOrWhiteSpace(s["Url"])) cfg.ServiceURL = s["Url"];
-        else cfg.RegionEndpoint = Amazon.RegionEndpoint.GetBySystemName(s["Region"] ?? "us-east-1");
-        // Sin claves explícitas se usan las credenciales del entorno (rol de la instancia, OIDC, perfil).
-        _cliente = string.IsNullOrWhiteSpace(s["ClaveAcceso"])
-            ? new AmazonS3Client(cfg)
-            : new AmazonS3Client(new BasicAWSCredentials(s["ClaveAcceso"], s["ClaveSecreta"]), cfg);
+        var firma = string.Join("|", s["Bucket"], s["Url"], s["Region"], s["RutaEstilo"], s["Prefijo"], s["ClaveAcceso"], s["ClaveSecreta"]);
+        lock (_bloqueo)
+        {
+            if (firma == _actual.Firma) return _actual;
+            _actual.Cliente?.Dispose();
+            var bucket = s["Bucket"];
+            var prefijo = (s["Prefijo"] ?? "sgdi/").TrimStart('/');
+            AmazonS3Client? cliente = null;
+            if (!string.IsNullOrWhiteSpace(bucket))
+            {
+                var cfg = new AmazonS3Config { ForcePathStyle = s.GetValue("RutaEstilo", false) };
+                if (!string.IsNullOrWhiteSpace(s["Url"])) cfg.ServiceURL = s["Url"];
+                else cfg.RegionEndpoint = Amazon.RegionEndpoint.GetBySystemName(s["Region"] ?? "us-east-1");
+                // Sin claves explícitas se usan las credenciales del entorno (rol de la instancia, OIDC, perfil).
+                cliente = string.IsNullOrWhiteSpace(s["ClaveAcceso"])
+                    ? new AmazonS3Client(cfg)
+                    : new AmazonS3Client(new BasicAWSCredentials(s["ClaveAcceso"], s["ClaveSecreta"]), cfg);
+            }
+            return _actual = (firma, cliente, bucket, prefijo);
+        }
     }
 
     private string Clave(string ubicacion) => _prefijo + ubicacion.Replace('\\', '/');
@@ -160,7 +174,7 @@ public sealed class ProveedorS3 : IProveedorAlmacenamiento, IDisposable
         }
     }
 
-    public void Dispose() => _cliente?.Dispose();
+    public void Dispose() => _actual.Cliente?.Dispose();
 }
 
 /// <summary>
@@ -171,6 +185,7 @@ public sealed class ProveedorSharePoint(IConfiguration config, IHttpClientFactor
 {
     private readonly IConfigurationSection _s = config.GetSection("Almacenamiento:SharePoint");
     private TokenCredential? _credencial;
+    private string? _firmaCredencial;
     public string Codigo => CodigosProveedor.SharePoint;
     public string Nombre => "SharePoint Online";
     public bool Configurado => !string.IsNullOrWhiteSpace(_s["SitioId"]) && !string.IsNullOrWhiteSpace(_s["ClienteId"]);
@@ -180,7 +195,12 @@ public sealed class ProveedorSharePoint(IConfiguration config, IHttpClientFactor
 
     private async Task<HttpClient> ClienteAsync(CancellationToken ct)
     {
-        _credencial ??= new ClientSecretCredential(_s["InquilinoId"], _s["ClienteId"], _s["ClienteSecreto"]);
+        var firma = string.Join("|", _s["InquilinoId"], _s["ClienteId"], _s["ClienteSecreto"]);
+        if (_credencial is null || firma != _firmaCredencial)
+        {
+            _credencial = new ClientSecretCredential(_s["InquilinoId"], _s["ClienteId"], _s["ClienteSecreto"]);
+            _firmaCredencial = firma;
+        }
         var token = await _credencial.GetTokenAsync(new TokenRequestContext(["https://graph.microsoft.com/.default"]), ct);
         var c = http.CreateClient("graph");
         c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.Token);

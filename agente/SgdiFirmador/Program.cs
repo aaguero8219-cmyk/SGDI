@@ -16,7 +16,9 @@ internal static class Program
             if (args.Length == 1 && args[0] == "--registrar") { Registrar(); return Mensaje("Listo: los enlaces de firma de SGDI se abrirán con este agente."); }
             if (args.Length == 1 && args[0] == "--quitar") { Quitar(); return Mensaje("Se quitó el registro del agente."); }
             if (args.Length != 1) return Mensaje($"Agente de firma de SGDI {Protocolo.Version}.\n\nSe abre desde el sistema al firmar o ingresar con firma digital.\nPara instalarlo en este usuario: SgdiFirmador.exe --registrar");
-            var solicitud = Protocolo.Interpretar(args[0], Servidores());
+            var (servidores, huellaCodigo) = Configuracion();
+            var solicitud = Protocolo.Interpretar(args[0], servidores);
+            Actualizacion.RevisarAsync(solicitud.Servidor, huellaCodigo).GetAwaiter().GetResult();
             using var ventana = new VentanaFirma(solicitud);
             Application.Run(ventana);
             return ventana.DialogResult == DialogResult.OK ? 0 : 1;
@@ -38,7 +40,7 @@ internal static class Program
     /// Lista de servidores permitidos: primero la de la organización (%ProgramData%\SGDI\firmador.json, la fija el instalador),
     /// si no, la que acompaña al ejecutable.
     /// </summary>
-    private static List<string> Servidores()
+    private static (List<string> Servidores, string? HuellaFirmaCodigo) Configuracion()
     {
         foreach (var ruta in new[] { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "SGDI", "firmador.json"),
                                      Path.Combine(AppContext.BaseDirectory, "firmador.json") })
@@ -46,7 +48,8 @@ internal static class Program
             if (!File.Exists(ruta)) continue;
             using var doc = JsonDocument.Parse(File.ReadAllText(ruta));
             if (doc.RootElement.TryGetProperty("servidores", out var s))
-                return s.EnumerateArray().Select(x => x.GetString()).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!).ToList();
+                return (s.EnumerateArray().Select(x => x.GetString()).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!).ToList(),
+                    doc.RootElement.TryGetProperty("huellaFirmaCodigo", out var h) ? h.GetString() : null);
         }
         throw new ErrorAgente("El agente no tiene servidores autorizados (firmador.json).");
     }

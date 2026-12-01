@@ -14,7 +14,7 @@ export interface Borrador {
   asunto: string | null; cuerpo: string; expedienteId: string | null; expediente: string | null; autorId: string; autor: string | null; revisorId: string | null;
   revisor: string | null; firmanteId: string | null; firmante: string | null; estado: EstadoBorrador; observacionRevision: string | null; enviadoEn: string | null;
   revisadoEn: string | null; documentoId: string | null; codigoDocumento: string | null; revision: number; creadoEn: string; modificadoEn: string | null;
-  variablesPendientes: string[];
+  variablesPendientes: string[]; areaProductoraId?: string | null; procesoProductorId?: string | null;
 }
 export interface PersonaOpcion { id: string; nombre: string; cargo: string | null; unidad: string | null; }
 export interface Firma {

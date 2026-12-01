@@ -38,6 +38,13 @@ public sealed class Expediente : Entidad, IAuditable, IConFechas
     /// <summary>Retención por orden legal o administrativa: impide transferirlo o eliminarlo mientras esté activa.</summary>
     public bool BloqueoLegal { get; set; }
     public string? MotivoBloqueo { get; set; }
+    /// <summary>Identificador en el sistema anterior (migración): evita importar dos veces lo mismo.</summary>
+    public string? ReferenciaMigracion { get; set; }
+    /// <summary>Área productora (estructura orgánica) y proceso productor, según el modelo que eligió la organización.</summary>
+    public Guid? AreaProductoraId { get; set; }
+    public Sgdi.Dominio.Archivo.NodoProductor? AreaProductora { get; set; }
+    public Guid? ProcesoProductorId { get; set; }
+    public Sgdi.Dominio.Archivo.NodoProductor? ProcesoProductor { get; set; }
     /// <summary>El expediente tiene además carpeta en papel; su ubicación topográfica actual.</summary>
     public bool TieneFisico { get; set; }
     public Guid? UbicacionId { get; set; }
@@ -76,6 +83,13 @@ public sealed class Documento : Entidad, IAuditable, IConFechas
     public DateTimeOffset? TransferidoEn { get; set; }
     public bool BloqueoLegal { get; set; }
     public string? MotivoBloqueo { get; set; }
+    /// <summary>Identificador en el sistema anterior (migración): evita importar dos veces lo mismo.</summary>
+    public string? ReferenciaMigracion { get; set; }
+    /// <summary>Área productora (estructura orgánica) y proceso productor, según el modelo que eligió la organización.</summary>
+    public Guid? AreaProductoraId { get; set; }
+    public Sgdi.Dominio.Archivo.NodoProductor? AreaProductora { get; set; }
+    public Guid? ProcesoProductorId { get; set; }
+    public Sgdi.Dominio.Archivo.NodoProductor? ProcesoProductor { get; set; }
     public Guid? UnidadId { get; set; }
     public Unidad? Unidad { get; set; }
     public EstadoDocumento Estado { get; set; } = EstadoDocumento.Registrado;

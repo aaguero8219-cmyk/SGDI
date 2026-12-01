@@ -45,6 +45,8 @@ export class Acceso {
     // Resultado del ingreso externo: llega en el fragmento (#) para que no quede en registros de servidores ni en el Referer.
     const fragmento = new URLSearchParams(location.hash.slice(1));
     if (fragmento.has('oidc-error')) this.error.set(fragmento.get('oidc-error')!);
+    // El segundo factor lo da el proveedor externo: no se insiste en activarlo aquí.
+    if (fragmento.has('oidc-ok') || fragmento.has('oidc-mfa')) this.sesion.marcarMetodo('externo');
     if (fragmento.has('oidc-mfa')) {
       this.desafio = fragmento.get('oidc-mfa')!;
       this.paso.set('mfa');

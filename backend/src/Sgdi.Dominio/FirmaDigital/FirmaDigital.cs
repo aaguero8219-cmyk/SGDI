@@ -2,7 +2,7 @@ using Sgdi.Dominio.Comun;
 
 namespace Sgdi.Dominio.FirmaDigital;
 
-public enum TipoSesionFirma { Firma, Ingreso }
+public enum TipoSesionFirma { Firma, Ingreso, Confirmacion, Remota }
 public enum EstadoSesionFirma { Pendiente, Preparada, Completada, Fallida, Cancelada, Consumida }
 
 /// <summary>
@@ -32,6 +32,14 @@ public sealed class SesionFirmaDigital : Entidad, IConCreacion
     public string? Cadena { get; set; }
     public long? FechaFirmaMs { get; set; }
     public int? VersionResultado { get; set; }
+    /// <summary>Firma por lote: documentos y versiones (JSON). Una sola autorización de la tarjeta para todos.</summary>
+    public string? Lote { get; set; }
+    /// <summary>Resultado por documento del lote (JSON).</summary>
+    public string? Resultado { get; set; }
+    /// <summary>Confirmación reforzada: acción, huella del cambio exacto y descripción que ve la persona en el agente.</summary>
+    public string? Accion { get; set; }
+    public string? HuellaCambio { get; set; }
+    public string? Descripcion { get; set; }
     public Guid? UsuarioResultanteId { get; set; }
     public string? Error { get; set; }
     public string? Ip { get; set; }
@@ -80,6 +88,39 @@ public sealed class SelloArchivo
 /// CPF-01-0234-0567 → 102340567 (se quita el prefijo, los guiones y el cero de relleno de la provincia).
 /// El formato exacto para personas extranjeras (DIMEX) y jurídicas se debe confirmar con certificados reales.
 /// </summary>
+/// <summary>Formato de firma según el archivo: PAdES para PDF, XAdES envuelta para XML y CAdES (.p7m) para lo demás.</summary>
+public static class FormatosFirma
+{
+    public const string Pades = "PADES";
+    public const string Xades = "XADES";
+    public const string Cades = "CADES";
+
+    public static string De(string nombreArchivo, string? tipoContenido)
+    {
+        var ext = Path.GetExtension(nombreArchivo).ToLowerInvariant();
+        if (ext == ".pdf" || tipoContenido == "application/pdf") return Pades;
+        if (ext == ".xml" || tipoContenido is "application/xml" or "text/xml") return Xades;
+        return Cades;
+    }
+
+    /// <summary>Nombre del archivo firmado: «-firmado» en PDF y XML; en los demás se envuelve en .p7m (una sola vez).</summary>
+    public static string NombreFirmado(string original, string formato)
+    {
+        if (formato == Cades) return original.EndsWith(".p7m", StringComparison.OrdinalIgnoreCase) ? original : original + ".p7m";
+        var ext = Path.GetExtension(original);
+        var b = Path.GetFileNameWithoutExtension(original);
+        if (!b.EndsWith("-firmado", StringComparison.OrdinalIgnoreCase)) b += "-firmado";
+        return b + ext;
+    }
+
+    public static string TipoContenido(string formato, string? original) => formato switch
+    {
+        Pades => "application/pdf",
+        Xades => "application/xml",
+        _ => "application/pkcs7-mime",
+    };
+}
+
 public static class Identificaciones
 {
     public static string? Normalizar(string? valor)

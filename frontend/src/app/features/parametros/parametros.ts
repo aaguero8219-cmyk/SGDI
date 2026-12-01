@@ -61,6 +61,7 @@ export class Parametros {
   // ── Menú
   protected readonly menu = signal<OpcionMenuAdmin[]>([]);
   protected readonly permisos = signal<Permiso[]>([]);
+  protected readonly tienePermiso = (c: string) => this.permisos().some((p) => p.codigo === c);
 
   // ── Unidades
   protected readonly unidades = signal<Unidad[]>([]);

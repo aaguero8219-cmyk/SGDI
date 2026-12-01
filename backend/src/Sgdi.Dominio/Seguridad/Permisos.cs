@@ -46,6 +46,9 @@ public static class Permisos
     public const string DigitalizacionControlar = "digitalizacion.controlar";
     public const string BusquedaAdministrar = "busqueda.administrar";
     public const string FirmaDigitalAdministrar = "firma_digital.administrar";
+    public const string IntegracionesGestionar = "integraciones.gestionar";
+    public const string MigracionEjecutar = "migracion.ejecutar";
+    public const string EstructuraGestionar = "estructura.gestionar";
 
     public sealed record Definicion(string Codigo, string Modulo, string Nombre, string Descripcion, bool Critico = false);
 
@@ -89,6 +92,9 @@ public static class Permisos
         new(DigitalizacionGestionar, "Archivo", "Digitalizar por lotes", "Crear lotes de digitalización y cargar imágenes o PDF escaneados."),
         new(DigitalizacionControlar, "Archivo", "Control de calidad de digitalización", "Aprobar o rechazar lo digitalizado por otra persona y registrar el lote."),
         new(BusquedaAdministrar, "Documentos", "Administrar la búsqueda de contenido", "Ver el estado de la indexación y volver a indexar."),
+        new(IntegracionesGestionar, "Administración", "Configurar integraciones", "Correo, almacenamiento, proveedores de identidad y servicio de firma desde la pantalla, con secretos cifrados.", true),
+        new(EstructuraGestionar, "Archivo", "Gestionar la estructura archivística", "Definir los niveles y los nodos de la estructura orgánica y de procesos, su vigencia y sus series, y asignar productores pendientes."),
+        new(MigracionEjecutar, "Administración", "Migrar datos", "Importar expedientes y documentos desde un sistema anterior (paquete ZIP con manifiesto).", true),
         new(FirmaDigitalAdministrar, "Producción documental", "Administrar la firma digital certificada", "Ver el servicio de firma, sus anclas de confianza y el inventario de sellos, y volver a sellar."),
         new(ReportesVer, "Reportes", "Ver reportes", "Consultar indicadores agregados y exportarlos (la exportación queda registrada)."),
     ];

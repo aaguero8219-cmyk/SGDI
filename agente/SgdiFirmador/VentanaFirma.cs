@@ -66,7 +66,7 @@ public sealed class VentanaFirma : Form
             if (Version.TryParse(sesion.VersionMinima, out var min) && Version.TryParse(Protocolo.Version, out var v) && v < min)
                 throw new ErrorAgente($"Este agente (versión {Protocolo.Version}) está desactualizado; se requiere {sesion.VersionMinima}. Instale la versión más reciente.");
             Controls.Find("descripcion", true)[0].Text = sesion.Descripcion + (sesion.Persona is null ? "" : $"\nSolicitado por: {sesion.Persona}");
-            aceptar.Text = sesion.Tipo == "ingreso" ? "Ingresar" : "Firmar";
+            aceptar.Text = sesion.Tipo switch { "ingreso" => "Ingresar", "confirmacion" => "Confirmar", _ => sesion.Cantidad > 1 ? $"Firmar {sesion.Cantidad}" : "Firmar" };
             lista = Protocolo.Certificados(sesion.UsoRequerido);
             certificados.Items.Clear();
             foreach (var c in lista) certificados.Items.Add($"{c.GetNameInfo(X509NameType.SimpleName, false)} · emitido por {c.GetNameInfo(X509NameType.SimpleName, true)} · vence {c.NotAfter:dd/MM/yyyy}");
@@ -101,10 +101,11 @@ public sealed class VentanaFirma : Form
             var datos = await Protocolo.EnviarCertificadoAsync(cliente, solicitud.Token, codigo.Text.Trim(), cert, CancellationToken.None);
             estado.Text = "Firmando: si se lo piden, digite el PIN en la ventana del controlador de su tarjeta…";
             Refresh();
-            var valor = Protocolo.Firmar(cert, Convert.FromBase64String(datos.DatosAFirmar), datos.Algoritmo);
+            // Varios documentos: la tarjeta pide el PIN una vez (el controlador lo conserva durante la operación).
+            var valores = datos.Elementos().Select(e => Protocolo.Firmar(cert, e, datos.Algoritmo)).ToList();
             estado.Text = sesion.Tipo == "ingreso" ? "Verificando…" : "Sellando y validando la firma (puede tardar unos segundos)…";
-            var resultado = await Protocolo.EnviarFirmaAsync(cliente, solicitud.Token, valor, CancellationToken.None);
-            MessageBox.Show(this, sesion.Tipo == "ingreso" ? "Identidad verificada. Vuelva a su navegador." : $"Firma completada ({resultado}). Vuelva a su navegador.",
+            var resultado = await Protocolo.EnviarFirmaAsync(cliente, solicitud.Token, valores, CancellationToken.None);
+            MessageBox.Show(this, sesion.Tipo switch { "ingreso" => "Identidad verificada. Vuelva a su navegador.", "confirmacion" => "Cambio confirmado. Vuelva a su navegador.", _ => $"Firma completada ({resultado}). Vuelva a su navegador." },
                 "SGDI", MessageBoxButtons.OK, MessageBoxIcon.Information);
             DialogResult = DialogResult.OK;
             Close();

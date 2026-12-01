@@ -14,8 +14,13 @@ import { FechaPipe, Paginador, Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { Nivel } from '@shared/nivel';
 import { Compartir, NOMBRE_NIVEL, alcanza } from '@shared/compartir';
+import { Productor } from '@shared/productor';
+import { OpcionProductor } from '@core/estructura';
 
-interface FormExpediente { id: string | null; titulo: string; descripcion: string; serie: string; nivelAcceso: string; unidadId: string; }
+interface FormExpediente {
+  id: string | null; titulo: string; descripcion: string; serie: string; nivelAcceso: string; unidadId: string;
+  areaProductoraId: string; procesoProductorId: string; actuales: OpcionProductor[];
+}
 
 /** Formulario compartido por la lista y el detalle. */
 abstract class ConFormulario {
@@ -61,7 +66,10 @@ abstract class ConFormulario {
   protected async guardar(): Promise<string | null> {
     const f = this.form();
     if (!f) return null;
-    const cuerpo = { titulo: f.titulo, descripcion: f.descripcion || null, serie: f.serie || null, nivelAcceso: f.nivelAcceso, unidadId: f.unidadId || null, responsableId: null };
+    const cuerpo = {
+      titulo: f.titulo, descripcion: f.descripcion || null, serie: f.serie || null, nivelAcceso: f.nivelAcceso, unidadId: f.unidadId || null, responsableId: null,
+      areaProductoraId: f.areaProductoraId || null, procesoProductorId: f.procesoProductorId || null,
+    };
     try {
       let id = f.id;
       if (id) await firstValueFrom(this.http.put(`/api/expedientes/${id}`, cuerpo));
@@ -104,6 +112,9 @@ const PLANTILLA_FORM = `
             <select name="unidad" [ngModel]="f.unidadId" (ngModelChange)="campo('unidadId', $event)"><option value="">La mía</option>
               @for (u of unidades(); track u.id) { <option [value]="u.id">{{ u.nombre }}</option> }</select></label>
         </div>
+        <app-productor [sugerir]="!f.id" [actuales]="f.actuales" [errores]="errores()"
+          [area]="f.areaProductoraId" (areaChange)="campo('areaProductoraId', $event)"
+          [proceso]="f.procesoProductorId" (procesoChange)="campo('procesoProductorId', $event)" />
         <label class="campo"><span>Descripción</span>
           <textarea name="descripcion" rows="3" maxlength="2000" [ngModel]="f.descripcion" (ngModelChange)="campo('descripcion', $event)"></textarea></label>
         @if (errores()['general']) { <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ errores()['general'] }}</div></div> }
@@ -116,7 +127,7 @@ const PLANTILLA_FORM = `
 
 @Component({
   selector: 'app-expedientes',
-  imports: [FormsModule, Icono, Paginador, Vacio, FechaPipe, Nivel],
+  imports: [FormsModule, Icono, Paginador, Vacio, FechaPipe, Nivel, Productor],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
@@ -135,6 +146,9 @@ const PLANTILLA_FORM = `
         <label class="campo"><span>Archivo</span>
           <select [ngModel]="fase()" (ngModelChange)="fase.set($event); pagina.set(1)"><option value="">Todos</option>
             <option value="Gestion">De gestión</option><option value="Central">Central</option><option value="Historico">Histórico</option><option value="Eliminado">Eliminados</option></select></label>
+        @if (filtroProductor(); as fp) {
+          <span class="pastilla info">{{ fp }} <button type="button" class="btn fantasma chico" (click)="quitarProductor()" aria-label="Quitar filtro"><app-icono nombre="x" [tam]="12" /></button></span>
+        }
       </div>
       <div class="tabla-envoltura" [class.cargando]="cargando()">
         <table class="tabla">
@@ -142,7 +156,7 @@ const PLANTILLA_FORM = `
           <tbody>
             @for (e of datos()?.elementos; track e.id) {
               <tr class="fila-click" tabindex="0" (click)="abrir(e)" (keydown.enter)="abrir(e)">
-                <td><div class="doc"><b>{{ e.titulo }}</b><small><span class="mono">{{ e.codigo }}</span>@if (e.unidad) { · {{ e.unidad }} }@if (e.responsable) { · {{ e.responsable }} }</small></div></td>
+                <td><div class="doc"><b>{{ e.titulo }}</b><small><span class="mono">{{ e.codigo }}</span>@if (e.areaProductora ?? e.unidad; as a) { · {{ a }} }@if (e.procesoProductor) { · {{ e.procesoProductor }} }@if (e.responsable) { · {{ e.responsable }} }</small></div></td>
                 <td class="ocultar-movil">{{ nombreSerie(e.serie) }}</td>
                 <td><app-nivel [codigo]="e.nivelAcceso" /></td>
                 <td>{{ e.documentos }}</td>
@@ -170,6 +184,11 @@ export class Expedientes extends ConFormulario {
   protected readonly estado = signal('');
   protected readonly serie = signal(inject(ActivatedRoute).snapshot.queryParamMap.get('serie') ?? '');
   protected readonly fase = signal('');
+  private readonly consulta = inject(ActivatedRoute).snapshot.queryParamMap;
+  /** Filtro por área o proceso productor (incluye lo que está debajo), al venir desde la estructura archivística. */
+  protected readonly area = signal(this.consulta.get('area') ?? '');
+  protected readonly proceso = signal(this.consulta.get('proceso') ?? '');
+  protected readonly filtroProductor = computed(() => (this.area() || this.proceso() ? this.consulta.get('nombre') ?? (this.area() ? 'Área productora' : 'Proceso productor') : null));
   protected readonly pagina = signal(1);
   protected readonly tamano = computed(() => this.config.filasPorPagina());
   protected readonly datos = signal<Pagina<ExpedienteLista> | null>(null);
@@ -180,7 +199,7 @@ export class Expedientes extends ConFormulario {
     super();
     effect(() => {
       const t = this.texto();
-      [this.estado(), this.serie(), this.fase(), this.pagina(), this.tamano()].forEach(() => undefined);
+      [this.estado(), this.serie(), this.fase(), this.pagina(), this.tamano(), this.area(), this.proceso()].forEach(() => undefined);
       clearTimeout(this.espera);
       this.espera = setTimeout(() => void this.cargar(), t ? 300 : 0);
     });
@@ -193,6 +212,8 @@ export class Expedientes extends ConFormulario {
     if (this.estado()) p = p.set('estado', this.estado());
     if (this.serie()) p = p.set('serie', this.serie());
     if (this.fase()) p = p.set('fase', this.fase());
+    if (this.area()) p = p.set('area', this.area());
+    if (this.proceso()) p = p.set('proceso', this.proceso());
     try {
       this.datos.set(await firstValueFrom(this.http.get<Pagina<ExpedienteLista>>('/api/expedientes', { params: p })));
     } finally {
@@ -201,7 +222,13 @@ export class Expedientes extends ConFormulario {
   }
 
   protected nuevo(): void {
-    this.abrirFormulario({ id: null, titulo: '', descripcion: '', serie: '', nivelAcceso: 'INT', unidadId: '' });
+    this.abrirFormulario({ id: null, titulo: '', descripcion: '', serie: '', nivelAcceso: 'INT', unidadId: '', areaProductoraId: '', procesoProductorId: '', actuales: [] });
+  }
+
+  protected quitarProductor(): void {
+    this.area.set('');
+    this.proceso.set('');
+    this.pagina.set(1);
   }
 
   protected abrir(e: ExpedienteLista): void {
@@ -216,7 +243,7 @@ export class Expedientes extends ConFormulario {
 
 @Component({
   selector: 'app-expediente',
-  imports: [FormsModule, RouterLink, Icono, Vacio, FechaPipe, Nivel, Compartir],
+  imports: [FormsModule, RouterLink, Icono, Vacio, FechaPipe, Nivel, Compartir, Productor],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (error()) {
@@ -285,6 +312,8 @@ export class Expedientes extends ConFormulario {
           <div class="tarjeta-cab"><h2>Datos</h2></div>
           <dl class="dl">
             @if (e.descripcion) { <dt>Descripción</dt><dd>{{ e.descripcion }}</dd> }
+            <dt>Área productora</dt><dd>{{ e.areaProductora ?? '—' }}</dd>
+            @if (e.procesoProductor) { <dt>Proceso productor</dt><dd>{{ e.procesoProductor }}</dd> }
             <dt>Unidad</dt><dd>{{ e.unidad ?? '—' }}</dd>
             <dt>Responsable</dt><dd>{{ e.responsable ?? '—' }}</dd>
             <dt>Apertura</dt><dd>{{ e.creadoEn | fecha }}</dd>
@@ -426,7 +455,13 @@ export class Expediente extends ConFormulario {
   }
 
   protected editar(e: ExpedienteDetalle): void {
-    this.abrirFormulario({ id: e.id, titulo: e.titulo, descripcion: e.descripcion ?? '', serie: e.serie ?? '', nivelAcceso: e.nivelAcceso, unidadId: e.unidadId ?? '' });
+    const actuales: OpcionProductor[] = [];
+    if (e.areaProductoraId) actuales.push({ id: e.areaProductoraId, codigo: '', ruta: e.areaProductora ?? '' });
+    if (e.procesoProductorId) actuales.push({ id: e.procesoProductorId, codigo: '', ruta: e.procesoProductor ?? '' });
+    this.abrirFormulario({
+      id: e.id, titulo: e.titulo, descripcion: e.descripcion ?? '', serie: e.serie ?? '', nivelAcceso: e.nivelAcceso, unidadId: e.unidadId ?? '',
+      areaProductoraId: e.areaProductoraId ?? '', procesoProductorId: e.procesoProductorId ?? '', actuales,
+    });
   }
 
   protected async enviar(): Promise<void> {

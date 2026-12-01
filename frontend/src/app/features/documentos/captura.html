@@ -72,6 +72,9 @@
         @if (errores()['serie']) { <small class="error-campo">{{ errores()['serie'] }}</small> }
       </label>
     }
+    <app-productor [heredado]="!!datos().expedienteId" [errores]="errores()"
+      [area]="datos().areaProductoraId" (areaChange)="campo('areaProductoraId', $event)"
+      [proceso]="datos().procesoProductorId" (procesoChange)="campo('procesoProductorId', $event)" />
     <label class="campo"><span>Palabras clave</span>
       <input name="claves" maxlength="500" placeholder="Separadas por coma" [ngModel]="datos().palabrasClave" (ngModelChange)="campo('palabrasClave', $event)" />
     </label>
