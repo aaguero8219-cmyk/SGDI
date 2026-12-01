@@ -29,7 +29,7 @@ public sealed class ServicioIndice(SgdiDbContext db, ServicioAlmacenamiento alma
 
     public async Task<ResultadoIndice> GenerarAsync(Guid expedienteId, Guid usuarioId, string? urlVerificacion, string? ip, CancellationToken ct)
     {
-        var e = await db.Expedientes.Include(x => x.Unidad).FirstAsync(x => x.Id == expedienteId, ct);
+        var e = await db.Expedientes.Include(x => x.Unidad).Include(x => x.AreaProductora).Include(x => x.ProcesoProductor).FirstAsync(x => x.Id == expedienteId, ct);
         var usuario = await db.Usuarios.FirstAsync(u => u.Id == usuarioId, ct);
         var docs = await db.Documentos.Include(d => d.Versiones)
             .Where(d => d.ExpedienteId == expedienteId && d.Id != e.IndiceDocumentoId && d.TipoDocumental != "IDX")
@@ -70,7 +70,8 @@ public sealed class ServicioIndice(SgdiDbContext db, ServicioAlmacenamiento alma
         var pdf = GeneradorIndice.Generar(new DatosIndice(
             await parametros.TextoAsync(ClavesParametro.NombreEmpresa, ct) ?? "Empresa", await parametros.TextoAsync(ClavesParametro.ColorPrimario, ct) ?? "#1e4fd8",
             e.Codigo, e.Titulo, e.Serie, e.Unidad?.Nombre, e.NivelAcceso, e.CreadoEn, e.CerradoEn, e.Estado.ToString(), ahora,
-            await parametros.TextoAsync(ClavesParametro.ZonaHoraria, ct) ?? "UTC", usuario.NombreCompleto, codigoVerif, urlVerificacion, entradas));
+            await parametros.TextoAsync(ClavesParametro.ZonaHoraria, ct) ?? "UTC", usuario.NombreCompleto, codigoVerif, urlVerificacion, entradas,
+            e.AreaProductora is { } ap ? $"{ap.Codigo} · {ap.Nombre}" : null, e.ProcesoProductor is { } pp ? $"{pp.Codigo} · {pp.Nombre}" : null));
         ResultadoPades? conPades = null;
         if (pades.Configurado)
         {

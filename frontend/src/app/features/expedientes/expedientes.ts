@@ -5,7 +5,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { ConfiguracionService } from '@core/configuracion.service';
 import { MovimientoFisico, NOMBRE_DISPOSICION, NOMBRE_FASE, OpcionSerie, SeriesService, UbicacionFisica, clasePastillaFase } from '@core/archivo';
-import { CatalogosService, ExpedienteDetalle, ExpedienteLista, FaseArchivo } from '@core/documentos';
+import { CatalogosService, ExpedienteDetalle, ExpedienteLista, FaseArchivo, descargarProtegido } from '@core/documentos';
 import { erroresCampo, mensajeError } from '@core/interceptor';
 import { ElementoCatalogo, Pagina, Unidad } from '@core/modelos';
 import { NotificacionesService } from '@core/notificaciones.service';
@@ -15,7 +15,7 @@ import { Icono } from '@shared/icono';
 import { Nivel } from '@shared/nivel';
 import { Compartir, NOMBRE_NIVEL, alcanza } from '@shared/compartir';
 import { Productor } from '@shared/productor';
-import { OpcionProductor } from '@core/estructura';
+import { OpcionProductor, ProductorService, seriesPorProductor } from '@core/estructura';
 
 interface FormExpediente {
   id: string | null; titulo: string; descripcion: string; serie: string; nivelAcceso: string; unidadId: string;
@@ -32,6 +32,8 @@ abstract class ConFormulario {
   protected readonly niveles = signal<ElementoCatalogo[]>([]);
   protected readonly unidades = signal<Unidad[]>([]);
   protected readonly form = signal<FormExpediente | null>(null);
+  private readonly productorSrv = inject(ProductorService);
+  protected readonly seriesAgr = computed(() => seriesPorProductor(this.series(), this.productorSrv.opciones(), this.form()?.areaProductoraId ?? '', this.form()?.procesoProductorId ?? ''));
   protected readonly errores = signal<Record<string, string>>({});
   protected abstract readonly dlg: () => ElementRef<HTMLDialogElement> | undefined;
 
@@ -102,7 +104,10 @@ const PLANTILLA_FORM = `
         <div class="rejilla-campos">
           <label class="campo"><span>Serie documental</span>
             <select name="serie" [ngModel]="f.serie" (ngModelChange)="campo('serie', $event)"><option value="">Sin serie (no se le aplica retención)</option>
-              @for (s of series(); track s.codigo) { <option [value]="s.codigo">{{ s.codigo }} · {{ s.ruta }}</option> }</select>
+              @if (seriesAgr().propias.length) {
+            <optgroup label="Series de este productor">@for (s of seriesAgr().propias; track s.codigo) { <option [value]="s.codigo">{{ s.codigo }} · {{ s.ruta }}</option> }</optgroup>
+            @if (seriesAgr().otras.length) { <optgroup label="Otras series">@for (s of seriesAgr().otras; track s.codigo) { <option [value]="s.codigo">{{ s.codigo }} · {{ s.ruta }}</option> }</optgroup> }
+          } @else { @for (s of seriesAgr().otras; track s.codigo) { <option [value]="s.codigo">{{ s.codigo }} · {{ s.ruta }}</option> } }</select>
             @if (errores()['serie']) { <small class="error-campo">{{ errores()['serie'] }}</small> }</label>
           <label class="campo"><span>Nivel de acceso <em>*</em></span>
             <select name="nivel" [ngModel]="f.nivelAcceso" (ngModelChange)="campo('nivelAcceso', $event)">
@@ -132,7 +137,10 @@ const PLANTILLA_FORM = `
   template: `
     <div class="pagina-cab">
       <div><div class="ceja">Trabajo</div><h1>Expedientes</h1><p>Agrupan los documentos de un mismo trámite. Un expediente cerrado no admite documentos nuevos.</p></div>
-      @if (sesion.tiene('expedientes.gestionar')) { <button class="btn" type="button" (click)="nuevo()"><app-icono nombre="plus" [tam]="16" />Abrir expediente</button> }
+      <div class="fila-btn">
+        <button class="btn sec" type="button" (click)="exportar()"><app-icono nombre="file-down" [tam]="16" />Exportar inventario</button>
+        @if (sesion.tiene('expedientes.gestionar')) { <button class="btn" type="button" (click)="nuevo()"><app-icono nombre="plus" [tam]="16" />Abrir expediente</button> }
+      </div>
     </div>
     <section class="tarjeta">
       <div class="filtros">
@@ -223,6 +231,16 @@ export class Expedientes extends ConFormulario {
 
   protected nuevo(): void {
     this.abrirFormulario({ id: null, titulo: '', descripcion: '', serie: '', nivelAcceso: 'INT', unidadId: '', areaProductoraId: '', procesoProductorId: '', actuales: [] });
+  }
+
+  protected async exportar(): Promise<void> {
+    const p = new URLSearchParams();
+    for (const [k, v] of [['estado', this.estado()], ['serie', this.serie()], ['fase', this.fase()], ['area', this.area()], ['proceso', this.proceso()]]) if (v) p.set(k, v);
+    try {
+      await descargarProtegido(this.http, `/api/expedientes/exportar?${p}`, 'inventario-expedientes.csv');
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    }
   }
 
   protected quitarProductor(): void {

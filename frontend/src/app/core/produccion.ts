@@ -35,6 +35,10 @@ export interface ResumenReportes {
   documentosPorMes: SerieDato[]; emitidosPorMes: SerieDato[]; porTipo: SerieDato[]; porNivel: SerieDato[]; porUnidad: SerieDato[];
   expedientesPorFase: SerieDato[]; prestamos: SerieDato[]; distribucion: FilaUnidad[]; almacenamiento: SerieDato[]; bitacora: SerieDato[];
   indexacion: SerieDato[]; documentos: number; expedientes: number; firmas: number; bytes: number;
+  productores?: FilaProductor[] | null;
+}
+export interface FilaProductor {
+  codigo: string; nombre: string; dimension: 'Organica' | 'Procesos'; ruta: string; expedientes: number; abiertos: number; documentos: number; porTransferir: number;
 }
 
 export const NOMBRE_ESTADO_BORRADOR: Record<EstadoBorrador, string> = {

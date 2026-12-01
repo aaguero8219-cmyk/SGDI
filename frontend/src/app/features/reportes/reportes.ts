@@ -95,6 +95,22 @@ export class Columnas {
         <section class="tarjeta"><div class="tarjeta-cab"><h2>Por unidad</h2><button class="btn fantasma chico" type="button" (click)="exportar('unidades')"><app-icono nombre="file-down" [tam]="14" />CSV</button></div>
           <app-barras titulo="Documentos por unidad" [datos]="r.porUnidad" /></section>
       </div>
+      @if (r.productores?.length) {
+        <section class="tarjeta" style="margin-bottom:1.2rem">
+          <div class="tarjeta-cab"><div><h2>Por área y proceso productor</h2><p>Cada nodo suma lo que está debajo en la estructura archivística. «Por transferir»: cerrados en gestión con el plazo vencido.</p></div>
+            <button class="btn fantasma chico" type="button" (click)="exportar('productores')"><app-icono nombre="file-down" [tam]="14" />CSV</button></div>
+          <div class="tabla-envoltura"><table class="tabla">
+            <thead><tr><th>Área o proceso</th><th>Expedientes</th><th>Abiertos</th><th>Documentos</th><th>Por transferir</th></tr></thead>
+            <tbody>
+              @for (f of r.productores; track f.dimension + f.codigo) {
+                <tr><td><b>{{ f.nombre }}</b><br /><small class="tenue"><span class="mono">{{ f.codigo }}</span> · {{ f.dimension === 'Organica' ? 'Orgánica' : 'Procesos' }} · {{ f.ruta }}</small></td>
+                  <td>{{ f.expedientes }}</td><td>{{ f.abiertos }}</td><td>{{ f.documentos }}</td>
+                  <td>@if (f.porTransferir) { <span class="pastilla aviso">{{ f.porTransferir }}</span> } @else { 0 }</td></tr>
+              }
+            </tbody>
+          </table></div>
+        </section>
+      }
       <section class="tarjeta" style="margin-bottom:1.2rem">
         <div class="tarjeta-cab"><div><h2>Atención de distribuciones por unidad</h2><p>Trámites y copias recibidos por cada unidad, ordenados por vencidos.</p></div>
           <button class="btn fantasma chico" type="button" (click)="exportar('distribucion')"><app-icono nombre="file-down" [tam]="14" />CSV</button></div>

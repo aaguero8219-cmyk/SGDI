@@ -33,6 +33,7 @@ public static class Expedientes
         var g = app.MapGroup("/api/expedientes").WithTags("Expedientes");
         g.MapGet("/", Listar).RequierePermiso(Permisos.ExpedientesVer);
         g.MapGet("/abiertos", Abiertos).RequierePermiso(Permisos.DocumentosCrear);
+        g.MapGet("/exportar", Exportar).RequierePermiso(Permisos.ExpedientesVer);
         g.MapGet("/{id:guid}", Obtener).RequierePermiso(Permisos.ExpedientesVer);
         g.MapPost("/", Crear).RequierePermiso(Permisos.ExpedientesGestionar);
         g.MapPut("/{id:guid}", Editar).RequierePermiso(Permisos.ExpedientesGestionar);
@@ -68,6 +69,36 @@ public static class Expedientes
                 e.AreaProductora != null ? e.AreaProductora.Nombre : null, e.ProcesoProductor != null ? e.ProcesoProductor.Nombre : null))
             .ToListAsync(ct);
         return Results.Ok(new Pagina<ExpedienteListaDto>(lista, total, pagina, tamano));
+    }
+
+    /// <summary>
+    /// Inventario de expedientes en CSV (UTF-8 con BOM) con los mismos filtros de la lista y solo lo que la persona puede ver;
+    /// incluye el área y el proceso productor. Queda en la bitácora.
+    /// </summary>
+    private static async Task<IResult> Exportar(HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, ServicioProductor productor, IRegistroBitacora bitacora,
+        CancellationToken ct, EstadoExpediente? estado = null, string? serie = null, FaseArchivo? fase = null, Guid? area = null, Guid? proceso = null)
+    {
+        var s = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
+        var q = ControlAccesoDocumentos.Filtrar(db.Expedientes.AsNoTracking(), s);
+        if (estado is not null) q = q.Where(e => e.Estado == estado);
+        if (!string.IsNullOrWhiteSpace(serie)) q = q.Where(e => e.Serie == serie);
+        if (fase is not null) q = q.Where(e => e.Fase == fase);
+        if (area is { } a) { var ids = await productor.ConDescendientesAsync(a, ct); q = q.Where(e => e.AreaProductoraId != null && ids.Contains(e.AreaProductoraId.Value)); }
+        if (proceso is { } p) { var ids = await productor.ConDescendientesAsync(p, ct); q = q.Where(e => e.ProcesoProductorId != null && ids.Contains(e.ProcesoProductorId.Value)); }
+        var filas = await q.OrderBy(e => e.Codigo).Take(50000).Select(e => new
+        {
+            e.Codigo, e.Titulo, e.Serie, e.NivelAcceso, Unidad = e.Unidad != null ? e.Unidad.Nombre : null,
+            Area = e.AreaProductora != null ? e.AreaProductora.Codigo + " · " + e.AreaProductora.Nombre : null,
+            Proceso = e.ProcesoProductor != null ? e.ProcesoProductor.Codigo + " · " + e.ProcesoProductor.Nombre : null,
+            e.Estado, e.Fase, Documentos = e.Documentos.Count, e.CreadoEn, e.CerradoEn,
+        }).ToListAsync(ct);
+        static string C(string? v) => v is null ? "" : v.Contains(';') || v.Contains('"') || v.Contains('\n') ? $"\"{v.Replace("\"", "\"\"")}\"" : v;
+        var sb = new System.Text.StringBuilder("Código;Título;Serie;Nivel;Unidad;Área productora;Proceso productor;Estado;Fase;Documentos;Apertura;Cierre\r\n");
+        foreach (var f in filas)
+            sb.Append(string.Join(';', C(f.Codigo), C(f.Titulo), C(f.Serie), f.NivelAcceso, C(f.Unidad), C(f.Area), C(f.Proceso), f.Estado, f.Fase, f.Documentos,
+                f.CreadoEn.ToString("yyyy-MM-dd"), f.CerradoEn?.ToString("yyyy-MM-dd") ?? "")).Append("\r\n");
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "expediente.exportacion", Descripcion: $"Exportación del inventario de expedientes ({filas.Count})."), ct);
+        return Results.File(System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray(), "text/csv; charset=utf-8", "inventario-expedientes.csv");
     }
 
     private static async Task<IResult> Abiertos(HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, CancellationToken ct)

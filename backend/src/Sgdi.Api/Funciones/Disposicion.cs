@@ -21,8 +21,8 @@ public sealed record ResumenRetencion(int Gestion, int Central, int Historico, i
     int Bloqueados, int SinSerie, int ActasPorAprobar, int ActasPorEjecutar);
 public sealed record ActaListaDto(Guid Id, string Codigo, TipoActa Tipo, EstadoActa Estado, string Justificacion, string? Creador, DateTimeOffset CreadoEn,
     string? Aprobador, DateTimeOffset? AprobadoEn, DateTimeOffset? EjecutadoEn, int Expedientes, int Documentos);
-public sealed record ActaExpedienteDto(Guid ExpedienteId, string Codigo, string Titulo, int Documentos, int Versiones, long Bytes);
-public sealed record ActaDocumentoDto(Guid DocumentoId, string Codigo, string Titulo, int Versiones, long Bytes);
+public sealed record ActaExpedienteDto(Guid ExpedienteId, string Codigo, string Titulo, int Documentos, int Versiones, long Bytes, string? Productor = null);
+public sealed record ActaDocumentoDto(Guid DocumentoId, string Codigo, string Titulo, int Versiones, long Bytes, string? Productor = null);
 public sealed record ActaDetalleDto(Guid Id, string Codigo, TipoActa Tipo, EstadoActa Estado, string Justificacion, string? Creador, Guid CreadoPor, DateTimeOffset CreadoEn,
     string? Aprobador, DateTimeOffset? AprobadoEn, string? MotivoRechazo, string? Ejecutor, DateTimeOffset? EjecutadoEn, IReadOnlyList<ActaExpedienteDto> Expedientes,
     IReadOnlyList<ActaDocumentoDto> Documentos);
@@ -174,8 +174,8 @@ public static class Disposicion
         var a = await db.Actas.AsNoTracking().Where(x => x.Id == id).Select(x => new ActaDetalleDto(x.Id, x.Codigo, x.Tipo, x.Estado, x.Justificacion,
             x.Creador != null ? x.Creador.NombreCompleto : null, x.CreadoPor, x.CreadoEn, x.Aprobador != null ? x.Aprobador.NombreCompleto : null, x.AprobadoEn, x.MotivoRechazo,
             db.Usuarios.Where(u => u.Id == x.EjecutadoPor).Select(u => u.NombreCompleto).FirstOrDefault(), x.EjecutadoEn,
-            x.Expedientes.OrderBy(e => e.Codigo).Select(e => new ActaExpedienteDto(e.ExpedienteId, e.Codigo, e.Titulo, e.Documentos, e.Versiones, e.Bytes)).ToList(),
-            x.Documentos.OrderBy(e => e.Codigo).Select(e => new ActaDocumentoDto(e.DocumentoId, e.Codigo, e.Titulo, e.Versiones, e.Bytes)).ToList()))
+            x.Expedientes.OrderBy(e => e.Codigo).Select(e => new ActaExpedienteDto(e.ExpedienteId, e.Codigo, e.Titulo, e.Documentos, e.Versiones, e.Bytes, e.Productor)).ToList(),
+            x.Documentos.OrderBy(e => e.Codigo).Select(e => new ActaDocumentoDto(e.DocumentoId, e.Codigo, e.Titulo, e.Versiones, e.Bytes, e.Productor)).ToList()))
             .FirstOrDefaultAsync(ct);
         return a is null ? Respuestas.NoEncontrado("El acta") : Results.Ok(a);
     }
@@ -250,15 +250,21 @@ public static class Disposicion
             .GroupBy(d => d.ExpedienteId!.Value)
             .Select(g => new { Id = g.Key, Docs = g.Count(), Versiones = g.Sum(d => d.Versiones.Count), Bytes = g.Sum(d => d.Versiones.Sum(v => v.Tamano)) })
             .ToDictionaryAsync(x => x.Id, ct);
+        var nodos = await db.NodosProductores.AsNoTracking().ToDictionaryAsync(n => n.Id, n => $"{n.Codigo} · {n.Nombre}", ct);
+        string? Productor(Guid? area, Guid? proceso)
+        {
+            var partes = new[] { area, proceso }.Where(x => x is not null && nodos.ContainsKey(x.Value)).Select(x => nodos[x!.Value]).ToList();
+            return partes.Count == 0 ? null : string.Join(" / ", partes);
+        }
         var acta = new ActaDisposicion { Codigo = await consecutivos.SiguienteAsync("acta", ct), Tipo = s.Tipo, Justificacion = s.Justificacion.Trim(), CreadoPor = http.User.IdObligatorio() };
         acta.Expedientes = expedientes.Select(e => new ActaExpediente
         {
-            ActaId = acta.Id, ExpedienteId = e.Id, Codigo = e.Codigo, Titulo = e.Titulo,
+            ActaId = acta.Id, ExpedienteId = e.Id, Codigo = e.Codigo, Titulo = e.Titulo, Productor = Productor(e.AreaProductoraId, e.ProcesoProductorId),
             Documentos = resumen.GetValueOrDefault(e.Id)?.Docs ?? 0, Versiones = resumen.GetValueOrDefault(e.Id)?.Versiones ?? 0, Bytes = resumen.GetValueOrDefault(e.Id)?.Bytes ?? 0,
         }).ToList();
         acta.Documentos = sueltos.Select(d => new ActaDocumento
         {
-            ActaId = acta.Id, DocumentoId = d.Id, Codigo = d.Codigo, Titulo = d.Titulo, Versiones = d.Versiones.Count, Bytes = d.Versiones.Sum(v => v.Tamano),
+            ActaId = acta.Id, DocumentoId = d.Id, Codigo = d.Codigo, Titulo = d.Titulo, Productor = Productor(d.AreaProductoraId, d.ProcesoProductorId), Versiones = d.Versiones.Count, Bytes = d.Versiones.Sum(v => v.Tamano),
         }).ToList();
         db.Actas.Add(acta);
         await db.SaveChangesAsync(ct);

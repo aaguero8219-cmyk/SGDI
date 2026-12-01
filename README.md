@@ -18,7 +18,7 @@ y con bitácora encadenada e inalterable.
 | 8 · Firma digital certificada | Firma de PDF en PAdES B-LTA con la tarjeta (agente de escritorio y servicio DSS), verificación válida/no válida/indeterminada, re-sellado de archivo e ingreso con firma digital ([docs/FIRMA-DIGITAL.md](docs/FIRMA-DIGITAL.md)) | Listo (con PKI de pruebas) |
 | 9 · Integraciones y sistemas conectados | Integraciones configurables desde la pantalla con secretos cifrados, claves de API con cuenta de servicio, webhooks firmados, aprovisionamiento SCIM 2.0 y migración de datos por paquete ZIP ([docs/INTEGRACIONES.md](docs/INTEGRACIONES.md)) | Listo |
 | 10 · Firma digital ampliada | XAdES y CAdES, firma por lote, PDF/A-2b, firma remota CSC v2, confirmación reforzada con tarjeta, agente para Linux y macOS y actualización verificada del agente | Listo (con PKI y CSC de pruebas) |
-| 11 · Estructura archivística | Estructura orgánica y por procesos con niveles parametrizables, vigencia de cada nodo y series que produce; modelo de trabajo elegible (área, proceso, ambos o cualquiera); todo documento y expediente ligado a su productor, con herencia del expediente y asignación en bloque de pendientes ([docs/ESTRUCTURA-ARCHIVISTICA.md](docs/ESTRUCTURA-ARCHIVISTICA.md)) | Listo |
+| 11 · Estructura archivística | Estructura orgánica y por procesos con niveles parametrizables, vigencia de cada nodo y series que produce; modelo de trabajo elegible (área, proceso, ambos o cualquiera); todo documento y expediente ligado a su productor, con herencia del expediente, asignación en bloque de pendientes, carga masiva por CSV, series por productor, reportes, filtros y exportaciones por área o proceso ([docs/ESTRUCTURA-ARCHIVISTICA.md](docs/ESTRUCTURA-ARCHIVISTICA.md)) | Listo |
 
 ## Estructura
 

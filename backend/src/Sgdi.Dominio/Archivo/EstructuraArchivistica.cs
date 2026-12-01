@@ -71,6 +71,7 @@ public sealed class NodoProductor : Entidad, IAuditable, IConFechas
 public sealed class SerieProductor
 {
     public Guid NodoId { get; set; }
+    public NodoProductor? Nodo { get; set; }
     public Guid SerieId { get; set; }
     public NodoClasificacion? Serie { get; set; }
 }

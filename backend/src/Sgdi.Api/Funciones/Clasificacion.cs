@@ -12,7 +12,8 @@ using Sgdi.Infraestructura.Datos;
 namespace Sgdi.Api.Funciones;
 
 public sealed record NodoDto(Guid Id, string Codigo, string Nombre, string? Descripcion, TipoNodoClasificacion Tipo, Guid? PadreId, Guid? UnidadId, string? Unidad,
-    int PlazoGestionAnios, int PlazoCentralAnios, DisposicionFinal Disposicion, string NivelAccesoSugerido, string? Justificacion, int Orden, bool Activo, int Expedientes);
+    int PlazoGestionAnios, int PlazoCentralAnios, DisposicionFinal Disposicion, string NivelAccesoSugerido, string? Justificacion, int Orden, bool Activo, int Expedientes,
+    IReadOnlyList<string>? Productores = null);
 public sealed record SolicitudNodo([Required, MaxLength(60), RegularExpression(@"^[A-Za-z0-9][A-Za-z0-9._-]*$")] string Codigo, [Required, MaxLength(200)] string Nombre,
     [MaxLength(1000)] string? Descripcion, TipoNodoClasificacion Tipo, Guid? PadreId, Guid? UnidadId, [Range(0, 100)] int PlazoGestionAnios, [Range(0, 100)] int PlazoCentralAnios,
     DisposicionFinal Disposicion, [Required, MaxLength(10)] string NivelAccesoSugerido, [MaxLength(1000)] string? Justificacion, int Orden);
@@ -38,7 +39,10 @@ public static class Clasificacion
             .Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N, ct);
         var nodos = await db.Clasificacion.AsNoTracking().OrderBy(n => n.Orden).ThenBy(n => n.Codigo)
             .Select(n => new { n, Unidad = n.Unidad != null ? n.Unidad.Nombre : null }).ToListAsync(ct);
-        return Results.Ok(nodos.Select(x => Dto(x.n, x.Unidad, usos.GetValueOrDefault(x.n.Codigo))));
+        // Áreas y procesos que producen cada serie (estructura archivística).
+        var productores = (await db.SeriesProductores.AsNoTracking().Select(s => new { s.SerieId, s.Nodo!.Codigo, s.Nodo.Nombre }).ToListAsync(ct))
+            .GroupBy(s => s.SerieId).ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.Select(x => $"{x.Codigo} · {x.Nombre}").Order().ToList());
+        return Results.Ok(nodos.Select(x => Dto(x.n, x.Unidad, usos.GetValueOrDefault(x.n.Codigo)) with { Productores = productores.GetValueOrDefault(x.n.Id) }));
     }
 
     private static NodoDto Dto(NodoClasificacion n, string? unidad, int usos) => new(n.Id, n.Codigo, n.Nombre, n.Descripcion, n.Tipo, n.PadreId, n.UnidadId, unidad,
@@ -63,12 +67,14 @@ public static class Clasificacion
     {
         var nodos = await db.Clasificacion.AsNoTracking().OrderBy(n => n.Orden)
             .Select(n => new { n, Padre = n.Padre != null ? n.Padre.Codigo : null, Unidad = n.Unidad != null ? n.Unidad.Nombre : null }).ToListAsync(ct);
+        var productores = (await db.SeriesProductores.AsNoTracking().Select(s => new { s.SerieId, s.Nodo!.Codigo }).ToListAsync(ct))
+            .GroupBy(s => s.SerieId).ToDictionary(g => g.Key, g => string.Join(", ", g.Select(x => x.Codigo).Order()));
         static string C(string? v) => v is null ? "" : v.Contains(';') || v.Contains('"') || v.Contains('\n') ? $"\"{v.Replace("\"", "\"\"")}\"" : v;
-        var sb = new StringBuilder("Código;Nombre;Tipo;Padre;Unidad productora;Años en gestión;Años en central;Disposición final;Nivel sugerido;Justificación;Activo\r\n");
+        var sb = new StringBuilder("Código;Nombre;Tipo;Padre;Unidad productora;Años en gestión;Años en central;Disposición final;Nivel sugerido;Justificación;Activo;Productores\r\n");
         foreach (var x in nodos)
             sb.Append(string.Join(';', C(x.n.Codigo), C(x.n.Nombre), x.n.Tipo, C(x.Padre), C(x.Unidad),
                 x.n.LlevaRetencion ? x.n.PlazoGestionAnios.ToString() : "", x.n.LlevaRetencion ? x.n.PlazoCentralAnios.ToString() : "",
-                x.n.LlevaRetencion ? x.n.Disposicion.ToString() : "", x.n.NivelAccesoSugerido, C(x.n.Justificacion), x.n.Activo ? "Sí" : "No")).Append("\r\n");
+                x.n.LlevaRetencion ? x.n.Disposicion.ToString() : "", x.n.NivelAccesoSugerido, C(x.n.Justificacion), x.n.Activo ? "Sí" : "No", C(productores.GetValueOrDefault(x.n.Id)))).Append("\r\n");
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "clasificacion.exportacion", Descripcion: $"Exportación de la tabla de retención ({nodos.Count} nodos)."), ct);
         return Results.File(Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(sb.ToString())).ToArray(), "text/csv; charset=utf-8", "tabla-retencion.csv");
     }

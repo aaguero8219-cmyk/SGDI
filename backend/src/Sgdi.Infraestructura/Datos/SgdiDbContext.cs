@@ -612,7 +612,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.HasOne(x => x.Nivel).WithMany().HasForeignKey(x => x.NivelId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Padre).WithMany().HasForeignKey(x => x.PadreId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Unidad).WithMany().HasForeignKey(x => x.UnidadId).OnDelete(DeleteBehavior.SetNull);
-            e.HasMany(x => x.Series).WithOne().HasForeignKey(s => s.NodoId).OnDelete(DeleteBehavior.Cascade);
+            e.HasMany(x => x.Series).WithOne(s => s.Nodo).HasForeignKey(s => s.NodoId).OnDelete(DeleteBehavior.Cascade);
         });
         m.Entity<SerieProductor>(e =>
         {

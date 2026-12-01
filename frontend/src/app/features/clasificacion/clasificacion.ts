@@ -95,6 +95,10 @@ const ICONO_TIPO: Record<TipoNodo, string> = { Seccion: 'folder-tree', Serie: 'f
           <dl class="dl" style="margin-bottom:1.2rem">
             <dt>Unidad productora</dt><dd>{{ n.unidad ?? '—' }}</dd>
             @if (n.tipo !== 'Seccion') {
+              <dt>Áreas y procesos</dt><dd>@for (p of n.productores ?? []; track p) { <span class="pastilla" style="margin:0 .25rem .25rem 0">{{ p }}</span> }
+                @empty { <span class="tenue">Ninguno asociado</span> } <a routerLink="/estructura" class="pequeno">Estructura archivística</a></dd>
+            }
+            @if (n.tipo !== 'Seccion') {
               <dt>Nivel sugerido</dt><dd><app-nivel [codigo]="n.nivelAccesoSugerido" /></dd>
               <dt>Justificación</dt><dd>{{ n.justificacion ?? '—' }}</dd>
               <dt>Expedientes</dt><dd>@if (n.expedientes) { <a [routerLink]="['/expedientes']" [queryParams]="{ serie: n.codigo }">{{ n.expedientes }} clasificados</a> } @else { Ninguno }</dd>

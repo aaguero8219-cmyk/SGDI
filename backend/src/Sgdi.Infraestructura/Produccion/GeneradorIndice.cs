@@ -10,7 +10,7 @@ public sealed record EntradaIndice(int Folio, string Codigo, DateOnly? Fecha, st
 
 public sealed record DatosIndice(string Empresa, string ColorPrimario, string Expediente, string Titulo, string? Serie, string? Unidad, string NivelAcceso,
     DateTimeOffset Apertura, DateTimeOffset? Cierre, string Estado, DateTimeOffset Generado, string ZonaHoraria, string GeneradoPor, string? CodigoVerificacion,
-    string? UrlVerificacion, IReadOnlyList<EntradaIndice> Entradas);
+    string? UrlVerificacion, IReadOnlyList<EntradaIndice> Entradas, string? AreaProductora = null, string? ProcesoProductor = null);
 
 /// <summary>
 /// Índice electrónico del expediente: relación ordenada por folio de cada documento con su fecha, tipo, páginas, rango de
@@ -61,6 +61,13 @@ public static class GeneradorIndice
                     t.Span("Apertura: ").SemiBold(); t.Span(F(d.Apertura) + "   ");
                     t.Span("Cierre: ").SemiBold(); t.Span(d.Cierre is { } ci ? F(ci) : "abierto");
                 });
+                // Productor según la estructura archivística (principio de procedencia).
+                if (d.AreaProductora is not null || d.ProcesoProductor is not null)
+                    col.Item().PaddingTop(2).Text(t =>
+                    {
+                        if (d.AreaProductora is not null) { t.Span("Área productora: ").SemiBold(); t.Span(d.AreaProductora + "   "); }
+                        if (d.ProcesoProductor is not null) { t.Span("Proceso productor: ").SemiBold(); t.Span(d.ProcesoProductor); }
+                    });
             });
 
             p.Content().Column(col =>

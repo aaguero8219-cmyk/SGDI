@@ -8,6 +8,7 @@ import { Nodo } from '@core/archivo';
 import {
   DimensionProductor, Estructura, ModeloProductor, NOMBRE_DIMENSION, NOMBRE_MODELO, NivelEstructura, NodoProductor, ProductorService,
 } from '@core/estructura';
+import { descargarProtegido } from '@core/documentos';
 import { erroresCampo, mensajeError } from '@core/interceptor';
 import { Unidad } from '@core/modelos';
 import { NotificacionesService } from '@core/notificaciones.service';
@@ -18,8 +19,11 @@ import { Icono } from '@shared/icono';
 type Pestana = DimensionProductor | 'Pendientes';
 interface FormNodo {
   id: string | null; dimension: DimensionProductor; nivelId: string; codigo: string; nombre: string; descripcion: string; padreId: string;
-  unidadId: string; vigenteDesde: string;
+  unidadId: string; responsableId: string; vigenteDesde: string;
 }
+interface Persona { id: string; nombre: string; cargo: string | null; unidad: string | null; }
+interface ErrorCarga { fila: number; codigo: string | null; mensaje: string; }
+interface ResultadoCarga { simulacion: boolean; nuevos: number; actualizados: number; totalErrores: number; errores: ErrorCarga[]; }
 interface FilaNivel { id: string | null; nombre: string; admiteDocumentos: boolean; }
 interface Pendiente { id: string; codigo: string; titulo: string; unidad: string | null; areaProductoraId: string | null; procesoProductorId: string | null; }
 interface Pendientes { modelo: ModeloProductor; totalExpedientes: number; totalDocumentos: number; expedientes: Pendiente[]; documentos: Pendiente[]; }
@@ -38,6 +42,7 @@ interface Pendientes { modelo: ModeloProductor; totalExpedientes: number; totalD
         <p>Todo documento y expediente queda ligado a su productor: el área de la estructura orgánica, el proceso, o ambos, según el modelo que elija la organización.</p></div>
       @if (gestiona && pestana() !== 'Pendientes') {
         <div class="fila-btn">
+          <button class="btn sec" type="button" (click)="abrirCarga()"><app-icono nombre="file-down" [tam]="16" />Carga masiva</button>
           <button class="btn sec" type="button" (click)="abrirNiveles()"><app-icono nombre="list-tree" [tam]="16" />Niveles</button>
           <button class="btn" type="button" (click)="nuevo(null)"><app-icono nombre="plus" [tam]="16" />{{ nivelesDe(dim())[0]?.nombre ?? 'Nodo' }}</button>
         </div>
@@ -129,10 +134,11 @@ interface Pendientes { modelo: ModeloProductor; totalExpedientes: number; totalD
             <div class="rejilla r-2" style="margin-bottom:1.2rem">
               <div class="tarjeta kpi"><span class="etq"><app-icono nombre="folder-open" />Expedientes</span><span class="val">{{ n.expedientes }}</span>
                 <small><a [routerLink]="['/expedientes']" [queryParams]="filtro(n)">Ver, con lo de abajo</a></small></div>
-              <div class="tarjeta kpi"><span class="etq"><app-icono nombre="file-text" />Documentos</span><span class="val">{{ n.documentos }}</span><small>ligados directamente</small></div>
+              <div class="tarjeta kpi"><span class="etq"><app-icono nombre="file-text" />Documentos</span><span class="val">{{ n.documentos }}</span><small>ligados directamente · <a [routerLink]="['/buscar']" [queryParams]="filtro(n)">ver, con lo de abajo</a></small></div>
             </div>
             <dl class="dl" style="margin-bottom:1.2rem">
               @if (n.dimension === 'Organica') { <dt>Unidad administrativa</dt><dd>{{ n.unidad ?? '—' }}</dd> }
+              <dt>Responsable</dt><dd>{{ n.responsable ?? '—' }}</dd>
               <dt>Vigencia</dt><dd>@if (n.vigenteHasta) { Cerrado el {{ n.vigenteHasta | fecha: false }} } @else { Vigente }@if (n.vigenteDesde) { · desde {{ n.vigenteDesde | fecha: false }} }</dd>
               <dt>Series que produce</dt><dd>@for (s of n.series; track s) { <span class="pastilla mono" style="margin:0 .25rem .25rem 0">{{ s }}</span> } @empty { Sin series asociadas }</dd>
             </dl>
@@ -222,6 +228,10 @@ interface Pendientes { modelo: ModeloProductor; totalExpedientes: number; totalD
                     @for (u of unidades(); track u.id) { <option [value]="u.id">{{ u.nombre }}</option> }</select>
                   <small class="ayuda">Sirve para proponer el área a quienes trabajan en esa unidad.</small></label>
               }
+              <label class="campo"><span>Responsable</span>
+                <select name="responsable" [ngModel]="f.responsableId" (ngModelChange)="campo('responsableId', $event)" [attr.aria-invalid]="!!errores()['responsableId']"><option value="">—</option>
+                  @for (p of personas(); track p.id) { <option [value]="p.id">{{ p.nombre }}@if (p.cargo) { — {{ p.cargo }} }</option> }</select>
+                @if (errores()['responsableId']) { <small class="error-campo">{{ errores()['responsableId'] }}</small> }</label>
               <label class="campo"><span>Vigente desde</span>
                 <input name="desde" type="date" [ngModel]="f.vigenteDesde" (ngModelChange)="campo('vigenteDesde', $event)" /></label>
             </div>
@@ -232,6 +242,35 @@ interface Pendientes { modelo: ModeloProductor; totalExpedientes: number; totalD
             <button class="btn" type="submit" [disabled]="ocupado()"><app-icono nombre="save" [tam]="16" />Guardar</button></div>
         </form>
       }
+    </dialog>
+
+    <dialog #dlgCarga aria-labelledby="tit-carga">
+      <div class="dlg-cab"><div><h2 id="tit-carga">Carga masiva de la estructura</h2>
+        <p>Un CSV con las dos estructuras: crea los nodos nuevos y actualiza los existentes por código. Primero se simula; nada se guarda si hay errores.</p></div>
+        <button class="cerrar" type="button" (click)="cerrarDlg(dlgCarga)" aria-label="Cerrar"><app-icono nombre="x" /></button></div>
+      <div class="dlg-cuerpo">
+        <p class="pequeno">Columnas: <span class="mono">dimension; codigo; nombre; nivel; padre; unidad; responsable; descripcion; vigente_desde</span>.
+          El nivel va por su nombre, el padre por su código, la unidad por su código y el responsable por su nombre de usuario.
+          <button class="btn fantasma chico" type="button" (click)="plantilla()"><app-icono nombre="download" [tam]="14" />Descargar plantilla</button></p>
+        <label class="campo"><span>Archivo CSV</span>
+          <input type="file" accept=".csv,text/csv" (change)="elegirCsv($any($event.target).files?.[0])" /></label>
+        @if (carga(); as c) {
+          @if (c.totalErrores) {
+            <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ c.totalErrores }} error(es): corríjalos y vuelva a cargar el archivo.</div></div>
+            <ul class="lista" style="max-height:40vh;overflow:auto">
+              @for (e of c.errores; track $index) { <li><span class="txt"><b>Fila {{ e.fila }}@if (e.codigo) { · <span class="mono">{{ e.codigo }}</span> }</b><small>{{ e.mensaje }}</small></span></li> }
+            </ul>
+          } @else if (c.simulacion) {
+            <div class="aviso-banda ok pequeno"><app-icono nombre="circle-check" /><div>Simulación correcta: {{ c.nuevos }} nodo(s) nuevo(s) y {{ c.actualizados }} actualizado(s).</div></div>
+          } @else {
+            <div class="aviso-banda ok pequeno"><app-icono nombre="circle-check" /><div>Estructura cargada: {{ c.nuevos }} nuevo(s) y {{ c.actualizados }} actualizado(s).</div></div>
+          }
+        }
+      </div>
+      <div class="dlg-pie"><button class="btn sec" type="button" (click)="cerrarDlg(dlgCarga)">Cerrar</button>
+        <button class="btn sec" type="button" (click)="cargarCsv(true)" [disabled]="!csv() || ocupado()"><app-icono nombre="list-checks" [tam]="16" />Simular</button>
+        <button class="btn" type="button" (click)="cargarCsv(false)" [disabled]="!csv() || ocupado() || !carga()?.simulacion || !!carga()?.totalErrores">
+          <app-icono nombre="save" [tam]="16" />Cargar</button></div>
     </dialog>
 
     <dialog #dlgNiveles aria-labelledby="tit-niveles">
@@ -316,6 +355,10 @@ export class EstructuraArchivistica {
   private readonly dlgNiveles = viewChild<ElementRef<HTMLDialogElement>>('dlgNiveles');
   private readonly dlgCerrar = viewChild<ElementRef<HTMLDialogElement>>('dlgCerrar');
   private readonly dlgSeries = viewChild<ElementRef<HTMLDialogElement>>('dlgSeries');
+  private readonly dlgCarga = viewChild<ElementRef<HTMLDialogElement>>('dlgCarga');
+  protected readonly personas = signal<Persona[]>([]);
+  protected readonly csv = signal<File | null>(null);
+  protected readonly carga = signal<ResultadoCarga | null>(null);
 
   protected readonly datos = signal<Estructura | null>(null);
   protected readonly cargando = signal(true);
@@ -369,7 +412,48 @@ export class EstructuraArchivistica {
   constructor() {
     void this.cargar();
     void firstValueFrom(this.http.get<Unidad[]>('/api/unidades')).then((u) => this.unidades.set(u.filter((x) => x.activa))).catch(() => null);
-    if (this.gestiona) void this.cargarPendientes();
+    if (this.gestiona) {
+      void this.cargarPendientes();
+      void firstValueFrom(this.http.get<Persona[]>('/api/estructura/personas')).then((p) => this.personas.set(p)).catch(() => null);
+    }
+  }
+
+  protected abrirCarga(): void {
+    this.csv.set(null);
+    this.carga.set(null);
+    this.dlgCarga()?.nativeElement.showModal();
+  }
+  protected elegirCsv(f: File | undefined): void {
+    this.csv.set(f ?? null);
+    this.carga.set(null);
+  }
+  protected async plantilla(): Promise<void> {
+    try {
+      await descargarProtegido(this.http, '/api/estructura/plantilla', 'plantilla-estructura.csv');
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    }
+  }
+  protected async cargarCsv(simular: boolean): Promise<void> {
+    const f = this.csv();
+    if (!f) return;
+    const form = new FormData();
+    form.append('archivo', f, f.name);
+    this.ocupado.set(true);
+    try {
+      const r = await firstValueFrom(this.http.post<ResultadoCarga>(`/api/estructura/importar?simular=${simular}`, form));
+      this.carga.set(r);
+      if (!r.simulacion) {
+        this.avisos.ok(`Estructura cargada: ${r.nuevos} nuevo(s) y ${r.actualizados} actualizado(s).`);
+        this.productor.invalidar();
+        this.csv.set(null);
+        await this.cargar();
+      }
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
   }
 
   private async cargar(seleccionar?: string): Promise<void> {
@@ -479,7 +563,7 @@ export class EstructuraArchivistica {
     this.errores.set({});
     this.form.set({
       id: null, dimension: dim, nivelId: nivel?.id ?? '', codigo: padre ? `${padre.codigo}-` : '', nombre: '', descripcion: '', padreId: padre?.id ?? '',
-      unidadId: '', vigenteDesde: new Date().toISOString().slice(0, 10),
+      unidadId: '', responsableId: '', vigenteDesde: new Date().toISOString().slice(0, 10),
     });
     this.dlgNodo()?.nativeElement.showModal();
   }
@@ -488,7 +572,7 @@ export class EstructuraArchivistica {
     this.errores.set({});
     this.form.set({
       id: n.id, dimension: n.dimension, nivelId: n.nivelId, codigo: n.codigo, nombre: n.nombre, descripcion: n.descripcion ?? '', padreId: n.padreId ?? '',
-      unidadId: n.unidadId ?? '', vigenteDesde: n.vigenteDesde ?? '',
+      unidadId: n.unidadId ?? '', responsableId: n.responsableId ?? '', vigenteDesde: n.vigenteDesde ?? '',
     });
     this.dlgNodo()?.nativeElement.showModal();
   }
@@ -499,7 +583,7 @@ export class EstructuraArchivistica {
     this.ocupado.set(true);
     const cuerpo = {
       dimension: f.dimension, nivelId: f.nivelId, codigo: f.codigo.trim(), nombre: f.nombre.trim(), descripcion: f.descripcion.trim() || null, padreId: f.padreId || null,
-      unidadId: f.dimension === 'Organica' ? f.unidadId || null : null, responsableId: null, vigenteDesde: f.vigenteDesde || null,
+      unidadId: f.dimension === 'Organica' ? f.unidadId || null : null, responsableId: f.responsableId || null, vigenteDesde: f.vigenteDesde || null,
     };
     try {
       let id = f.id;

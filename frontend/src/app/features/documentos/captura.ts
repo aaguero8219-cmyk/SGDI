@@ -11,6 +11,7 @@ import { NotificacionesService } from '@core/notificaciones.service';
 import { SesionService } from '@core/sesion.service';
 import { Icono } from '@shared/icono';
 import { Productor } from '@shared/productor';
+import { ProductorService, seriesPorProductor } from '@core/estructura';
 import { Destinos } from '../recepcion/distribuir';
 import { OpcionSerie, SeriesService } from '@core/archivo';
 
@@ -60,6 +61,9 @@ export class Captura {
   protected readonly maxMb = computed(() => Number(this.config.parametros()['almacenamiento.tamano_maximo_mb'] ?? 50));
   protected readonly extensiones = computed(() => (this.config.parametros()['almacenamiento.extensiones_permitidas'] ?? '').split(',').map((e) => e.trim()).filter(Boolean));
   protected readonly exigirExpediente = computed(() => this.config.parametros()['documentos.exigir_expediente'] === 'true');
+  private readonly productor = inject(ProductorService);
+  /** Series del productor elegido primero (o solas, si la organización lo exige). */
+  protected readonly seriesAgr = computed(() => seriesPorProductor(this.series(), this.productor.opciones(), this.datos().areaProductoraId, this.datos().procesoProductorId));
   protected readonly nivelesPermitidos = computed(() => this.niveles().filter((n) => n.codigo !== 'RES' || this.sesion.tiene('documentos.restringidos')));
 
   constructor() {

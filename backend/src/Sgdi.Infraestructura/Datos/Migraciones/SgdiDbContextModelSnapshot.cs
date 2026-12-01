@@ -17,7 +17,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261201021510_EstructuraArchivistica";
+    public override string LastMigrationId => "20261201180230_ProductorEnActas";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -154,6 +154,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(30)")
                     .HasColumnName("codigo");
 
+                b.Property<string>("Productor")
+                    .HasColumnType("text")
+                    .HasColumnName("productor");
+
                 b.Property<string>("Titulo")
                     .IsRequired()
                     .HasMaxLength(300)
@@ -196,6 +200,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Documentos")
                     .HasColumnType("integer")
                     .HasColumnName("documentos");
+
+                b.Property<string>("Productor")
+                    .HasColumnType("text")
+                    .HasColumnName("productor");
 
                 b.Property<string>("Titulo")
                     .IsRequired()
@@ -3551,7 +3559,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Sgdi.Dominio.Archivo.SerieProductor", b =>
             {
-                b.HasOne("Sgdi.Dominio.Archivo.NodoProductor", null)
+                b.HasOne("Sgdi.Dominio.Archivo.NodoProductor", "Nodo")
                     .WithMany("Series")
                     .HasForeignKey("NodoId")
                     .OnDelete(DeleteBehavior.Cascade)
@@ -3564,6 +3572,8 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired()
                     .HasConstraintName("fk_series_productores_clasificacion_serie_id");
+
+                b.Navigation("Nodo");
 
                 b.Navigation("Serie");
             });

@@ -11,6 +11,7 @@ import { NotificacionesService } from '@core/notificaciones.service';
 import { SesionService } from '@core/sesion.service';
 import { FechaPipe, Vacio } from '@shared/comunes';
 import { Productor } from '@shared/productor';
+import { ProductorService, seriesPorProductor } from '@core/estructura';
 import { Icono } from '@shared/icono';
 import { Nivel } from '@shared/nivel';
 import { Visor } from '@shared/visor';
@@ -82,7 +83,10 @@ const CLASE_ESTADO: Record<EstadoLote, string> = { Abierto: '', EnControl: 'avis
           @if (!expedienteId()) {
             <label class="campo"><span>Serie documental</span>
               <select name="serie" [ngModel]="serie()" (ngModelChange)="serie.set($event)"><option value="">Sin serie</option>
-                @for (s of series(); track s.codigo) { <option [value]="s.codigo">{{ s.ruta }}</option> }</select></label>
+                @if (seriesAgr().propias.length) {
+            <optgroup label="Series de este productor">@for (s of seriesAgr().propias; track s.codigo) { <option [value]="s.codigo">{{ s.ruta }}</option> }</optgroup>
+            @if (seriesAgr().otras.length) { <optgroup label="Otras series">@for (s of seriesAgr().otras; track s.codigo) { <option [value]="s.codigo">{{ s.ruta }}</option> }</optgroup> }
+          } @else { @for (s of seriesAgr().otras; track s.codigo) { <option [value]="s.codigo">{{ s.ruta }}</option> } }</select></label>
           }
           <app-productor [heredado]="!!expedienteId()" [errores]="errores()" [area]="area()" (areaChange)="area.set($event)" [proceso]="proceso()" (procesoChange)="proceso.set($event)" />
           <div class="fila-form">
@@ -127,6 +131,8 @@ export class Digitalizacion {
   protected readonly errores = signal<Record<string, string>>({});
   protected readonly expedientes = signal<OpcionExpediente[]>([]);
   protected readonly series = signal<OpcionSerie[]>([]);
+  private readonly productorSrv = inject(ProductorService);
+  protected readonly seriesAgr = computed(() => seriesPorProductor(this.series(), this.productorSrv.opciones(), this.area(), this.proceso()));
   protected readonly tipos = signal<ElementoCatalogo[]>([]);
   protected readonly niveles = signal<ElementoCatalogo[]>([]);
   private readonly dlg = viewChild<ElementRef<HTMLDialogElement>>('dlg');

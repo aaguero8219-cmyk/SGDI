@@ -15,6 +15,7 @@ export interface Nodo {
   id: string; codigo: string; nombre: string; descripcion: string | null; tipo: TipoNodo; padreId: string | null; unidadId: string | null; unidad: string | null;
   plazoGestionAnios: number; plazoCentralAnios: number; disposicion: DisposicionFinal; nivelAccesoSugerido: string; justificacion: string | null;
   orden: number; activo: boolean; expedientes: number;
+  productores?: string[] | null;
 }
 export interface OpcionSerie { codigo: string; nombre: string; tipo: TipoNodo; ruta: string; nivelAccesoSugerido: string; }
 
@@ -34,8 +35,8 @@ export interface ActaLista {
 export interface ActaDetalle {
   id: string; codigo: string; tipo: TipoActa; estado: EstadoActa; justificacion: string; creador: string | null; creadoPor: string; creadoEn: string;
   aprobador: string | null; aprobadoEn: string | null; motivoRechazo: string | null; ejecutor: string | null; ejecutadoEn: string | null;
-  expedientes: { expedienteId: string; codigo: string; titulo: string; documentos: number; versiones: number; bytes: number }[];
-  documentos: { documentoId: string; codigo: string; titulo: string; versiones: number; bytes: number }[];
+  expedientes: { expedienteId: string; codigo: string; titulo: string; documentos: number; versiones: number; bytes: number; productor?: string | null }[];
+  documentos: { documentoId: string; codigo: string; titulo: string; versiones: number; bytes: number; productor?: string | null }[];
 }
 export interface Prestamo {
   id: string; codigo: string; expedienteId: string; expediente: string; tituloExpediente: string | null; nivelAcceso: string; solicitanteId: string;

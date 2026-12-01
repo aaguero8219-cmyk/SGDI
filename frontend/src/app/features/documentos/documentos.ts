@@ -1,7 +1,7 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { ConfiguracionService } from '@core/configuracion.service';
 import { CatalogosService, DocumentoLista } from '@core/documentos';
@@ -15,6 +15,7 @@ import { AgenteFirma } from '@shared/agente-firma';
 import { EstadoSesionFirma, SesionFirmaCreada } from '@core/firma-digital';
 import { NotificacionesService } from '@core/notificaciones.service';
 import { mensajeError } from '@core/interceptor';
+import { ProductorService } from '@core/estructura';
 
 @Component({
   selector: 'app-documentos',
@@ -55,6 +56,16 @@ import { mensajeError } from '@core/interceptor';
           <select [ngModel]="estado()" (ngModelChange)="filtrar(() => estado.set($event))"><option value="">Todos</option><option value="Registrado">Registrados</option><option value="Anulado">Anulados</option></select></label>
         <label class="campo"><span>Desde</span><input type="date" [ngModel]="desde()" (ngModelChange)="filtrar(() => desde.set($event))" /></label>
         <label class="campo"><span>Hasta</span><input type="date" [ngModel]="hasta()" (ngModelChange)="filtrar(() => hasta.set($event))" /></label>
+        }
+        @if (productor.opciones(); as op) {
+          @if (op.areas.length) {
+            <label class="campo" style="max-width:16rem"><span>Área productora</span>
+              <select [ngModel]="area()" (ngModelChange)="filtrar(() => area.set($event))"><option value="">Todas</option>
+                @for (a of op.areas; track a.id) { <option [value]="a.id">{{ a.ruta }}</option> }</select></label> }
+          @if (op.procesos.length) {
+            <label class="campo" style="max-width:16rem"><span>Proceso</span>
+              <select [ngModel]="proceso()" (ngModelChange)="filtrar(() => proceso.set($event))"><option value="">Todos</option>
+                @for (a of op.procesos; track a.id) { <option [value]="a.id">{{ a.ruta }}</option> }</select></label> }
         }
       </div>
       @if (modo() === 'contenido') {
@@ -149,6 +160,10 @@ export class Documentos {
   protected readonly estado = signal('');
   protected readonly desde = signal('');
   protected readonly hasta = signal('');
+  protected readonly productor = inject(ProductorService);
+  private readonly consulta = inject(ActivatedRoute).snapshot.queryParamMap;
+  protected readonly area = signal(this.consulta.get('area') ?? '');
+  protected readonly proceso = signal(this.consulta.get('proceso') ?? '');
   protected readonly pagina = signal(1);
   protected readonly tamano = computed(() => this.config.filasPorPagina());
   protected readonly datos = signal<Pagina<DocumentoLista> | null>(null);
@@ -160,9 +175,10 @@ export class Documentos {
   constructor() {
     void this.catalogos.lista('tipo_documental').then((l) => this.tipos.set(l));
     void this.catalogos.lista('nivel_acceso').then((l) => this.niveles.set(l));
+    void this.productor.cargar().catch(() => null);
     effect(() => {
       const t = this.texto();
-      [this.modo(), this.tipo(), this.nivel(), this.estado(), this.desde(), this.hasta(), this.pagina(), this.tamano()].forEach(() => undefined);
+      [this.modo(), this.tipo(), this.nivel(), this.estado(), this.desde(), this.hasta(), this.area(), this.proceso(), this.pagina(), this.tamano()].forEach(() => undefined);
       clearTimeout(this.espera);
       this.espera = setTimeout(() => void this.cargar(), t ? 300 : 0);
     });
@@ -185,7 +201,7 @@ export class Documentos {
     if (this.modo() === 'contenido') return this.buscarContenido();
     this.cargando.set(true);
     let p = new HttpParams().set('pagina', this.pagina()).set('tamano', this.tamano());
-    for (const [k, v] of [['texto', this.texto().trim()], ['tipo', this.tipo()], ['nivel', this.nivel()], ['estado', this.estado()], ['desde', this.desde()], ['hasta', this.hasta()]])
+    for (const [k, v] of [['texto', this.texto().trim()], ['tipo', this.tipo()], ['nivel', this.nivel()], ['estado', this.estado()], ['desde', this.desde()], ['hasta', this.hasta()], ['area', this.area()], ['proceso', this.proceso()]])
       if (v) p = p.set(k, v);
     try {
       this.datos.set(await firstValueFrom(this.http.get<Pagina<DocumentoLista>>('/api/documentos', { params: p })));
@@ -199,7 +215,10 @@ export class Documentos {
     if (q.length < 2) { this.resultados.set(null); return; }
     this.cargando.set(true);
     try {
-      this.resultados.set(await firstValueFrom(this.http.get<Pagina<ResultadoBusqueda>>('/api/busqueda', { params: { q, pagina: this.pagina(), tamano: 20 } })));
+      const params: Record<string, string | number> = { q, pagina: this.pagina(), tamano: 20 };
+      if (this.area()) params['area'] = this.area();
+      if (this.proceso()) params['proceso'] = this.proceso();
+      this.resultados.set(await firstValueFrom(this.http.get<Pagina<ResultadoBusqueda>>('/api/busqueda', { params })));
     } finally {
       this.cargando.set(false);
     }

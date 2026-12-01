@@ -6,6 +6,7 @@ using Sgdi.Dominio.Archivo;
 using Sgdi.Dominio.Bitacora;
 using Sgdi.Dominio.Documentos;
 using Sgdi.Dominio.Seguridad;
+using Sgdi.Infraestructura.Archivo;
 using Sgdi.Infraestructura.Bitacora;
 using Sgdi.Infraestructura.Busqueda;
 using Sgdi.Infraestructura.Datos;
@@ -33,14 +34,17 @@ public static class BusquedaReportes
     /// Busca en el texto extraído con la sintaxis de buscadores web («frase exacta», -excluir, o). Se aplica el control de
     /// acceso de los documentos antes de devolver nada; el fragmento resalta las coincidencias con «».
     /// </summary>
-    private static async Task<IResult> Buscar(string q, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora, CancellationToken ct,
-        int pagina = 1, int tamano = 20)
+    private static async Task<IResult> Buscar(string q, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora,
+        Sgdi.Infraestructura.Archivo.ServicioProductor productor, CancellationToken ct, int pagina = 1, int tamano = 20, Guid? area = null, Guid? proceso = null)
     {
         if (string.IsNullOrWhiteSpace(q) || q.Trim().Length < 2) return Respuestas.Validacion("q", "Escriba al menos dos caracteres.");
         tamano = Math.Clamp(tamano, 5, 100);
         pagina = Math.Max(1, pagina);
         var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
         var visibles = ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), sol);
+        // Por área o proceso productor, con todo lo que está debajo en la estructura.
+        if (area is { } a) { var ids = await productor.ConDescendientesAsync(a, ct); visibles = visibles.Where(d => d.AreaProductoraId != null && ids.Contains(d.AreaProductoraId.Value)); }
+        if (proceso is { } pr) { var ids = await productor.ConDescendientesAsync(pr, ct); visibles = visibles.Where(d => d.ProcesoProductorId != null && ids.Contains(d.ProcesoProductorId.Value)); }
         var texto = q.Trim();
         List<ResultadoBusqueda> lista;
         int total;
@@ -85,7 +89,11 @@ public static class BusquedaReportes
     public sealed record ResumenReportes(
         IReadOnlyList<SerieDato> DocumentosPorMes, IReadOnlyList<SerieDato> EmitidosPorMes, IReadOnlyList<SerieDato> PorTipo, IReadOnlyList<SerieDato> PorNivel, IReadOnlyList<SerieDato> PorUnidad,
         IReadOnlyList<SerieDato> ExpedientesPorFase, IReadOnlyList<SerieDato> Prestamos, IReadOnlyList<FilaUnidad> Distribucion, IReadOnlyList<SerieDato> Almacenamiento,
-        IReadOnlyList<SerieDato> Bitacora, IReadOnlyList<SerieDato> Indexacion, int Documentos, int Expedientes, int Firmas, long Bytes);
+        IReadOnlyList<SerieDato> Bitacora, IReadOnlyList<SerieDato> Indexacion, int Documentos, int Expedientes, int Firmas, long Bytes,
+        IReadOnlyList<FilaProductor>? Productores = null);
+
+    /// <summary>Volumen por área o proceso productor (incluye lo que está debajo en la estructura) y expedientes por transferir.</summary>
+    public sealed record FilaProductor(string Codigo, string Nombre, string Dimension, string Ruta, int Expedientes, int Abiertos, int Documentos, int PorTransferir);
 
     /// <summary>Indicadores agregados (solo conteos: no exponen títulos ni contenido).</summary>
     private static async Task<IResult> Resumen(SgdiDbContext db, TimeProvider reloj, IRegistroBitacora bitacora, CancellationToken ct, int meses = 12)
@@ -120,6 +128,7 @@ public static class BusquedaReportes
         var bit = await db.Bitacora.AsNoTracking().Where(e => e.Fecha >= desdeBit).GroupBy(e => e.Categoria).Select(g => new { g.Key, N = g.LongCount() }).ToListAsync(ct);
         var indexadas = await db.Contenidos.AsNoTracking().GroupBy(c => c.Estado).Select(g => new { g.Key, N = g.LongCount() }).ToListAsync(ct);
         var sinIndexar = await db.Versiones.AsNoTracking().LongCountAsync(v => v.DestruidaEn == null && !db.Contenidos.Any(c => c.VersionId == v.Id), ct);
+        var productores = await PorProductorAsync(db, ahora, ct);
 
         string NombreFase(FaseArchivo f) => f switch { FaseArchivo.Gestion => "Gestión", FaseArchivo.Central => "Central", FaseArchivo.Historico => "Histórico", _ => "Eliminado" };
         return new ResumenReportes(
@@ -144,7 +153,41 @@ public static class BusquedaReportes
             almacen.Select(x => new SerieDato(x.Key, x.Key, x.B)).ToList(),
             bit.OrderByDescending(x => x.N).Select(x => new SerieDato(x.Key, x.Key, x.N)).ToList(),
             [.. indexadas.Select(x => new SerieDato(x.Key.ToString(), x.Key.ToString(), x.N)), new SerieDato("Pendiente", "Pendiente", sinIndexar)],
-            await db.Documentos.CountAsync(ct), await db.Expedientes.CountAsync(ct), await db.Firmas.CountAsync(ct), almacen.Sum(x => x.B));
+            await db.Documentos.CountAsync(ct), await db.Expedientes.CountAsync(ct), await db.Firmas.CountAsync(ct), almacen.Sum(x => x.B), productores);
+    }
+
+    /// <summary>
+    /// Totales por nodo de la estructura archivística, acumulando los de los nodos de abajo. «Por transferir»: expedientes cerrados
+    /// en el archivo de gestión cuyo plazo según la tabla de retención ya venció.
+    /// </summary>
+    private static async Task<List<FilaProductor>> PorProductorAsync(SgdiDbContext db, DateTimeOffset ahora, CancellationToken ct)
+    {
+        var nodos = await db.NodosProductores.AsNoTracking().Where(n => n.Activo).Select(n => new { n.Id, n.Codigo, n.Nombre, n.Dimension, n.PadreId }).ToListAsync(ct);
+        if (nodos.Count == 0) return [];
+        var exps = await db.Expedientes.AsNoTracking().Where(e => e.Fase != FaseArchivo.Eliminado).ToListAsync(ct);
+        var series = await db.Clasificacion.AsNoTracking().ToDictionaryAsync(s => s.Codigo, ct);
+        var docs = await db.Documentos.AsNoTracking().Where(d => d.Estado != EstadoDocumento.Eliminado)
+            .GroupBy(d => new { d.AreaProductoraId, d.ProcesoProductorId }).Select(g => new { g.Key.AreaProductoraId, g.Key.ProcesoProductorId, N = g.Count() }).ToListAsync(ct);
+        var padre = nodos.ToDictionary(n => n.Id, n => n.PadreId);
+        // Cada registro suma a su nodo y a todos los de arriba.
+        IEnumerable<Guid> Arriba(Guid? id) { for (var k = 0; id is { } v && k < 20; k++, id = padre.GetValueOrDefault(v)) yield return v; }
+        var t = nodos.ToDictionary(n => n.Id, _ => new int[4]);
+        void Sumar(Guid? id, int i, int n) { foreach (var x in Arriba(id)) if (t.TryGetValue(x, out var a)) a[i] += n; }
+        foreach (var e in exps)
+        {
+            var vencido = e.Estado == EstadoExpediente.Cerrado && e.Fase == FaseArchivo.Gestion && !e.BloqueoLegal
+                && Retencion.VenceGestion(e, e.Serie is null ? null : series.GetValueOrDefault(e.Serie)) is { } v && v <= ahora;
+            foreach (var id in new[] { e.AreaProductoraId, e.ProcesoProductorId })
+            {
+                Sumar(id, 0, 1);
+                if (e.Estado == EstadoExpediente.Abierto) Sumar(id, 1, 1);
+                if (vencido) Sumar(id, 3, 1);
+            }
+        }
+        foreach (var d in docs) { Sumar(d.AreaProductoraId, 2, d.N); Sumar(d.ProcesoProductorId, 2, d.N); }
+        string Ruta(Guid id) => string.Join(" › ", Arriba(id).Reverse().Select(x => nodos.First(n => n.Id == x).Nombre));
+        return nodos.Select(n => new FilaProductor(n.Codigo, n.Nombre, n.Dimension.ToString(), Ruta(n.Id), t[n.Id][0], t[n.Id][1], t[n.Id][2], t[n.Id][3]))
+            .Where(f => f.Expedientes + f.Documentos > 0).OrderBy(f => f.Dimension).ThenBy(f => f.Ruta).ToList();
     }
 
     /// <summary>Exporta una sección del resumen en CSV (UTF-8 con BOM). La exportación queda en la bitácora.</summary>
@@ -167,6 +210,10 @@ public static class BusquedaReportes
             case "distribucion":
                 sb.Append("Unidad;Pendientes;Vencidas;Atendidas;Horas promedio de atención\r\n");
                 foreach (var f in r.Distribucion) sb.Append($"{C(f.Unidad)};{f.Pendientes};{f.Vencidas};{f.Atendidas};{f.HorasPromedio?.ToString(CultureInfo.InvariantCulture)}\r\n");
+                break;
+            case "productores":
+                sb.Append("Estructura;Código;Área o proceso;Ruta;Expedientes;Abiertos;Documentos;Por transferir\r\n");
+                foreach (var f in r.Productores ?? []) sb.Append($"{(f.Dimension == "Organica" ? "Orgánica" : "Procesos")};{C(f.Codigo)};{C(f.Nombre)};{C(f.Ruta)};{f.Expedientes};{f.Abiertos};{f.Documentos};{f.PorTransferir}\r\n");
                 break;
             default: return Respuestas.Validacion("seccion", "Sección desconocida.");
         }

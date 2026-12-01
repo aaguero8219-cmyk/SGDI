@@ -8,6 +8,7 @@ using Sgdi.Infraestructura.Archivo;
 using Sgdi.Infraestructura.Bitacora;
 using Sgdi.Infraestructura.Datos;
 using Sgdi.Infraestructura.Documentos;
+using Sgdi.Infraestructura.Parametrizacion;
 
 namespace Sgdi.Api.Funciones;
 
@@ -19,7 +20,7 @@ public sealed record SolicitudNodoProductor(DimensionProductor Dimension, Guid N
     [MaxLength(1000)] string? Descripcion, Guid? PadreId, Guid? UnidadId, Guid? ResponsableId, DateOnly? VigenteDesde);
 public sealed record SolicitudCerrarNodo(DateOnly? Fecha, [Required, MinLength(10), MaxLength(500)] string Motivo);
 public sealed record SolicitudAsignar([Required] string Tipo, [Required] IReadOnlyList<Guid> Ids, Guid? AreaProductoraId, Guid? ProcesoProductorId);
-public sealed record OpcionNodo(Guid Id, string Codigo, string Ruta);
+public sealed record OpcionNodo(Guid Id, string Codigo, string Ruta, IReadOnlyList<string>? Series = null);
 
 /// <summary>
 /// Estructura archivística parametrizable: la orgánica (áreas productoras) y la de procesos, con sus niveles, vigencia y
@@ -39,6 +40,135 @@ public static class EstructuraApi
         g.MapPut("/nodos/{id:guid}/series", Series).RequierePermiso(Permisos.EstructuraGestionar);
         g.MapGet("/pendientes", Pendientes).RequierePermiso(Permisos.EstructuraGestionar);
         g.MapPost("/asignar", Asignar).RequierePermiso(Permisos.EstructuraGestionar);
+        g.MapGet("/personas", Personas).RequierePermiso(Permisos.EstructuraGestionar);
+        g.MapGet("/plantilla", Plantilla).RequierePermiso(Permisos.EstructuraGestionar);
+        g.MapPost("/importar", Importar).RequierePermiso(Permisos.EstructuraGestionar).DisableAntiforgery();
+    }
+
+    /// <summary>Personas activas que pueden ser responsables de un área o proceso.</summary>
+    private static async Task<IResult> Personas(SgdiDbContext db, CancellationToken ct)
+        => Results.Ok(await db.Usuarios.AsNoTracking().Where(u => u.Activo).OrderBy(u => u.NombreCompleto)
+            .Select(u => new { u.Id, Nombre = u.NombreCompleto, u.Cargo, Unidad = u.Unidad != null ? u.Unidad.Nombre : null }).ToListAsync(ct));
+
+    private const string EncabezadoCsv = "dimension;codigo;nombre;nivel;padre;unidad;responsable;descripcion;vigente_desde";
+
+    private static IResult Plantilla()
+    {
+        var csv = EncabezadoCsv + "\n" +
+            "organica;FONDO;Fondo documental de la empresa;Fondo;;;;;\n" +
+            "organica;ADM;Dirección Administrativa;Sección;FONDO;;;Administra recursos;2026-01-01\n" +
+            "organica;ADM-TES;Tesorería;Subsección;ADM;;;;\n" +
+            "procesos;MP-01;Gestión administrativa;Macroproceso;;;;;\n" +
+            "procesos;P-01;Contratación;Proceso;MP-01;;;Adquisición de bienes y servicios;\n";
+        return Results.File(new System.Text.UTF8Encoding(true).GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(csv)).ToArray(), "text/csv", "plantilla-estructura.csv");
+    }
+
+    private sealed record FilaNodo(int Fila, DimensionProductor Dimension, string Codigo, string Nombre, NivelEstructura Nivel, string? Padre, Guid? Unidad, Guid? Responsable,
+        string? Descripcion, DateOnly? Desde);
+
+    /// <summary>
+    /// Carga masiva de la estructura desde CSV (UTF-8, «;» o «,»). Crea los nodos nuevos y actualiza los existentes por código;
+    /// con <c>simular=true</c> solo valida y devuelve los errores por fila. Todo o nada.
+    /// </summary>
+    private static async Task<IResult> Importar(HttpRequest req, SgdiDbContext db, IRegistroBitacora bitacora, ServicioProductor productor, CancellationToken ct, bool simular = true)
+    {
+        if (!req.HasFormContentType) return Respuestas.Error("Envíe el archivo como formulario multipart.");
+        var archivo = (await req.ReadFormAsync(ct)).Files["archivo"];
+        if (archivo is null || archivo.Length == 0) return Respuestas.Validacion("archivo", "Adjunte el archivo CSV.");
+        if (archivo.Length > 2 * 1024 * 1024) return Respuestas.Validacion("archivo", "El archivo supera 2 MB.");
+        List<Dictionary<string, string>> tabla;
+        using (var r = new StreamReader(archivo.OpenReadStream(), System.Text.Encoding.UTF8, true)) tabla = Csv.Leer(r);
+        var errores = new List<object>();
+        void Error(int fila, string? codigo, string m) => errores.Add(new { fila, codigo, mensaje = m });
+        if (tabla.Count == 0) Error(0, null, "El archivo no trae filas (use la plantilla).");
+        if (tabla.Count > 2000) Error(0, null, "Máximo 2000 filas por archivo.");
+
+        var niveles = await db.NivelesEstructura.ToListAsync(ct);
+        var unidades = await db.Unidades.AsNoTracking().ToDictionaryAsync(u => u.Codigo, u => u.Id, StringComparer.OrdinalIgnoreCase, ct);
+        var usuarios = await db.Usuarios.AsNoTracking().Where(u => u.Activo).ToDictionaryAsync(u => u.NombreUsuario, u => u.Id, StringComparer.OrdinalIgnoreCase, ct);
+        var existentes = await db.NodosProductores.Include(n => n.Nivel).ToListAsync(ct);
+        var filas = new List<FilaNodo>();
+        var vistos = new HashSet<(DimensionProductor, string)>();
+        for (var i = 0; i < Math.Min(tabla.Count, 2000); i++)
+        {
+            var f = tabla[i]; var n = i + 2;
+            var codigo = f.GetValueOrDefault("codigo", "").Trim().ToUpperInvariant();
+            DimensionProductor dim;
+            switch (f.GetValueOrDefault("dimension", "").Trim().ToLowerInvariant())
+            {
+                case "organica" or "orgánica" or "area" or "área": dim = DimensionProductor.Organica; break;
+                case "procesos" or "proceso": dim = DimensionProductor.Procesos; break;
+                default: Error(n, codigo, "Dimensión: use organica o procesos."); continue;
+            }
+            if (codigo.Length is 0 or > 40) { Error(n, codigo, "Falta el código (máximo 40 caracteres)."); continue; }
+            if (!vistos.Add((dim, codigo))) { Error(n, codigo, "Código repetido en el archivo."); continue; }
+            var nombre = f.GetValueOrDefault("nombre", "").Trim();
+            if (nombre.Length is 0 or > 200) Error(n, codigo, "Falta el nombre (máximo 200 caracteres).");
+            var nivel = niveles.FirstOrDefault(x => x.Dimension == dim && string.Equals(x.Nombre, f.GetValueOrDefault("nivel", "").Trim(), StringComparison.OrdinalIgnoreCase));
+            if (nivel is null) { Error(n, codigo, $"El nivel «{f.GetValueOrDefault("nivel")}» no existe en esa estructura."); continue; }
+            Guid? unidad = null;
+            if (f.GetValueOrDefault("unidad") is { Length: > 0 } cu)
+            {
+                if (dim == DimensionProductor.Procesos) Error(n, codigo, "La unidad se liga solo en la estructura orgánica.");
+                else if (unidades.TryGetValue(cu.Trim(), out var u)) unidad = u; else Error(n, codigo, $"La unidad «{cu}» no existe.");
+            }
+            Guid? resp = null;
+            if (f.GetValueOrDefault("responsable") is { Length: > 0 } ru) { if (usuarios.TryGetValue(ru.Trim(), out var u)) resp = u; else Error(n, codigo, $"El responsable «{ru}» no existe o está inactivo."); }
+            DateOnly? desde = null;
+            if (f.GetValueOrDefault("vigente_desde") is { Length: > 0 } fd)
+            {
+                if (DateOnly.TryParseExact(fd.Trim(), "yyyy-MM-dd", out var d)) desde = d; else Error(n, codigo, "vigente_desde: use AAAA-MM-DD.");
+            }
+            var padre = f.GetValueOrDefault("padre", "").Trim().ToUpperInvariant();
+            var desc = f.GetValueOrDefault("descripcion", "").Trim();
+            filas.Add(new FilaNodo(n, dim, codigo, nombre, nivel, padre.Length == 0 ? null : padre, unidad, resp, desc.Length == 0 ? null : desc[..Math.Min(desc.Length, 1000)], desde));
+        }
+
+        // Jerarquía: el padre está en el archivo o ya existe, va en un nivel superior y no hay ciclos.
+        int? OrdenDe(DimensionProductor d, string codigo) =>
+            filas.FirstOrDefault(x => x.Dimension == d && x.Codigo == codigo)?.Nivel.Orden ?? existentes.FirstOrDefault(x => x.Dimension == d && x.Codigo == codigo)?.Nivel?.Orden;
+        string? PadreDe(DimensionProductor d, string codigo)
+        {
+            if (filas.FirstOrDefault(x => x.Dimension == d && x.Codigo == codigo) is { } fx) return fx.Padre;
+            var e = existentes.FirstOrDefault(x => x.Dimension == d && x.Codigo == codigo);
+            return e?.PadreId is { } pid ? existentes.FirstOrDefault(x => x.Id == pid)?.Codigo : null;
+        }
+        foreach (var f in filas)
+        {
+            if (f.Padre is null)
+            {
+                if (niveles.Any(x => x.Dimension == f.Dimension && x.Orden < f.Nivel.Orden)) Error(f.Fila, f.Codigo, "Indique el padre: solo el primer nivel va en la raíz.");
+                continue;
+            }
+            if (OrdenDe(f.Dimension, f.Padre) is not { } op) { Error(f.Fila, f.Codigo, $"El padre «{f.Padre}» no está en el archivo ni en la estructura."); continue; }
+            if (op >= f.Nivel.Orden) Error(f.Fila, f.Codigo, "El padre debe estar en un nivel superior.");
+            var x = f.Padre;
+            for (var k = 0; x is not null && k < 20; k++, x = PadreDe(f.Dimension, x))
+                if (x == f.Codigo) { Error(f.Fila, f.Codigo, "La jerarquía forma un ciclo."); break; }
+        }
+
+        int nuevos = filas.Count(f => !existentes.Any(e => e.Dimension == f.Dimension && e.Codigo == f.Codigo)), actualizados = filas.Count - nuevos;
+        if (errores.Count > 0 || simular)
+            return Results.Ok(new { simulacion = true, nuevos, actualizados, totalErrores = errores.Count, errores = errores.Take(500) });
+
+        var porCodigo = existentes.ToDictionary(e => (e.Dimension, e.Codigo));
+        foreach (var f in filas)
+        {
+            if (!porCodigo.TryGetValue((f.Dimension, f.Codigo), out var e))
+            {
+                e = new NodoProductor { Dimension = f.Dimension, Codigo = f.Codigo, Nombre = f.Nombre, VigenteDesde = f.Desde ?? DateOnly.FromDateTime(DateTime.UtcNow) };
+                db.NodosProductores.Add(e);
+                porCodigo[(f.Dimension, f.Codigo)] = e;
+            }
+            e.Nombre = f.Nombre; e.NivelId = f.Nivel.Id; e.Descripcion = f.Descripcion ?? e.Descripcion;
+            e.UnidadId = f.Unidad ?? e.UnidadId; e.ResponsableId = f.Responsable ?? e.ResponsableId; e.VigenteDesde = f.Desde ?? e.VigenteDesde;
+        }
+        foreach (var f in filas) porCodigo[(f.Dimension, f.Codigo)].PadreId = f.Padre is null ? null : porCodigo[(f.Dimension, f.Padre)].Id;
+        await db.SaveChangesAsync(ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Configuracion, "estructura.importacion", Severidad: SeveridadEvento.Media,
+            Descripcion: $"Carga masiva de la estructura archivística: {nuevos} nodo(s) nuevo(s) y {actualizados} actualizado(s) desde «{Path.GetFileName(archivo.FileName)}».",
+            Detalle: new { nuevos, actualizados }), ct);
+        return Results.Ok(new { simulacion = false, nuevos, actualizados, totalErrores = 0, errores = Array.Empty<object>() });
     }
 
     private static bool Vigente(NodoProductor n, DateOnly hoy) => n.Activo && (n.VigenteHasta is null || n.VigenteHasta >= hoy);
@@ -69,16 +199,20 @@ public static class EstructuraApi
     }
 
     /// <summary>Opciones para los formularios: modelo vigente, áreas y procesos utilizables y el área sugerida para la persona.</summary>
-    private static async Task<IResult> Opciones(HttpContext http, SgdiDbContext db, ServicioProductor productor, CancellationToken ct)
+    private static async Task<IResult> Opciones(HttpContext http, SgdiDbContext db, ServicioProductor productor, IServicioParametros parametros, CancellationToken ct)
     {
         var hoy = DateOnly.FromDateTime(DateTime.UtcNow);
         var rutas = await productor.ResumenesAsync(ct);
         var utiles = await db.NodosProductores.AsNoTracking().Where(n => n.Activo && (n.VigenteHasta == null || n.VigenteHasta >= hoy) && n.Nivel!.AdmiteDocumentos)
             .Select(n => new { n.Id, n.Dimension, n.Codigo }).ToListAsync(ct);
-        OpcionNodo[] De(DimensionProductor d) => utiles.Where(n => n.Dimension == d).Select(n => new OpcionNodo(n.Id, n.Codigo, rutas[n.Id].Ruta)).OrderBy(o => o.Ruta).ToArray();
+        var series = (await db.SeriesProductores.AsNoTracking().Select(s => new { s.NodoId, s.Serie!.Codigo }).ToListAsync(ct))
+            .GroupBy(s => s.NodoId).ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.Select(x => x.Codigo).Order().ToList());
+        OpcionNodo[] De(DimensionProductor d) => utiles.Where(n => n.Dimension == d)
+            .Select(n => new OpcionNodo(n.Id, n.Codigo, rutas[n.Id].Ruta, series.GetValueOrDefault(n.Id))).OrderBy(o => o.Ruta).ToArray();
         var unidad = await db.Usuarios.AsNoTracking().Where(u => u.Id == http.User.IdObligatorio()).Select(u => u.UnidadId).FirstOrDefaultAsync(ct);
         return Results.Ok(new { modelo = await productor.ModeloAsync(ct), areas = De(DimensionProductor.Organica), procesos = De(DimensionProductor.Procesos),
-            areaSugerida = await productor.AreaDeUnidadAsync(unidad, ct) });
+            areaSugerida = await productor.AreaDeUnidadAsync(unidad, ct),
+            validarSerie = await parametros.BooleanoAsync(ClavesParametro.ValidarSerieProductor, false, ct) });
     }
 
     private static async Task<IResult> GuardarNiveles(DimensionProductor dimension, IReadOnlyList<NivelDto> niveles, SgdiDbContext db, IRegistroBitacora bitacora, CancellationToken ct)
@@ -126,6 +260,7 @@ public static class EstructuraApi
         else if (await db.NivelesEstructura.AnyAsync(n => n.Dimension == s.Dimension && n.Orden < nivel.Orden, ct))
             return Respuestas.Validacion("padreId", "Indique el nodo superior: solo el primer nivel va en la raíz.");
         if (s.Dimension == DimensionProductor.Procesos && s.UnidadId is not null) return Respuestas.Validacion("unidadId", "La unidad administrativa se liga solo en la estructura orgánica.");
+        if (s.ResponsableId is { } rid && !await db.Usuarios.AnyAsync(u => u.Id == rid && u.Activo, ct)) return Respuestas.Validacion("responsableId", "La persona responsable no existe o está inactiva.");
         return null;
     }
 

@@ -22,8 +22,18 @@ export interface NodoProductor {
   activo: boolean; vigente: boolean; admiteDocumentos: boolean; ruta: string; expedientes: number; documentos: number; series: string[];
 }
 export interface Estructura { modelo: ModeloProductor; niveles: NivelEstructura[]; nodos: NodoProductor[]; }
-export interface OpcionProductor { id: string; codigo: string; ruta: string; }
-export interface OpcionesProductor { modelo: ModeloProductor; areas: OpcionProductor[]; procesos: OpcionProductor[]; areaSugerida: string | null; }
+export interface OpcionProductor { id: string; codigo: string; ruta: string; series?: string[] | null; }
+export interface OpcionesProductor {
+  modelo: ModeloProductor; areas: OpcionProductor[]; procesos: OpcionProductor[]; areaSugerida: string | null; validarSerie?: boolean;
+}
+
+/** Series del cuadro repartidas entre las que produce el área o proceso elegido y las demás (que se ocultan si la organización lo exige). */
+export function seriesPorProductor<T extends { codigo: string }>(todas: T[], op: OpcionesProductor | null, area: string, proceso: string): { propias: T[]; otras: T[] } {
+  const codigos = new Set([...(op?.areas.find((a) => a.id === area)?.series ?? []), ...(op?.procesos.find((p) => p.id === proceso)?.series ?? [])]);
+  if (!codigos.size) return { propias: [], otras: todas };
+  const propias = todas.filter((s) => codigos.has(s.codigo));
+  return { propias, otras: op?.validarSerie ? [] : todas.filter((s) => !codigos.has(s.codigo)) };
+}
 
 export function exigeArea(m: ModeloProductor): boolean {
   return m === 'Organico' || m === 'Ambos';

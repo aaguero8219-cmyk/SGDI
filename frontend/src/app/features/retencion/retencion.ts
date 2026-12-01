@@ -153,7 +153,7 @@ type Dialogo =
         <ul class="lista" style="margin-bottom:1.2rem">
           @for (x of a.expedientes; track x.expedienteId) {
             <li><span class="ico-c"><app-icono nombre="folder-open" /></span>
-              <span class="txt"><b>{{ x.titulo }}</b><small><span class="mono">{{ x.codigo }}</span> · {{ x.documentos }} documentos · {{ x.versiones }} versiones · {{ tamano(x.bytes) }}</small></span></li>
+              <span class="txt"><b>{{ x.titulo }}</b><small><span class="mono">{{ x.codigo }}</span>@if (x.productor) { · {{ x.productor }} } · {{ x.documentos }} documentos · {{ x.versiones }} versiones · {{ tamano(x.bytes) }}</small></span></li>
           } @empty { <li class="tenue pequeno">Ninguno.</li> }
         </ul>
         @if (a.documentos?.length) {
@@ -161,7 +161,7 @@ type Dialogo =
           <ul class="lista" style="margin-bottom:1.2rem">
             @for (x of a.documentos; track x.documentoId) {
               <li><span class="ico-c"><app-icono nombre="file-text" /></span>
-                <span class="txt"><b>{{ x.titulo }}</b><small><span class="mono">{{ x.codigo }}</span> · {{ x.versiones }} versiones · {{ tamano(x.bytes) }}</small></span></li>
+                <span class="txt"><b>{{ x.titulo }}</b><small><span class="mono">{{ x.codigo }}</span>@if (x.productor) { · {{ x.productor }} } · {{ x.versiones }} versiones · {{ tamano(x.bytes) }}</small></span></li>
             }
           </ul>
         }

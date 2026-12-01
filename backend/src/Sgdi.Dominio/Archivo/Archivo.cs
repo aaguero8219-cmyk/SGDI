@@ -83,6 +83,8 @@ public sealed class ActaExpediente
     public int Documentos { get; set; }
     public int Versiones { get; set; }
     public long Bytes { get; set; }
+    /// <summary>Área y proceso productor al proponer el acta (texto: se conserva aunque la estructura cambie).</summary>
+    public string? Productor { get; set; }
 }
 
 public enum TipoPrestamo { Digital, Fisico }

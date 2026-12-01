@@ -19,13 +19,19 @@ En **Archivo › Estructura archivística** se administra cada estructura:
 
 - **Niveles**: de 1 a 8, con nombre y orden propios. En cada nivel se indica si **admite documentos**; los niveles
   superiores (por ejemplo, Fondo) suelen ser solo agrupadores. No se puede quitar un nivel que tenga nodos.
-- **Nodos**: código único por estructura, nombre, funciones u objetivo, nodo superior y, en la orgánica, la unidad
-  administrativa. Un nodo va siempre en un nivel inferior al de su superior y no puede quedar debajo de sí mismo.
+- **Nodos**: código único por estructura, nombre, funciones u objetivo, nodo superior, responsable y, en la orgánica,
+  la unidad administrativa. Un nodo va siempre en un nivel inferior al de su superior y no puede quedar debajo de sí mismo.
 - **Vigencia**: ante una reestructuración el nodo **se cierra** (fecha y motivo, en la bitácora) y se crea el nuevo.
   Lo ya producido conserva su productor; lo nuevo ya no puede usar el nodo cerrado. No se cierra un nodo con nodos
   vigentes debajo, y al cerrar se informa cuántos expedientes abiertos lo tienen.
 - **Series que produce**: relación con las series y subseries del cuadro de clasificación. Si el parámetro
-  `archivo.validar_serie_productor` está activo, solo se aceptan esas series para ese productor.
+  `archivo.validar_serie_productor` está activo, solo se aceptan esas series para ese productor. Al registrar un
+  documento, abrir un expediente o crear un lote, las series del área o proceso elegido se ofrecen primero (o solas, si
+  el parámetro está activo), y el cuadro de clasificación muestra qué áreas y procesos producen cada serie.
+- **Carga masiva**: un CSV (UTF-8, «;» o «,») con las columnas
+  `dimension;codigo;nombre;nivel;padre;unidad;responsable;descripcion;vigente_desde` (nivel por su nombre, padre y
+  unidad por su código, responsable por su nombre de usuario). Crea los nodos nuevos y actualiza los existentes por
+  código; primero se simula y, si hay un solo error, no se guarda nada. La plantilla se descarga desde la pantalla.
 
 Al instalarse, la estructura orgánica se siembra a partir de las unidades administrativas (un fondo y una sección o
 subsección por unidad) y lo existente recibe el área de su unidad; los documentos de un expediente toman la del
@@ -56,7 +62,19 @@ Parámetro `archivo.modelo_productor` (también se cambia desde la misma pantall
   aceptan nodos cerrados, porque lo histórico conserva su productor).
 - **Pendientes**: al cambiar de modelo, lo existente que no lo cumpla aparece en la pestaña *Pendientes*, donde se
   asigna en bloque (hasta 500 por vez; a un expediente se le asigna junto con sus documentos).
-- **Filtros**: las listas de expedientes y documentos filtran por área o proceso incluyendo todo lo que está debajo.
+- **Filtros**: las listas de expedientes y documentos y la búsqueda dentro de los archivos filtran por área o proceso,
+  incluyendo todo lo que está debajo.
+
+## Dónde aparece el productor
+
+- **Fichas** de expediente y documento, con la ruta completa (Fondo › Sección › Subsección).
+- **Índice electrónico del expediente** (PDF sellado): área y proceso productor en el encabezado.
+- **Actas de disposición**: cada expediente y documento del acta guarda su productor como texto al proponerla, de modo
+  que la evidencia no cambia aunque luego se reestructure la organización.
+- **Reportes**: tabla «Por área y proceso productor» con expedientes, abiertos, documentos y expedientes *por
+  transferir* (cerrados en gestión con el plazo vencido); cada nodo suma lo que está debajo. Se exporta en CSV.
+- **Exportaciones**: inventario de expedientes en CSV (con los filtros de la lista, incluido el productor) y la tabla de
+  retención con la columna *Productores*.
 
 ## API
 
@@ -70,7 +88,12 @@ Parámetro `archivo.modelo_productor` (también se cambia desde la misma pantall
 | PUT | `/api/estructura/nodos/{id}/series` | `estructura.gestionar` |
 | GET | `/api/estructura/pendientes` | `estructura.gestionar` |
 | POST | `/api/estructura/asignar` | `estructura.gestionar` |
+| GET | `/api/estructura/personas` | `estructura.gestionar` |
+| GET | `/api/estructura/plantilla` | `estructura.gestionar` |
+| POST | `/api/estructura/importar?simular=` (multipart, campo `archivo`) | `estructura.gestionar` |
+| GET | `/api/expedientes/exportar?estado=&serie=&fase=&area=&proceso=` | `expedientes.ver` |
+| GET | `/api/reportes/exportar?seccion=productores` | `reportes.ver` |
 
 Expedientes, documentos, lotes y borradores aceptan `areaProductoraId` y `procesoProductorId`; las listas de
-expedientes y documentos aceptan `area` y `proceso` como filtros. Cuando falta lo que exige el modelo, la respuesta es
+expedientes y documentos y `/api/busqueda` aceptan `area` y `proceso` como filtros. Cuando falta lo que exige el modelo, la respuesta es
 400 con el campo (`areaProductoraId` o `procesoProductorId`) y el motivo.
