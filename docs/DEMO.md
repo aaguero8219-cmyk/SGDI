@@ -127,3 +127,11 @@ Fechas repartidas en los últimos tres años, relativas a la fecha del arranque 
 | Bitácora | La generan las operaciones de la carga (como cualquier cambio del sistema). |
 
 El índice electrónico de los expedientes no se genera en la carga: se puede generar desde la pantalla del expediente.
+
+## Sistema conectado de ejemplo
+
+El demo trae el sistema ficticio **Portal de trámites en línea** (*Administración › Sistemas conectados*), con el
+**archivado automático** activo: cuatro trámites de quejas y reclamos archivados solos, un expediente por trámite (uno ya
+cerrado), metadatos propios (número de trámite y canal) y su pestaña *Recepciones* con envíos archivados, una versión
+nueva, un duplicado y dos rechazos con el motivo. Su clave no se guarda: para probar la API, genere una nueva con
+**Nueva clave** y use `GET /api/archivo-automatico/esquema`.

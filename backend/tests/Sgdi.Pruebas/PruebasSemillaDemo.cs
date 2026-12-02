@@ -104,6 +104,14 @@ public sealed class PruebasSemillaDemo : IDisposable
             Assert.True(await db.Versiones.GroupBy(v => v.DocumentoId).AnyAsync(g => g.Count() >= 3));
             Assert.True(await db.Versiones.AnyAsync(v => v.DestruidaEn != null));
             Assert.False(await db.Documentos.AnyAsync(d => d.Codigo == ""));
+            // Sistema conectado de ejemplo con archivado automático.
+            var portal = await db.ClientesApi.SingleAsync(c => c.Nombre == "Portal de trámites en línea");
+            Assert.True(await db.PerfilesArchivado.AnyAsync(p => p.ClienteApiId == portal.Id && p.Activo));
+            Assert.True(await db.Expedientes.CountAsync(e => e.SistemaOrigenId == portal.Id && e.ClaveExterna != null) >= 4);
+            Assert.True(await db.Documentos.AnyAsync(d => d.SistemaOrigenId == portal.Id && d.Metadatos.Any(m => m.Clave == "numero_tramite")));
+            foreach (var estado in Enum.GetValues<Sgdi.Dominio.Integraciones.EstadoRecepcion>())
+                Assert.True(await db.Recepciones.AnyAsync(r => r.ClienteApiId == portal.Id && r.Estado == estado), $"Sin recepciones {estado}.");
+            Assert.False(await db.Recepciones.AnyAsync(r => r.DocumentoId != null && (r.CodigoDocumento == null || r.CodigoDocumento == "")));
             Assert.Empty(await db.Documentos.Where(d => d.ExpedienteId != null && d.Folio == null).ToListAsync());
 
             // El contenido se guardó cifrado y se descifra con su huella.

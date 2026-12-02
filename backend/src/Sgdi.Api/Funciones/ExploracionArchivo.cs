@@ -188,7 +188,7 @@ public static class ExploracionArchivo
 
     // ───────────── Vista agrupada ─────────────
 
-    private static string Omitir(string por) => por is "proceso" or "serie" ? por : "area";
+    internal static string Omitir(string por) => por is "proceso" or "serie" ? por : "area";
 
     private static async Task<IResult> GruposExpedientes(HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, ServicioProductor productor,
         [AsParameters] FiltroExpedientes f, CancellationToken ct, string por = "area")
@@ -212,16 +212,19 @@ public static class ExploracionArchivo
     {
         var s = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
         var q = await FiltrarAsync(ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), s), f, db, productor, ct, omitir: Omitir(por));
-        return por switch
-        {
-            "proceso" => Results.Ok(await PorNodoAsync(db, DimensionProductor.Procesos, "proceso",
-                (await q.GroupBy(d => d.ProcesoProductorId).Select(g => new { g.Key, N = g.Count() }).ToListAsync(ct)).Select(x => (x.Key, x.N)), ct)),
-            "serie" => Results.Ok(await PorSerieAsync(db,
-                (await q.GroupBy(d => d.Serie ?? d.Expediente!.Serie).Select(g => new { g.Key, N = g.Count() }).ToListAsync(ct)).Select(x => (x.Key, x.N)), ct)),
-            _ => Results.Ok(await PorNodoAsync(db, DimensionProductor.Organica, "area",
-                (await q.GroupBy(d => d.AreaProductoraId).Select(g => new { g.Key, N = g.Count() }).ToListAsync(ct)).Select(x => (x.Key, x.N)), ct)),
-        };
+        return Results.Ok(await AgruparAsync(q, db, por, ct));
     }
+
+    /// <summary>Agrupa documentos por área, proceso o serie (la suya o la de su expediente).</summary>
+    internal static async Task<VistaAgrupada> AgruparAsync(IQueryable<Documento> q, SgdiDbContext db, string por, CancellationToken ct) => por switch
+    {
+        "proceso" => await PorNodoAsync(db, DimensionProductor.Procesos, "proceso",
+            (await q.GroupBy(d => d.ProcesoProductorId).Select(g => new { g.Key, N = g.Count() }).ToListAsync(ct)).Select(x => (x.Key, x.N)), ct),
+        "serie" => await PorSerieAsync(db,
+            (await q.GroupBy(d => d.Serie ?? d.Expediente!.Serie).Select(g => new { g.Key, N = g.Count() }).ToListAsync(ct)).Select(x => (x.Key, x.N)), ct),
+        _ => await PorNodoAsync(db, DimensionProductor.Organica, "area",
+            (await q.GroupBy(d => d.AreaProductoraId).Select(g => new { g.Key, N = g.Count() }).ToListAsync(ct)).Select(x => (x.Key, x.N)), ct),
+    };
 
     /// <summary>Árbol de la estructura con los conteos propios y acumulados (solo las ramas con algo).</summary>
     private static async Task<VistaAgrupada> PorNodoAsync(SgdiDbContext db, DimensionProductor dimension, string por, IEnumerable<(Guid? Clave, int N)> conteos, CancellationToken ct)

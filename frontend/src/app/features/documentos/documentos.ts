@@ -43,17 +43,15 @@ import { Agrupacion, Explorador, SeleccionGrupo } from '@shared/explorador';
         <button type="button" [attr.aria-pressed]="modo() === 'datos'" (click)="filtrar(() => modo.set('datos'))"><app-icono nombre="tags" [tam]="14" />Datos del documento</button>
         <button type="button" [attr.aria-pressed]="modo() === 'contenido'" (click)="buscarEnContenido()"><app-icono nombre="file-text" [tam]="14" />Dentro del archivo</button>
       </div>
-      @if (modo() === 'datos') {
-        <div class="pestanas" role="group" aria-label="Cómo ver los documentos">
-          <button type="button" [attr.aria-pressed]="vista() === 'lista'" (click)="cambiarVista('lista')"><app-icono nombre="list-ordered" [tam]="15" />Lista</button>
-          <button type="button" [attr.aria-pressed]="vista() === 'grupos'" (click)="cambiarVista('grupos')"><app-icono nombre="folder-tree" [tam]="15" />Agrupada</button>
-        </div>
-      }
+      <div class="pestanas" role="group" aria-label="Cómo ver los documentos">
+        <button type="button" [attr.aria-pressed]="vista() === 'lista'" (click)="cambiarVista('lista')"><app-icono nombre="list-ordered" [tam]="15" />Lista</button>
+        <button type="button" [attr.aria-pressed]="vista() === 'grupos'" (click)="cambiarVista('grupos')"><app-icono nombre="folder-tree" [tam]="15" />Agrupada</button>
+      </div>
     </div>
     <div class="explorar" [class.con-grupos]="vista() === 'grupos'">
     @if (vista() === 'grupos') {
       <section class="tarjeta explorador-tarjeta" aria-label="Grupos">
-        <app-explorador url="/api/documentos/grupos" [filtros]="parametrosBase()" [por]="por()" (porChange)="cambiarPor($event)" [seleccion]="grupo()" (seleccionChange)="elegirGrupo($event)" />
+        <app-explorador [url]="modo() === 'contenido' ? '/api/busqueda/grupos' : '/api/documentos/grupos'" [filtros]="parametrosBase()" [por]="por()" (porChange)="cambiarPor($event)" [seleccion]="grupo()" (seleccionChange)="elegirGrupo($event)" />
       </section>
     }
     <section class="tarjeta">
@@ -69,11 +67,10 @@ import { Agrupacion, Explorador, SeleccionGrupo } from '@shared/explorador';
               <option value="">Registrados recientemente</option><option value="antiguos">Registrados primero</option><option value="fecha">Por fecha del documento</option>
               <option value="codigo">Por código</option><option value="titulo">Por título</option></select></label>
         }
-        @if (vista() === 'grupos') { <span class="tenue pequeno" style="align-self:center">{{ datos()?.total ?? 0 }} documento(s)@if (grupo(); as g) { en <b>{{ g.nombre }}</b> }</span> }
+        @if (vista() === 'grupos') { <span class="tenue pequeno" style="align-self:center">{{ (modo() === 'contenido' ? resultados()?.total : datos()?.total) ?? 0 }} documento(s)@if (grupo(); as g) { en <b>{{ g.nombre }}</b> }</span> }
       </div>
       @if (panel()) {
         <div class="panel-filtros" id="panel-filtros-doc" role="region" aria-label="Filtros">
-          @if (modo() === 'datos') {
             <label class="campo"><span>Tipo</span>
               <select [ngModel]="tipo()" (ngModelChange)="filtrar(() => tipo.set($event))"><option value="">Todos</option>
                 @for (t of tipos(); track t.codigo) { <option [value]="t.codigo">{{ t.nombre }}</option> }</select></label>
@@ -94,7 +91,6 @@ import { Agrupacion, Explorador, SeleccionGrupo } from '@shared/explorador';
             }
             <label class="campo"><span>Fecha desde</span><input type="date" [ngModel]="desde()" (ngModelChange)="filtrar(() => desde.set($event))" /></label>
             <label class="campo"><span>Fecha hasta</span><input type="date" [ngModel]="hasta()" (ngModelChange)="filtrar(() => hasta.set($event))" /></label>
-          }
           @if (productor.opciones(); as op) {
             @if (op.areas.length && (vista() !== 'grupos' || por() !== 'area')) {
               <label class="campo"><span>Área productora</span>
@@ -235,23 +231,22 @@ export class Documentos {
   protected readonly parametrosBase = computed(() => {
     let p = new HttpParams();
     const g = this.vista() === 'grupos' ? this.por() : null;
-    for (const [k, v] of [['texto', this.texto().trim()], ['tipo', this.tipo()], ['nivel', this.nivel()], ['estado', this.estado()], ['desde', this.desde()], ['hasta', this.hasta()],
+    const busca = this.modo() === 'contenido' ? 'q' : 'texto';
+    for (const [k, v] of [[busca, this.texto().trim()], ['tipo', this.tipo()], ['nivel', this.nivel()], ['estado', this.estado()], ['desde', this.desde()], ['hasta', this.hasta()],
       ['fase', this.fase()], ['sueltos', this.sueltos()], ['area', g === 'area' ? '' : this.area()], ['proceso', g === 'proceso' ? '' : this.proceso()]])
       if (v) p = p.set(k, v);
     if (g !== 'serie' && this.serie()) p = p.set('serie', this.serie()).set('subseries', 'true');
     return p;
   });
 
-  protected readonly cuentaFiltros = computed(() => (this.modo() === 'contenido'
-    ? [this.area(), this.proceso()]
-    : [this.tipo(), this.nivel(), this.estado(), this.desde(), this.hasta(), this.fase(), this.sueltos(), this.serie(), this.area(), this.proceso()]).filter(Boolean).length);
+  protected readonly cuentaFiltros = computed(() => ([this.tipo(), this.nivel(), this.estado(), this.desde(), this.hasta(), this.fase(), this.sueltos(), this.serie(), this.area(), this.proceso()]).filter(Boolean).length);
 
   protected readonly chips = computed(() => {
     const l: { clave: string; texto: string; quitar: () => void }[] = [];
     const chip = (clave: string, texto: string, s: { set(v: string): void }) => l.push({ clave, texto, quitar: () => this.filtrar(() => s.set('')) });
     const op = this.productor.opciones();
     const g = this.vista() === 'grupos' ? this.por() : null;
-    if (this.modo() === 'datos') {
+    {
       if (this.tipo()) chip('tipo', this.nombreTipo(this.tipo()), this.tipo);
       if (this.nivel()) chip('nivel', this.niveles().find((n) => n.codigo === this.nivel())?.nombre ?? this.nivel(), this.nivel);
       if (this.estado()) chip('estado', this.estado(), this.estado);
@@ -283,8 +278,6 @@ export class Documentos {
 
   protected buscarEnContenido(): void {
     this.modo.set('contenido');
-    this.vista.set('lista');
-    this.grupo.set(null);
     this.pagina.set(1);
   }
 
@@ -335,13 +328,8 @@ export class Documentos {
   private async cargar(): Promise<void> {
     if (this.modo() === 'contenido') return this.buscarContenido();
     this.cargando.set(true);
-    let p = this.parametrosBase().set('pagina', this.pagina()).set('tamano', this.tamano());
+    let p = this.conGrupo(this.parametrosBase().set('pagina', this.pagina()).set('tamano', this.tamano()));
     if (this.orden()) p = p.set('orden', this.orden());
-    const g = this.grupo();
-    if (this.vista() === 'grupos' && g) {
-      if (g.sin) p = p.set('sin', this.por());
-      else if (g.clave) p = this.por() === 'serie' ? p.set('serie', g.clave).set('subseries', 'true') : p.set(this.por(), g.clave);
-    }
     try {
       this.datos.set(await firstValueFrom(this.http.get<Pagina<DocumentoLista>>('/api/documentos', { params: p })));
     } finally {
@@ -349,14 +337,21 @@ export class Documentos {
     }
   }
 
+  /** Agrega a la consulta el grupo elegido en la vista agrupada. */
+  private conGrupo(p: HttpParams): HttpParams {
+    const g = this.grupo();
+    if (this.vista() !== 'grupos' || !g) return p;
+    if (g.sin) return p.set('sin', this.por());
+    if (!g.clave) return p;
+    return this.por() === 'serie' ? p.set('serie', g.clave).set('subseries', 'true') : p.set(this.por(), g.clave);
+  }
+
   private async buscarContenido(): Promise<void> {
     const q = this.texto().trim();
     if (q.length < 2) { this.resultados.set(null); return; }
     this.cargando.set(true);
     try {
-      const params: Record<string, string | number> = { q, pagina: this.pagina(), tamano: 20 };
-      if (this.area()) params['area'] = this.area();
-      if (this.proceso()) params['proceso'] = this.proceso();
+      const params = this.conGrupo(this.parametrosBase().set('pagina', this.pagina()).set('tamano', 20));
       this.resultados.set(await firstValueFrom(this.http.get<Pagina<ResultadoBusqueda>>('/api/busqueda', { params })));
     } finally {
       this.cargando.set(false);

@@ -89,7 +89,8 @@ registrada en la bitácora.
 **Ver agrupado.** En Documentos y en Expedientes, el botón **Agrupada** muestra a la izquierda un árbol con cuántos hay
 en cada grupo, organizado por **área productora**, **proceso productor** o **serie documental** (las dos estructuras de
 clasificación y el cuadro). Al elegir un grupo, la lista muestra lo que contiene, incluido lo que está debajo. «Sin…»
-reúne lo que aún no tiene ese dato. En el teléfono, el árbol se abre con **Elegir grupo**.
+reúne lo que aún no tiene ese dato. En el teléfono, el árbol se abre con **Elegir grupo** También funciona con
+**Dentro del archivo**: el árbol cuenta los documentos cuyo contenido coincide con lo que escribió.
 
 **Filtros.** El botón **Filtros** abre todos los criterios (estado, archivo, nivel, serie, área, proceso, fechas y, en
 expedientes, «donde soy responsable», con bloqueo legal o con carpeta física). Los filtros activos aparecen como

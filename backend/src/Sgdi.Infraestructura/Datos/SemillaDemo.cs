@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -8,12 +9,14 @@ using QuestPDF.Infrastructure;
 using Sgdi.Dominio.Archivo;
 using Sgdi.Dominio.Comun;
 using Sgdi.Dominio.Documentos;
+using Sgdi.Dominio.Integraciones;
 using Sgdi.Dominio.Notificaciones;
 using Sgdi.Dominio.Produccion;
 using Sgdi.Dominio.Seguridad;
 using Sgdi.Infraestructura.Almacenamiento;
 using Sgdi.Infraestructura.Archivo;
 using Sgdi.Infraestructura.Firmas;
+using Sgdi.Infraestructura.Integraciones;
 using Sgdi.Infraestructura.Parametrizacion;
 using Sgdi.Infraestructura.Produccion;
 using Sgdi.Infraestructura.Seguridad;
@@ -130,6 +133,7 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
         await ParametrosAsync(ct);
         await ExpedientesAsync(ct);
         await ArchivosAsync(ct);
+        RecepcionesDemo();
         await ControlesAsync(ct);
         await ArchivoFisicoAsync(ct);
         await DisposicionYComiteAsync(ct);
@@ -739,6 +743,8 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
             _docs[clave] = d;
         }
 
+        await SistemaConectadoAsync(ct);
+
         // Consecutivos en orden cronológico y foliado de cada expediente.
         foreach (var p in _planes.OrderBy(x => x.Fecha))
         {
@@ -746,6 +752,136 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
             if (p.D.ExpedienteId is { } eid) p.D.Folio = await FolioAsync(eid, ct);
         }
         await db.SaveChangesAsync(ct);
+    }
+
+    // ───────────── Sistema conectado con archivado automático ─────────────
+
+    private ClienteApi? _portal;
+    private readonly List<(Documento? D, string Referencia, EstadoRecepcion Estado, string? Errores, DateTimeOffset Fecha)> _recepciones = [];
+
+    /// <summary>
+    /// «Portal de trámites en línea» (ficticio): un sistema conectado que archiva solo sus quejas y reclamos, un expediente por
+    /// trámite, con metadatos propios. Su clave no se conserva: para probar la API se genera una nueva en Sistemas conectados.
+    /// </summary>
+    private async Task SistemaConectadoAsync(CancellationToken ct)
+    {
+        var rol = await db.Roles.FirstAsync(r => r.Codigo == "colaborador", ct);
+        var (_, prefijo, huella) = ClavesApi.Nueva();
+        var cuenta = new Usuario
+        {
+            NombreUsuario = $"svc-portal-tramites-{prefijo[..4]}", NombreCompleto = "Sistema: Portal de trámites en línea", Correo = $"svc-{prefijo}@sistemas.invalid",
+            Cargo = "Cuenta de servicio", UnidadId = _un["SCL"].Id, DebeCambiarContrasena = false, NotificarPorCorreo = false,
+        };
+        cuenta.Roles.Add(new UsuarioRol { UsuarioId = cuenta.Id, RolId = rol.Id, AsignadoEn = _ahora });
+        db.Usuarios.Add(cuenta);
+        _portal = new ClienteApi
+        {
+            Nombre = "Portal de trámites en línea", Descripcion = "Sistema ficticio de atención al cliente: envía las quejas y reclamos y sus respuestas para archivarlas solas.",
+            Tipo = TipoClienteApi.Api, UsuarioServicioId = cuenta.Id, Prefijo = prefijo, HuellaClave = huella, CreadoPor = U("ana.rojas"),
+            UltimoUso = Hace(1, 18, 40), UltimaIp = "203.0.113.25",
+        };
+        db.ClientesApi.Add(Fecha(_portal, Hace(75)));
+        CampoMetadato[] campos =
+        [
+            new("numero_tramite", "Número de trámite", TipoMetadato.Texto, true, null, "^T-\\d+$"),
+            new("canal", "Canal", TipoMetadato.Lista, true, "web,app,ventanilla"),
+            new("identificacion", "Identificación de la persona", TipoMetadato.Texto, false),
+        ];
+        db.PerfilesArchivado.Add(new PerfilArchivado
+        {
+            ClienteApiId = _portal.Id, TipoDocumental = "OFI", TiposPermitidos = "OFI,INF", NivelAcceso = NivelesAcceso.Interno, NivelFijo = true,
+            Serie = "QUEJ", SeriesPermitidas = "QUEJ", AreaProductoraId = _areas["SCL"].Id, ProcesoProductorId = _procesos["ATC"].Id, ProductorFijo = true,
+            ModoExpediente = ModoExpediente.PorClave, SerieExpediente = "QUEJ", PermitirCierre = true, PermitirVersiones = true,
+            Metadatos = JsonSerializer.Serialize(campos, new JsonSerializerOptions(JsonSerializerDefaults.Web)),
+        });
+
+        // Trámites: clave, título, persona, días desde la apertura, días desde el cierre (null = abierto), documentos (tipo, título, días).
+        (string Clave, string Titulo, string Persona, string Canal, int? Cerrado, (string Tipo, string Titulo, int Dias)[] Docs)[] tramites =
+        [
+            ("T-20418", "Reclamo por cobro duplicado en la factura de octubre", "Marta Solano Ruiz (ficticia)", "web", 18,
+                [("OFI", "Reclamo por cobro duplicado", 34), ("INF", "Análisis del cobro y ajuste aplicado", 27), ("OFI", "Respuesta al reclamo por cobro duplicado", 19)]),
+            ("T-20577", "Queja por demora en la entrega de un pedido", "Jorge Pacheco Vega (ficticio)", "app", null,
+                [("OFI", "Queja por demora en la entrega", 12), ("INF", "Informe de la unidad de operaciones sobre la entrega", 6)]),
+            ("T-20603", "Solicitud de devolución por producto defectuoso", "Andrea Calvo Mora (ficticia)", "ventanilla", null,
+                [("OFI", "Solicitud de devolución por producto defectuoso", 8)]),
+            ("T-20651", "Reclamo por atención en sucursal", "Luis Esquivel Ramírez (ficticio)", "web", null,
+                [("OFI", "Reclamo por atención en sucursal", 3), ("OFI", "Acuse de recibo del reclamo", 2)]),
+        ];
+        var serie = _series["QUEJ"].Nombre.ToLowerInvariant();
+        var n = 0;
+        foreach (var (clave, titulo, persona, canal, cerrado, docs) in tramites)
+        {
+            var abierto = Hace(docs[0].Dias, 14, 5);
+            var e = new Expediente
+            {
+                Codigo = await CodigoAsync("expediente", abierto, ct), Titulo = $"Trámite {clave}: {titulo}", Serie = "QUEJ", NivelAcceso = NivelesAcceso.Interno,
+                UnidadId = _un["SCL"].Id, ResponsableId = U("paola.herrera"), CreadoPor = cuenta.Id, Fase = FaseArchivo.Gestion,
+                Estado = cerrado is null ? EstadoExpediente.Abierto : EstadoExpediente.Cerrado, CerradoEn = cerrado is { } c ? Hace(c, 15, 30) : null,
+                AreaProductoraId = _areas["SCL"].Id, ProcesoProductorId = _procesos["ATC"].Id, SistemaOrigenId = _portal.Id, ClaveExterna = clave,
+                Descripcion = $"Expediente abierto automáticamente por el Portal de trámites en línea (serie {serie}).",
+            };
+            db.Expedientes.Add(Fecha(e, abierto));
+            for (var i = 0; i < docs.Length; i++)
+            {
+                var (tipo, tituloDoc, dias) = docs[i];
+                var fecha = Hace(dias, 14 + i, 5 + 7 * i);
+                var referencia = $"PTL-{clave[2..]}-{i + 1:00}";
+                var respuesta = i > 0 && tipo == "OFI";
+                var d = new Documento
+                {
+                    Codigo = "", Titulo = tituloDoc, TipoDocumental = tipo, NivelAcceso = NivelesAcceso.Interno, ExpedienteId = e.Id, UnidadId = _un["SCL"].Id,
+                    CreadoPor = cuenta.Id, FechaDocumento = DateOnly.FromDateTime(fecha.UtcDateTime), AreaProductoraId = e.AreaProductoraId,
+                    ProcesoProductorId = e.ProcesoProductorId, Soporte = "ELE", CanalRecepcion = "API", Asunto = $"{tituloDoc} (trámite {clave})",
+                    Remitente = respuesta || tipo == "INF" ? "Servicio al Cliente" : persona, Destinatario = respuesta ? persona : "Servicio al Cliente",
+                    PalabrasClave = $"{serie}, trámite {clave}, demo", SistemaOrigenId = _portal.Id, ReferenciaExterna = referencia,
+                };
+                d.Metadatos.Add(new DocumentoMetadato { DocumentoId = d.Id, Clave = "numero_tramite", Valor = clave });
+                d.Metadatos.Add(new DocumentoMetadato { DocumentoId = d.Id, Clave = "canal", Valor = canal });
+                db.Documentos.Add(Fecha(d, fecha));
+                var versiones = clave == "T-20418" && i == 1 ? 2 : 1;
+                _planes.Add(new PlanDoc
+                {
+                    D = d, Fecha = fecha, Versiones = versiones,
+                    Cuerpo = $"""
+                        **{tituloDoc}**
+
+                        Trámite {clave}: {titulo.ToLowerInvariant()}.
+
+                        - Persona usuaria: {persona}.
+                        - Canal de ingreso: {canal}.
+                        - Recibido y archivado automáticamente desde el Portal de trámites en línea.
+
+                        Documento ficticio generado para la demostración del sistema.
+                        """,
+                });
+                _docs[$"PTL.{++n}"] = d;
+                _recepciones.Add((d, referencia, EstadoRecepcion.Archivado, null, fecha));
+                if (versiones == 2) _recepciones.Add((d, referencia, EstadoRecepcion.NuevaVersion, null, fecha.AddHours(3)));
+                if (clave == "T-20577" && i == 0) _recepciones.Add((d, referencia, EstadoRecepcion.Duplicado, null, fecha.AddMinutes(2)));
+            }
+        }
+        _recepciones.Add((null, "PTL-20690-01", EstadoRecepcion.Rechazado,
+            "metadatos.numero_tramite: Falta «Número de trámite». expediente.titulo: El trámite es nuevo: indique el título del expediente.", Hace(1, 17, 12)));
+        _recepciones.Add((null, "PTL-20690-01", EstadoRecepcion.Rechazado,
+            "tipoDocumental: El tipo «FAC» no está permitido para este sistema.", Hace(1, 17, 20)));
+    }
+
+    /// <summary>Registro de recepciones del sistema de ejemplo (después de dar los códigos a los documentos).</summary>
+    private void RecepcionesDemo()
+    {
+        if (_portal is null) return;
+        var i = 0;
+        foreach (var (d, referencia, estado, errores, fecha) in _recepciones.OrderBy(r => r.Fecha))
+        {
+            var v = d is null ? null : _planes.First(p => p.D == d).Creadas.OrderBy(x => x.Numero).LastOrDefault();
+            db.Recepciones.Add(new RecepcionAutomatica
+            {
+                ClienteApiId = _portal.Id, Referencia = referencia, Estado = estado, DocumentoId = d?.Id, CodigoDocumento = d?.Codigo,
+                CodigoExpediente = d?.ExpedienteId is { } eid ? db.Expedientes.Local.First(e => e.Id == eid).Codigo : null,
+                NombreArchivo = d is null ? "reclamo.pdf" : $"{referencia.ToLowerInvariant()}.pdf", Tamano = v?.Tamano ?? 48213, HuellaSha256 = v?.HuellaSha256,
+                Errores = errores, Ip = "203.0.113.25", Milisegundos = 180 + 37 * (i++ % 9), RecibidoEn = fecha,
+            });
+        }
     }
 
     private const string CuerpoAdjudicacion = """

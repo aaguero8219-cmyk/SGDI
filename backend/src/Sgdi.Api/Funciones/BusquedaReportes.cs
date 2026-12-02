@@ -25,6 +25,7 @@ public static class BusquedaReportes
     public static void Mapear(IEndpointRouteBuilder app)
     {
         app.MapGet("/api/busqueda", Buscar).WithTags("Búsqueda").RequierePermiso(Permisos.DocumentosVer);
+        app.MapGet("/api/busqueda/grupos", GruposBusqueda).WithTags("Búsqueda").RequierePermiso(Permisos.DocumentosVer);
         var r = app.MapGroup("/api/reportes").WithTags("Reportes");
         r.MapGet("/resumen", Resumen).RequierePermiso(Permisos.ReportesVer);
         r.MapGet("/exportar", Exportar).RequierePermiso(Permisos.ReportesVer);
@@ -35,16 +36,15 @@ public static class BusquedaReportes
     /// acceso de los documentos antes de devolver nada; el fragmento resalta las coincidencias con «».
     /// </summary>
     private static async Task<IResult> Buscar(string q, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora,
-        Sgdi.Infraestructura.Archivo.ServicioProductor productor, CancellationToken ct, int pagina = 1, int tamano = 20, Guid? area = null, Guid? proceso = null)
+        Sgdi.Infraestructura.Archivo.ServicioProductor productor, [AsParameters] FiltroDocumentos f, CancellationToken ct, int pagina = 1, int tamano = 20)
     {
         if (string.IsNullOrWhiteSpace(q) || q.Trim().Length < 2) return Respuestas.Validacion("q", "Escriba al menos dos caracteres.");
         tamano = Math.Clamp(tamano, 5, 100);
         pagina = Math.Max(1, pagina);
         var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
-        var visibles = ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), sol);
-        // Por área o proceso productor, con todo lo que está debajo en la estructura.
-        if (area is { } a) { var ids = await productor.ConDescendientesAsync(a, ct); visibles = visibles.Where(d => d.AreaProductoraId != null && ids.Contains(d.AreaProductoraId.Value)); }
-        if (proceso is { } pr) { var ids = await productor.ConDescendientesAsync(pr, ct); visibles = visibles.Where(d => d.ProcesoProductorId != null && ids.Contains(d.ProcesoProductorId.Value)); }
+        // Los mismos filtros de la lista de documentos (tipo, nivel, fechas, serie, área, proceso, grupo «sin…»), sin su texto.
+        f.Texto = null;
+        var visibles = await ExploracionArchivo.FiltrarAsync(ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), sol), f, db, productor, ct);
         var texto = q.Trim();
         List<ResultadoBusqueda> lista;
         int total;
@@ -77,6 +77,23 @@ public static class BusquedaReportes
         }
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "busqueda.contenido", Descripcion: $"Búsqueda de contenido «{(texto.Length > 80 ? texto[..80] : texto)}»: {total} documentos."), ct);
         return Results.Ok(new Pagina<ResultadoBusqueda>(lista, total, pagina, tamano));
+    }
+
+    /// <summary>Documentos visibles cuyo contenido coincide con la búsqueda (para agruparlos).</summary>
+    internal static IQueryable<Documento> ConContenido(IQueryable<Documento> visibles, SgdiDbContext db, string texto) => db.Database.IsNpgsql()
+        ? visibles.Where(d => db.Contenidos.Any(c => c.DocumentoId == d.Id && c.Estado == EstadoExtraccion.Extraido
+            && c.Vector!.Matches(EF.Functions.WebSearchToTsQuery(SgdiDbContext.ConfiguracionTexto, texto))))
+        : visibles.Where(d => db.Contenidos.Any(c => c.DocumentoId == d.Id && c.Texto != null && c.Texto.Contains(texto)));
+
+    /// <summary>Árbol de grupos (área, proceso o serie) de los resultados de una búsqueda dentro de los archivos.</summary>
+    private static async Task<IResult> GruposBusqueda(HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso,
+        Sgdi.Infraestructura.Archivo.ServicioProductor productor, [AsParameters] FiltroDocumentos f, CancellationToken ct, string? q = null, string por = "area")
+    {
+        if (string.IsNullOrWhiteSpace(q) || q.Trim().Length < 2) return Results.Ok(new VistaAgrupada(por, [], 0, 0));
+        var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
+        f.Texto = null;
+        var visibles = await ExploracionArchivo.FiltrarAsync(ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), sol), f, db, productor, ct, ExploracionArchivo.Omitir(por));
+        return Results.Ok(await ExploracionArchivo.AgruparAsync(ConContenido(visibles, db, q.Trim()), db, por, ct));
     }
 
     private static string Recorte(string t, string q)
