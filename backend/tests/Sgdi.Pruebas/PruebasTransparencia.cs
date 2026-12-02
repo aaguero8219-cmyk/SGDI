@@ -145,6 +145,18 @@ public sealed class PruebasTransparencia
         Assert.Contains(textos, t => t!.StartsWith("María José Pérez"));
         Assert.DoesNotContain(textos, t => t == "2026.");
         Assert.All(marcas, m => Assert.True(m.X is >= 0 and < 1 && m.Y is >= 0 and < 1 && m.Ancho > 0 && m.Alto > 0));
+        // La marca cubre la palabra entera: desde arriba de las mayúsculas hasta los rasgos bajo la línea base (la «p» del correo).
+        using (var doc = UglyToad.PdfPig.PdfDocument.Open(pdf))
+        {
+            var pagina = doc.GetPage(1);
+            var palabra = pagina.GetWords().First(w => w.Text.Contains('@'));
+            var correo = marcas.First(m => m.Texto!.Contains('@'));
+            var baseLinea = 1 - palabra.Letters[0].StartBaseLine.Y / pagina.Height;
+            var tope = 1 - palabra.BoundingBox.Top / pagina.Height;
+            Assert.True(correo.Y + correo.Alto > baseLinea + 2.0 / pagina.Height, "La marca debe bajar de la línea base.");
+            Assert.True(correo.Y < tope, "La marca debe empezar por encima de las letras.");
+            Assert.True(correo.X < palabra.BoundingBox.Left / pagina.Width && correo.X + correo.Ancho > palabra.BoundingBox.Right / pagina.Width);
+        }
         // Sin nada activado ni términos: ninguna sugerencia.
         Assert.Empty(Tachado.Sugerir(pdf, false, false, false, []));
     }

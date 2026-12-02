@@ -190,6 +190,11 @@ public static partial class Tachado
                 var g = grupo.ToList();
                 var izq = g.Min(w => w.BoundingBox.Left); var der = g.Max(w => w.BoundingBox.Right);
                 var arriba = g.Max(w => w.BoundingBox.Top); var abajo = g.Min(w => w.BoundingBox.Bottom);
+                // La caja de PdfPig va de la línea base a la altura de las mayúsculas: se amplía con el tamaño de la letra
+                // para cubrir los rasgos descendentes (g, p, @, paréntesis) y los acentos, con un pequeño margen lateral.
+                var tam = Math.Max(g.SelectMany(w => w.Letters).Max(l => l.PointSize), (arriba - abajo) * 1.35);
+                izq = Math.Max(0, izq - tam * 0.06); der = Math.Min(pagina.Width, der + tam * 0.06);
+                arriba = Math.Min(pagina.Height, arriba + tam * 0.14); abajo = Math.Max(0, abajo - tam * 0.3);
                 resultado.Add(new MarcaTachado(pagina.Number, izq / pagina.Width, 1 - arriba / pagina.Height, (der - izq) / pagina.Width, (arriba - abajo) / pagina.Height,
                     string.Join(' ', g.Select(w => w.Text))));
             }
