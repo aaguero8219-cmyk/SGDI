@@ -1,3 +1,5 @@
+using Sgdi.Dominio.FirmaDigital;
+using Sgdi.Api.Funciones;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Microsoft.EntityFrameworkCore;
@@ -131,6 +133,25 @@ public sealed class PruebasIntegraciones
         Assert.Equal(2, n.Count);
         Assert.Equal(EstadoCorreo.Pendiente, n.Single(x => x.UsuarioId == conCorreo.Id).Correo);
         Assert.Equal(EstadoCorreo.NoAplica, n.Single(x => x.UsuarioId == sinCorreo.Id).Correo);
+    }
+
+    [Fact]
+    public async Task El_aviso_de_seguridad_va_por_correo_aunque_la_persona_lo_haya_desactivado()
+    {
+        await using var db = new SgdiDbContext(new DbContextOptionsBuilder<SgdiDbContext>().UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var u = new Usuario { NombreUsuario = "c", NombreCompleto = "C", Correo = "c@e", NotificarPorCorreo = false };
+        db.Usuarios.Add(u);
+        await db.SaveChangesAsync();
+        var s = new SesionFirmaDigital { Tipo = TipoSesionFirma.Ingreso, HuellaToken = "h", Codigo = "1", Origen = "o", Ip = "10.1.2.3" };
+        var aviso = await FirmaDigitalApi.AvisoIngresoAsync(s, new ParametrosFijos(true), new DateTimeOffset(2026, 3, 4, 15, 30, 0, TimeSpan.Zero), CancellationToken.None);
+        Assert.Contains("10.1.2.3", aviso.Mensaje);
+        Assert.Contains("04/03/2026", aviso.Mensaje);
+        await new ServicioNotificaciones(db, new ParametrosFijos(true), new CorreoFalso(true)).SeguridadAsync(u.Id, aviso, CancellationToken.None);
+        var n = await db.Notificaciones.SingleAsync();
+        Assert.Equal(EstadoCorreo.Pendiente, n.Correo);
+        var m = PlantillaCorreo.Componer("c@e", "C", "Empresa", "SGDI", "#123456", null, n);
+        Assert.Contains("Aviso de seguridad", m.Html);
+        Assert.DoesNotContain("Puede desactivar", m.Html);
     }
 
     [Fact]

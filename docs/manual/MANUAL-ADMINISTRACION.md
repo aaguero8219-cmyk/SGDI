@@ -84,7 +84,7 @@ SGDI y qué parametrizar, cómo gestionar la seguridad y cómo operar el servido
 | Documentos | Tamaño máximo, extensiones permitidas, exigir expediente, prefijos y dígitos de los consecutivos |
 | Producción documental | Exigir revisión antes de emitir, lugar de emisión, URL de verificación |
 | Archivo | Modelo productor (área, proceso, ambos o cualquiera), validar serie por productor, **comité colegiado** y quórum, **tablas de plazos con aprobación**, **aval externo** obligatorio antes de eliminar, control de digitalización por otra persona |
-| Firma digital | Habilitar firma, ingreso y firma remota, confirmación reforzada, minutos de la sesión de firma, días para el re-sellado, versión mínima del agente |
+| Firma digital | Habilitar firma, ingreso y firma remota, aviso por correo de cada ingreso con firma, confirmación reforzada, minutos de la sesión de firma, días para el re-sellado, versión mínima del agente |
 | Notificaciones | Avisos por correo, resumen diario y su hora |
 | Almacenamiento, Búsqueda y Bitácora | Reglas de almacenamiento, indexación y OCR, retención de la bitácora |
 

@@ -88,6 +88,10 @@ El navegador pide un reto atado a una cookie `HttpOnly` y `SameSite=Strict`. El 
 confirmar, **niega el ingreso**), normaliza la identificación y exige **exactamente una** cuenta activa con ella. Solo el
 navegador que tiene la cookie recibe la sesión, una sola vez.
 
+Cada ingreso con firma genera un **aviso de seguridad** para la persona, con la fecha, la hora y la dirección IP. Va por
+correo aunque la persona haya desactivado los avisos por correo, siempre que el envío de correo esté habilitado. Se
+controla con el parámetro `firma_digital.aviso_ingreso` (activo por defecto).
+
 ## Verificación
 
 **Validar firmas** (en la ficha) y la página pública **/verificar** devuelven, por firma: **válida**, **no válida** o

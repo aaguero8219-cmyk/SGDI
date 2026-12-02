@@ -76,6 +76,23 @@ public sealed class ServicioNotificaciones(SgdiDbContext db, IServicioParametros
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>
+    /// Aviso de seguridad a una persona (por ejemplo, un ingreso con su firma digital). Va por correo siempre que el envío
+    /// esté habilitado, aunque la persona haya desactivado los avisos por correo: es su forma de enterarse si no fue ella.
+    /// </summary>
+    public async Task SeguridadAsync(Guid usuarioId, Aviso aviso, CancellationToken ct)
+    {
+        var conCorreo = await parametros.BooleanoAsync(ClavesParametro.CorreoHabilitado, false, ct);
+        if (!await db.Usuarios.AsNoTracking().AnyAsync(u => u.Id == usuarioId && u.Activo, ct)) return;
+        db.Notificaciones.Add(new Notificacion
+        {
+            UsuarioId = usuarioId, Tipo = aviso.Tipo, Titulo = Recortar(aviso.Titulo, 300), Mensaje = aviso.Mensaje is null ? null : Recortar(aviso.Mensaje, 1000), Enlace = aviso.Enlace,
+            Correo = conCorreo ? (correo.Configurado ? EstadoCorreo.Pendiente : EstadoCorreo.Error) : EstadoCorreo.NoAplica,
+            ErrorCorreo = conCorreo && !correo.Configurado ? "El servidor de correo no está configurado." : null,
+        });
+        await db.SaveChangesAsync(ct);
+    }
+
     /// <summary>La persona indicada o, si no hay, todos los integrantes activos de la unidad.</summary>
     public async Task ADestinoAsync(Guid unidadId, Guid? usuarioId, Aviso aviso, Guid? excepto, CancellationToken ct)
     {
@@ -112,7 +129,7 @@ public static class PlantillaCorreo
                 {(string.IsNullOrWhiteSpace(n.Mensaje) ? "" : $"<p style=\"margin:0 0 18px;font-size:14px;line-height:1.55\">{E(n.Mensaje)}</p>")}
                 {(enlace is null ? "" : $"<a href=\"{E(enlace)}\" style=\"display:inline-block;background:{E(color)};color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600;font-size:14px\">Abrir en {E(sistema)}</a>")}
               </td></tr>
-              <tr><td style="padding:14px 24px;border-top:1px solid #e5e7eb;font-size:11px;color:#9ca3af">Aviso automático. Puede desactivar los correos en «Mi perfil». No responda a este mensaje.</td></tr>
+              <tr><td style="padding:14px 24px;border-top:1px solid #e5e7eb;font-size:11px;color:#9ca3af">{(n.Tipo.StartsWith("seguridad.", StringComparison.Ordinal) ? "Aviso de seguridad: se envía aunque haya desactivado los correos." : "Aviso automático. Puede desactivar los correos en «Mi perfil».")} No responda a este mensaje.</td></tr>
             </table></td></tr></table></body></html>
             """;
         var texto = $"Hola, {nombre}:\n\n{n.Titulo}\n{n.Mensaje}\n{(enlace is null ? "" : "\n" + enlace)}\n\n— {sistema} · {empresa}";

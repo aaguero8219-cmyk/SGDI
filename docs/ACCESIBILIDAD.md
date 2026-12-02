@@ -8,6 +8,9 @@ corrigieron los 24 hallazgos de la revisión.
 - **Formularios.**
   - Cada error de validación se vincula a su campo (`aria-describedby`). Al enviar un formulario con errores, el foco va
     al primer campo que hay que corregir.
+  - Si el error está dentro de la etiqueta, el nombre del campo se toma solo del texto de la etiqueta
+    (`aria-labelledby`), así el lector anuncia el error una sola vez, como descripción.
+  - Todos los formularios con campos obligatorios muestran la leyenda «Los campos con asterisco (*) son obligatorios.».
   - Los campos obligatorios (marcados con *) se anuncian como obligatorios a los lectores de pantalla.
   - Este comportamiento lo da en toda la aplicación el servicio `core/accesibilidad.ts`.
 - **Sesión.** A dos minutos del cierre por inactividad aparece un aviso modal con «Seguir conectado».
@@ -42,7 +45,5 @@ corrigieron los 24 hallazgos de la revisión.
 
 ## Pendiente o recomendado
 
-- Cuando el mensaje de error está dentro de la etiqueta del campo, algunos lectores lo leen dos veces: como parte del
-  nombre y como descripción.
 - Antes de salir a producción conviene una prueba con personas usuarias de lector de pantalla (NVDA o JAWS en Windows
   y VoiceOver) en los flujos principales: ingreso, registro, búsqueda y firma.

@@ -51,7 +51,9 @@ explotables en:
 ## Pendiente o aceptado
 
 - **Ingreso con firma:** la defensa contra relevo se basa en la IP. Detrás de una misma NAT (oficina) no distingue
-  equipos. A futuro conviene un canal local que valide el origen y avisar por correo de cada ingreso con firma.
+  equipos. Para compensarlo, cada ingreso con firma genera un **aviso de seguridad** a la persona (fecha, hora e IP), que
+  va por correo aunque haya desactivado los avisos (parámetro `firma_digital.aviso_ingreso`, activo por defecto). A
+  futuro conviene además un canal local que valide el origen.
 - **Servicio de firma:** el canal entre la API y el servicio va por HTTP en la red interna de Docker. Si el servicio
   corre en otro servidor, póngalo detrás de TLS.
 - **Verificación pública:** la verificación por código muestra la huella y el firmante del documento. Es por diseño:

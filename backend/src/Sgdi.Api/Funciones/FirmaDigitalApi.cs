@@ -14,6 +14,7 @@ using Sgdi.Infraestructura.Bitacora;
 using Sgdi.Infraestructura.Datos;
 using Sgdi.Infraestructura.Documentos;
 using Sgdi.Infraestructura.FirmaDigital;
+using Sgdi.Infraestructura.Notificaciones;
 using Sgdi.Infraestructura.Parametrizacion;
 using Sgdi.Infraestructura.Seguridad;
 
@@ -458,7 +459,7 @@ public static class FirmaDigitalApi
         : $"SGDI-INGRESO|v1|{s.Origen}|{s.Id}|{s.Desafio}";
 
     private static async Task<IResult> FirmaDelAgente(string token, SolicitudValorFirma req, HttpContext http, SgdiDbContext db, ClienteFirmaDigital cliente,
-        VersionesFirmadas versiones, IRegistroBitacora bitacora, TimeProvider reloj, CancellationToken ct)
+        VersionesFirmadas versiones, IRegistroBitacora bitacora, IServicioParametros parametros, ServicioNotificaciones avisos, TimeProvider reloj, CancellationToken ct)
     {
         var s = await SesionPorTokenAsync(db, token, ct);
         if (s is null) return Respuestas.NoEncontrado("La solicitud");
@@ -470,7 +471,7 @@ public static class FirmaDigitalApi
         {
             byte[] valor;
             try { valor = Convert.FromBase64String(valores.FirstOrDefault() ?? ""); } catch (FormatException) { return Respuestas.Validacion("valorFirma", "Valor de firma inválido."); }
-            return await CompletarIngresoAgenteAsync(s, valor, cadena, db, cliente, bitacora, ct);
+            return await CompletarIngresoAgenteAsync(s, valor, cadena, db, cliente, bitacora, parametros, avisos, reloj, ct);
         }
         var items = Items(s);
         if (valores.Count != items.Count) return Respuestas.Validacion("valores", $"Se esperaban {items.Count} valores de firma.");
@@ -568,7 +569,7 @@ public static class FirmaDigitalApi
     }
 
     private static async Task<IResult> CompletarIngresoAgenteAsync(SesionFirmaDigital s, byte[] valor, List<string> cadena, SgdiDbContext db, ClienteFirmaDigital cliente,
-        IRegistroBitacora bitacora, CancellationToken ct)
+        IRegistroBitacora bitacora, IServicioParametros parametros, ServicioNotificaciones avisos, TimeProvider reloj, CancellationToken ct)
     {
         using var cert = Certificado(s.CertificadoDer!)!;
         using var rsa = cert.GetRSAPublicKey();
@@ -614,7 +615,23 @@ public static class FirmaDigitalApi
         await db.SaveChangesAsync(ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Autenticacion, "ingreso.firma_digital", Descripcion: "Identidad validada con firma digital; el navegador recibe la sesión.",
             EntidadTipo: "Usuario", EntidadId: cuentas[0].ToString(), Detalle: new { serie = cert.SerialNumber, emisor = cert.Issuer }), ct);
+        // La defensa contra relevo se basa en la IP: detrás de una misma red (NAT) no distingue equipos. Por eso cada
+        // ingreso con firma se avisa a la persona, para que reaccione si no fue ella.
+        if (await parametros.BooleanoAsync(ClavesParametro.FirmaDigitalAvisoIngreso, true, ct))
+            await avisos.SeguridadAsync(cuentas[0], await AvisoIngresoAsync(s, parametros, reloj.GetUtcNow(), ct), ct);
         return Results.Ok(new { resultado = "Listo. Vuelva al navegador." });
+    }
+
+    internal static async Task<Aviso> AvisoIngresoAsync(SesionFirmaDigital s, IServicioParametros parametros, DateTimeOffset cuando, CancellationToken ct)
+    {
+        TimeZoneInfo zona;
+        try { zona = TimeZoneInfo.FindSystemTimeZoneById(await parametros.TextoAsync(ClavesParametro.ZonaHoraria, ct) ?? "UTC"); }
+        catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException) { zona = TimeZoneInfo.Utc; }
+        var local = TimeZoneInfo.ConvertTime(cuando, zona);
+        var ip = string.IsNullOrWhiteSpace(s.Ip) ? "desconocida" : s.Ip;
+        return new Aviso("seguridad.ingreso_firma", "Ingreso con su firma digital",
+            $"Se ingresó a su cuenta con su certificado de firma digital el {local:dd/MM/yyyy} a las {local:HH:mm} ({zona.Id}), desde la dirección IP {ip}. " +
+            "Si no fue usted, retire la tarjeta del lector, cambie su PIN y avise de inmediato a la persona administradora.", "/perfil");
     }
 
     private static async Task<IResult> EstadoIngreso(HttpContext http, SgdiDbContext db, ServicioTokens tokens, ServicioPermisos permisos, IServicioParametros parametros,

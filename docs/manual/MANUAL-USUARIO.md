@@ -35,6 +35,8 @@ SGDI ofrece hasta tres formas de ingreso; la organización decide cuáles habili
 - **Firma digital.** Con su tarjeta de firma digital y el agente de firma instalado: el navegador muestra un código de
   6 caracteres, el agente se abre, usted digita ese código y su PIN **en el agente** (nunca en el navegador). Use el
   certificado de **autenticación** de la tarjeta.
+  Después de cada ingreso con firma recibe un aviso de seguridad (también por correo). Si no fue usted, retire la
+  tarjeta, cambie su PIN y avise a la persona administradora.
 
 Después de varios intentos fallidos la cuenta se bloquea temporalmente. La sesión se cierra sola tras un tiempo sin
 actividad: un aviso le permite seguir conectado antes de que ocurra.

@@ -75,6 +75,7 @@ public static class ClavesParametro
     public const string EliminacionRequiereAval = "archivo.eliminacion_requiere_aval";
     public const string FirmaDigitalHabilitada = "firma_digital.habilitada";
     public const string FirmaDigitalIngreso = "firma_digital.ingreso";
+    public const string FirmaDigitalAvisoIngreso = "firma_digital.aviso_ingreso";
     public const string FirmaDigitalRemota = "firma_digital.remota";
     public const string FirmaDigitalConfirmacionReforzada = "firma_digital.confirmacion_reforzada";
     public const string FirmaDigitalMinutosSesion = "firma_digital.minutos_sesion";

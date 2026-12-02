@@ -10,6 +10,8 @@ const CONTROLES = 'input:not([type="hidden"]), select, textarea';
  *   de modo que el lector de pantalla anuncia el campo y su error.
  * - Marca como obligatorios (`aria-required`) los controles cuya etiqueta lleva el asterisco `<em>*</em>`
  *   y oculta el asterisco a los lectores de pantalla (ya anuncian «obligatorio»).
+ * - Si el mensaje de error está dentro de la etiqueta, el nombre accesible del control se toma solo del texto de la
+ *   etiqueta (`aria-labelledby`), para que el lector no lea el error dos veces (como nombre y como descripción).
  * - Agrega una sola vez por formulario la leyenda visible «Los campos con asterisco (*) son obligatorios.»
  *   (WCAG 3.3.2), al inicio del cuerpo del diálogo o del formulario.
  * Se hace con un MutationObserver para no repetir el mismo código en cada formulario.
@@ -89,6 +91,17 @@ export class AccesibilidadFormularios {
     if (!error.id) error.id = `error-campo-${this.siguiente++}`;
     control.setAttribute('aria-describedby', [...ids, error.id].join(' '));
     this.vinculos.set(error, control);
+    this.nombreSinError(error, control);
+  }
+
+  /** Nombre accesible sin el error: apunta al texto de la etiqueta (`<label class="campo"><span>Nombre</span>…`). */
+  private nombreSinError(error: HTMLElement, control: HTMLElement): void {
+    const etiqueta = error.closest('label');
+    if (!etiqueta || !etiqueta.contains(control) || control.hasAttribute('aria-labelledby') || control.hasAttribute('aria-label')) return;
+    const texto = etiqueta.querySelector<HTMLElement>(':scope > span, :scope > legend');
+    if (!texto || texto.contains(control) || !texto.textContent?.trim()) return;
+    if (!texto.id) texto.id = `etiqueta-campo-${this.siguiente++}`;
+    control.setAttribute('aria-labelledby', texto.id);
   }
 
   private soltar(raiz: HTMLElement): void {
