@@ -1,34 +1,58 @@
-<section class="login-arte" aria-label="Presentación del sistema">
-  <div style="display:flex;align-items:center;gap:12px">
+<section class="ing-arte" aria-label="Presentación del sistema">
+  <div class="ing-fondo" aria-hidden="true"><span class="b1"></span><span class="b2"></span><span class="b3"></span><span class="rejilla-luz"></span></div>
+
+  <header class="ing-marca">
     @if (config.logo(); as logo) {
       <img class="marca-logo" [src]="logo" alt="" />
     } @else {
       <svg class="marca-logo" viewBox="0 0 40 40" aria-hidden="true"><rect x="3" y="3" width="28" height="34" rx="5" fill="none" stroke="#c9d3e6" stroke-width="2"/><path d="M11 3h20v8" fill="none" stroke="#a48bff" stroke-width="2"/><rect x="9" y="9" width="28" height="28" rx="5" fill="#ffffff" fill-opacity=".1" stroke="#fff" stroke-width="2"/><path d="M15 19h16M15 24h16M15 29h10" stroke="#c9bfff" stroke-width="2" stroke-linecap="round"/></svg>
     }
     <div>
-      <b style="font-size:1.1rem;letter-spacing:.03em">{{ config.nombreSistema() }}</b>
-      <div style="font-size:.75rem;color:#b8c3d6">{{ config.lema() }} · {{ config.empresa() }}</div>
+      <b>{{ config.nombreSistema() }}</b>
+      <small>{{ config.lema() }} · {{ config.empresa() }}</small>
+    </div>
+  </header>
+
+  <div class="ing-titular">
+    <span class="ing-ceja">Gestión documental y archivo</span>
+    <h2>Cada documento, <span class="resalte">íntegro y localizable</span> durante toda su vida.</h2>
+    <p>Registro, expedientes, firma digital, retención, transparencia y archivo en un solo lugar, con acceso por permisos y una bitácora que no se puede alterar.</p>
+  </div>
+
+  <div class="ing-escena" aria-hidden="true">
+    <div class="ficha f1">
+      <div class="ficha-cab"><span class="ico"><app-icono nombre="folder-open" [tam]="16" /></span><div><b>EXP-2026-0142</b><small>Contratación de servicios</small></div><span class="chip ok">Cerrado</span></div>
+      <div class="barras-f"><i style="width:92%"></i><i style="width:74%"></i><i style="width:58%"></i></div>
+      <div class="pie-f"><span><app-icono nombre="list-ordered" [tam]="13" />24 folios</span><span><app-icono nombre="stamp" [tam]="13" />Índice sellado</span></div>
+    </div>
+    <div class="ficha f2">
+      <span class="ico verde"><app-icono nombre="badge-check" [tam]="18" /></span>
+      <div><b>Firma digital válida</b><small>PAdES B-LTA · sello de tiempo</small></div>
+    </div>
+    <div class="ficha f3">
+      <div class="linea"><i class="p azul"></i><span>Registro de DOC-2026-000318</span></div>
+      <div class="linea"><i class="p morado"></i><span>Distribuido a Finanzas</span></div>
+      <div class="linea"><i class="p verde"></i><span>Huella SHA-256 verificada</span></div>
     </div>
   </div>
-  <div>
-    <h2>Cada documento, íntegro y localizable durante toda su vida.</h2>
-    <p>Registro, expedientes, retención y preservación en un solo lugar, con control de acceso por permisos y bitácora inalterable.</p>
-  </div>
-  <div class="folios" aria-hidden="true">
-    <div class="folio"><app-icono nombre="hash" /><span>Bitácora encadenada con <b>huella SHA-256</b></span></div>
-    <div class="folio"><app-icono nombre="key-round" /><span>Acceso por permisos atómicos y <b>verificación en dos pasos</b></span></div>
-    <div class="folio"><app-icono nombre="lock-keyhole" /><span>Sesiones cortas, renovación rotativa y <b>cierre por inactividad</b></span></div>
-  </div>
+
+  <ul class="ing-modulos" aria-label="Funciones principales">
+    <li><app-icono nombre="folder-open" [tam]="15" />Expedientes</li>
+    <li><app-icono nombre="pen-line" [tam]="15" />Firma digital</li>
+    <li><app-icono nombre="hourglass" [tam]="15" />Retención</li>
+    <li><app-icono nombre="message-square-text" [tam]="15" />Transparencia</li>
+    <li><app-icono nombre="scroll-text" [tam]="15" />Bitácora</li>
+  </ul>
 </section>
 
-<main class="login-panel">
-  <div class="tarjeta login-tarjeta">
+<main class="ing-panel">
+  <div class="ing-tarjeta">
     @if (paso() === 'credenciales') {
-      <form (ngSubmit)="ingresar()" style="display:grid;gap:18px" novalidate>
-        <div>
-          <span class="pastilla info"><app-icono nombre="building-2" [tam]="13" />Uso interno · personal autorizado</span>
-          <h1 style="margin-top:14px">Ingresar a {{ config.nombreSistema() }}</h1>
-          <p class="tenue" style="margin-top:6px">Use su usuario o su correo corporativo.</p>
+      <form (ngSubmit)="ingresar()" class="ing-form" novalidate>
+        <div class="ing-cab">
+          <span class="pastilla info"><app-icono nombre="lock-keyhole" [tam]="13" />{{ demo() ? 'Demostración · datos ficticios' : 'Acceso seguro · personal autorizado' }}</span>
+          <h1>Bienvenido</h1>
+          <p class="tenue">Ingrese a {{ config.nombreSistema() }} con su usuario o su correo.</p>
         </div>
         @if (motivo === 'inactividad') {
           <div class="aviso-banda aviso pequeno" role="status"><app-icono nombre="clock" /><div>La sesión se cerró por inactividad. Ingrese de nuevo.</div></div>
@@ -37,45 +61,70 @@
         }
         <label class="campo">
           <span>Usuario o correo</span>
-          <input name="usuario" autocomplete="username" autocapitalize="none" spellcheck="false" required
-                 [ngModel]="usuario()" (ngModelChange)="usuario.set($event)" [attr.aria-invalid]="!!error()" autofocus />
+          <div class="ing-entrada">
+            <app-icono nombre="circle-user" [tam]="17" />
+            <input name="usuario" autocomplete="username" autocapitalize="none" spellcheck="false" required placeholder="usuario o nombre@empresa.com"
+                   [ngModel]="usuario()" (ngModelChange)="usuario.set($event)" [attr.aria-invalid]="!!error()" autofocus />
+          </div>
         </label>
         <label class="campo">
           <span>Contraseña</span>
-          <div class="entrada-con-boton">
-            <input name="contrasena" [type]="ver() ? 'text' : 'password'" autocomplete="current-password" required
+          <div class="ing-entrada">
+            <app-icono nombre="key-round" [tam]="17" />
+            <input name="contrasena" [type]="ver() ? 'text' : 'password'" autocomplete="current-password" required placeholder="••••••••••"
                    [ngModel]="contrasena()" (ngModelChange)="contrasena.set($event)" [attr.aria-invalid]="!!error()" />
-            <button type="button" class="btn fantasma chico" (click)="ver.set(!ver())" [attr.aria-label]="ver() ? 'Ocultar contraseña' : 'Mostrar contraseña'">
-              <app-icono [nombre]="ver() ? 'eye-off' : 'eye'" [tam]="16" />
+            <button type="button" class="ver" (click)="ver.set(!ver())" [attr.aria-label]="ver() ? 'Ocultar contraseña' : 'Mostrar contraseña'" [attr.aria-pressed]="ver()">
+              <app-icono [nombre]="ver() ? 'eye-off' : 'eye'" [tam]="17" />
             </button>
           </div>
         </label>
         @if (error()) {
           <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ error() }}</div></div>
         }
-        <button class="btn" type="submit" [disabled]="enviando()">
-          <app-icono [nombre]="enviando() ? 'refresh-cw' : 'log-in'" [tam]="16" [class.giro]="enviando()" />
+        <button class="btn ing-principal" type="submit" [disabled]="enviando()">
+          <app-icono [nombre]="enviando() ? 'refresh-cw' : 'log-in'" [tam]="17" [class.giro]="enviando()" />
           {{ enviando() ? 'Verificando…' : 'Ingresar' }}
         </button>
         @if (proveedores().length || config.ingresoFirmaDigital()) {
-          <div class="separador-o" aria-hidden="true"><span>o</span></div>
+          <div class="separador-o" aria-hidden="true"><span>o continúe con</span></div>
+          <div class="ing-alternas">
+            @if (config.ingresoFirmaDigital()) {
+              <button class="btn sec" type="button" (click)="ingresarConFirma()"><app-icono nombre="shield-check" [tam]="16" />Firma digital</button>
+            }
+            @for (p of proveedores(); track p.id) {
+              <a class="btn sec" [href]="urlExterna(p.id)"><app-icono nombre="building-2" [tam]="16" />{{ p.nombre }}</a>
+            }
+          </div>
         }
-        @if (config.ingresoFirmaDigital()) {
-          <button class="btn sec" type="button" (click)="ingresarConFirma()"><app-icono nombre="shield-check" [tam]="16" />Ingresar con firma digital</button>
-        }
-        @if (proveedores().length) {
-          @for (p of proveedores(); track p.id) {
-            <a class="btn sec" [href]="urlExterna(p.id)"><app-icono nombre="building-2" [tam]="16" />Ingresar con {{ p.nombre }}</a>
-          }
-        }
-        <p class="pequeno tenue">Tras varios intentos fallidos la cuenta se bloquea temporalmente. Toda la actividad queda registrada en la bitácora.</p>
       </form>
+
+      @if (demo(); as d) {
+        <section class="ing-demo" aria-labelledby="tit-demo">
+          <div class="fila-entre"><h2 id="tit-demo"><app-icono nombre="users" [tam]="16" />Cuentas de demostración</h2>
+            <small class="tenue">Contraseña: <code>{{ d.contrasena }}</code></small></div>
+          <p class="pequeno tenue">Elija un rol para entrar y recorrer el sistema con sus permisos. Los datos son ficticios y se reinician.</p>
+          <div class="ing-cuentas">
+            @for (c of d.cuentas; track c.usuario) {
+              <button type="button" class="cuenta" (click)="usarDemo(c.usuario, d.contrasena)" [attr.aria-label]="'Ingresar como ' + c.rol + ' (' + c.nombre + ')'">
+                <span class="avatar">{{ iniciales(c.nombre) }}</span>
+                <span class="txt"><b>{{ c.rol }}</b><small>{{ c.descripcion || c.nombre }}</small></span>
+                <app-icono nombre="chevron-right" [tam]="15" />
+              </button>
+            }
+          </div>
+        </section>
+      }
+
+      <footer class="ing-pie">
+        <a routerLink="/verificar"><app-icono nombre="badge-check" [tam]="14" />Verificar un documento firmado</a>
+        <p>Tras varios intentos fallidos la cuenta se bloquea temporalmente. Toda la actividad queda en la bitácora.</p>
+      </footer>
     } @else {
-      <form (ngSubmit)="verificar()" style="display:grid;gap:18px" novalidate>
-        <div>
+      <form (ngSubmit)="verificar()" class="ing-form" novalidate>
+        <div class="ing-cab">
           <span class="pastilla info"><app-icono nombre="smartphone" [tam]="13" />Paso 2 de 2 · Verificación en dos pasos</span>
-          <h1 style="margin-top:14px">Escriba el código</h1>
-          <p class="tenue" style="margin-top:6px">Abra su aplicación autenticadora y escriba el código de 6 dígitos de {{ config.nombreSistema() }}.</p>
+          <h1>Escriba el código</h1>
+          <p class="tenue">Abra su aplicación autenticadora y escriba el código de 6 dígitos de {{ config.nombreSistema() }}.</p>
         </div>
         <label class="campo">
           <span>Código de verificación</span>
@@ -85,11 +134,12 @@
         @if (error()) {
           <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ error() }}</div></div>
         }
-        <button class="btn" type="submit" [disabled]="enviando()"><app-icono nombre="shield-check" [tam]="16" />Verificar</button>
+        <button class="btn ing-principal" type="submit" [disabled]="enviando()"><app-icono nombre="shield-check" [tam]="16" />Verificar</button>
         <button class="btn fantasma" type="button" (click)="volver()"><app-icono nombre="arrow-left" [tam]="16" />Usar otra cuenta</button>
       </form>
     }
   </div>
+  <p class="ing-legal">© {{ anio }} {{ config.empresa() }} · {{ config.nombreSistema() }}</p>
 </main>
 <app-tostadas />
 <app-agente-firma titulo="Ingresar con firma digital" subtitulo="Con el certificado de AUTENTICACIÓN de su tarjeta, mediante el agente de firma." />

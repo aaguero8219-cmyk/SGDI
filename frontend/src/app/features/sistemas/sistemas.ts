@@ -6,6 +6,7 @@ import { erroresCampo, mensajeError } from '@core/interceptor';
 import { NotificacionesService } from '@core/notificaciones.service';
 import { FechaPipe, HacePipe } from '@shared/comunes';
 import { Icono } from '@shared/icono';
+import { ArchivadoSistema } from './archivado';
 
 interface Cliente {
   id: string; nombre: string; descripcion: string | null; tipo: 'Api' | 'Scim'; prefijo: string; activo: boolean; venceEn: string | null; ipsPermitidas: string | null;
@@ -19,7 +20,7 @@ interface Rol { id: string; codigo: string; nombre: string; }
 /** Sistemas conectados: claves de API (con cuenta de servicio y roles), aprovisionamiento SCIM y webhooks firmados. */
 @Component({
   selector: 'app-sistemas',
-  imports: [FormsModule, Icono, FechaPipe, HacePipe],
+  imports: [FormsModule, Icono, FechaPipe, HacePipe, ArchivadoSistema],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
@@ -43,6 +44,7 @@ interface Rol { id: string; codigo: string; nombre: string; }
                   @if (c.venceEn) { <br /><small class="tenue">Vence {{ c.venceEn | fecha: false }}</small> }</td>
                 <td class="pequeno">@if (c.ultimoUso) { {{ c.ultimoUso | hace }}<br /><small class="tenue mono">{{ c.ultimaIp }}</small> } @else { <span class="tenue">Nunca</span> }</td>
                 <td><div class="fila-btn" style="justify-content:flex-end">
+                  @if (c.tipo === 'Api') { <button class="btn sec chico" type="button" (click)="archivado()?.abrir(c.id, c.nombre)"><app-icono nombre="archive" [tam]="14" />Archivado automático</button> }
                   @if (c.tipo === 'Api') { <button class="btn sec chico" type="button" (click)="verWebhooks(c)"><app-icono nombre="send" [tam]="14" />Webhooks ({{ c.webhooks }})</button> }
                   <button class="btn fantasma chico" type="button" (click)="regenerar(c)"><app-icono nombre="key-round" [tam]="14" />Nueva clave</button>
                   <button class="btn fantasma chico" type="button" (click)="estado(c)"><app-icono [nombre]="c.activo ? 'circle-x' : 'circle-check'" [tam]="14" />{{ c.activo ? 'Desactivar' : 'Activar' }}</button>
@@ -61,6 +63,7 @@ interface Rol { id: string; codigo: string; nombre: string; }
       <span><b>Webhooks:</b> POST con <span class="mono">X-Sgdi-Firma: t=…,v1=…</span> = HMAC-SHA256 del secreto sobre <span class="mono">t + "." + cuerpo</span>. El cuerpo lleva solo identificadores: consulte el detalle con la API.</span>
     </section>
 
+    <app-archivado-sistema />
     <dialog #dlgNuevo aria-labelledby="tit-nuevo-sis">
       <form (ngSubmit)="crear()" novalidate>
         <div class="dlg-cab"><div><h2 id="tit-nuevo-sis">Conectar sistema</h2><p>La clave se muestra una sola vez.</p></div>
@@ -143,6 +146,7 @@ export class Sistemas {
   private readonly http = inject(HttpClient);
   private readonly avisos = inject(NotificacionesService);
   protected readonly origen = location.origin;
+  protected readonly archivado = viewChild(ArchivadoSistema);
   protected readonly clientes = signal<Cliente[]>([]);
   protected readonly roles = signal<Rol[]>([]);
   protected readonly eventos = signal<Evento[]>([]);

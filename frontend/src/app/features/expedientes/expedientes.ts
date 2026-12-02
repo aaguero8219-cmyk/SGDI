@@ -16,6 +16,7 @@ import { Nivel } from '@shared/nivel';
 import { Compartir, NOMBRE_NIVEL, alcanza } from '@shared/compartir';
 import { Productor } from '@shared/productor';
 import { Declaratoria } from '@shared/declaratoria';
+import { Agrupacion, Explorador, SeleccionGrupo } from '@shared/explorador';
 import { OpcionProductor, ProductorService, seriesPorProductor } from '@core/estructura';
 
 interface FormExpediente {
@@ -141,7 +142,7 @@ const PLANTILLA_FORM = `
 
 @Component({
   selector: 'app-expedientes',
-  imports: [FormsModule, Icono, Paginador, Vacio, FechaPipe, Nivel, Productor],
+  imports: [FormsModule, Icono, Paginador, Vacio, FechaPipe, Nivel, Productor, Explorador],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
@@ -151,88 +152,233 @@ const PLANTILLA_FORM = `
         @if (sesion.tiene('expedientes.gestionar')) { <button class="btn" type="button" (click)="nuevo()"><app-icono nombre="plus" [tam]="16" />Abrir expediente</button> }
       </div>
     </div>
-    <section class="tarjeta">
-      <div class="filtros">
-        <label class="campo buscar"><span class="sr">Buscar</span><app-icono nombre="search" [tam]="16" />
-          <input type="search" placeholder="Código, título o descripción" [ngModel]="texto()" (ngModelChange)="texto.set($event); pagina.set(1)" /></label>
-        <label class="campo"><span>Estado</span>
-          <select [ngModel]="estado()" (ngModelChange)="estado.set($event); pagina.set(1)"><option value="">Todos</option><option value="Abierto">Abiertos</option><option value="Cerrado">Cerrados</option></select></label>
-        <label class="campo"><span>Serie</span>
-          <select [ngModel]="serie()" (ngModelChange)="serie.set($event); pagina.set(1)"><option value="">Todas</option>
-            @for (s of series(); track s.codigo) { <option [value]="s.codigo">{{ s.codigo }} · {{ s.nombre }}</option> }</select></label>
-        <label class="campo"><span>Archivo</span>
-          <select [ngModel]="fase()" (ngModelChange)="fase.set($event); pagina.set(1)"><option value="">Todos</option>
-            <option value="Gestion">De gestión</option><option value="Central">Central</option><option value="Historico">Histórico</option><option value="Eliminado">Eliminados</option></select></label>
-        @if (filtroProductor(); as fp) {
-          <span class="pastilla info">{{ fp }} <button type="button" class="btn fantasma chico" (click)="quitarProductor()" aria-label="Quitar filtro"><app-icono nombre="x" [tam]="12" /></button></span>
-        }
+    <div class="barra-vista">
+      <div class="pestanas" role="group" aria-label="Cómo ver los expedientes">
+        <button type="button" [attr.aria-pressed]="vista() === 'lista'" (click)="cambiarVista('lista')"><app-icono nombre="list-ordered" [tam]="15" />Lista</button>
+        <button type="button" [attr.aria-pressed]="vista() === 'grupos'" (click)="cambiarVista('grupos')"><app-icono nombre="folder-tree" [tam]="15" />Agrupada</button>
       </div>
-      <div class="tabla-envoltura" [class.cargando]="cargando()" [attr.aria-busy]="cargando()">
-        <table class="tabla">
-          <thead><tr><th>Expediente</th><th class="ocultar-movil">Serie</th><th>Nivel</th><th>Documentos</th><th>Estado</th><th class="ocultar-movil">Apertura</th></tr></thead>
-          <tbody>
-            @for (e of datos()?.elementos; track e.id) {
-              <tr class="fila-click" (click)="abrir(e)">
-                <td><div class="doc"><b><button type="button" class="enlace-fila" (click)="abrir(e); $event.stopPropagation()">{{ e.titulo }}</button></b><small><span class="mono">{{ e.codigo }}</span>@if (e.areaProductora ?? e.unidad; as a) { · {{ a }} }@if (e.procesoProductor) { · {{ e.procesoProductor }} }@if (e.responsable) { · {{ e.responsable }} }</small></div></td>
-                <td class="ocultar-movil">{{ nombreSerie(e.serie) }}</td>
-                <td><app-nivel [codigo]="e.nivelAcceso" /></td>
-                <td>{{ e.documentos }}</td>
-                <td>@if (e.fase !== 'Gestion') { <span [class]="'pastilla ' + claseFase(e.fase)">{{ nombreFase(e.fase) }}</span> }
-                  @else if (e.estado === 'Abierto') { <span class="pastilla ok">Abierto</span> } @else { <span class="pastilla"><app-icono nombre="lock" [tam]="12" />Cerrado</span> }
-                  @if (e.bloqueoLegal) { <span class="pastilla error" title="Bloqueo legal"><app-icono nombre="gavel" [tam]="12" /></span> }</td>
-                <td class="ocultar-movil pequeno">{{ e.creadoEn | fecha: false }}</td>
-              </tr>
-            } @empty {
-              <tr><td colspan="6">@if (!cargando()) { <app-vacio icono="folder-open" titulo="No hay expedientes con esos filtros" /> }</td></tr>
+      <span class="tenue pequeno">{{ datos()?.total ?? 0 }} expediente(s)@if (grupo(); as g) { en <b>{{ g.nombre }}</b> }</span>
+    </div>
+    <div class="explorar" [class.con-grupos]="vista() === 'grupos'">
+      @if (vista() === 'grupos') {
+        <section class="tarjeta explorador-tarjeta" aria-label="Grupos">
+          <app-explorador url="/api/expedientes/grupos" [filtros]="parametrosBase()" [por]="por()" (porChange)="cambiarPor($event)" [seleccion]="grupo()" (seleccionChange)="elegirGrupo($event)" />
+        </section>
+      }
+      <section class="tarjeta">
+        <div class="barra-filtros">
+          <label class="campo buscar"><span class="sr">Buscar</span><app-icono nombre="search" [tam]="16" />
+            <input type="search" placeholder="Código, título o descripción" [ngModel]="texto()" (ngModelChange)="poner(texto, $event)" /></label>
+          <button class="btn sec" type="button" (click)="panel.set(!panel())" [attr.aria-expanded]="panel()" aria-controls="panel-filtros-exp">
+            <app-icono nombre="sliders-horizontal" [tam]="16" />Filtros@if (cuentaFiltros()) { <span class="contador">{{ cuentaFiltros() }}</span> }</button>
+          <label class="campo orden"><span class="sr">Ordenar</span>
+            <select [ngModel]="orden()" (ngModelChange)="poner(orden, $event)" aria-label="Ordenar">
+              <option value="">Más recientes</option><option value="antiguos">Más antiguos</option><option value="codigo">Por código</option>
+              <option value="titulo">Por título</option><option value="documentos">Con más documentos</option></select></label>
+        </div>
+        @if (panel()) {
+          <div class="panel-filtros" id="panel-filtros-exp" role="region" aria-label="Filtros">
+            <label class="campo"><span>Estado</span>
+              <select [ngModel]="estado()" (ngModelChange)="poner(estado, $event)"><option value="">Todos</option><option value="Abierto">Abiertos</option><option value="Cerrado">Cerrados</option></select></label>
+            <label class="campo"><span>Archivo</span>
+              <select [ngModel]="fase()" (ngModelChange)="poner(fase, $event)"><option value="">Todos</option>
+                <option value="Gestion">De gestión</option><option value="Central">Central</option><option value="Historico">Histórico</option><option value="Eliminado">Eliminados</option></select></label>
+            <label class="campo"><span>Nivel de acceso</span>
+              <select [ngModel]="nivel()" (ngModelChange)="poner(nivel, $event)"><option value="">Todos</option>
+                @for (n of niveles(); track n.codigo) { <option [value]="n.codigo">{{ n.nombre }}</option> }</select></label>
+            @if (vista() !== 'grupos' || por() !== 'serie') {
+              <label class="campo"><span>Serie</span>
+                <select [ngModel]="serie()" (ngModelChange)="poner(serie, $event)"><option value="">Todas</option>
+                  @for (s of series(); track s.codigo) { <option [value]="s.codigo">{{ s.codigo }} · {{ s.nombre }}</option> }</select></label>
             }
-          </tbody>
-        </table>
-      </div>
-      <app-paginador [pagina]="pagina()" (paginaChange)="pagina.set($event)" [total]="datos()?.total ?? 0" [tamano]="tamano()" />
-    </section>
+            @if (productor.opciones(); as op) {
+              @if (op.areas.length && (vista() !== 'grupos' || por() !== 'area')) {
+                <label class="campo"><span>Área productora</span>
+                  <select [ngModel]="area()" (ngModelChange)="poner(area, $event)"><option value="">Todas</option>
+                    @for (a of op.areas; track a.id) { <option [value]="a.id">{{ a.ruta }}</option> }</select></label> }
+              @if (op.procesos.length && (vista() !== 'grupos' || por() !== 'proceso')) {
+                <label class="campo"><span>Proceso productor</span>
+                  <select [ngModel]="proceso()" (ngModelChange)="poner(proceso, $event)"><option value="">Todos</option>
+                    @for (a of op.procesos; track a.id) { <option [value]="a.id">{{ a.ruta }}</option> }</select></label> }
+            }
+            <label class="campo"><span>Abierto desde</span><input type="date" [ngModel]="desde()" (ngModelChange)="poner(desde, $event)" /></label>
+            <label class="campo"><span>Abierto hasta</span><input type="date" [ngModel]="hasta()" (ngModelChange)="poner(hasta, $event)" /></label>
+            <div class="casillas">
+              <label class="interruptor"><input type="checkbox" [ngModel]="mios()" (ngModelChange)="poner(mios, $event)" /><span>Solo donde soy responsable</span></label>
+              <label class="interruptor"><input type="checkbox" [ngModel]="bloqueo()" (ngModelChange)="poner(bloqueo, $event)" /><span>Con bloqueo legal</span></label>
+              <label class="interruptor"><input type="checkbox" [ngModel]="fisico()" (ngModelChange)="poner(fisico, $event)" /><span>Con carpeta física</span></label>
+            </div>
+          </div>
+        }
+        @if (chips().length) {
+          <div class="chips" aria-label="Filtros activos">
+            @for (c of chips(); track c.clave) {
+              <span class="chip">{{ c.texto }}<button type="button" (click)="c.quitar()" [attr.aria-label]="'Quitar filtro ' + c.texto"><app-icono nombre="x" [tam]="12" /></button></span>
+            }
+            <button type="button" class="btn fantasma chico" (click)="limpiar()">Limpiar todo</button>
+          </div>
+        }
+        <div class="tabla-envoltura" [class.cargando]="cargando()" [attr.aria-busy]="cargando()">
+          <table class="tabla">
+            <thead><tr><th>Expediente</th><th class="ocultar-movil">Serie</th><th>Nivel</th><th>Documentos</th><th>Estado</th><th class="ocultar-movil">Apertura</th></tr></thead>
+            <tbody>
+              @for (e of datos()?.elementos; track e.id) {
+                <tr class="fila-click" (click)="abrir(e)">
+                  <td><div class="doc"><b><button type="button" class="enlace-fila" (click)="abrir(e); $event.stopPropagation()">{{ e.titulo }}</button></b><small><span class="mono">{{ e.codigo }}</span>@if (e.areaProductora ?? e.unidad; as a) { · {{ a }} }@if (e.procesoProductor) { · {{ e.procesoProductor }} }@if (e.responsable) { · {{ e.responsable }} }</small></div></td>
+                  <td class="ocultar-movil">{{ nombreSerie(e.serie) }}</td>
+                  <td><app-nivel [codigo]="e.nivelAcceso" /></td>
+                  <td>{{ e.documentos }}</td>
+                  <td>@if (e.fase !== 'Gestion') { <span [class]="'pastilla ' + claseFase(e.fase)">{{ nombreFase(e.fase) }}</span> }
+                    @else if (e.estado === 'Abierto') { <span class="pastilla ok">Abierto</span> } @else { <span class="pastilla"><app-icono nombre="lock" [tam]="12" />Cerrado</span> }
+                    @if (e.bloqueoLegal) { <span class="pastilla error" title="Bloqueo legal"><app-icono nombre="gavel" [tam]="12" /></span> }</td>
+                  <td class="ocultar-movil pequeno">{{ e.creadoEn | fecha: false }}</td>
+                </tr>
+              } @empty {
+                <tr><td colspan="6">@if (!cargando()) { <app-vacio icono="folder-open" titulo="No hay expedientes con esos filtros" [texto]="chips().length || grupo() ? 'Pruebe quitando algún filtro.' : ''" /> }</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <app-paginador [pagina]="pagina()" (paginaChange)="pagina.set($event)" [total]="datos()?.total ?? 0" [tamano]="tamano()" />
+      </section>
+    </div>
     ${PLANTILLA_FORM}
   `,
 })
 export class Expedientes extends ConFormulario {
   private readonly router = inject(Router);
+  private readonly ruta = inject(ActivatedRoute);
   private readonly config = inject(ConfiguracionService);
+  protected readonly productor = inject(ProductorService);
   protected readonly dlg = viewChild<ElementRef<HTMLDialogElement>>('dlg');
-  protected readonly texto = signal('');
-  protected readonly estado = signal('');
-  protected readonly serie = signal(inject(ActivatedRoute).snapshot.queryParamMap.get('serie') ?? '');
-  protected readonly fase = signal('');
-  private readonly consulta = inject(ActivatedRoute).snapshot.queryParamMap;
-  /** Filtro por área o proceso productor (incluye lo que está debajo), al venir desde la estructura archivística. */
-  protected readonly area = signal(this.consulta.get('area') ?? '');
-  protected readonly proceso = signal(this.consulta.get('proceso') ?? '');
-  protected readonly filtroProductor = computed(() => (this.area() || this.proceso() ? this.consulta.get('nombre') ?? (this.area() ? 'Área productora' : 'Proceso productor') : null));
+  private readonly q = this.ruta.snapshot.queryParamMap;
+  // Filtros: se leen de la dirección y se escriben en ella (la vista se puede compartir y volver con «atrás»).
+  protected readonly texto = signal(this.q.get('q') ?? '');
+  protected readonly estado = signal(this.q.get('estado') ?? '');
+  protected readonly serie = signal(this.q.get('serie') ?? '');
+  protected readonly fase = signal(this.q.get('fase') ?? '');
+  protected readonly nivel = signal(this.q.get('nivel') ?? '');
+  protected readonly area = signal(this.q.get('area') ?? '');
+  protected readonly proceso = signal(this.q.get('proceso') ?? '');
+  protected readonly desde = signal(this.q.get('desde') ?? '');
+  protected readonly hasta = signal(this.q.get('hasta') ?? '');
+  protected readonly mios = signal(this.q.get('mios') === '1');
+  protected readonly bloqueo = signal(this.q.get('bloqueo') === '1');
+  protected readonly fisico = signal(this.q.get('fisico') === '1');
+  protected readonly orden = signal(this.q.get('orden') ?? '');
+  protected readonly vista = signal<'lista' | 'grupos'>(this.q.get('vista') === 'grupos' ? 'grupos' : 'lista');
+  protected readonly por = signal<Agrupacion>((['area', 'proceso', 'serie'].includes(this.q.get('por') ?? '') ? this.q.get('por') : 'area') as Agrupacion);
+  protected readonly grupo = signal<SeleccionGrupo | null>(this.q.get('grupo') || this.q.get('sin')
+    ? { clave: this.q.get('grupo'), sin: this.q.get('sin') === '1', nombre: this.q.get('gnombre') ?? (this.q.get('sin') ? 'Sin asignar' : 'Grupo') } : null);
+  protected readonly panel = signal(false);
   protected readonly pagina = signal(1);
   protected readonly tamano = computed(() => this.config.filasPorPagina());
   protected readonly datos = signal<Pagina<ExpedienteLista> | null>(null);
   protected readonly cargando = signal(false);
   private espera: ReturnType<typeof setTimeout> | undefined;
 
+  /** Filtros de búsqueda (sin el grupo elegido ni la página): con ellos cuenta también el árbol de grupos. */
+  protected readonly parametrosBase = computed(() => {
+    let p = new HttpParams();
+    const poner = (k: string, v: string | boolean) => { if (v) p = p.set(k, v === true ? 'true' : String(v)); };
+    poner('texto', this.texto().trim()); poner('estado', this.estado()); poner('fase', this.fase()); poner('nivel', this.nivel());
+    poner('desde', this.desde()); poner('hasta', this.hasta()); poner('mios', this.mios()); poner('bloqueo', this.bloqueo()); poner('fisico', this.fisico());
+    const g = this.vista() === 'grupos' ? this.por() : null;
+    if (g !== 'serie' && this.serie()) p = p.set('serie', this.serie()).set('subseries', 'true');
+    if (g !== 'area') poner('area', this.area());
+    if (g !== 'proceso') poner('proceso', this.proceso());
+    return p;
+  });
+
+  protected readonly cuentaFiltros = computed(() => [this.estado(), this.fase(), this.nivel(), this.serie(), this.area(), this.proceso(), this.desde(), this.hasta(),
+    this.mios(), this.bloqueo(), this.fisico()].filter(Boolean).length);
+
+  protected readonly chips = computed(() => {
+    const l: { clave: string; texto: string; quitar: () => void }[] = [];
+    const chip = (clave: string, texto: string, s: { set(v: never): void }, vacio: unknown = '') => l.push({ clave, texto, quitar: () => this.poner(s as never, vacio as never) });
+    const op = this.productor.opciones();
+    if (this.estado()) chip('estado', this.estado() === 'Abierto' ? 'Abiertos' : 'Cerrados', this.estado);
+    if (this.fase()) chip('fase', `Archivo ${this.nombreFase(this.fase() as FaseArchivo).toLowerCase()}`, this.fase);
+    if (this.nivel()) chip('nivel', this.niveles().find((n) => n.codigo === this.nivel())?.nombre ?? this.nivel(), this.nivel);
+    if (this.serie() && !(this.vista() === 'grupos' && this.por() === 'serie')) chip('serie', `Serie ${this.serie()}`, this.serie);
+    if (this.area() && !(this.vista() === 'grupos' && this.por() === 'area')) chip('area', op?.areas.find((a) => a.id === this.area())?.codigo ?? this.q.get('nombre') ?? 'Área', this.area);
+    if (this.proceso() && !(this.vista() === 'grupos' && this.por() === 'proceso')) chip('proceso', op?.procesos.find((a) => a.id === this.proceso())?.codigo ?? this.q.get('nombre') ?? 'Proceso', this.proceso);
+    if (this.desde()) chip('desde', `Desde ${this.desde()}`, this.desde);
+    if (this.hasta()) chip('hasta', `Hasta ${this.hasta()}`, this.hasta);
+    if (this.mios()) chip('mios', 'Soy responsable', this.mios, false);
+    if (this.bloqueo()) chip('bloqueo', 'Con bloqueo legal', this.bloqueo, false);
+    if (this.fisico()) chip('fisico', 'Con carpeta física', this.fisico, false);
+    return l;
+  });
+
   constructor() {
     super();
+    void this.productor.cargar().catch(() => undefined);
+    if (this.cuentaFiltros()) this.panel.set(!matchMedia('(max-width: 640px)').matches);
     effect(() => {
       const t = this.texto();
-      [this.estado(), this.serie(), this.fase(), this.pagina(), this.tamano(), this.area(), this.proceso()].forEach(() => undefined);
+      [this.parametrosBase(), this.grupo(), this.orden(), this.pagina(), this.tamano()].forEach(() => undefined);
       clearTimeout(this.espera);
       this.espera = setTimeout(() => void this.cargar(), t ? 300 : 0);
+      this.recordar();
     });
+  }
+
+  /** Cambia un filtro y vuelve a la primera página. */
+  protected poner<T>(s: { set(v: T): void }, v: T): void {
+    s.set(v);
+    this.pagina.set(1);
+  }
+
+  protected limpiar(): void {
+    for (const s of [this.estado, this.fase, this.nivel, this.serie, this.area, this.proceso, this.desde, this.hasta]) s.set('');
+    for (const s of [this.mios, this.bloqueo, this.fisico]) s.set(false);
+    this.pagina.set(1);
+  }
+
+  protected cambiarVista(v: 'lista' | 'grupos'): void {
+    this.vista.set(v);
+    if (v === 'lista') this.grupo.set(null);
+    this.pagina.set(1);
+  }
+  protected cambiarPor(a: Agrupacion): void {
+    this.por.set(a);
+    this.grupo.set(null);
+    this.pagina.set(1);
+  }
+  protected elegirGrupo(g: SeleccionGrupo | null): void {
+    this.grupo.set(g);
+    this.pagina.set(1);
+  }
+
+  /** Lleva los filtros a la dirección (sin crear una entrada nueva en el historial por cada tecla). */
+  private recordar(): void {
+    const g = this.grupo();
+    const qp: Record<string, string | null> = {
+      q: this.texto().trim() || null, estado: this.estado() || null, serie: this.serie() || null, fase: this.fase() || null, nivel: this.nivel() || null,
+      area: this.area() || null, proceso: this.proceso() || null, desde: this.desde() || null, hasta: this.hasta() || null,
+      mios: this.mios() ? '1' : null, bloqueo: this.bloqueo() ? '1' : null, fisico: this.fisico() ? '1' : null, orden: this.orden() || null,
+      vista: this.vista() === 'grupos' ? 'grupos' : null, por: this.vista() === 'grupos' ? this.por() : null,
+      grupo: g?.clave ?? null, sin: g?.sin ? '1' : null, gnombre: g?.nombre ?? null, nombre: null,
+    };
+    void this.router.navigate([], { relativeTo: this.ruta, queryParams: qp, replaceUrl: true });
+  }
+
+  private parametrosLista(): HttpParams {
+    let p = this.parametrosBase().set('pagina', this.pagina()).set('tamano', this.tamano());
+    if (this.orden()) p = p.set('orden', this.orden());
+    const g = this.grupo();
+    if (this.vista() === 'grupos' && g) {
+      if (g.sin) p = p.set('sin', this.por());
+      else if (g.clave) p = this.por() === 'serie' ? p.set('serie', g.clave).set('subseries', 'true') : p.set(this.por(), g.clave);
+    }
+    return p;
   }
 
   private async cargar(): Promise<void> {
     this.cargando.set(true);
-    let p = new HttpParams().set('pagina', this.pagina()).set('tamano', this.tamano());
-    if (this.texto().trim()) p = p.set('texto', this.texto().trim());
-    if (this.estado()) p = p.set('estado', this.estado());
-    if (this.serie()) p = p.set('serie', this.serie());
-    if (this.fase()) p = p.set('fase', this.fase());
-    if (this.area()) p = p.set('area', this.area());
-    if (this.proceso()) p = p.set('proceso', this.proceso());
     try {
-      this.datos.set(await firstValueFrom(this.http.get<Pagina<ExpedienteLista>>('/api/expedientes', { params: p })));
+      this.datos.set(await firstValueFrom(this.http.get<Pagina<ExpedienteLista>>('/api/expedientes', { params: this.parametrosLista() })));
     } finally {
       this.cargando.set(false);
     }
@@ -243,19 +389,12 @@ export class Expedientes extends ConFormulario {
   }
 
   protected async exportar(): Promise<void> {
-    const p = new URLSearchParams();
-    for (const [k, v] of [['estado', this.estado()], ['serie', this.serie()], ['fase', this.fase()], ['area', this.area()], ['proceso', this.proceso()]]) if (v) p.set(k, v);
+    const p = this.parametrosLista().delete('pagina').delete('tamano');
     try {
-      await descargarProtegido(this.http, `/api/expedientes/exportar?${p}`, 'inventario-expedientes.csv');
+      await descargarProtegido(this.http, `/api/expedientes/exportar?${p.toString()}`, 'inventario-expedientes.csv');
     } catch (e) {
       this.avisos.error(mensajeError(e));
     }
-  }
-
-  protected quitarProductor(): void {
-    this.area.set('');
-    this.proceso.set('');
-    this.pagina.set(1);
   }
 
   protected abrir(e: ExpedienteLista): void {

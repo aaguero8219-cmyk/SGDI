@@ -102,32 +102,15 @@ public static class Documentos
         return Respuestas.NoEncontrado(tipo == "Expediente" ? "El expediente" : "El documento");
     }
 
-    private static async Task<IResult> Listar(HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, ServicioProductor productor, CancellationToken ct,
-        string? texto = null, string? tipo = null, string? nivel = null, Guid? expedienteId = null, EstadoDocumento? estado = null,
-        DateOnly? desde = null, DateOnly? hasta = null, Guid? area = null, Guid? proceso = null, int pagina = 1, int tamano = 25)
+    private static async Task<IResult> Listar(HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, ServicioProductor productor,
+        [AsParameters] FiltroDocumentos f, CancellationToken ct, int pagina = 1, int tamano = 25)
     {
         tamano = Math.Clamp(tamano, 5, 200);
         pagina = Math.Max(1, pagina);
         var s = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
-        var q = ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), s);
-        if (!string.IsNullOrWhiteSpace(texto))
-        {
-            var t = $"%{texto.Trim()}%";
-            q = db.Database.IsNpgsql()
-                ? q.Where(d => EF.Functions.ILike(d.Titulo, t) || EF.Functions.ILike(d.Codigo, t) || EF.Functions.ILike(d.Asunto!, t)
-                    || EF.Functions.ILike(d.Remitente!, t) || EF.Functions.ILike(d.Destinatario!, t) || EF.Functions.ILike(d.PalabrasClave!, t))
-                : q.Where(d => d.Titulo.Contains(texto) || d.Codigo.Contains(texto) || (d.Asunto != null && d.Asunto.Contains(texto)));
-        }
-        if (!string.IsNullOrWhiteSpace(tipo)) q = q.Where(d => d.TipoDocumental == tipo);
-        if (!string.IsNullOrWhiteSpace(nivel)) q = q.Where(d => d.NivelAcceso == nivel);
-        if (expedienteId is not null) q = q.Where(d => d.ExpedienteId == expedienteId);
-        if (estado is not null) q = q.Where(d => d.Estado == estado);
-        if (desde is not null) q = q.Where(d => d.FechaDocumento >= desde);
-        if (hasta is not null) q = q.Where(d => d.FechaDocumento <= hasta);
-        if (area is { } a) { var ids = await productor.ConDescendientesAsync(a, ct); q = q.Where(d => d.AreaProductoraId != null && ids.Contains(d.AreaProductoraId.Value)); }
-        if (proceso is { } pr) { var ids = await productor.ConDescendientesAsync(pr, ct); q = q.Where(d => d.ProcesoProductorId != null && ids.Contains(d.ProcesoProductorId.Value)); }
+        var q = await ExploracionArchivo.FiltrarAsync(ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), s), f, db, productor, ct);
         var total = await q.CountAsync(ct);
-        var lista = await ProyectarLista(q.OrderByDescending(d => d.CreadoEn).Skip((pagina - 1) * tamano).Take(tamano)).ToListAsync(ct);
+        var lista = await ProyectarLista(ExploracionArchivo.Ordenar(q, f.Orden).Skip((pagina - 1) * tamano).Take(tamano)).ToListAsync(ct);
         return Results.Ok(new Pagina<DocumentoListaDto>(lista, total, pagina, tamano));
     }
 
@@ -200,7 +183,7 @@ public static class Documentos
         return tipo is "text/html" or "image/svg+xml" or "application/xhtml+xml" or "text/javascript" or "application/javascript" ? "application/octet-stream" : tipo;
     }
 
-    private static string NombreSeguro(string nombre)
+    internal static string NombreSeguro(string nombre)
     {
         var n = Path.GetFileName(nombre.Replace('\\', '/'));
         foreach (var c in Path.GetInvalidFileNameChars()) n = n.Replace(c, '_');

@@ -14,11 +14,15 @@
   </a>
   <div class="migas">@if (titulo()) { <b>{{ titulo() }}</b> }</div>
   <div class="derecha">
+    @if (recorrido.esDemo()) { <span class="pastilla aviso chip-demo" title="Datos ficticios: se reinician periódicamente"><app-icono nombre="compass" [tam]="13" />Demostración</span> }
     <div class="chip-hora" [title]="'La sesión se cierra tras ' + config.minutosInactividad() + ' minutos sin actividad'"
          [class.alerta]="restante() < 120">
       <span>Sesión</span><b>{{ reloj() }}</b>
     </div>
     <app-campana />
+    <button class="btn-icono" type="button" (click)="recorrido.iniciar()" aria-label="Recorrido guiado del sistema" title="Recorrido guiado">
+      <app-icono nombre="circle-help" />
+    </button>
     <button #btnApariencia class="btn-icono" type="button" (click)="alternarApariencia()" [attr.aria-expanded]="accesibilidad()"
             aria-controls="pop-apariencia" aria-label="Apariencia y accesibilidad">
       <app-icono nombre="accessibility" />
@@ -99,3 +103,4 @@
 
 <app-tostadas />
 <app-confirmacion-tarjeta />
+<app-recorrido />

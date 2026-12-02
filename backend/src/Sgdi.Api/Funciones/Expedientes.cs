@@ -42,29 +42,15 @@ public static class Expedientes
         g.MapPost("/{id:guid}/reabrir", (Guid id, HttpContext h, SgdiDbContext db, ControlAccesoDocumentos c, IRegistroBitacora b, TimeProvider r, ServicioIndice i, IServicioParametros p, CancellationToken ct) => CambiarEstado(id, false, h, db, c, b, r, i, p, ct)).RequierePermiso(Permisos.ExpedientesGestionar);
     }
 
-    private static async Task<IResult> Listar(HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, ServicioProductor productor, CancellationToken ct,
-        string? texto = null, EstadoExpediente? estado = null, string? serie = null, FaseArchivo? fase = null, Guid? area = null, Guid? proceso = null,
-        int pagina = 1, int tamano = 25)
+    private static async Task<IResult> Listar(HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, ServicioProductor productor,
+        [AsParameters] FiltroExpedientes f, CancellationToken ct, int pagina = 1, int tamano = 25)
     {
         tamano = Math.Clamp(tamano, 5, 200);
         pagina = Math.Max(1, pagina);
         var s = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
-        var q = ControlAccesoDocumentos.Filtrar(db.Expedientes.AsNoTracking(), s);
-        if (!string.IsNullOrWhiteSpace(texto))
-        {
-            var t = $"%{texto.Trim()}%";
-            q = db.Database.IsNpgsql()
-                ? q.Where(e => EF.Functions.ILike(e.Titulo, t) || EF.Functions.ILike(e.Codigo, t) || EF.Functions.ILike(e.Descripcion!, t))
-                : q.Where(e => e.Titulo.Contains(texto) || e.Codigo.Contains(texto));
-        }
-        if (estado is not null) q = q.Where(e => e.Estado == estado);
-        if (!string.IsNullOrWhiteSpace(serie)) q = q.Where(e => e.Serie == serie);
-        if (fase is not null) q = q.Where(e => e.Fase == fase);
-        // Por área o proceso se incluye todo lo que está debajo en la estructura.
-        if (area is { } a) { var ids = await productor.ConDescendientesAsync(a, ct); q = q.Where(e => e.AreaProductoraId != null && ids.Contains(e.AreaProductoraId.Value)); }
-        if (proceso is { } p) { var ids = await productor.ConDescendientesAsync(p, ct); q = q.Where(e => e.ProcesoProductorId != null && ids.Contains(e.ProcesoProductorId.Value)); }
+        var q = await ExploracionArchivo.FiltrarAsync(ControlAccesoDocumentos.Filtrar(db.Expedientes.AsNoTracking(), s), f, s.UsuarioId, db, productor, ct);
         var total = await q.CountAsync(ct);
-        var lista = await q.OrderByDescending(e => e.CreadoEn).Skip((pagina - 1) * tamano).Take(tamano)
+        var lista = await ExploracionArchivo.Ordenar(q, f.Orden).Skip((pagina - 1) * tamano).Take(tamano)
             .Select(e => new ExpedienteListaDto(e.Id, e.Codigo, e.Titulo, e.Serie, e.NivelAcceso, e.Unidad != null ? e.Unidad.Nombre : null,
                 e.Responsable != null ? e.Responsable.NombreCompleto : null, e.Estado, e.Documentos.Count, e.CreadoEn, e.CerradoEn, e.Fase, e.BloqueoLegal,
                 e.AreaProductora != null ? e.AreaProductora.Nombre : null, e.ProcesoProductor != null ? e.ProcesoProductor.Nombre : null))
@@ -77,15 +63,10 @@ public static class Expedientes
     /// incluye el área y el proceso productor. Queda en la bitácora.
     /// </summary>
     private static async Task<IResult> Exportar(HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, ServicioProductor productor, IRegistroBitacora bitacora,
-        CancellationToken ct, EstadoExpediente? estado = null, string? serie = null, FaseArchivo? fase = null, Guid? area = null, Guid? proceso = null)
+        [AsParameters] FiltroExpedientes f, CancellationToken ct)
     {
         var s = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
-        var q = ControlAccesoDocumentos.Filtrar(db.Expedientes.AsNoTracking(), s);
-        if (estado is not null) q = q.Where(e => e.Estado == estado);
-        if (!string.IsNullOrWhiteSpace(serie)) q = q.Where(e => e.Serie == serie);
-        if (fase is not null) q = q.Where(e => e.Fase == fase);
-        if (area is { } a) { var ids = await productor.ConDescendientesAsync(a, ct); q = q.Where(e => e.AreaProductoraId != null && ids.Contains(e.AreaProductoraId.Value)); }
-        if (proceso is { } p) { var ids = await productor.ConDescendientesAsync(p, ct); q = q.Where(e => e.ProcesoProductorId != null && ids.Contains(e.ProcesoProductorId.Value)); }
+        var q = await ExploracionArchivo.FiltrarAsync(ControlAccesoDocumentos.Filtrar(db.Expedientes.AsNoTracking(), s), f, s.UsuarioId, db, productor, ct);
         var filas = await q.OrderBy(e => e.Codigo).Take(50000).Select(e => new
         {
             e.Codigo, e.Titulo, e.Serie, e.NivelAcceso, Unidad = e.Unidad != null ? e.Unidad.Nombre : null,
@@ -95,9 +76,9 @@ public static class Expedientes
         }).ToListAsync(ct);
         static string C(string? v) => CsvSeguro.Celda(v);
         var sb = new System.Text.StringBuilder("Código;Título;Serie;Nivel;Unidad;Área productora;Proceso productor;Estado;Fase;Documentos;Apertura;Cierre\r\n");
-        foreach (var f in filas)
-            sb.Append(string.Join(';', C(f.Codigo), C(f.Titulo), C(f.Serie), f.NivelAcceso, C(f.Unidad), C(f.Area), C(f.Proceso), f.Estado, f.Fase, f.Documentos,
-                f.CreadoEn.ToString("yyyy-MM-dd"), f.CerradoEn?.ToString("yyyy-MM-dd") ?? "")).Append("\r\n");
+        foreach (var x in filas)
+            sb.Append(string.Join(';', C(x.Codigo), C(x.Titulo), C(x.Serie), x.NivelAcceso, C(x.Unidad), C(x.Area), C(x.Proceso), x.Estado, x.Fase, x.Documentos,
+                x.CreadoEn.ToString("yyyy-MM-dd"), x.CerradoEn?.ToString("yyyy-MM-dd") ?? "")).Append("\r\n");
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "expediente.exportacion", Descripcion: $"Exportación del inventario de expedientes ({filas.Count})."), ct);
         return Results.File(System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray(), "text/csv; charset=utf-8", "inventario-expedientes.csv");
     }

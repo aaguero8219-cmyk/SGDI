@@ -86,6 +86,16 @@ primero que debe corregir.
 Solo aparecen los documentos que su nivel de acceso y su unidad le permiten ver. Cada consulta de una ficha queda
 registrada en la bitácora.
 
+**Ver agrupado.** En Documentos y en Expedientes, el botón **Agrupada** muestra a la izquierda un árbol con cuántos hay
+en cada grupo, organizado por **área productora**, **proceso productor** o **serie documental** (las dos estructuras de
+clasificación y el cuadro). Al elegir un grupo, la lista muestra lo que contiene, incluido lo que está debajo. «Sin…»
+reúne lo que aún no tiene ese dato. En el teléfono, el árbol se abre con **Elegir grupo**.
+
+**Filtros.** El botón **Filtros** abre todos los criterios (estado, archivo, nivel, serie, área, proceso, fechas y, en
+expedientes, «donde soy responsable», con bloqueo legal o con carpeta física). Los filtros activos aparecen como
+etiquetas que se quitan con la ✕, y **Limpiar todo** los borra. La lista se puede ordenar, y los filtros quedan en la
+dirección de la página: puede guardarla como favorito o compartirla, y el botón Atrás vuelve a la misma vista.
+
 ## 5. La ficha del documento
 
 Al abrir un documento verá:

@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, ElementRef, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { ConfiguracionService } from '@core/configuracion.service';
 import { mensajeError } from '@core/interceptor';
@@ -12,12 +12,15 @@ import { AgenteFirma } from '@shared/agente-firma';
 import { EstadoSesionFirma, SesionFirmaCreada } from '@core/firma-digital';
 import { RespuestaIngreso } from '@core/modelos';
 
+interface InfoDemo { activo: boolean; contrasena: string; cuentas: { usuario: string; nombre: string; rol: string; descripcion: string | null }[]; }
+
 @Component({
   selector: 'app-acceso',
-  imports: [FormsModule, Icono, Tostadas, AgenteFirma],
+  imports: [FormsModule, RouterLink, Icono, Tostadas, AgenteFirma],
   templateUrl: './acceso.html',
+  styleUrl: './acceso.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'login', style: 'display:grid' },
+  host: { class: 'ingreso' },
 })
 export class Acceso {
   protected readonly config = inject(ConfiguracionService);
@@ -39,9 +42,13 @@ export class Acceso {
   private readonly campoCodigo = viewChild<ElementRef<HTMLInputElement>>('campoCodigo');
   /** Proveedores de identidad externos (OpenID Connect) configurados en el servidor. */
   protected readonly proveedores = signal<{ id: string; nombre: string }[]>([]);
+  /** Instancia de demostración: cuentas por rol con una contraseña común (solo existe con Demo:Activo en el servidor). */
+  protected readonly demo = signal<InfoDemo | null>(null);
+  protected readonly anio = new Date().getFullYear();
 
   constructor() {
     void firstValueFrom(inject(HttpClient).get<{ id: string; nombre: string }[]>('/api/publico/oidc')).then((p) => this.proveedores.set(p)).catch(() => undefined);
+    void firstValueFrom(this.http.get<InfoDemo>('/api/demo')).then((d) => this.demo.set(d?.activo ? d : null)).catch(() => undefined);
     // Resultado del ingreso externo: llega en el fragmento (#) para que no quede en registros de servidores ni en el Referer.
     const fragmento = new URLSearchParams(location.hash.slice(1));
     if (fragmento.has('oidc-error')) this.error.set(fragmento.get('oidc-error')!);
@@ -122,6 +129,17 @@ export class Acceso {
         await this.continuar();
       },
     }, 'Identidad verificada con su certificado. Entrando…');
+  }
+
+  protected iniciales(nombre: string): string {
+    return nombre.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join('').toUpperCase();
+  }
+
+  /** Llena el formulario con la cuenta de demostración elegida e ingresa. */
+  protected async usarDemo(usuario: string, contrasena: string): Promise<void> {
+    this.usuario.set(usuario);
+    this.contrasena.set(contrasena);
+    await this.ingresar();
   }
 
   protected volver(): void {

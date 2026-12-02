@@ -16,10 +16,12 @@ import { EstadoSesionFirma, SesionFirmaCreada } from '@core/firma-digital';
 import { NotificacionesService } from '@core/notificaciones.service';
 import { mensajeError } from '@core/interceptor';
 import { ProductorService } from '@core/estructura';
+import { OpcionSerie, SeriesService } from '@core/archivo';
+import { Agrupacion, Explorador, SeleccionGrupo } from '@shared/explorador';
 
 @Component({
   selector: 'app-documentos',
-  imports: [FormsModule, RouterLink, Icono, Paginador, Vacio, FechaPipe, Nivel, AgenteFirma],
+  imports: [FormsModule, RouterLink, Icono, Paginador, Vacio, FechaPipe, Nivel, AgenteFirma, Explorador],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
@@ -36,38 +38,83 @@ import { ProductorService } from '@core/estructura';
         </div>
       </div>
     }
-    <section class="tarjeta">
-      <div class="pestanas" role="group" aria-label="Dónde buscar" style="margin-bottom:1rem">
+    <div class="barra-vista">
+      <div class="pestanas" role="group" aria-label="Dónde buscar">
         <button type="button" [attr.aria-pressed]="modo() === 'datos'" (click)="filtrar(() => modo.set('datos'))"><app-icono nombre="tags" [tam]="14" />Datos del documento</button>
-        <button type="button" [attr.aria-pressed]="modo() === 'contenido'" (click)="filtrar(() => modo.set('contenido'))"><app-icono nombre="file-text" [tam]="14" />Dentro del archivo</button>
+        <button type="button" [attr.aria-pressed]="modo() === 'contenido'" (click)="buscarEnContenido()"><app-icono nombre="file-text" [tam]="14" />Dentro del archivo</button>
       </div>
-      <div class="filtros">
+      @if (modo() === 'datos') {
+        <div class="pestanas" role="group" aria-label="Cómo ver los documentos">
+          <button type="button" [attr.aria-pressed]="vista() === 'lista'" (click)="cambiarVista('lista')"><app-icono nombre="list-ordered" [tam]="15" />Lista</button>
+          <button type="button" [attr.aria-pressed]="vista() === 'grupos'" (click)="cambiarVista('grupos')"><app-icono nombre="folder-tree" [tam]="15" />Agrupada</button>
+        </div>
+      }
+    </div>
+    <div class="explorar" [class.con-grupos]="vista() === 'grupos'">
+    @if (vista() === 'grupos') {
+      <section class="tarjeta explorador-tarjeta" aria-label="Grupos">
+        <app-explorador url="/api/documentos/grupos" [filtros]="parametrosBase()" [por]="por()" (porChange)="cambiarPor($event)" [seleccion]="grupo()" (seleccionChange)="elegirGrupo($event)" />
+      </section>
+    }
+    <section class="tarjeta">
+      <div class="barra-filtros">
         <label class="campo buscar"><span class="sr">Buscar</span><app-icono nombre="search" [tam]="16" />
           <input type="search" [placeholder]="modo() === 'contenido' ? 'Palabras o «frase exacta» dentro de PDF, Word, Excel, texto o imágenes' : 'Título, código, asunto, remitente o palabra clave'"
             [ngModel]="texto()" (ngModelChange)="filtrar(() => texto.set($event))" /></label>
+        <button class="btn sec" type="button" (click)="panel.set(!panel())" [attr.aria-expanded]="panel()" aria-controls="panel-filtros-doc">
+          <app-icono nombre="sliders-horizontal" [tam]="16" />Filtros@if (cuentaFiltros()) { <span class="contador">{{ cuentaFiltros() }}</span> }</button>
         @if (modo() === 'datos') {
-        <label class="campo"><span>Tipo</span>
-          <select [ngModel]="tipo()" (ngModelChange)="filtrar(() => tipo.set($event))"><option value="">Todos</option>
-            @for (t of tipos(); track t.codigo) { <option [value]="t.codigo">{{ t.nombre }}</option> }</select></label>
-        <label class="campo"><span>Nivel</span>
-          <select [ngModel]="nivel()" (ngModelChange)="filtrar(() => nivel.set($event))"><option value="">Todos</option>
-            @for (n of niveles(); track n.codigo) { <option [value]="n.codigo">{{ n.nombre }}</option> }</select></label>
-        <label class="campo"><span>Estado</span>
-          <select [ngModel]="estado()" (ngModelChange)="filtrar(() => estado.set($event))"><option value="">Todos</option><option value="Registrado">Registrados</option><option value="Anulado">Anulados</option></select></label>
-        <label class="campo"><span>Desde</span><input type="date" [ngModel]="desde()" (ngModelChange)="filtrar(() => desde.set($event))" /></label>
-        <label class="campo"><span>Hasta</span><input type="date" [ngModel]="hasta()" (ngModelChange)="filtrar(() => hasta.set($event))" /></label>
+          <label class="campo orden"><span class="sr">Ordenar</span>
+            <select [ngModel]="orden()" (ngModelChange)="filtrar(() => orden.set($event))" aria-label="Ordenar">
+              <option value="">Registrados recientemente</option><option value="antiguos">Registrados primero</option><option value="fecha">Por fecha del documento</option>
+              <option value="codigo">Por código</option><option value="titulo">Por título</option></select></label>
         }
-        @if (productor.opciones(); as op) {
-          @if (op.areas.length) {
-            <label class="campo" style="max-width:16rem"><span>Área productora</span>
-              <select [ngModel]="area()" (ngModelChange)="filtrar(() => area.set($event))"><option value="">Todas</option>
-                @for (a of op.areas; track a.id) { <option [value]="a.id">{{ a.ruta }}</option> }</select></label> }
-          @if (op.procesos.length) {
-            <label class="campo" style="max-width:16rem"><span>Proceso</span>
-              <select [ngModel]="proceso()" (ngModelChange)="filtrar(() => proceso.set($event))"><option value="">Todos</option>
-                @for (a of op.procesos; track a.id) { <option [value]="a.id">{{ a.ruta }}</option> }</select></label> }
-        }
+        @if (vista() === 'grupos') { <span class="tenue pequeno" style="align-self:center">{{ datos()?.total ?? 0 }} documento(s)@if (grupo(); as g) { en <b>{{ g.nombre }}</b> }</span> }
       </div>
+      @if (panel()) {
+        <div class="panel-filtros" id="panel-filtros-doc" role="region" aria-label="Filtros">
+          @if (modo() === 'datos') {
+            <label class="campo"><span>Tipo</span>
+              <select [ngModel]="tipo()" (ngModelChange)="filtrar(() => tipo.set($event))"><option value="">Todos</option>
+                @for (t of tipos(); track t.codigo) { <option [value]="t.codigo">{{ t.nombre }}</option> }</select></label>
+            <label class="campo"><span>Nivel</span>
+              <select [ngModel]="nivel()" (ngModelChange)="filtrar(() => nivel.set($event))"><option value="">Todos</option>
+                @for (n of niveles(); track n.codigo) { <option [value]="n.codigo">{{ n.nombre }}</option> }</select></label>
+            <label class="campo"><span>Estado</span>
+              <select [ngModel]="estado()" (ngModelChange)="filtrar(() => estado.set($event))"><option value="">Todos</option><option value="Registrado">Registrados</option><option value="Anulado">Anulados</option><option value="Eliminado">Eliminados</option></select></label>
+            <label class="campo"><span>Archivo</span>
+              <select [ngModel]="fase()" (ngModelChange)="filtrar(() => fase.set($event))"><option value="">Todos</option>
+                <option value="Gestion">De gestión</option><option value="Central">Central</option><option value="Historico">Histórico</option></select></label>
+            <label class="campo"><span>Ubicación</span>
+              <select [ngModel]="sueltos()" (ngModelChange)="filtrar(() => sueltos.set($event))"><option value="">Todos</option><option value="true">Sueltos</option><option value="false">En expedientes</option></select></label>
+            @if (vista() !== 'grupos' || por() !== 'serie') {
+              <label class="campo"><span>Serie</span>
+                <select [ngModel]="serie()" (ngModelChange)="filtrar(() => serie.set($event))"><option value="">Todas</option>
+                  @for (s of series(); track s.codigo) { <option [value]="s.codigo">{{ s.codigo }} · {{ s.nombre }}</option> }</select></label>
+            }
+            <label class="campo"><span>Fecha desde</span><input type="date" [ngModel]="desde()" (ngModelChange)="filtrar(() => desde.set($event))" /></label>
+            <label class="campo"><span>Fecha hasta</span><input type="date" [ngModel]="hasta()" (ngModelChange)="filtrar(() => hasta.set($event))" /></label>
+          }
+          @if (productor.opciones(); as op) {
+            @if (op.areas.length && (vista() !== 'grupos' || por() !== 'area')) {
+              <label class="campo"><span>Área productora</span>
+                <select [ngModel]="area()" (ngModelChange)="filtrar(() => area.set($event))"><option value="">Todas</option>
+                  @for (a of op.areas; track a.id) { <option [value]="a.id">{{ a.ruta }}</option> }</select></label> }
+            @if (op.procesos.length && (vista() !== 'grupos' || por() !== 'proceso')) {
+              <label class="campo"><span>Proceso</span>
+                <select [ngModel]="proceso()" (ngModelChange)="filtrar(() => proceso.set($event))"><option value="">Todos</option>
+                  @for (a of op.procesos; track a.id) { <option [value]="a.id">{{ a.ruta }}</option> }</select></label> }
+          }
+        </div>
+      }
+      @if (chips().length) {
+        <div class="chips" aria-label="Filtros activos">
+          @for (c of chips(); track c.clave) {
+            <span class="chip">{{ c.texto }}<button type="button" (click)="c.quitar()" [attr.aria-label]="'Quitar filtro ' + c.texto"><app-icono nombre="x" [tam]="12" /></button></span>
+          }
+          <button type="button" class="btn fantasma chico" (click)="limpiar()">Limpiar todo</button>
+        </div>
+      }
       @if (modo() === 'contenido') {
         <ul class="lista" [class.cargando]="cargando()" [attr.aria-busy]="cargando()">
           @for (r of resultados()?.elementos; track r.documentoId) {
@@ -111,6 +158,7 @@ import { ProductorService } from '@core/estructura';
       <app-paginador [pagina]="pagina()" (paginaChange)="pagina.set($event)" [total]="datos()?.total ?? 0" [tamano]="tamano()" />
       }
     </section>
+    </div>
     <app-agente-firma titulo="Firma digital por lote" subtitulo="Una sola autorización de su tarjeta; cada documento recibe su propia firma, sello y validación." />
   `,
 })
@@ -151,19 +199,30 @@ export class Documentos {
   protected readonly sesion = inject(SesionService);
   protected readonly puedeLote = this.sesion.tiene('documentos.firmar') && this.config.firmaDigital();
 
-  protected readonly modo = signal<'datos' | 'contenido'>('datos');
+  protected readonly modo = signal<'datos' | 'contenido'>(inject(ActivatedRoute).snapshot.queryParamMap.get('modo') === 'contenido' ? 'contenido' : 'datos');
   protected readonly resultados = signal<Pagina<ResultadoBusqueda> | null>(null);
   protected readonly partes = partesResaltadas;
-  protected readonly texto = signal('');
-  protected readonly tipo = signal('');
-  protected readonly nivel = signal('');
-  protected readonly estado = signal('');
-  protected readonly desde = signal('');
-  protected readonly hasta = signal('');
+  private readonly ruta = inject(ActivatedRoute);
+  private readonly consulta = this.ruta.snapshot.queryParamMap;
+  protected readonly texto = signal(this.consulta.get('q') ?? '');
+  protected readonly tipo = signal(this.consulta.get('tipo') ?? '');
+  protected readonly nivel = signal(this.consulta.get('nivel') ?? '');
+  protected readonly estado = signal(this.consulta.get('estado') ?? '');
+  protected readonly desde = signal(this.consulta.get('desde') ?? '');
+  protected readonly hasta = signal(this.consulta.get('hasta') ?? '');
+  protected readonly fase = signal(this.consulta.get('fase') ?? '');
+  protected readonly sueltos = signal(this.consulta.get('sueltos') ?? '');
+  protected readonly serie = signal(this.consulta.get('serie') ?? '');
+  protected readonly orden = signal(this.consulta.get('orden') ?? '');
   protected readonly productor = inject(ProductorService);
-  private readonly consulta = inject(ActivatedRoute).snapshot.queryParamMap;
   protected readonly area = signal(this.consulta.get('area') ?? '');
   protected readonly proceso = signal(this.consulta.get('proceso') ?? '');
+  protected readonly vista = signal<'lista' | 'grupos'>(this.consulta.get('vista') === 'grupos' ? 'grupos' : 'lista');
+  protected readonly por = signal<Agrupacion>((['area', 'proceso', 'serie'].includes(this.consulta.get('por') ?? '') ? this.consulta.get('por') : 'area') as Agrupacion);
+  protected readonly grupo = signal<SeleccionGrupo | null>(this.consulta.get('grupo') || this.consulta.get('sin')
+    ? { clave: this.consulta.get('grupo'), sin: this.consulta.get('sin') === '1', nombre: this.consulta.get('gnombre') ?? 'Grupo' } : null);
+  protected readonly panel = signal(false);
+  protected readonly series = signal<OpcionSerie[]>([]);
   protected readonly pagina = signal(1);
   protected readonly tamano = computed(() => this.config.filasPorPagina());
   protected readonly datos = signal<Pagina<DocumentoLista> | null>(null);
@@ -172,16 +231,92 @@ export class Documentos {
   protected readonly niveles = signal<ElementoCatalogo[]>([]);
   private espera: ReturnType<typeof setTimeout> | undefined;
 
+  /** Filtros de búsqueda (sin el grupo ni la página); con ellos cuenta también el árbol de grupos. */
+  protected readonly parametrosBase = computed(() => {
+    let p = new HttpParams();
+    const g = this.vista() === 'grupos' ? this.por() : null;
+    for (const [k, v] of [['texto', this.texto().trim()], ['tipo', this.tipo()], ['nivel', this.nivel()], ['estado', this.estado()], ['desde', this.desde()], ['hasta', this.hasta()],
+      ['fase', this.fase()], ['sueltos', this.sueltos()], ['area', g === 'area' ? '' : this.area()], ['proceso', g === 'proceso' ? '' : this.proceso()]])
+      if (v) p = p.set(k, v);
+    if (g !== 'serie' && this.serie()) p = p.set('serie', this.serie()).set('subseries', 'true');
+    return p;
+  });
+
+  protected readonly cuentaFiltros = computed(() => (this.modo() === 'contenido'
+    ? [this.area(), this.proceso()]
+    : [this.tipo(), this.nivel(), this.estado(), this.desde(), this.hasta(), this.fase(), this.sueltos(), this.serie(), this.area(), this.proceso()]).filter(Boolean).length);
+
+  protected readonly chips = computed(() => {
+    const l: { clave: string; texto: string; quitar: () => void }[] = [];
+    const chip = (clave: string, texto: string, s: { set(v: string): void }) => l.push({ clave, texto, quitar: () => this.filtrar(() => s.set('')) });
+    const op = this.productor.opciones();
+    const g = this.vista() === 'grupos' ? this.por() : null;
+    if (this.modo() === 'datos') {
+      if (this.tipo()) chip('tipo', this.nombreTipo(this.tipo()), this.tipo);
+      if (this.nivel()) chip('nivel', this.niveles().find((n) => n.codigo === this.nivel())?.nombre ?? this.nivel(), this.nivel);
+      if (this.estado()) chip('estado', this.estado(), this.estado);
+      if (this.fase()) chip('fase', `Archivo ${({ Gestion: 'de gestión', Central: 'central', Historico: 'histórico' } as Record<string, string>)[this.fase()] ?? this.fase()}`, this.fase);
+      if (this.sueltos()) chip('sueltos', this.sueltos() === 'true' ? 'Sueltos' : 'En expedientes', this.sueltos);
+      if (this.serie() && g !== 'serie') chip('serie', `Serie ${this.serie()}`, this.serie);
+      if (this.desde()) chip('desde', `Desde ${this.desde()}`, this.desde);
+      if (this.hasta()) chip('hasta', `Hasta ${this.hasta()}`, this.hasta);
+    }
+    if (this.area() && g !== 'area') chip('area', op?.areas.find((a) => a.id === this.area())?.codigo ?? 'Área', this.area);
+    if (this.proceso() && g !== 'proceso') chip('proceso', op?.procesos.find((a) => a.id === this.proceso())?.codigo ?? 'Proceso', this.proceso);
+    return l;
+  });
+
   constructor() {
     void this.catalogos.lista('tipo_documental').then((l) => this.tipos.set(l));
     void this.catalogos.lista('nivel_acceso').then((l) => this.niveles.set(l));
+    void inject(SeriesService).lista().then((l) => this.series.set(l)).catch(() => undefined);
     void this.productor.cargar().catch(() => null);
+    if (this.cuentaFiltros()) this.panel.set(!matchMedia('(max-width: 640px)').matches);
     effect(() => {
       const t = this.texto();
-      [this.modo(), this.tipo(), this.nivel(), this.estado(), this.desde(), this.hasta(), this.area(), this.proceso(), this.pagina(), this.tamano()].forEach(() => undefined);
+      [this.modo(), this.parametrosBase(), this.grupo(), this.orden(), this.pagina(), this.tamano()].forEach(() => undefined);
       clearTimeout(this.espera);
       this.espera = setTimeout(() => void this.cargar(), t ? 300 : 0);
+      this.recordar();
     });
+  }
+
+  protected buscarEnContenido(): void {
+    this.modo.set('contenido');
+    this.vista.set('lista');
+    this.grupo.set(null);
+    this.pagina.set(1);
+  }
+
+  protected limpiar(): void {
+    for (const s of [this.tipo, this.nivel, this.estado, this.desde, this.hasta, this.fase, this.sueltos, this.serie, this.area, this.proceso]) s.set('');
+    this.pagina.set(1);
+  }
+  protected cambiarVista(v: 'lista' | 'grupos'): void {
+    this.vista.set(v);
+    if (v === 'lista') this.grupo.set(null);
+    this.pagina.set(1);
+  }
+  protected cambiarPor(a: Agrupacion): void {
+    this.por.set(a);
+    this.grupo.set(null);
+    this.pagina.set(1);
+  }
+  protected elegirGrupo(g: SeleccionGrupo | null): void {
+    this.grupo.set(g);
+    this.pagina.set(1);
+  }
+
+  private recordar(): void {
+    const g = this.grupo();
+    const qp: Record<string, string | null> = {
+      q: this.texto().trim() || null, tipo: this.tipo() || null, nivel: this.nivel() || null, estado: this.estado() || null, desde: this.desde() || null,
+      hasta: this.hasta() || null, fase: this.fase() || null, sueltos: this.sueltos() || null, serie: this.serie() || null, orden: this.orden() || null,
+      area: this.area() || null, proceso: this.proceso() || null, modo: this.modo() === 'contenido' ? 'contenido' : null,
+      vista: this.vista() === 'grupos' ? 'grupos' : null, por: this.vista() === 'grupos' ? this.por() : null,
+      grupo: g?.clave ?? null, sin: g?.sin ? '1' : null, gnombre: g?.nombre ?? null,
+    };
+    void this.router.navigate([], { relativeTo: this.ruta, queryParams: qp, replaceUrl: true });
   }
 
   protected nombreTipo(c: string): string {
@@ -200,9 +335,13 @@ export class Documentos {
   private async cargar(): Promise<void> {
     if (this.modo() === 'contenido') return this.buscarContenido();
     this.cargando.set(true);
-    let p = new HttpParams().set('pagina', this.pagina()).set('tamano', this.tamano());
-    for (const [k, v] of [['texto', this.texto().trim()], ['tipo', this.tipo()], ['nivel', this.nivel()], ['estado', this.estado()], ['desde', this.desde()], ['hasta', this.hasta()], ['area', this.area()], ['proceso', this.proceso()]])
-      if (v) p = p.set(k, v);
+    let p = this.parametrosBase().set('pagina', this.pagina()).set('tamano', this.tamano());
+    if (this.orden()) p = p.set('orden', this.orden());
+    const g = this.grupo();
+    if (this.vista() === 'grupos' && g) {
+      if (g.sin) p = p.set('sin', this.por());
+      else if (g.clave) p = this.por() === 'serie' ? p.set('serie', g.clave).set('subseries', 'true') : p.set(this.por(), g.clave);
+    }
     try {
       this.datos.set(await firstValueFrom(this.http.get<Pagina<DocumentoLista>>('/api/documentos', { params: p })));
     } finally {

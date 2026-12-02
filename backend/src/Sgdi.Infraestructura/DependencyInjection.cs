@@ -45,6 +45,7 @@ public static class DependencyInjection
         s.AddScoped<ServicioMfa>();
         s.AddScoped<IRegistroBitacora, RegistroBitacora>();
         s.AddScoped<Semilla>();
+        s.AddScoped<SemillaDemo>();
 
         // Almacenamiento cifrado: proveedores, claves maestras y servicios de documentos.
         s.AddHttpClient("graph");

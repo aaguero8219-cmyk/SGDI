@@ -61,6 +61,9 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<PropuestaPlazos> PropuestasPlazos => Set<PropuestaPlazos>();
     public DbSet<VersionRetencion> VersionesRetencion => Set<VersionRetencion>();
     public DbSet<Feriado> Feriados => Set<Feriado>();
+    public DbSet<Dominio.Integraciones.PerfilArchivado> PerfilesArchivado => Set<Dominio.Integraciones.PerfilArchivado>();
+    public DbSet<Dominio.Integraciones.RecepcionAutomatica> Recepciones => Set<Dominio.Integraciones.RecepcionAutomatica>();
+    public DbSet<DocumentoMetadato> DocumentosMetadatos => Set<DocumentoMetadato>();
     public DbSet<SolicitudInformacion> Solicitudes => Set<SolicitudInformacion>();
     public DbSet<SolicitudDocumento> SolicitudesDocumentos => Set<SolicitudDocumento>();
     public DbSet<CronogramaTransferencia> CronogramasTransferencia => Set<CronogramaTransferencia>();
@@ -772,6 +775,47 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
         });
 
         m.Entity<DataProtectionKey>().ToTable("claves_proteccion");
+
+        m.Entity<Dominio.Integraciones.PerfilArchivado>(e =>
+        {
+            e.ToTable("perfiles_archivado");
+            e.HasIndex(x => x.ClienteApiId).IsUnique();
+            e.HasOne(x => x.Cliente).WithMany().HasForeignKey(x => x.ClienteApiId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.TipoDocumental).HasMaxLength(60);
+            e.Property(x => x.TiposPermitidos).HasMaxLength(1000);
+            e.Property(x => x.NivelAcceso).HasMaxLength(10);
+            e.Property(x => x.Serie).HasMaxLength(60);
+            e.Property(x => x.SeriesPermitidas).HasMaxLength(2000);
+            e.Property(x => x.SerieExpediente).HasMaxLength(60);
+            e.Property(x => x.ModoExpediente).HasConversion<string>().HasMaxLength(12);
+            e.Property(x => x.Metadatos).HasMaxLength(8000);
+        });
+        m.Entity<Dominio.Integraciones.RecepcionAutomatica>(e =>
+        {
+            e.ToTable("recepciones_automaticas");
+            e.Property(x => x.Referencia).HasMaxLength(120);
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(14);
+            e.Property(x => x.CodigoDocumento).HasMaxLength(30);
+            e.Property(x => x.CodigoExpediente).HasMaxLength(30);
+            e.Property(x => x.NombreArchivo).HasMaxLength(260);
+            e.Property(x => x.HuellaSha256).HasMaxLength(64);
+            e.Property(x => x.Errores).HasMaxLength(4000);
+            e.Property(x => x.Ip).HasMaxLength(60);
+            e.HasIndex(x => new { x.ClienteApiId, x.RecibidoEn });
+        });
+        m.Entity<DocumentoMetadato>(e =>
+        {
+            e.ToTable("documentos_metadatos");
+            e.HasKey(x => new { x.DocumentoId, x.Clave });
+            e.Property(x => x.Clave).HasMaxLength(60);
+            e.Property(x => x.Valor).HasMaxLength(500);
+            e.HasIndex(x => new { x.Clave, x.Valor });
+            e.HasOne<Documento>().WithMany(d => d.Metadatos).HasForeignKey(x => x.DocumentoId).OnDelete(DeleteBehavior.Cascade);
+        });
+        m.Entity<Documento>().Property(x => x.ReferenciaExterna).HasMaxLength(120);
+        m.Entity<Documento>().HasIndex(x => new { x.SistemaOrigenId, x.ReferenciaExterna }).IsUnique().HasFilter("referencia_externa IS NOT NULL");
+        m.Entity<Expediente>().Property(x => x.ClaveExterna).HasMaxLength(120);
+        m.Entity<Expediente>().HasIndex(x => new { x.SistemaOrigenId, x.ClaveExterna }).IsUnique().HasFilter("clave_externa IS NOT NULL");
 
         m.Entity<Feriado>(e =>
         {

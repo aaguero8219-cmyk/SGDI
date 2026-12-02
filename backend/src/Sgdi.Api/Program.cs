@@ -140,13 +140,22 @@ builder.Services.AddHealthChecks().AddDbContextCheck<SgdiDbContext>("base-de-dat
 var app = builder.Build();
 
 // ── Base de datos y datos base ────────────────────────────────────────────
-if (config.GetValue("Datos:MigrarAlIniciar", false))
+// Modo demo (Demo:Activo): siempre prepara la base y, después de la semilla normal, carga los datos ficticios.
+var modoDemo = config.GetValue("Demo:Activo", false);
+if (config.GetValue("Datos:MigrarAlIniciar", false) || modoDemo)
 {
     await using var alcance = app.Services.CreateAsyncScope();
     var db = alcance.ServiceProvider.GetRequiredService<SgdiDbContext>();
+    if (modoDemo && config.GetValue("Demo:ReiniciarAlIniciar", false))
+    {
+        // Solo en modo demo: la instancia pública vuelve a su estado inicial en cada arranque.
+        app.Logger.LogWarning("Modo demo: se borra y se recrea la base de datos (Demo:ReiniciarAlIniciar).");
+        await db.Database.EnsureDeletedAsync();
+    }
     if (db.Database.IsRelational()) await db.Database.MigrateAsync();
     else await db.Database.EnsureCreatedAsync();
     await alcance.ServiceProvider.GetRequiredService<Semilla>().EjecutarAsync();
+    if (modoDemo) await alcance.ServiceProvider.GetRequiredService<SemillaDemo>().EjecutarAsync();
 }
 // Ajustes de integración guardados desde la pantalla (si la base no está lista, rige la configuración del servidor).
 try { await Sgdi.Infraestructura.Integraciones.ServicioAjustes.CargarAsync(app.Services); }
@@ -209,10 +218,13 @@ PlazosApi.Mapear(app);
 ValoracionApi.Mapear(app);
 SolicitudesApi.Mapear(app);
 VersionesPublicasApi.Mapear(app);
+ArchivoAutomaticoApi.Mapear(app);
+ExploracionArchivo.Mapear(app);
 ComiteApi.Mapear(app);
 Transferencias.Mapear(app);
 FirmaRemotaApi.Mapear(app);
 Publico.Mapear(app);
+DemoApi.Mapear(app);
 
 app.Run();
 

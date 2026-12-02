@@ -67,6 +67,10 @@ Parámetro `archivo.modelo_productor` (también se cambia desde la misma pantall
 
 ## Dónde aparece el productor
 
+- **Vista agrupada**: en Expedientes y Documentos, un árbol con conteos por área productora, proceso productor o serie
+  (`GET /api/expedientes/grupos?por=area|proceso|serie` y `/api/documentos/grupos`, con los mismos filtros de la lista).
+  Cada grupo suma lo que está debajo; `sin=area|proceso|serie` lista lo que no tiene ese dato y
+  `serie=…&subseries=true` incluye las subseries.
 - **Fichas** de expediente y documento, con la ruta completa (Fondo › Sección › Subsección).
 - **Índice electrónico del expediente** (PDF sellado): área y proceso productor en el encabezado.
 - **Actas de disposición**: cada expediente y documento del acta guarda su productor como texto al proponerla, de modo

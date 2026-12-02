@@ -8,13 +8,14 @@ import { Icono } from '@shared/icono';
 import { Tostadas } from './tostadas';
 import { ConfirmacionTarjeta } from '@shared/confirmacion-tarjeta';
 import { Campana } from './campana';
+import { Recorrido, RecorridoService } from '@shared/recorrido';
 
 /** Segundos antes del cierre por inactividad en que se avisa y se ofrece seguir conectado (WCAG 2.2.1). */
 const AVISO_SESION = 120;
 
 @Component({
   selector: 'app-shell',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icono, Tostadas, Campana, ConfirmacionTarjeta],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icono, Tostadas, Campana, ConfirmacionTarjeta, Recorrido],
   templateUrl: './shell.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
@@ -30,6 +31,7 @@ export class Shell {
   private readonly router = inject(Router);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
+  protected readonly recorrido = inject(RecorridoService);
   protected readonly menuAbierto = signal(false);
   protected readonly accesibilidad = signal(false);
   protected readonly escala = signal(1);
@@ -64,6 +66,8 @@ export class Shell {
   protected readonly avisoSesion = computed(() => this.restante() <= AVISO_SESION && this.restante() > 0 && this.sesion.autenticado());
 
   constructor() {
+    // En la demostración se ofrece el recorrido guiado la primera vez.
+    setTimeout(() => void this.recorrido.ofrecer(), 900);
     const destruir = inject(DestroyRef);
     let rutaAnterior = this.router.url.split('?')[0];
     this.router.events.pipe(filter((e) => e instanceof NavigationEnd), takeUntilDestroyed()).subscribe(() => {

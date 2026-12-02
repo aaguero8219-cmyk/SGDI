@@ -2,6 +2,7 @@ import { provideHttpClient, withFetch, withInterceptors } from '@angular/common/
 import { ApplicationConfig, inject, provideAppInitializer, provideBrowserGlobalErrorListeners } from '@angular/core';
 import { TitleStrategy, provideRouter, withComponentInputBinding, withInMemoryScrolling } from '@angular/router';
 import { AccesibilidadFormularios } from '@core/accesibilidad';
+import { TablasResponsivas } from '@core/tablas';
 import { ConfiguracionService } from '@core/configuracion.service';
 import { interceptorApi } from '@core/interceptor';
 import { TituloSgdi } from '@core/titulo';
@@ -17,5 +18,7 @@ export const appConfig: ApplicationConfig = {
     provideAppInitializer(() => inject(ConfiguracionService).cargar()),
     // Errores enlazados a sus campos, foco al primer campo inválido y campos obligatorios anunciados.
     provideAppInitializer(() => inject(AccesibilidadFormularios).iniciar()),
+    // Tablas que en pantallas angostas se muestran como tarjetas, con el nombre de cada columna.
+    provideAppInitializer(() => inject(TablasResponsivas).iniciar()),
   ],
 };

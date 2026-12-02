@@ -55,6 +55,9 @@ public sealed class Expediente : Entidad, IAuditable, IConFechas
     public UbicacionFisica? Ubicacion { get; set; }
     /// <summary>Documento que guarda el índice electrónico firmado (cada regeneración es una versión nueva).</summary>
     public Guid? IndiceDocumentoId { get; set; }
+    /// <summary>Sistema conectado que abrió el expediente y clave de su trámite (archivado automático).</summary>
+    public Guid? SistemaOrigenId { get; set; }
+    public string? ClaveExterna { get; set; }
     public Guid CreadoPor { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }
@@ -92,6 +95,10 @@ public sealed class Documento : Entidad, IAuditable, IConFechas
     public string? DeclaratoriaNumero { get; set; }
     public DateOnly? DeclaratoriaFecha { get; set; }
     /// <summary>Versión pública: copia con datos tachados de otro documento (su origen, versión y fundamento).</summary>
+    /// <summary>Sistema conectado que envió el documento y su referencia en ese sistema (archivado automático, idempotente).</summary>
+    public Guid? SistemaOrigenId { get; set; }
+    public string? ReferenciaExterna { get; set; }
+    public List<DocumentoMetadato> Metadatos { get; set; } = [];
     public Guid? DocumentoOrigenId { get; set; }
     public int? VersionOrigen { get; set; }
     public string? FundamentoTachado { get; set; }
@@ -152,4 +159,12 @@ public sealed class Consecutivo
     public required string Clave { get; set; }
     public int Anio { get; set; }
     public long Ultimo { get; set; }
+}
+
+/// <summary>Metadato propio del sistema que envió el documento (número de trámite, identificación…).</summary>
+public sealed class DocumentoMetadato
+{
+    public Guid DocumentoId { get; set; }
+    public required string Clave { get; set; }
+    public required string Valor { get; set; }
 }

@@ -5,7 +5,7 @@ import {
   HardDrive, Hash, Hourglass, House, Inbox, Info, KeyRound, LayoutDashboard, ListChecks, Lock, LockKeyhole, LogIn, LogOut, Mail,
   Menu, Monitor, Moon, Network, PenLine, Plus, RefreshCw, RotateCcw, Save, ScrollText, Search, Settings, ShieldAlert, ShieldCheck,
   ShieldOff, SlidersHorizontal, Smartphone, Sun, Tags, Trash2, TriangleAlert, Unlock, UserCheck, UserPlus, UserX, Users, X,
-  ScanLine, MapPin, GitCompare, Pencil, Boxes, ListOrdered, FolderInput, Maximize2, Workflow, ListTree, ChevronUp, MessageSquareText, Eraser, BadgeCheck,
+  ScanLine, MapPin, GitCompare, Pencil, Boxes, ListOrdered, FolderInput, Maximize2, Workflow, ListTree, ChevronUp, MessageSquareText, Eraser, BadgeCheck, CircleHelp, Compass,
   createElement, type IconNode,
 } from 'lucide';
 
@@ -29,7 +29,7 @@ export const ICONOS: Record<string, IconNode> = {
   'user-check': UserCheck, 'user-plus': UserPlus, 'user-x': UserX, users: Users, x: X,
   workflow: Workflow, 'list-tree': ListTree, 'chevron-up': ChevronUp,
   'scan-line': ScanLine, 'map-pin': MapPin, 'git-compare': GitCompare, pencil: Pencil, boxes: Boxes, 'list-ordered': ListOrdered,
-  'folder-input': FolderInput, 'maximize-2': Maximize2, 'message-square-text': MessageSquareText, eraser: Eraser, 'badge-check': BadgeCheck,
+  'folder-input': FolderInput, 'maximize-2': Maximize2, 'message-square-text': MessageSquareText, eraser: Eraser, 'badge-check': BadgeCheck, 'circle-help': CircleHelp, compass: Compass,
 };
 
 export const NOMBRES_ICONOS = Object.keys(ICONOS).sort();

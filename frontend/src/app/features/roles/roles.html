@@ -76,7 +76,7 @@
 } @else {
   <section class="tarjeta">
     <div class="tabla-envoltura">
-      <table class="tabla densa matriz">
+      <table class="tabla densa matriz no-apilar">
         <thead>
           <tr><th>Permiso</th>@for (r of roles(); track r.id) { <th class="c" [title]="r.nombre">{{ r.nombre }}</th> }</tr>
         </thead>

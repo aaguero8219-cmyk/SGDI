@@ -42,6 +42,64 @@ X-Api-Key: sgdi_ab12cd34ef_…
 
 También se acepta `Authorization: Bearer sgdi_…`. La documentación OpenAPI está en `/openapi/v1.json`.
 
+### Archivado automático de documentos
+
+Cualquier sistema conectado puede enviar sus documentos para que SGDI los archive **sin intervención humana**. En
+*Sistemas conectados › Archivado automático* se define el **perfil de archivado** del sistema:
+
+| Qué | Para qué |
+| --- | --- |
+| Tipo documental, nivel de acceso y serie por defecto | Lo que se usa si el sistema no lo envía. Se pueden limitar los tipos y las series permitidos. |
+| Nivel fijo, área y proceso fijos | El sistema no puede cambiarlos (por ejemplo, todo lo de un sistema es de uso interno del área X). |
+| Expedientes | **Sueltos** (con su serie), **un expediente por trámite** (el sistema envía la clave de su trámite y SGDI la busca o abre el expediente) o **un expediente fijo**. |
+| Cierre y versiones | Si el sistema puede pedir que se cierre el expediente (se genera el índice sellado) y si un archivo distinto con la misma referencia es una versión nueva. |
+| Metadatos propios | Datos que el sistema debe enviar (número de trámite, identificación…): texto con formato opcional (expresión regular), número, fecha o lista. Se guardan con el documento. |
+
+**1. Qué hay que enviar.** El sistema lo consulta con su clave:
+
+```http
+GET /api/archivo-automatico/esquema
+X-Api-Key: sgdi_ab12cd34ef_…
+```
+
+Devuelve cada campo con si es obligatorio, su valor por defecto, si está fijo y los valores admitidos (tipos, niveles,
+series), los metadatos del perfil, cómo se agrupa en expedientes y los límites del archivo.
+
+**2. Enviar el documento.** En `multipart/form-data` (parte `archivo` y parte `datos` con JSON) o en JSON con
+`archivoBase64` y `nombreArchivo`:
+
+```http
+POST /api/archivo-automatico/documentos
+X-Api-Key: sgdi_ab12cd34ef_…
+
+datos = {
+  "referencia": "SOL-2026-118",
+  "titulo": "Solicitud de patente",
+  "fechaDocumento": "2026-11-30",
+  "expediente": { "clave": "T-118", "titulo": "Trámite T-118", "cerrar": false },
+  "metadatos": { "numero_tramite": "T-118" },
+  "sha256": "…opcional, se comprueba…"
+}
+```
+
+- **201 Archivado**: código del documento, versión, folio y expediente (y si se abrió o se cerró).
+- **200 Duplicado**: la misma referencia con el mismo archivo ya estaba archivada; no se duplica (reintentar es seguro).
+- **200 NuevaVersion**: misma referencia con otro archivo, si el perfil lo permite.
+- **400**: **todos** los errores juntos por campo (`referencia`, `titulo`, `archivo`, `metadatos.numero_tramite`,
+  `expediente.titulo`…), para corregir de una vez.
+- **409**: perfil inactivo o inexistente, versión no admitida, o el trámite ya está cerrado.
+
+Al archivar, SGDI cifra el archivo, le da su consecutivo, lo folia en el expediente del trámite, le aplica la retención de
+la serie, lo indexa para la búsqueda (con OCR si corresponde), lo deja en la bitácora y lo avisa por los **webhooks**
+(`documento.registro`, `expediente.apertura`, `expediente.cierre`, `documento.nueva_version`).
+
+**3. Consultar después.** `GET /api/archivo-automatico/documentos/{referencia}` devuelve el código, el estado, la fase de
+archivo, las versiones, la última huella, el expediente y los metadatos.
+
+**Monitoreo.** La pestaña *Recepciones* lista cada envío (archivado, versión nueva, duplicado o rechazado con el motivo),
+con la huella, el tamaño, la IP y el tiempo de proceso. La cuenta de servicio del sistema necesita el permiso
+*Crear documentos* (por ejemplo, el rol Colaborador).
+
 ### Webhooks
 
 Suscripciones por sistema a eventos del catálogo (documento registrado, nueva versión, firma certificada, expediente cerrado…).
