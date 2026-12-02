@@ -5,6 +5,11 @@ import { autenticado, conPermiso, soloAnonimo } from '@core/guardas';
 export const routes: Routes = [
   { path: 'acceso', canActivate: [soloAnonimo], title: 'Ingresar', loadComponent: () => import('./features/acceso/acceso').then((m) => m.Acceso) },
   // Verificación pública de firmas: sin sesión.
+  { path: 'consulta', title: 'Archivo histórico', loadComponent: () => import('./features/consulta/consulta').then((m) => m.Consulta) },
+  { path: 'consulta/buscar', title: 'Buscar en el archivo', data: { tipo: 'buscar' }, loadComponent: () => import('./features/consulta/consulta').then((m) => m.Consulta) },
+  { path: 'consulta/serie/:codigo', title: 'Serie', data: { tipo: 'serie' }, loadComponent: () => import('./features/consulta/consulta').then((m) => m.Consulta) },
+  { path: 'consulta/expediente/:codigo', title: 'Expediente', data: { tipo: 'expediente' }, loadComponent: () => import('./features/consulta/consulta').then((m) => m.Consulta) },
+  { path: 'consulta/autoridad/:codigo', title: 'Productor', data: { tipo: 'autoridad' }, loadComponent: () => import('./features/consulta/consulta').then((m) => m.Consulta) },
   { path: 'verificar', title: 'Verificar documento', loadComponent: () => import('./features/verificar/verificar').then((m) => m.Verificar) },
   { path: 'verificar/:codigo', title: 'Verificar documento', loadComponent: () => import('./features/verificar/verificar').then((m) => m.Verificar) },
   {
@@ -37,6 +42,8 @@ export const routes: Routes = [
       { path: 'almacenamiento', title: 'Almacenamiento', canActivate: [conPermiso], data: { permiso: 'almacenamiento.ver' }, loadComponent: () => import('./features/almacenamiento/almacenamiento').then((m) => m.Almacenamiento) },
       { path: 'plazos', title: 'Tablas de plazos', canActivate: [conPermiso], data: { permiso: 'clasificacion.gestionar|disposicion.aprobar' }, loadComponent: () => import('./features/plazos/plazos').then((m) => m.Plazos) },
       { path: 'comite', title: 'Comité de selección', canActivate: [conPermiso], data: { permiso: 'comite.secretaria|disposicion.aprobar' }, loadComponent: () => import('./features/comite/comite').then((m) => m.Comite) },
+      { path: 'descripcion', title: 'Descripción archivística', canActivate: [conPermiso], data: { permiso: 'descripcion.gestionar' }, loadComponent: () => import('./features/descripcion/descripcion').then((m) => m.Descripcion) },
+      { path: 'descripcion/:nivel/:id', title: 'Descripción archivística', canActivate: [conPermiso], data: { permiso: 'descripcion.gestionar' }, loadComponent: () => import('./features/descripcion/descripcion').then((m) => m.Descripcion) },
       { path: 'preservacion', title: 'Preservación digital', canActivate: [conPermiso], data: { permiso: 'preservacion.gestionar' }, loadComponent: () => import('./features/preservacion/preservacion').then((m) => m.Preservacion) },
       { path: 'transferencias', title: 'Transferencias', canActivate: [conPermiso], data: { permiso: 'disposicion.gestionar' }, loadComponent: () => import('./features/transferencias/transferencias').then((m) => m.Transferencias) },
       { path: 'estructura', title: 'Estructura archivística', canActivate: [conPermiso], data: { permiso: 'expedientes.ver' }, loadComponent: () => import('./features/estructura/estructura').then((m) => m.EstructuraArchivistica) },

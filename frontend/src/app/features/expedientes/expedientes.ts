@@ -445,6 +445,8 @@ export class Expedientes extends ConFormulario {
           @if (sesion.tiene('expedientes.gestionar') && alcanza(e.miNivel, 'Editar') && e.fase !== 'Eliminado' && !e.porPrestamo) {
             <button class="btn sec" type="button" (click)="generarIndice()" [disabled]="generando()">
               <app-icono [nombre]="generando() ? 'refresh-cw' : 'stamp'" [tam]="16" [class.giro]="generando()" />{{ e.indiceDocumentoId ? 'Regenerar índice' : 'Generar índice' }}</button> }
+          @if (sesion.tiene('descripcion.gestionar') && e.fase !== 'Eliminado') {
+            <a class="btn sec" [routerLink]="['/descripcion/expediente', e.id]"><app-icono nombre="book-open" [tam]="16" />Descripción ISAD(G)</a> }
           @if (sesion.tiene('preservacion.gestionar') && e.fase !== 'Eliminado' && e.documentos.length) {
             <button class="btn sec" type="button" (click)="paquete(e.codigo)" [disabled]="armando()" title="BagIt con METS y PREMIS">
               <app-icono [nombre]="armando() ? 'refresh-cw' : 'package-check'" [tam]="16" [class.giro]="armando()" />Paquete de preservación</button> }

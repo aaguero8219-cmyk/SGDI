@@ -104,6 +104,10 @@ public sealed class PruebasSemillaDemo : IDisposable
             Assert.True(await db.Versiones.GroupBy(v => v.DocumentoId).AnyAsync(g => g.Count() >= 3));
             Assert.True(await db.Versiones.AnyAsync(v => v.DestruidaEn != null));
             Assert.False(await db.Documentos.AnyAsync(d => d.Codigo == ""));
+            // Descripción archivística y portal: el fondo y los expedientes históricos públicos, publicados.
+            Assert.True(await db.Descripciones.AnyAsync(d => d.Nivel == Sgdi.Dominio.Archivo.NivelDescripcion.Fondo && d.Publicada));
+            Assert.True(await db.Descripciones.AnyAsync(d => d.Nivel == Sgdi.Dominio.Archivo.NivelDescripcion.Expediente && d.Publicada));
+            Assert.True(await db.Autoridades.CountAsync(a => a.Publicada) >= 2);
             // Sistema conectado de ejemplo con archivado automático.
             var portal = await db.ClientesApi.SingleAsync(c => c.Nombre == "Portal de trámites en línea");
             Assert.True(await db.PerfilesArchivado.AnyAsync(p => p.ClienteApiId == portal.Id && p.Activo));

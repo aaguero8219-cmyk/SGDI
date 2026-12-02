@@ -142,6 +142,7 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
         await ProduccionAsync(ct);
         await DigitalizacionAsync(ct);
         await TransparenciaAsync(ct);
+        await DescripcionAsync(ct);
         await NotificacionesAsync(ct);
 
         db.Tareas.Add(new TareaProgramada { Codigo = Marca, UltimaEjecucion = _ahora });
@@ -531,6 +532,9 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
             [ClavesParametro.ComiteColegiado] = "true",
             [ClavesParametro.TablasRequierenAprobacion] = "true",
             [ClavesParametro.EliminacionRequiereAval] = "true",
+            [ClavesParametro.PortalActivo] = "true",
+            [ClavesParametro.PortalTitulo] = "Archivo histórico de Empresa Demo",
+            [ClavesParametro.CodigoInstitucion] = "EDS",
         };
         var claves = cambios.Keys.ToList();
         foreach (var p in await db.Parametros.Where(p => claves.Contains(p.Clave)).ToListAsync(ct))
@@ -751,6 +755,69 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
             p.D.Codigo = await CodigoAsync("documento", p.Fecha, ct);
             if (p.D.ExpedienteId is { } eid) p.D.Folio = await FolioAsync(eid, ct);
         }
+        await db.SaveChangesAsync(ct);
+    }
+
+    // ───────────── Descripción archivística y portal de consulta ─────────────
+
+    /// <summary>
+    /// Descripciones ISAD(G) del fondo, algunas series y los expedientes del archivo histórico, registros de autoridad
+    /// ISAAR(CPF) de la empresa y de dos áreas, todo publicado en el portal de consulta (/consulta).
+    /// </summary>
+    private async Task DescripcionAsync(CancellationToken ct)
+    {
+        var empresa = new RegistroAutoridad
+        {
+            Codigo = "CR-EDS-AUT-001", Tipo = TipoEntidadAutoridad.Institucion, FormaAutorizada = _empresa, FechasExistencia = "1998-",
+            Identificadores = "Cédula jurídica 3-101-000000 (ficticia)", Lugares = "San José, Costa Rica", EstatusJuridico = "Sociedad anónima (ficticia)",
+            Historia = "Empresa ficticia creada en 1998 para prestar servicios administrativos y financieros.\nEn 2010 abrió sus áreas de servicio al cliente y operaciones, y en 2020 digitalizó su gestión documental.",
+            Funciones = "Servicios administrativos, financieros y de atención al cliente.", Mandatos = "Pacto constitutivo y reglamento interno (ficticios).",
+            EstructuraInterna = "Gerencia General y diez áreas: Tecnologías de Información, Asesoría Legal, Finanzas, Archivo Central, Talento Humano, Servicio al Cliente, Operaciones, Auditoría Interna y Tesorería.",
+            Relaciones = "Cámara de Comercio (ficticia) | asociativa | 2005- | Empresa afiliada", Reglas = "ISAAR(CPF), 2.ª ed.", Estado = EstadoDescripcion.Revisada,
+            NivelDetalle = "Parcial", Fuentes = "Actas de Junta Directiva y planes estratégicos del fondo.", Publicada = true, NodoProductorId = _areas["GG"].PadreId,
+        };
+        db.Autoridades.Add(empresa);
+        db.Autoridades.Add(new RegistroAutoridad
+        {
+            Codigo = "CR-EDS-AUT-002", FormaAutorizada = $"{_empresa}. Gerencia General", FechasExistencia = "1998-", Estado = EstadoDescripcion.Revisada, Publicada = true,
+            Historia = "Dirige la empresa, atiende a la Junta Directiva y aprueba los planes estratégicos.", Funciones = "Dirección, planificación y relación con la Junta Directiva.",
+            Relaciones = $"{_empresa} | jerárquica | 1998- | Órgano de dirección", NodoProductorId = _areas["GG"].Id, Reglas = "ISAAR(CPF), 2.ª ed.",
+        });
+        db.Autoridades.Add(new RegistroAutoridad
+        {
+            Codigo = "CR-EDS-AUT-003", FormaAutorizada = $"{_empresa}. Archivo Central", FechasExistencia = "2005-", Estado = EstadoDescripcion.Borrador,
+            Historia = "Custodia la documentación transferida por las áreas y coordina el comité de selección y eliminación.", NodoProductorId = _areas["ARC"].Id,
+        });
+        db.Descripciones.Add(new DescripcionArchivistica
+        {
+            Nivel = NivelDescripcion.Fondo, EntidadId = Guid.Empty, Estado = EstadoDescripcion.Revisada, Publicada = true, AutoridadId = empresa.Id,
+            HistoriaArchivistica = "La documentación se produjo en las áreas y se transfirió al Archivo Central según el cronograma anual; lo de conservación permanente pasa al archivo histórico.",
+            FormaIngreso = "Producción propia y transferencias internas.",
+            AlcanceContenido = "Actas de órganos colegiados, planes, contratos, correspondencia, documentación financiera y de talento humano, y trámites de atención al cliente.",
+            InstrumentosDescripcion = "Cuadro de clasificación, tablas de plazos e inventarios generados por el sistema.",
+            Notas = "Fondo y datos ficticios, creados para la demostración del sistema.", FechasDescripcion = $"Descripción elaborada en {_hoy.Year}.",
+            NotaArchivero = "Descripción elaborada por el Archivo Central.",
+        });
+        foreach (var (codigo, alcance) in new[]
+        {
+            ("ACTA", "Actas de la Junta Directiva y de los comités, con sus acuerdos y anexos."),
+            ("PLAN", "Planes estratégicos y operativos de la empresa y su seguimiento."),
+            ("CORR", "Correspondencia oficial recibida y enviada por las áreas."),
+        })
+            if (_series.TryGetValue(codigo, out var n))
+                db.Descripciones.Add(new DescripcionArchivistica
+                {
+                    Nivel = n.Tipo == TipoNodoClasificacion.Subserie ? NivelDescripcion.Subserie : n.Tipo == TipoNodoClasificacion.Seccion ? NivelDescripcion.Seccion : NivelDescripcion.Serie,
+                    EntidadId = n.Id, Estado = EstadoDescripcion.Revisada, Publicada = true, AlcanceContenido = alcance,
+                });
+        foreach (var n in _series.Values.Where(x => x.Tipo == TipoNodoClasificacion.Seccion && (x.Codigo is "DIR" or "ADM" or "GG")))
+            db.Descripciones.Add(new DescripcionArchivistica { Nivel = NivelDescripcion.Seccion, EntidadId = n.Id, Estado = EstadoDescripcion.Revisada, Publicada = true });
+        foreach (var e in _exp.Values.Where(x => x.Fase == FaseArchivo.Historico))
+            db.Descripciones.Add(new DescripcionArchivistica
+            {
+                Nivel = NivelDescripcion.Expediente, EntidadId = e.Id, Estado = EstadoDescripcion.Revisada, Publicada = e.NivelAcceso == NivelesAcceso.Publico,
+                AlcanceContenido = $"{e.Descripcion} Conservación permanente.", HistoriaArchivistica = "Transferido del Archivo Central al archivo histórico por acta de conservación.",
+            });
         await db.SaveChangesAsync(ct);
     }
 

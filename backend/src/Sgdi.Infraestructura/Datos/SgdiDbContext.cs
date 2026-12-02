@@ -65,6 +65,8 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<Dominio.Integraciones.RecepcionAutomatica> Recepciones => Set<Dominio.Integraciones.RecepcionAutomatica>();
     public DbSet<DocumentoMetadato> DocumentosMetadatos => Set<DocumentoMetadato>();
     public DbSet<VerificacionIntegridad> Verificaciones => Set<VerificacionIntegridad>();
+    public DbSet<DescripcionArchivistica> Descripciones => Set<DescripcionArchivistica>();
+    public DbSet<RegistroAutoridad> Autoridades => Set<RegistroAutoridad>();
     public DbSet<FalloIntegridad> FallosIntegridad => Set<FalloIntegridad>();
     public DbSet<EntregaArchivoNacional> EntregasArchivoNacional => Set<EntregaArchivoNacional>();
     public DbSet<SolicitudInformacion> Solicitudes => Set<SolicitudInformacion>();
@@ -814,6 +816,27 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.Valor).HasMaxLength(500);
             e.HasIndex(x => new { x.Clave, x.Valor });
             e.HasOne<Documento>().WithMany(d => d.Metadatos).HasForeignKey(x => x.DocumentoId).OnDelete(DeleteBehavior.Cascade);
+        });
+        m.Entity<DescripcionArchivistica>(e =>
+        {
+            e.ToTable("descripciones_archivisticas");
+            e.HasIndex(x => new { x.Nivel, x.EntidadId }).IsUnique();
+            e.Property(x => x.Nivel).HasConversion<string>().HasMaxLength(12);
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(10);
+            foreach (var p in new[] { nameof(DescripcionArchivistica.Titulo), nameof(DescripcionArchivistica.Fechas), nameof(DescripcionArchivistica.VolumenSoporte),
+                nameof(DescripcionArchivistica.Lengua), nameof(DescripcionArchivistica.ReglasNormas), nameof(DescripcionArchivistica.FechasDescripcion) })
+                e.Property(p).HasMaxLength(500);
+        });
+        m.Entity<RegistroAutoridad>(e =>
+        {
+            e.ToTable("registros_autoridad");
+            e.HasIndex(x => x.Codigo).IsUnique();
+            e.Property(x => x.Codigo).HasMaxLength(60);
+            e.Property(x => x.FormaAutorizada).HasMaxLength(300);
+            e.Property(x => x.Tipo).HasConversion<string>().HasMaxLength(12);
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(10);
+            e.Property(x => x.FechasExistencia).HasMaxLength(200);
+            e.Property(x => x.NivelDetalle).HasMaxLength(60);
         });
         m.Entity<VerificacionIntegridad>(e =>
         {

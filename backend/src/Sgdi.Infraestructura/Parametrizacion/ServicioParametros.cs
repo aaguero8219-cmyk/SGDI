@@ -62,6 +62,11 @@ public static class ClavesParametro
     public const string CorreoRemitenteNombre = "correo.remitente_nombre";
     public const string CorreoResumenDiario = "correo.resumen_diario";
     public const string PreservacionVerificar = "preservacion.verificar";
+    public const string PortalActivo = "portal.activo";
+    public const string PortalTitulo = "portal.titulo";
+    public const string PortalPresentacion = "portal.presentacion";
+    public const string CodigoPais = "descripcion.codigo_pais";
+    public const string CodigoInstitucion = "descripcion.codigo_institucion";
     public const string PreservacionCicloDias = "preservacion.ciclo_dias";
     public const string PreservacionHora = "preservacion.hora";
     public const string PreservacionInstitucion = "preservacion.institucion";
