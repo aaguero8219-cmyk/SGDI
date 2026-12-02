@@ -84,6 +84,11 @@ public static class DependencyInjection
         s.AddSingleton<FirmaDigital.ReselladoArchivo>();
         if (config.GetValue("FirmaDigital:Resellar", true)) s.AddHostedService(sp => sp.GetRequiredService<FirmaDigital.ReselladoArchivo>());
 
+        // Preservación digital: verificación periódica de integridad y paquetes BagIt/METS/PREMIS.
+        s.AddSingleton<Preservacion.VerificadorIntegridad>();
+        s.AddScoped<Preservacion.GeneradorPaquetes>();
+        if (config.GetValue("Preservacion:Verificar", true)) s.AddHostedService(sp => sp.GetRequiredService<Preservacion.VerificadorIntegridad>());
+
         // Sistemas conectados: entregas de webhooks con reintentos.
         s.AddSingleton<Integraciones.EnviadorWebhooks>();
         if (config.GetValue("Webhooks:Enviar", true)) s.AddHostedService(sp => sp.GetRequiredService<Integraciones.EnviadorWebhooks>());

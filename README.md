@@ -24,6 +24,7 @@ y con bitácora encadenada e inalterable.
 | 14 · Manuales y calidad | Manual de usuario y de administración ([docs/manual/](docs/manual/MANUAL-USUARIO.md)), revisión de accesibilidad WCAG 2.2 AA corregida ([docs/ACCESIBILIDAD.md](docs/ACCESIBILIDAD.md)) y batería inicial de la API en instancia aislada | Listo |
 | 15 · Transparencia y rendición de cuentas | Aval externo de las tablas de plazos, declaratorias de valor científico-cultural, solicitudes de información, petición y datos personales con plazos en días hábiles y calendario de días no hábiles, versiones públicas con tachado irreversible, inventario de datos personales e informe anual de desarrollo archivístico ([docs/TRANSPARENCIA.md](docs/TRANSPARENCIA.md)) | Listo |
 | 16 · Archivado automático y demostración | API para que cualquier sistema archive sus documentos sin intervención humana (perfil por sistema, esquema de datos, expediente por trámite, idempotencia, metadatos propios, registro de recepciones), diseño adaptable a móvil y pantallas grandes, nueva pantalla de ingreso, recorrido guiado e instancia de demostración ([docs/INTEGRACIONES.md](docs/INTEGRACIONES.md), [docs/DEMO.md](docs/DEMO.md)) | Listo |
+| 17 · Preservación digital | Verificación periódica de integridad con fallos y avisos, identificación de formatos (PRONOM) con riesgo de obsolescencia y plan de migración, paquetes BagIt/METS/PREMIS por expediente y entregas al Archivo Nacional con huella verificable ([docs/PRESERVACION.md](docs/PRESERVACION.md)) | Listo |
 
 ## Estructura
 

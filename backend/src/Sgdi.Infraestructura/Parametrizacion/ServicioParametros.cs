@@ -61,6 +61,10 @@ public static class ClavesParametro
     public const string CorreoHabilitado = "correo.habilitado";
     public const string CorreoRemitenteNombre = "correo.remitente_nombre";
     public const string CorreoResumenDiario = "correo.resumen_diario";
+    public const string PreservacionVerificar = "preservacion.verificar";
+    public const string PreservacionCicloDias = "preservacion.ciclo_dias";
+    public const string PreservacionHora = "preservacion.hora";
+    public const string PreservacionInstitucion = "preservacion.institucion";
     public const string CorreoHoraResumen = "correo.hora_resumen";
     public const string OidcOmitirMfaLocal = "seguridad.oidc.omitir_mfa_local";
     public const string PrefijoLote = "archivo.prefijo_lote";

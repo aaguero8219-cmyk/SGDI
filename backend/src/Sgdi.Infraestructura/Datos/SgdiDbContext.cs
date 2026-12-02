@@ -64,6 +64,9 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<Dominio.Integraciones.PerfilArchivado> PerfilesArchivado => Set<Dominio.Integraciones.PerfilArchivado>();
     public DbSet<Dominio.Integraciones.RecepcionAutomatica> Recepciones => Set<Dominio.Integraciones.RecepcionAutomatica>();
     public DbSet<DocumentoMetadato> DocumentosMetadatos => Set<DocumentoMetadato>();
+    public DbSet<VerificacionIntegridad> Verificaciones => Set<VerificacionIntegridad>();
+    public DbSet<FalloIntegridad> FallosIntegridad => Set<FalloIntegridad>();
+    public DbSet<EntregaArchivoNacional> EntregasArchivoNacional => Set<EntregaArchivoNacional>();
     public DbSet<SolicitudInformacion> Solicitudes => Set<SolicitudInformacion>();
     public DbSet<SolicitudDocumento> SolicitudesDocumentos => Set<SolicitudDocumento>();
     public DbSet<CronogramaTransferencia> CronogramasTransferencia => Set<CronogramaTransferencia>();
@@ -812,6 +815,43 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.HasIndex(x => new { x.Clave, x.Valor });
             e.HasOne<Documento>().WithMany(d => d.Metadatos).HasForeignKey(x => x.DocumentoId).OnDelete(DeleteBehavior.Cascade);
         });
+        m.Entity<VerificacionIntegridad>(e =>
+        {
+            e.ToTable("verificaciones_integridad");
+            e.Property(x => x.Origen).HasConversion<string>().HasMaxLength(12);
+            e.HasIndex(x => x.IniciadaEn);
+        });
+        m.Entity<FalloIntegridad>(e =>
+        {
+            e.ToTable("fallos_integridad");
+            e.Property(x => x.CodigoDocumento).HasMaxLength(30);
+            e.Property(x => x.HuellaRegistrada).HasMaxLength(64);
+            e.Property(x => x.HuellaCalculada).HasMaxLength(64);
+            e.Property(x => x.Detalle).HasMaxLength(1000);
+            e.Property(x => x.Resolucion).HasMaxLength(2000);
+            e.HasIndex(x => new { x.AtendidoEn, x.DetectadoEn });
+        });
+        m.Entity<EntregaArchivoNacional>(e =>
+        {
+            e.ToTable("entregas_archivo_nacional");
+            e.HasIndex(x => x.Codigo).IsUnique();
+            e.Property(x => x.Codigo).HasMaxLength(30);
+            e.Property(x => x.Institucion).HasMaxLength(200);
+            e.Property(x => x.Descripcion).HasMaxLength(2000);
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(12);
+            e.Property(x => x.Expedientes).HasMaxLength(40000);
+            e.Property(x => x.HuellaPaquete).HasMaxLength(64);
+            e.Property(x => x.MedioEntrega).HasMaxLength(120);
+            e.Property(x => x.OficioRemision).HasMaxLength(120);
+            e.Property(x => x.RecibidoPor).HasMaxLength(200);
+            e.Property(x => x.NumeroRecibo).HasMaxLength(120);
+            e.Property(x => x.Observaciones).HasMaxLength(4000);
+        });
+        m.Entity<VersionDocumento>().Property(x => x.FormatoPuid).HasMaxLength(20);
+        m.Entity<VersionDocumento>().Property(x => x.FormatoNombre).HasMaxLength(120);
+        m.Entity<VersionDocumento>().Property(x => x.FormatoVersion).HasMaxLength(20);
+        m.Entity<VersionDocumento>().Property(x => x.FormatoRiesgo).HasMaxLength(12);
+        m.Entity<VersionDocumento>().HasIndex(x => x.VerificadaEn);
         m.Entity<Documento>().Property(x => x.ReferenciaExterna).HasMaxLength(120);
         m.Entity<Documento>().HasIndex(x => new { x.SistemaOrigenId, x.ReferenciaExterna }).IsUnique().HasFilter("referencia_externa IS NOT NULL");
         m.Entity<Expediente>().Property(x => x.ClaveExterna).HasMaxLength(120);

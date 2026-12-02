@@ -53,6 +53,7 @@ public static class Permisos
     public const string SolicitudesGestionar = "solicitudes.gestionar";
     public const string SolicitudesAtender = "solicitudes.atender";
     public const string VersionPublica = "documentos.version_publica";
+    public const string PreservacionGestionar = "preservacion.gestionar";
 
     public sealed record Definicion(string Codigo, string Modulo, string Nombre, string Descripcion, bool Critico = false);
 
@@ -104,6 +105,7 @@ public static class Permisos
         new(SolicitudesGestionar, "Transparencia", "Gestionar solicitudes de información", "Registrar, asignar, prorrogar y responder solicitudes de información pública, de petición y de datos personales; administrar los días no hábiles.", true),
         new(SolicitudesAtender, "Transparencia", "Atender solicitudes asignadas", "Ver y responder las solicitudes asignadas a la persona o a su unidad."),
         new(VersionPublica, "Transparencia", "Generar versiones públicas", "Crear copias de un documento con los datos confidenciales o personales tachados de forma irreversible.", true),
+        new(PreservacionGestionar, "Archivo", "Gestionar la preservación digital", "Verificar la integridad, revisar los formatos y su plan de migración, armar paquetes de preservación y registrar las entregas al Archivo Nacional."),
         new(ReportesVer, "Reportes", "Ver reportes", "Consultar indicadores agregados y exportarlos (la exportación queda registrada)."),
     ];
 }

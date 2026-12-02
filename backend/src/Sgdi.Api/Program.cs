@@ -220,6 +220,7 @@ SolicitudesApi.Mapear(app);
 VersionesPublicasApi.Mapear(app);
 ArchivoAutomaticoApi.Mapear(app);
 ExploracionArchivo.Mapear(app);
+PreservacionApi.Mapear(app);
 ComiteApi.Mapear(app);
 Transferencias.Mapear(app);
 FirmaRemotaApi.Mapear(app);

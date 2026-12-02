@@ -445,6 +445,9 @@ export class Expedientes extends ConFormulario {
           @if (sesion.tiene('expedientes.gestionar') && alcanza(e.miNivel, 'Editar') && e.fase !== 'Eliminado' && !e.porPrestamo) {
             <button class="btn sec" type="button" (click)="generarIndice()" [disabled]="generando()">
               <app-icono [nombre]="generando() ? 'refresh-cw' : 'stamp'" [tam]="16" [class.giro]="generando()" />{{ e.indiceDocumentoId ? 'Regenerar índice' : 'Generar índice' }}</button> }
+          @if (sesion.tiene('preservacion.gestionar') && e.fase !== 'Eliminado' && e.documentos.length) {
+            <button class="btn sec" type="button" (click)="paquete(e.codigo)" [disabled]="armando()" title="BagIt con METS y PREMIS">
+              <app-icono [nombre]="armando() ? 'refresh-cw' : 'package-check'" [tam]="16" [class.giro]="armando()" />Paquete de preservación</button> }
           @if (sesion.tiene('prestamos.solicitar') && e.fase !== 'Eliminado') {
             <a class="btn sec" routerLink="/prestamos" [queryParams]="{ expediente: e.codigo }"><app-icono nombre="book-open" [tam]="16" />Pedir carpeta física</a> }
           @if (sesion.tiene('disposicion.gestionar') && e.fase !== 'Eliminado') {
@@ -592,6 +595,20 @@ export class Expediente extends ConFormulario {
       this.avisos.error(mensajeError(e, 'No se pudo generar el índice.'));
     } finally {
       this.generando.set(false);
+    }
+  }
+
+  protected readonly armando = signal(false);
+
+  /** Paquete de preservación (BagIt con METS y PREMIS) del expediente. */
+  protected async paquete(codigo: string): Promise<void> {
+    this.armando.set(true);
+    try {
+      await descargarProtegido(this.http, `/api/preservacion/expedientes/${this.id()}/paquete`, `AIP-${codigo}.zip`);
+    } catch (e) {
+      this.avisos.error(mensajeError(e, 'No se pudo armar el paquete.'));
+    } finally {
+      this.armando.set(false);
     }
   }
 
