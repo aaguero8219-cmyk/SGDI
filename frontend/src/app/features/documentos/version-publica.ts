@@ -33,10 +33,10 @@ const FUNDAMENTOS = [
   styles: `
     /* La imagen y la capa de marcas ocupan la misma celda de una rejilla: la capa mide siempre lo mismo que la imagen,
        aunque el contenedor sea más ancho o la imagen se reduzca, y las marcas (en % de la página) caen donde deben. */
-    .lienzo { display: grid; width: fit-content; max-width: 100%; border: 1px solid var(--borde); box-shadow: var(--sombra-1, none); touch-action: none; user-select: none; background: #fff; }
-    .lienzo > img, .lienzo > .capa { grid-area: 1 / 1; min-width: 0; }
-    .lienzo img { display: block; width: 100%; max-width: 100%; height: auto; pointer-events: none; }
-    .lienzo .capa { position: relative; cursor: crosshair; }
+    .lienzo-vp { display: grid; width: fit-content; max-width: 100%; border: 1px solid var(--borde); box-shadow: var(--sombra-1, none); touch-action: none; user-select: none; background: #fff; }
+    .lienzo-vp > img, .lienzo-vp > .capa { grid-area: 1 / 1; min-width: 0; }
+    .lienzo-vp img { display: block; width: 100%; max-width: 100%; height: auto; pointer-events: none; }
+    .lienzo-vp .capa { position: relative; cursor: crosshair; }
     .marca { position: absolute; background: rgba(0, 0, 0, .78); outline: 1px solid #000; }
     .marca.nueva { background: rgba(220, 38, 38, .35); outline: 2px dashed #dc2626; }
     .marca.sug { background: rgba(0, 0, 0, .6); }
@@ -80,7 +80,7 @@ const FUNDAMENTOS = [
             </div>
           }
           @if (imagen()) {
-            <div class="lienzo">
+            <div class="lienzo-vp">
               <img [src]="imagen()" [alt]="'Página ' + pagina() + ' del documento'" />
               <div class="capa" role="img" [attr.aria-label]="'Zona de marcado de la página ' + pagina() + ': ' + cuenta(pagina()) + ' zona(s) marcadas'"
                 (pointerdown)="inicio($event)" (pointermove)="mover($event)" (pointerup)="fin($event)" (pointercancel)="arrastre.set(null)">
