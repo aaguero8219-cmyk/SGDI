@@ -15,6 +15,7 @@ import { Icono } from '@shared/icono';
 import { Nivel } from '@shared/nivel';
 import { Compartir, NOMBRE_NIVEL, alcanza } from '@shared/compartir';
 import { Productor } from '@shared/productor';
+import { Declaratoria } from '@shared/declaratoria';
 import { OpcionProductor, ProductorService, seriesPorProductor } from '@core/estructura';
 
 interface FormExpediente {
@@ -269,7 +270,7 @@ export class Expedientes extends ConFormulario {
 
 @Component({
   selector: 'app-expediente',
-  imports: [FormsModule, RouterLink, Icono, Vacio, FechaPipe, Nivel, Compartir, Productor],
+  imports: [FormsModule, RouterLink, Icono, Vacio, FechaPipe, Nivel, Compartir, Productor, Declaratoria],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (error()) {
@@ -307,6 +308,9 @@ export class Expedientes extends ConFormulario {
               <app-icono [nombre]="generando() ? 'refresh-cw' : 'stamp'" [tam]="16" [class.giro]="generando()" />{{ e.indiceDocumentoId ? 'Regenerar índice' : 'Generar índice' }}</button> }
           @if (sesion.tiene('prestamos.solicitar') && e.fase !== 'Eliminado') {
             <a class="btn sec" routerLink="/prestamos" [queryParams]="{ expediente: e.codigo }"><app-icono nombre="book-open" [tam]="16" />Pedir carpeta física</a> }
+          @if (sesion.tiene('disposicion.gestionar') && e.fase !== 'Eliminado') {
+            <button class="btn sec" type="button" (click)="declaratoria()?.abrir('expedientes', e.id, e.codigo, !!e.valoracion?.declaratoriaValor)">
+              <app-icono nombre="landmark" [tam]="16" />{{ e.valoracion?.declaratoriaValor ? 'Levantar declaratoria' : 'Declaratoria' }}</button> }
           @if (sesion.tiene('expedientes.bloqueo_legal') && e.fase !== 'Eliminado') {
             <button class="btn sec" type="button" (click)="bloqueo(e)"><app-icono nombre="gavel" [tam]="16" />{{ e.bloqueoLegal ? 'Levantar bloqueo' : 'Bloqueo legal' }}</button> }
         </div>
@@ -317,6 +321,15 @@ export class Expedientes extends ConFormulario {
       @if (e.bloqueoLegal) {
         <div class="aviso-banda error" style="margin-bottom:1rem"><app-icono nombre="gavel" />
           <div><b>Bloqueo legal activo.</b> {{ e.motivoBloqueo }} No se transferirá ni eliminará mientras dure.</div></div> }
+      @if (e.valoracion; as v) {
+        @if (v.declaratoriaValor || v.serieDeclarada) {
+          <div class="aviso-banda ok" style="margin-bottom:1rem"><app-icono nombre="landmark" /><div><b>Valor científico-cultural.</b>
+            @if (v.declaratoriaValor) { Declaratoria {{ v.declaratoriaNumero }} del {{ v.declaratoriaFecha | fecha: false }}. } @else { Su serie está declarada ({{ v.serieDeclaratoria }}). }
+            Se conserva de forma permanente y no se puede eliminar.</div></div> }
+        @if (v.datosPersonales !== 'Ninguno') {
+          <div class="aviso-banda aviso pequeno" style="margin-bottom:1rem"><app-icono nombre="shield-alert" /><div><b>{{ v.datosPersonales === 'Sensibles' ? 'Serie con datos sensibles.' : 'Serie con datos personales.' }}</b>
+            Para entregar sus documentos a terceros, prepare versiones públicas con esos datos tachados.</div></div> }
+      }
       @if (e.fase === 'Eliminado') {
         <div class="aviso-banda aviso" style="margin-bottom:1rem"><app-icono nombre="trash-2" />
           <div><b>Expediente eliminado por disposición documental.</b> Se conservan sus metadatos y la evidencia en la bitácora; el contenido de sus documentos ya no existe.</div></div> }
@@ -382,6 +395,7 @@ export class Expedientes extends ConFormulario {
       </div>
       ${PLANTILLA_FORM}
       <app-compartir tipo="expedientes" [id]="e.id" [codigo]="e.codigo" (cambiado)="cargar()" />
+      <app-declaratoria (cambiada)="cargar()" />
       <dialog #dlgUbicar aria-labelledby="tit-ubicar">
         <form (ngSubmit)="ubicar()" novalidate>
           <div class="dlg-cab"><div><h2 id="tit-ubicar">{{ e.ubicacion ? 'Reubicar' : 'Ubicar' }} la carpeta de {{ e.codigo }}</h2><p>Cada cambio queda como movimiento, con su motivo.</p></div>
@@ -413,6 +427,7 @@ export class Expediente extends ConFormulario {
   protected readonly dlg = viewChild<ElementRef<HTMLDialogElement>>('dlg');
   protected readonly exp = signal<ExpedienteDetalle | null>(null);
   protected readonly compartir = viewChild(Compartir);
+  protected readonly declaratoria = viewChild(Declaratoria);
   protected readonly alcanza = alcanza;
   protected readonly nombreNivel = (n: string) => NOMBRE_NIVEL[n as keyof typeof NOMBRE_NIVEL];
   protected readonly error = signal('');

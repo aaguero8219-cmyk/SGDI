@@ -1,0 +1,81 @@
+using Sgdi.Dominio.Comun;
+using Sgdi.Dominio.Documentos;
+using Sgdi.Dominio.Seguridad;
+
+namespace Sgdi.Dominio.Archivo;
+
+// ───────────── Datos personales y transparencia ─────────────
+
+/// <summary>Qué datos personales contienen los documentos de una serie (ley de protección de datos personales).</summary>
+public enum DatosPersonales { Ninguno, Personales, Sensibles }
+
+/// <summary>Día no hábil para el cómputo de plazos (feriado o asueto). Si es anual, se repite cada año en el mismo día y mes.</summary>
+public sealed class Feriado : Entidad, IAuditable, IConFechas
+{
+    public DateOnly Fecha { get; set; }
+    public required string Nombre { get; set; }
+    public bool Anual { get; set; }
+    public DateTimeOffset CreadoEn { get; set; }
+    public DateTimeOffset? ModificadoEn { get; set; }
+}
+
+/// <summary>
+/// Tipo de solicitud: acceso a la información pública, derecho de petición o los derechos de la persona sobre sus datos
+/// personales (acceso, rectificación, cancelación y oposición).
+/// </summary>
+public enum TipoSolicitud { InformacionPublica, Peticion, AccesoDatos, Rectificacion, Cancelacion, Oposicion }
+
+public enum EstadoSolicitud { Recibida, EnTramite, Atendida, Rechazada, Desistida }
+
+public enum ResultadoSolicitud { Concedida, Parcial, Denegada, Inadmisible }
+
+/// <summary>Solicitud de una persona externa, con su plazo legal en días hábiles, su trámite y su respuesta.</summary>
+public sealed class SolicitudInformacion : Entidad, IAuditable, IConFechas
+{
+    public required string Codigo { get; set; }
+    public TipoSolicitud Tipo { get; set; }
+    public required string SolicitanteNombre { get; set; }
+    public string? SolicitanteIdentificacion { get; set; }
+    public string? SolicitanteCorreo { get; set; }
+    public string? SolicitanteTelefono { get; set; }
+    /// <summary>Medio o lugar para notificar la respuesta (correo, dirección…).</summary>
+    public string? MedioNotificacion { get; set; }
+    public string? Canal { get; set; }
+    public required string Asunto { get; set; }
+    public required string Detalle { get; set; }
+    public DateTimeOffset RecibidaEn { get; set; }
+    /// <summary>Documento registrado en SGDI con la solicitud (escrito, correo…).</summary>
+    public Guid? DocumentoEntradaId { get; set; }
+    public Documento? DocumentoEntrada { get; set; }
+    public Guid? UnidadId { get; set; }
+    public Unidad? Unidad { get; set; }
+    public Guid? AsignadaA { get; set; }
+    public Usuario? Asignado { get; set; }
+    public EstadoSolicitud Estado { get; set; } = EstadoSolicitud.Recibida;
+    /// <summary>Plazo legal en días hábiles y fecha de vencimiento (sin fines de semana ni feriados).</summary>
+    public int PlazoDias { get; set; }
+    public DateOnly Vence { get; set; }
+    public int ProrrogaDias { get; set; }
+    public string? MotivoProrroga { get; set; }
+    public ResultadoSolicitud? Resultado { get; set; }
+    public string? Respuesta { get; set; }
+    /// <summary>Fundamento legal cuando se deniega o se entrega parcialmente (confidencialidad, datos personales…).</summary>
+    public string? Fundamento { get; set; }
+    public Guid? DocumentoRespuestaId { get; set; }
+    public Documento? DocumentoRespuesta { get; set; }
+    public DateTimeOffset? RespondidaEn { get; set; }
+    public Guid? RespondidaPor { get; set; }
+    public Guid CreadoPor { get; set; }
+    public DateTimeOffset CreadoEn { get; set; }
+    public DateTimeOffset? ModificadoEn { get; set; }
+    public List<SolicitudDocumento> Documentos { get; set; } = [];
+}
+
+/// <summary>Documento que se entrega con la respuesta (normalmente una versión pública).</summary>
+public sealed class SolicitudDocumento
+{
+    public Guid SolicitudId { get; set; }
+    public Guid DocumentoId { get; set; }
+    public Documento? Documento { get; set; }
+    public DateTimeOffset AgregadoEn { get; set; }
+}

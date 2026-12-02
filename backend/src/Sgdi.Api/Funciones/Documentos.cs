@@ -25,7 +25,12 @@ public sealed record DocumentoDetalleDto(Guid Id, string Codigo, string Titulo, 
     string? CanalRecepcion, string? Remitente, string? Destinatario, DateOnly? FechaDocumento, string? PalabrasClave, Guid? ExpedienteId, string? Expediente,
     int? Folio, string? Serie, FaseArchivo Fase, bool BloqueoLegal, string? MotivoBloqueo,
     Guid? UnidadId, string? Unidad, EstadoDocumento Estado, string? MotivoAnulacion, string? CreadoPor, DateTimeOffset CreadoEn, IReadOnlyList<VersionDto> Versiones,
-    NivelPermiso MiNivel, bool HeredaPermisos, Guid? AreaProductoraId = null, string? AreaProductora = null, Guid? ProcesoProductorId = null, string? ProcesoProductor = null);
+    NivelPermiso MiNivel, bool HeredaPermisos, Guid? AreaProductoraId = null, string? AreaProductora = null, Guid? ProcesoProductorId = null, string? ProcesoProductor = null,
+    ValoracionDto? Valoracion = null);
+/// <summary>Valoración y transparencia: declaratoria, datos personales de la serie y, si es versión pública, su origen.</summary>
+public sealed record ValoracionDto(bool DeclaratoriaValor, string? DeclaratoriaNumero, DateOnly? DeclaratoriaFecha, bool SerieDeclarada, string? SerieDeclaratoria,
+    Dominio.Archivo.DatosPersonales DatosPersonales, Guid? OrigenId = null, string? Origen = null, int? VersionOrigen = null, string? Fundamento = null, int? Marcas = null,
+    int VersionesPublicas = 0);
 public sealed record DatosDocumento(
     [Required, MaxLength(300)] string Titulo, [MaxLength(2000)] string? Asunto, [Required, MaxLength(60)] string TipoDocumental,
     [Required, MaxLength(10)] string NivelAcceso, [MaxLength(10)] string? Soporte, [MaxLength(60)] string? CanalRecepcion,
@@ -142,7 +147,15 @@ public static class Documentos
         if (d is null) return await NoVisibleAsync(bitacora, "Documento", id, ct);
         var rutas = d.AreaProductoraId is null && d.ProcesoProductorId is null ? null : await productor.ResumenesAsync(ct);
         string? Ruta(Guid? n) => n is { } v && rutas is not null && rutas.TryGetValue(v, out var r) ? r.Ruta : null;
-        d = d with { MiNivel = await acceso.NivelDocumentoAsync(s, id, ct), AreaProductora = Ruta(d.AreaProductoraId), ProcesoProductor = Ruta(d.ProcesoProductorId) };
+        var extra = await db.Documentos.AsNoTracking().Where(x => x.Id == id).Select(x => new { x.DeclaratoriaValor, x.DeclaratoriaNumero, x.DeclaratoriaFecha,
+            SerieCodigo = x.Serie ?? (x.Expediente != null ? x.Expediente.Serie : null), x.DocumentoOrigenId, x.VersionOrigen, x.FundamentoTachado, x.MarcasTachado }).FirstAsync(ct);
+        var serieDoc = extra.SerieCodigo is null ? null : await db.Clasificacion.AsNoTracking().Where(n => n.Codigo == extra.SerieCodigo)
+            .Select(n => new { n.DeclaratoriaValor, n.DeclaratoriaNumero, n.DatosPersonales }).FirstOrDefaultAsync(ct);
+        var origen = extra.DocumentoOrigenId is { } oid ? await ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), s).Where(x => x.Id == oid).Select(x => x.Codigo).FirstOrDefaultAsync(ct) : null;
+        var publicas = await db.Documentos.CountAsync(x => x.DocumentoOrigenId == id && x.Estado == EstadoDocumento.Registrado, ct);
+        var valoracion = new ValoracionDto(extra.DeclaratoriaValor, extra.DeclaratoriaNumero, extra.DeclaratoriaFecha, serieDoc?.DeclaratoriaValor == true, serieDoc?.DeclaratoriaNumero,
+            serieDoc?.DatosPersonales ?? Dominio.Archivo.DatosPersonales.Ninguno, extra.DocumentoOrigenId, origen, extra.VersionOrigen, extra.FundamentoTachado, extra.MarcasTachado, publicas);
+        d = d with { MiNivel = await acceso.NivelDocumentoAsync(s, id, ct), AreaProductora = Ruta(d.AreaProductoraId), ProcesoProductor = Ruta(d.ProcesoProductorId), Valoracion = valoracion };
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "documento.consulta", Descripcion: $"Consulta de la ficha de {d.Codigo}.",
             EntidadTipo: "Documento", EntidadId: id.ToString()), ct);
         return Results.Ok(d);

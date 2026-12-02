@@ -49,6 +49,29 @@ En **Archivo › Tablas de plazos**:
 
 El historial de una serie se consulta en `GET /api/clasificacion/{id}/historial`.
 
+## Aval externo de la tabla de plazos
+
+Parámetro `archivo.tablas_requieren_aval_externo`: con él activo, una propuesta que aprueba el comité (por una persona
+o en sesión) queda **por aval externo** y no rige hasta registrar la resolución del ente rector (la comisión nacional de
+selección y eliminación de documentos u otro):
+
+- Se registra en **Archivo › Tablas de plazos**, en la propuesta: entidad, número, fecha (no futura) y, si está en SGDI,
+  el código del documento.
+- Al registrarla, los plazos **rigen desde ese día** y la versión del historial de cada serie guarda la resolución.
+- Sin el parámetro, el aval se puede registrar igual sobre una propuesta aprobada, como respaldo.
+
+## Declaratorias de valor científico-cultural
+
+- **Serie.** En el cuadro de clasificación (permiso `clasificacion.gestionar`), con número y fecha de la resolución. La
+  disposición pasa a **conservación** y queda una versión en el historial con la declaratoria. Mientras rija, ni la
+  edición ni una propuesta pueden cambiarla a eliminación o selección.
+- **Expediente o documento suelto.** Desde su ficha (permiso `disposicion.gestionar`). No se registra si está en un acta
+  de eliminación en curso.
+- Lo declarado **no puede entrar en un acta de eliminación**: la tabla de retención le propone conservación.
+- Levantar una declaratoria exige motivo y queda en la bitácora con severidad alta; la disposición de la serie no cambia
+  sola (eso es una propuesta).
+- El informe anual de desarrollo archivístico lista las declaratorias ([TRANSPARENCIA.md](TRANSPARENCIA.md)).
+
 ## Aval externo de la eliminación
 
 Parámetro `archivo.eliminacion_requiere_aval`: con él activo, un acta de **eliminación** aprobada no se puede ejecutar
@@ -112,5 +135,8 @@ En **Archivo › Transferencias**:
 | GET | `/api/transferencias/actas/{id}/remision?formato=pdf\|csv` | `disposicion.gestionar` o `disposicion.aprobar` |
 | POST | `/api/transferencias/actas/{id}/recepcion` | `disposicion.gestionar` |
 | POST | `/api/disposicion/actas/{id}/aval` | `disposicion.gestionar` |
+| POST | `/api/plazos/{id}/aval` | `clasificacion.gestionar` |
+| POST | `/api/clasificacion/{id}/declaratoria` | `clasificacion.gestionar` |
+| POST | `/api/expedientes/{id}/declaratoria`, `/api/documentos/{id}/declaratoria` | `disposicion.gestionar` |
 | GET | `/api/inventarios/productor?area=&proceso=&fase=&formato=` | `expedientes.ver` |
 | GET | `/api/inventarios/guia` | `expedientes.ver` |

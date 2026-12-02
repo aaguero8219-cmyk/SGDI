@@ -20,6 +20,13 @@ public static class Retencion
         return inicio.AddYears(serie!.PlazoCentralAnios);
     }
 
+    /// <summary>
+    /// Disposición que rige: una declaratoria de valor científico-cultural (de la serie o del propio expediente o documento)
+    /// obliga a conservar, diga lo que diga la tabla.
+    /// </summary>
+    public static DisposicionFinal DisposicionEfectiva(NodoClasificacion serie, bool declaratoriaPropia)
+        => declaratoriaPropia || serie.DeclaratoriaValor ? DisposicionFinal.Conservacion : serie.Disposicion;
+
     /// <summary>Tipos de acta que admite hoy el expediente (vacío si no le corresponde ninguna).</summary>
     public static IReadOnlyList<TipoActa> AccionesAdmitidas(Expediente e, NodoClasificacion? serie, DateTimeOffset ahora)
     {
@@ -27,7 +34,7 @@ public static class Retencion
         return e.Fase switch
         {
             FaseArchivo.Gestion when VenceGestion(e, serie) <= ahora => [TipoActa.Transferencia],
-            FaseArchivo.Central when VenceCentral(e, serie) <= ahora => serie.Disposicion switch
+            FaseArchivo.Central when VenceCentral(e, serie) <= ahora => DisposicionEfectiva(serie, e.DeclaratoriaValor) switch
             {
                 DisposicionFinal.Conservacion => [TipoActa.Conservacion],
                 DisposicionFinal.Eliminacion => [TipoActa.Eliminacion],
@@ -68,7 +75,7 @@ public static class Retencion
         return d.Fase switch
         {
             FaseArchivo.Gestion when VenceGestion(d, serie) <= ahora => [TipoActa.Transferencia],
-            FaseArchivo.Central when VenceCentral(d, serie) <= ahora => serie.Disposicion switch
+            FaseArchivo.Central when VenceCentral(d, serie) <= ahora => DisposicionEfectiva(serie, d.DeclaratoriaValor) switch
             {
                 DisposicionFinal.Conservacion => [TipoActa.Conservacion],
                 DisposicionFinal.Eliminacion => [TipoActa.Eliminacion],

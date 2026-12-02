@@ -83,12 +83,21 @@ SGDI y qué parametrizar, cómo gestionar la seguridad y cómo operar el servido
 | Seguridad y Sesiones | Exigir verificación en dos pasos, intentos de ingreso, minutos de inactividad, políticas de contraseña, rol por defecto de SCIM |
 | Documentos | Tamaño máximo, extensiones permitidas, exigir expediente, prefijos y dígitos de los consecutivos |
 | Producción documental | Exigir revisión antes de emitir, lugar de emisión, URL de verificación |
-| Archivo | Modelo productor (área, proceso, ambos o cualquiera), validar serie por productor, **comité colegiado** y quórum, **tablas de plazos con aprobación**, **aval externo** obligatorio antes de eliminar, control de digitalización por otra persona |
+| Archivo | Modelo productor (área, proceso, ambos o cualquiera), validar serie por productor, **comité colegiado** y quórum, **tablas de plazos con aprobación** y con **aval externo**, **aval externo** obligatorio antes de eliminar, control de digitalización por otra persona |
 | Firma digital | Habilitar firma, ingreso y firma remota, aviso por correo de cada ingreso con firma, confirmación reforzada, minutos de la sesión de firma, días para el re-sellado, versión mínima del agente |
+| Transparencia | Plazos en días hábiles de información pública, petición y datos personales, prórroga máxima, días de aviso y prefijo de las solicitudes |
 | Notificaciones | Avisos por correo, resumen diario y su hora |
 | Almacenamiento, Búsqueda y Bitácora | Reglas de almacenamiento, indexación y OCR, retención de la bitácora |
 
 Cada cambio de parámetro queda en la bitácora con el valor anterior y el nuevo.
+
+**Días no hábiles.** En **Trabajo › Solicitudes de información › Días no hábiles** registre los feriados (anuales) y los
+asuetos o feriados móviles de cada año: sin ellos, los plazos de las solicitudes solo descuentan fines de semana.
+
+**Transparencia.** El rol **Oficial de acceso a la información** recibe y tramita las solicitudes y prepara versiones
+públicas; asigne **Atender solicitudes** a quienes las responden en cada unidad. Marque en el cuadro de clasificación las
+series con datos personales o sensibles. Las versiones públicas necesitan Poppler en el servidor (incluido en la imagen
+de Docker). Detalle en [TRANSPARENCIA.md](../TRANSPARENCIA.md).
 
 ## 4. Organización del archivo
 

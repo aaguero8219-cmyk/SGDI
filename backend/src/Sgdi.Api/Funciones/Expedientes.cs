@@ -20,7 +20,7 @@ public sealed record ExpedienteDetalleDto(Guid Id, string Codigo, string Titulo,
     Guid? ResponsableId, string? Responsable, EstadoExpediente Estado, DateTimeOffset CreadoEn, DateTimeOffset? CerradoEn, FaseArchivo Fase, DateTimeOffset? TransferidoEn,
     bool BloqueoLegal, string? MotivoBloqueo, string? NombreSerie, RetencionExpedienteDto? Retencion, bool PorPrestamo, IReadOnlyList<DocumentoListaDto> Documentos,
     NivelPermiso MiNivel, bool TieneFisico = false, string? Ubicacion = null, string? PrestadoA = null, Guid? IndiceDocumentoId = null,
-    Guid? AreaProductoraId = null, string? AreaProductora = null, Guid? ProcesoProductorId = null, string? ProcesoProductor = null);
+    Guid? AreaProductoraId = null, string? AreaProductora = null, Guid? ProcesoProductorId = null, string? ProcesoProductor = null, ValoracionDto? Valoracion = null);
 public sealed record RetencionExpedienteDto(int PlazoGestionAnios, int PlazoCentralAnios, DisposicionFinal Disposicion, DateTimeOffset? VenceGestion, DateTimeOffset? VenceCentral);
 public sealed record SolicitudExpediente([Required, MaxLength(250)] string Titulo, [MaxLength(2000)] string? Descripcion, [MaxLength(60)] string? Serie,
     [Required, MaxLength(10)] string NivelAcceso, Guid? UnidadId, Guid? ResponsableId, Guid? AreaProductoraId = null, Guid? ProcesoProductorId = null,
@@ -135,7 +135,9 @@ public static class Expedientes
             e.x.ResponsableId, e.Responsable, e.x.Estado, e.x.CreadoEn, e.x.CerradoEn, e.x.Fase, e.x.TransferidoEn, e.x.BloqueoLegal, e.x.MotivoBloqueo, serie?.Nombre,
             retencion, porPrestamo, docs, await acceso.NivelExpedienteAsync(s, id, ct), e.x.TieneFisico,
             ubicaciones is null ? null : ArchivoFisico.Ruta(e.x.UbicacionId, ubicaciones), prestadoA, e.x.IndiceDocumentoId,
-            e.x.AreaProductoraId, Ruta(e.x.AreaProductoraId), e.x.ProcesoProductorId, Ruta(e.x.ProcesoProductorId)));
+            e.x.AreaProductoraId, Ruta(e.x.AreaProductoraId), e.x.ProcesoProductorId, Ruta(e.x.ProcesoProductorId),
+            new ValoracionDto(e.x.DeclaratoriaValor, e.x.DeclaratoriaNumero, e.x.DeclaratoriaFecha, serie?.DeclaratoriaValor == true, serie?.DeclaratoriaNumero,
+                serie?.DatosPersonales ?? DatosPersonales.Ninguno)));
     }
 
     private static async Task<IResult?> ValidarAsync(SolicitudExpediente s, SgdiDbContext db, Solicitante sol, CancellationToken ct)

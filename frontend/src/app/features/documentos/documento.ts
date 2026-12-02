@@ -3,7 +3,8 @@ import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, input
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
-import { CatalogosService, DocumentoDetalle, EventoHistorial, LadoComparacion, NOMBRES_PROVEEDOR, OpcionExpediente, ResultadoIntegridad, VersionDocumento, descargarProtegido, tamanoLegible } from '@core/documentos';
+import { CatalogosService, DocumentoDetalle, EventoHistorial, LadoComparacion, NOMBRES_PROVEEDOR, OpcionExpediente, ResultadoIntegridad, VersionDocumento, VersionPublicaResumen, descargarProtegido, tamanoLegible } from '@core/documentos';
+import { Declaratoria } from '@shared/declaratoria';
 import { erroresCampo, mensajeError } from '@core/interceptor';
 import { ElementoCatalogo, Unidad } from '@core/modelos';
 import { NotificacionesService } from '@core/notificaciones.service';
@@ -34,7 +35,7 @@ import { Productor } from '@shared/productor';
 import { OpcionProductor } from '@core/estructura';
 @Component({
   selector: 'app-documento',
-  imports: [FormsModule, RouterLink, Icono, FechaPipe, HacePipe, Nivel, Distribuir, Reautenticar, Compartir, Visor, AgenteFirma, ResultadoFirmas, Productor],
+  imports: [FormsModule, RouterLink, Icono, FechaPipe, HacePipe, Nivel, Distribuir, Reautenticar, Compartir, Visor, AgenteFirma, ResultadoFirmas, Productor, Declaratoria],
   templateUrl: './documento.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -56,6 +57,9 @@ export class Documento {
   protected readonly firmas = signal<Firma[]>([]);
   private readonly reaut = viewChild(Reautenticar);
   protected readonly compartir = viewChild(Compartir);
+  protected readonly declaratoria = viewChild(Declaratoria);
+  protected readonly publicas = signal<VersionPublicaResumen[]>([]);
+  protected readonly tienePdf = computed(() => this.vigentes().some((v) => this.esPdf(v)));
   protected readonly nivel = computed(() => this.doc()?.miNivel ?? 'Ninguno');
   protected readonly alcanza = alcanza;
   protected readonly nombreNivel = (n: string) => NOMBRE_NIVEL[n as keyof typeof NOMBRE_NIVEL];
@@ -158,6 +162,9 @@ export class Documento {
       this.distribuciones.set(await firstValueFrom(this.http.get<Distribucion[]>(`/api/documentos/${this.id()}/distribuciones`)).catch(() => []));
       this.firmas.set(await firstValueFrom(this.http.get<Firma[]>(`/api/documentos/${this.id()}/firmas`)).catch(() => []));
       this.firmasCert.set(await firstValueFrom(this.http.get<FirmaCertificada[]>(`/api/documentos/${this.id()}/firmas-certificadas`)).catch(() => []));
+      this.publicas.set(this.doc()?.valoracion?.versionesPublicas
+        ? await firstValueFrom(this.http.get<VersionPublicaResumen[]>(`/api/documentos/${this.id()}/versiones-publicas`)).catch(() => [])
+        : []);
     } catch (e) {
       this.error.set(mensajeError(e, 'No se pudo cargar el documento.'));
     }

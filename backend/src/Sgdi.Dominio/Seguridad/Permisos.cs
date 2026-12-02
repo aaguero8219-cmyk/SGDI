@@ -50,6 +50,9 @@ public static class Permisos
     public const string MigracionEjecutar = "migracion.ejecutar";
     public const string EstructuraGestionar = "estructura.gestionar";
     public const string ComiteSecretaria = "comite.secretaria";
+    public const string SolicitudesGestionar = "solicitudes.gestionar";
+    public const string SolicitudesAtender = "solicitudes.atender";
+    public const string VersionPublica = "documentos.version_publica";
 
     public sealed record Definicion(string Codigo, string Modulo, string Nombre, string Descripcion, bool Critico = false);
 
@@ -98,6 +101,9 @@ public static class Permisos
         new(EstructuraGestionar, "Archivo", "Gestionar la estructura archivística", "Definir los niveles y los nodos de la estructura orgánica y de procesos, su vigencia y sus series, y asignar productores pendientes."),
         new(MigracionEjecutar, "Administración", "Migrar datos", "Importar expedientes y documentos desde un sistema anterior (paquete ZIP con manifiesto).", true),
         new(FirmaDigitalAdministrar, "Producción documental", "Administrar la firma digital certificada", "Ver el servicio de firma, sus anclas de confianza y el inventario de sellos, y volver a sellar."),
+        new(SolicitudesGestionar, "Transparencia", "Gestionar solicitudes de información", "Registrar, asignar, prorrogar y responder solicitudes de información pública, de petición y de datos personales; administrar los días no hábiles.", true),
+        new(SolicitudesAtender, "Transparencia", "Atender solicitudes asignadas", "Ver y responder las solicitudes asignadas a la persona o a su unidad."),
+        new(VersionPublica, "Transparencia", "Generar versiones públicas", "Crear copias de un documento con los datos confidenciales o personales tachados de forma irreversible.", true),
         new(ReportesVer, "Reportes", "Ver reportes", "Consultar indicadores agregados y exportarlos (la exportación queda registrada)."),
     ];
 }

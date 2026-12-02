@@ -298,7 +298,7 @@ public sealed class IndexadorContenido(IServiceScopeFactory fabrica, IConfigurat
         return db.Database.IsRelational() ? await q.ExecuteDeleteAsync(ct) : 0;
     }
 
-    private static string? BuscarHerramienta(string? configurado, string nombre, string? rutaWindows)
+    internal static string? BuscarHerramienta(string? configurado, string nombre, string? rutaWindows)
     {
         if (!string.IsNullOrWhiteSpace(configurado)) return File.Exists(configurado) ? configurado : null;
         var archivo = OperatingSystem.IsWindows() ? nombre + ".exe" : nombre;

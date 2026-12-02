@@ -38,6 +38,10 @@ public sealed class Expediente : Entidad, IAuditable, IConFechas
     /// <summary>Retención por orden legal o administrativa: impide transferirlo o eliminarlo mientras esté activa.</summary>
     public bool BloqueoLegal { get; set; }
     public string? MotivoBloqueo { get; set; }
+    /// <summary>Declaratoria de valor científico-cultural: se conserva siempre y no se puede eliminar.</summary>
+    public bool DeclaratoriaValor { get; set; }
+    public string? DeclaratoriaNumero { get; set; }
+    public DateOnly? DeclaratoriaFecha { get; set; }
     /// <summary>Identificador en el sistema anterior (migración): evita importar dos veces lo mismo.</summary>
     public string? ReferenciaMigracion { get; set; }
     /// <summary>Área productora (estructura orgánica) y proceso productor, según el modelo que eligió la organización.</summary>
@@ -83,6 +87,15 @@ public sealed class Documento : Entidad, IAuditable, IConFechas
     public DateTimeOffset? TransferidoEn { get; set; }
     public bool BloqueoLegal { get; set; }
     public string? MotivoBloqueo { get; set; }
+    /// <summary>Declaratoria de valor científico-cultural: se conserva siempre y no se puede eliminar.</summary>
+    public bool DeclaratoriaValor { get; set; }
+    public string? DeclaratoriaNumero { get; set; }
+    public DateOnly? DeclaratoriaFecha { get; set; }
+    /// <summary>Versión pública: copia con datos tachados de otro documento (su origen, versión y fundamento).</summary>
+    public Guid? DocumentoOrigenId { get; set; }
+    public int? VersionOrigen { get; set; }
+    public string? FundamentoTachado { get; set; }
+    public int? MarcasTachado { get; set; }
     /// <summary>Identificador en el sistema anterior (migración): evita importar dos veces lo mismo.</summary>
     public string? ReferenciaMigracion { get; set; }
     /// <summary>Área productora (estructura orgánica) y proceso productor, según el modelo que eligió la organización.</summary>

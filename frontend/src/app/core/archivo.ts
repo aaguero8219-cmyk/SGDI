@@ -16,6 +16,15 @@ export interface Nodo {
   plazoGestionAnios: number; plazoCentralAnios: number; disposicion: DisposicionFinal; nivelAccesoSugerido: string; justificacion: string | null;
   orden: number; activo: boolean; expedientes: number;
   productores?: string[] | null;
+  datosPersonales?: DatosPersonales; declaratoriaValor?: boolean; declaratoriaNumero?: string | null; declaratoriaFecha?: string | null; declaratoriaObservacion?: string | null;
+}
+export type DatosPersonales = 'Ninguno' | 'Personales' | 'Sensibles';
+export const NOMBRE_DATOS_PERSONALES: Record<DatosPersonales, string> = { Ninguno: 'No contiene', Personales: 'Datos personales', Sensibles: 'Datos sensibles' };
+/** Valoración y transparencia de un documento o expediente (declaratoria, datos personales, origen de una versión pública). */
+export interface Valoracion {
+  declaratoriaValor: boolean; declaratoriaNumero: string | null; declaratoriaFecha: string | null; serieDeclarada: boolean; serieDeclaratoria: string | null;
+  datosPersonales: DatosPersonales; origenId: string | null; origen: string | null; versionOrigen: number | null; fundamento: string | null; marcas: number | null;
+  versionesPublicas: number;
 }
 export interface OpcionSerie { codigo: string; nombre: string; tipo: TipoNodo; ruta: string; nivelAccesoSugerido: string; }
 

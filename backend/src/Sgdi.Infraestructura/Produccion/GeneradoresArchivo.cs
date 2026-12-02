@@ -27,6 +27,11 @@ public sealed record DatosGuia(string Empresa, string ColorPrimario, DateTimeOff
 /// Documentos archivísticos en PDF/A-2b: lista de remisión e inventario documental, minuta de la sesión del comité y guía del
 /// fondo. Todos con encabezado de la empresa, paginación y fecha de generación.
 /// </summary>
+/// <summary>Sección de un reporte: un título, una nota y una tabla (o solo la nota).</summary>
+public sealed record SeccionReporte(string Titulo, string? Nota, IReadOnlyList<string> Columnas, IReadOnlyList<IReadOnlyList<string>> Filas);
+public sealed record DatosReporte(string Empresa, string ColorPrimario, string Titulo, string Codigo, DateTimeOffset Generado, string ZonaHoraria,
+    IReadOnlyList<DatoEncabezado> Encabezado, IReadOnlyList<SeccionReporte> Secciones);
+
 public static class GeneradoresArchivo
 {
     static GeneradoresArchivo() => QuestPDF.Settings.License = LicenseType.Community;
@@ -214,6 +219,48 @@ public static class GeneradoresArchivo
                             if (n.Series.Count > 0) x.Item().Text($"Series: {string.Join("; ", n.Series)}").FontSize(8.5f);
                         });
                     }
+                }
+            });
+            Pie(p);
+        })).WithSettings(new DocumentSettings { PDFA_Conformance = PDFA_Conformance.PDFA_2B }).GeneratePdf();
+    }
+
+    /// <summary>Reporte tabular en PDF/A: encabezado con datos clave y secciones con su tabla.</summary>
+    public static byte[] Reporte(DatosReporte d)
+    {
+        var z = Zona(d.ZonaHoraria);
+        var color = ColorDe(d.ColorPrimario);
+        return Document.Create(doc => doc.Page(p =>
+        {
+            p.Size(PageSizes.Letter);
+            p.Margin(1.6f, Unit.Centimetre);
+            p.DefaultTextStyle(t => t.FontSize(8.5f).FontColor("#1f2937"));
+            Cabecera(p, d.Empresa, color, d.Titulo, d.Codigo, F(d.Generado, z));
+            p.Content().Column(col =>
+            {
+                if (d.Encabezado.Count > 0)
+                    col.Item().PaddingBottom(6).Table(t =>
+                    {
+                        t.ColumnsDefinition(c => { c.ConstantColumn(150); c.RelativeColumn(); });
+                        foreach (var e in d.Encabezado)
+                        {
+                            t.Cell().Element(Celda).Text(e.Etiqueta).SemiBold();
+                            t.Cell().Element(Celda).Text(e.Valor);
+                        }
+                    });
+                foreach (var s in d.Secciones)
+                {
+                    col.Item().PaddingTop(10).Text(s.Titulo).FontSize(10.5f).Bold().FontColor(color);
+                    if (!string.IsNullOrWhiteSpace(s.Nota)) col.Item().PaddingTop(2).Text(s.Nota).FontColor("#4b5563");
+                    if (s.Columnas.Count == 0) continue;
+                    if (s.Filas.Count == 0) { col.Item().PaddingTop(3).Text("Sin registros en el período.").Italic().FontColor("#6b7280"); continue; }
+                    col.Item().PaddingTop(4).Table(t =>
+                    {
+                        t.ColumnsDefinition(c => { foreach (var _ in s.Columnas) c.RelativeColumn(); });
+                        t.Header(h => { foreach (var c in s.Columnas) h.Cell().Element(Titulo).Text(c).SemiBold().FontSize(8); });
+                        foreach (var f in s.Filas)
+                            foreach (var v in f) t.Cell().Element(Celda).Text(v);
+                    });
                 }
             });
             Pie(p);

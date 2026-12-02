@@ -30,6 +30,11 @@
         <button class="btn sec" type="button" (click)="compartir()?.abrir()"><app-icono nombre="users" [tam]="16" />Compartir</button> }
       @if (editable() && puedeDistribuir && alcanza(nivel(), 'Editar')) {
         <button class="btn sec" type="button" (click)="dist()?.abrir(d.id, d.codigo)"><app-icono nombre="send" [tam]="16" />Distribuir</button> }
+      @if (editable() && !d.valoracion?.origenId && sesion.tiene('documentos.version_publica') && alcanza(nivel(), 'Descargar') && tienePdf()) {
+        <a class="btn sec" [routerLink]="['/documentos', d.id, 'version-publica']"><app-icono nombre="eraser" [tam]="16" />Versión pública</a> }
+      @if (!d.expedienteId && sesion.tiene('disposicion.gestionar') && d.estado !== 'Eliminado') {
+        <button class="btn sec" type="button" (click)="declaratoria()?.abrir('documentos', d.id, d.codigo, !!d.valoracion?.declaratoriaValor)">
+          <app-icono nombre="landmark" [tam]="16" />{{ d.valoracion?.declaratoriaValor ? 'Levantar declaratoria' : 'Declaratoria' }}</button> }
       @if (!d.expedienteId && sesion.tiene('expedientes.bloqueo_legal') && d.estado !== 'Eliminado') {
         <button class="btn sec" type="button" (click)="bloqueo()"><app-icono nombre="gavel" [tam]="16" />{{ d.bloqueoLegal ? 'Levantar bloqueo' : 'Bloqueo legal' }}</button> }
       @if (editable() && sesion.tiene('documentos.anular') && alcanza(nivel(), 'Administrar')) {
@@ -42,6 +47,22 @@
   }
   @if (d.bloqueoLegal) {
     <div class="aviso-banda aviso" style="margin-bottom:1.2rem"><app-icono nombre="gavel" /><div><b>Bloqueo legal.</b> {{ d.motivoBloqueo }} No se puede eliminar mientras esté vigente.</div></div>
+  }
+  @if (d.valoracion; as v) {
+    @if (v.origenId) {
+      <div class="aviso-banda info" style="margin-bottom:1.2rem"><app-icono nombre="eraser" /><div><b>Versión pública</b> de
+        @if (v.origen) { <a [routerLink]="['/documentos', v.origenId]" class="mono">{{ v.origen }}</a> } @else { un documento que usted no puede ver }
+        (versión {{ v.versionOrigen }}), con {{ v.marcas }} zona(s) tachada(s) de forma irreversible. <span class="tenue">Fundamento: {{ v.fundamento }}</span></div></div>
+    }
+    @if (v.declaratoriaValor || v.serieDeclarada) {
+      <div class="aviso-banda ok" style="margin-bottom:1.2rem"><app-icono nombre="landmark" /><div><b>Valor científico-cultural.</b>
+        @if (v.declaratoriaValor) { Declaratoria {{ v.declaratoriaNumero }} del {{ v.declaratoriaFecha | fecha: false }}. } @else { Su serie está declarada ({{ v.serieDeclaratoria }}). }
+        Se conserva de forma permanente y no se puede eliminar.</div></div>
+    }
+    @if (!v.origenId && v.datosPersonales !== 'Ninguno') {
+      <div class="aviso-banda aviso" style="margin-bottom:1.2rem"><app-icono nombre="shield-alert" /><div><b>{{ v.datosPersonales === 'Sensibles' ? 'Contiene datos sensibles.' : 'Contiene datos personales.' }}</b>
+        Antes de entregarlo a terceros, prepare una versión pública con esos datos tachados.</div></div>
+    }
   }
   @if (d.estado === 'Eliminado') {
     <div class="aviso-banda aviso" style="margin-bottom:1.2rem"><app-icono nombre="trash-2" />
@@ -74,6 +95,10 @@
           <dt>Unidad</dt><dd>{{ d.unidad ?? '—' }}</dd>
           @if (d.palabrasClave) { <dt>Palabras clave</dt><dd>{{ d.palabrasClave }}</dd> }
           <dt>Registró</dt><dd>{{ d.creadoPor }} · {{ d.creadoEn | fecha }}</dd>
+          @if (publicas().length) {
+            <dt>Versiones públicas</dt><dd>@for (p of publicas(); track p.id) {
+              <a [routerLink]="['/documentos', p.id]" class="mono">{{ p.codigo }}</a> <small class="tenue">v{{ p.versionOrigen }} · {{ p.marcasTachado }} zona(s) · {{ p.creadoEn | fecha: false }}</small><br /> }</dd>
+          }
         </dl>
       </section>
 
@@ -186,6 +211,7 @@
   <app-distribuir (distribuido)="distribuido($event)" />
   <app-reautenticar titulo="Firmar versión" accion="Firmar" />
   <app-compartir tipo="documentos" [id]="d.id" [codigo]="d.codigo" (cambiado)="cargar()" />
+  <app-declaratoria (cambiada)="cargar()" />
   <app-agente-firma />
   <dialog #dlgValidacion aria-labelledby="tit-validacion" class="ancho">
     <div class="dlg-cab"><div><h2 id="tit-validacion">Validación de firmas digitales</h2><p>Integridad, cadena hasta la raíz de confianza, vigencia y revocación a la fecha del sello de tiempo.</p></div>

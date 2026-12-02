@@ -35,6 +35,13 @@ public sealed class NodoClasificacion : Entidad, IAuditable, IConFechas
     public string NivelAccesoSugerido { get; set; } = NivelesAcceso.Interno;
     /// <summary>Normativa o criterio que justifica los plazos (valor administrativo, legal, fiscal, histórico).</summary>
     public string? Justificacion { get; set; }
+    /// <summary>Datos personales que contienen los documentos de la serie (inventario de datos personales).</summary>
+    public DatosPersonales DatosPersonales { get; set; }
+    /// <summary>Declaratoria de valor científico-cultural: se conserva siempre y no se puede eliminar.</summary>
+    public bool DeclaratoriaValor { get; set; }
+    public string? DeclaratoriaNumero { get; set; }
+    public DateOnly? DeclaratoriaFecha { get; set; }
+    public string? DeclaratoriaObservacion { get; set; }
     public int Orden { get; set; }
     public bool Activo { get; set; } = true;
     public DateTimeOffset CreadoEn { get; set; }

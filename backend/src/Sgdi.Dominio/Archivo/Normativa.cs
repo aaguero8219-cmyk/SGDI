@@ -87,7 +87,8 @@ public sealed class VotoComite
 
 // ───────────── Tablas de plazos con aprobación ─────────────
 
-public enum EstadoPropuesta { Borrador, EnRevision, Aprobada, Rechazada }
+/// <summary>PorAval: aprobada por el comité, espera la aprobación del ente rector externo para regir.</summary>
+public enum EstadoPropuesta { Borrador, EnRevision, Aprobada, Rechazada, PorAval }
 
 /// <summary>
 /// Propuesta de cambio de la tabla de plazos (plazos y disposición de una o más series). No rige hasta que la aprueba el
@@ -106,6 +107,13 @@ public sealed class PropuestaPlazos : Entidad, IAuditable, IConFechas
     public string? Acuerdo { get; set; }
     public string? MotivoRechazo { get; set; }
     public DateOnly? VigenteDesde { get; set; }
+    /// <summary>Aprobación del ente rector externo (resolución de la comisión nacional de selección y eliminación).</summary>
+    public string? AvalEntidad { get; set; }
+    public string? AvalNumero { get; set; }
+    public DateOnly? AvalFecha { get; set; }
+    public Guid? AvalDocumentoId { get; set; }
+    public Guid? AvalRegistradoPor { get; set; }
+    public DateTimeOffset? AvalRegistradoEn { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }
     public List<CambioPlazos> Cambios { get; set; } = [];
@@ -137,6 +145,8 @@ public sealed class VersionRetencion : Entidad
     public DateOnly VigenteDesde { get; set; }
     public Guid? PropuestaId { get; set; }
     public string? Acuerdo { get; set; }
+    /// <summary>Resolución externa que respalda la versión (aval del ente rector o declaratoria).</summary>
+    public string? ResolucionExterna { get; set; }
     public Guid? RegistradaPor { get; set; }
     public DateTimeOffset RegistradaEn { get; set; }
 }

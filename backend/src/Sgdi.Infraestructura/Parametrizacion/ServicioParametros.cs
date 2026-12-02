@@ -73,6 +73,13 @@ public static class ClavesParametro
     public const string ComiteQuorum = "archivo.comite_quorum";
     public const string TablasRequierenAprobacion = "archivo.tablas_requieren_aprobacion";
     public const string EliminacionRequiereAval = "archivo.eliminacion_requiere_aval";
+    public const string TablasRequierenAvalExterno = "archivo.tablas_requieren_aval_externo";
+    public const string SolicitudesPlazoInformacion = "solicitudes.plazo_informacion";
+    public const string SolicitudesPlazoPeticion = "solicitudes.plazo_peticion";
+    public const string SolicitudesPlazoDatos = "solicitudes.plazo_datos";
+    public const string SolicitudesProrrogaMaxima = "solicitudes.prorroga_maxima";
+    public const string SolicitudesAvisoDias = "solicitudes.aviso_dias";
+    public const string PrefijoSolicitud = "solicitudes.prefijo";
     public const string FirmaDigitalHabilitada = "firma_digital.habilitada";
     public const string FirmaDigitalIngreso = "firma_digital.ingreso";
     public const string FirmaDigitalAvisoIngreso = "firma_digital.aviso_ingreso";

@@ -17,8 +17,9 @@ la incluye; solicítela a quien administra el sistema.
 9. [Recepción, distribución y Mi bandeja](#9-recepcion-distribucion-y-mi-bandeja)
 10. [Préstamos](#10-prestamos)
 11. [Funciones de archivo](#11-funciones-de-archivo)
-12. [Mi perfil y seguridad de la cuenta](#12-mi-perfil-y-seguridad-de-la-cuenta)
-13. [Preguntas frecuentes](#13-preguntas-frecuentes)
+12. [Solicitudes de información y versiones públicas](#12-solicitudes-de-informacion-y-versiones-publicas)
+13. [Mi perfil y seguridad de la cuenta](#13-mi-perfil-y-seguridad-de-la-cuenta)
+14. [Preguntas frecuentes](#14-preguntas-frecuentes)
 
 ---
 
@@ -186,7 +187,25 @@ acta y los metadatos se conservan como evidencia. Si la organización lo exige, 
 en el detalle del acta el **aval externo**: la entidad, el número y la fecha de la resolución que autoriza la
 eliminación y, si está registrada en SGDI, el código del documento.
 
-## 12. Mi perfil y seguridad de la cuenta
+## 12. Solicitudes de información y versiones públicas
+
+**Trabajo › Solicitudes de información** (si su rol lo permite):
+
+- Verá las solicitudes asignadas a usted o a su unidad, con un semáforo de plazo en **días hábiles**: en plazo, por
+  vencer o vencida.
+- En la ficha de la solicitud agregue los **documentos que se entregan**: solo de nivel público o versiones públicas.
+- Si necesita más tiempo, pida la **prórroga** antes del vencimiento (una sola vez, con motivo).
+- Registre la **respuesta**: si no se concede todo, indique el fundamento legal.
+
+**Versión pública.** En la ficha de un PDF, el botón **Versión pública** abre cada página para marcar lo que no se puede
+entregar (nombres, identificaciones, datos de salud…). Use **Buscar y marcar** para que el sistema proponga zonas y
+revíselas página por página. Al generar, lo marcado se pinta de negro en la imagen de la página y no se puede recuperar
+de la copia. La copia es un documento público nuevo, ligado al original.
+
+Si la ficha de un documento advierte que su serie **contiene datos personales**, prepare una versión pública antes de
+entregarlo a terceros.
+
+## 13. Mi perfil y seguridad de la cuenta
 
 **Mi cuenta › Mi perfil**:
 
@@ -197,7 +216,7 @@ eliminación y, si está registrada en SGDI, el código del documento.
 
 Si pierde el teléfono de la verificación en dos pasos, pida a la persona administradora que la restablezca.
 
-## 13. Preguntas frecuentes
+## 14. Preguntas frecuentes
 
 **No veo un documento que sé que existe.** Su nivel de acceso o su unidad no lo permiten. Pida que se lo compartan o
 solicite el expediente en préstamo.

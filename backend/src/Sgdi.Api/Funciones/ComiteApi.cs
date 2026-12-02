@@ -257,7 +257,7 @@ public static class ComiteApi
             {
                 var prop = await db.PropuestasPlazos.Include(x => x.Cambios).FirstAsync(x => x.Id == pid, ct);
                 if (prop.Estado != EstadoPropuesta.EnRevision) continue;
-                if (aprobado) await PlazosApi.AplicarAsync(db, prop, p.Acuerdo, yo, ahora, ct);
+                if (aprobado) await PlazosApi.AprobarAsync(db, parametros, prop, p.Acuerdo, yo, ahora, ct);
                 else { prop.Estado = EstadoPropuesta.Rechazada; prop.Acuerdo = p.Acuerdo; prop.MotivoRechazo = $"Rechazada por el comité en el acuerdo {p.Acuerdo}."; prop.ResueltaEn = ahora; prop.ResueltaPor = yo; }
                 await PlazosApi.RegistrarResolucionAsync(bitacora, avisos, prop, aprobado, yo, ct);
                 resultados.Add($"{prop.Codigo}: {p.Resultado}");

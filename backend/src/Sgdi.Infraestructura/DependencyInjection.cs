@@ -55,6 +55,7 @@ public static class DependencyInjection
         s.AddSingleton<IProveedorAlmacenamiento, ProveedorS3>();
         s.AddSingleton<IProveedorAlmacenamiento, ProveedorSharePoint>();
         s.AddSingleton<ServicioAlmacenamiento>();
+        s.AddSingleton<Produccion.RenderizadorPdf>();
         s.AddScoped<ServicioConsecutivos>();
         s.AddScoped<ControlAccesoDocumentos>();
         s.AddHostedService<SelladorBitacora>();

@@ -68,6 +68,18 @@ export class Columnas {
       <label class="campo"><span>Período</span>
         <select [ngModel]="meses()" (ngModelChange)="meses.set(+$event)"><option [value]="6">6 meses</option><option [value]="12">12 meses</option><option [value]="24">24 meses</option></select></label>
     </div>
+    <section class="tarjeta" style="margin-bottom:1.2rem" aria-labelledby="tit-informes">
+      <div class="tarjeta-cab"><div><h2 id="tit-informes">Informes archivísticos</h2>
+        <p class="pequeno tenue">Para el ente rector y la rendición de cuentas: se generan en PDF/A o CSV y su descarga queda en la bitácora.</p></div></div>
+      <div class="fila-btn" style="align-items:end;flex-wrap:wrap;gap:.6rem">
+        <label class="campo"><span>Año del informe</span>
+          <select name="anio" [ngModel]="anio()" (ngModelChange)="anio.set(+$event)">@for (a of anios; track a) { <option [value]="a">{{ a }}</option> }</select></label>
+        <button class="btn sec" type="button" (click)="informe('informe-anual', 'pdf')"><app-icono nombre="file-down" [tam]="16" />Informe anual de desarrollo archivístico (PDF)</button>
+        <button class="btn fantasma" type="button" (click)="informe('informe-anual', 'csv')">CSV</button>
+        <button class="btn sec" type="button" (click)="informe('datos-personales', 'pdf')"><app-icono nombre="shield-alert" [tam]="16" />Inventario de datos personales (PDF)</button>
+        <button class="btn fantasma" type="button" (click)="informe('datos-personales', 'csv')">CSV</button>
+      </div>
+    </section>
     @if (r(); as r) {
       <section class="rejilla r-4 kpis" style="margin-bottom:1.2rem">
         <div class="tarjeta kpi compacto"><span class="etq"><app-icono nombre="file-text" />Documentos</span><span class="val">{{ n(r.documentos) }}</span><small>registrados</small></div>
@@ -138,6 +150,8 @@ export class Reportes {
   protected readonly meses = signal(12);
   protected readonly r = signal<ResumenReportes | null>(null);
   protected readonly cargando = signal(false);
+  protected readonly anios = Array.from({ length: 6 }, (_, i) => new Date().getFullYear() - i);
+  protected readonly anio = signal(new Date().getFullYear() - 1);
   protected readonly n = (v: number) => v.toLocaleString('es-CR');
   protected readonly tam = tamanoLegible;
   protected readonly proveedores = computed(() => (this.r()?.almacenamiento ?? []).map((s) => ({ ...s, etiqueta: NOMBRES_PROVEEDOR[s.clave] ?? s.clave })));
@@ -160,6 +174,16 @@ export class Reportes {
 
   protected horas(h: number): string {
     return h < 48 ? `${h.toLocaleString('es-CR')} h` : `${(h / 24).toLocaleString('es-CR', { maximumFractionDigits: 1 })} días`;
+  }
+
+  protected async informe(cual: 'informe-anual' | 'datos-personales', formato: 'pdf' | 'csv'): Promise<void> {
+    const anio = cual === 'informe-anual' ? `&anio=${this.anio()}` : '';
+    const nombre = cual === 'informe-anual' ? `informe-archivistico-${this.anio()}.${formato}` : `inventario-datos-personales.${formato}`;
+    try {
+      await descargarProtegido(this.http, `/api/inventarios/${cual}?formato=${formato}${anio}`, nombre);
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    }
   }
 
   protected async exportar(seccion: string): Promise<void> {

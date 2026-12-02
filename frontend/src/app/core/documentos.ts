@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { ElementoCatalogo } from './modelos';
+import type { Valoracion } from './archivo';
 
 export type EstadoExpediente = 'Abierto' | 'Cerrado';
 export type EstadoDocumento = 'Registrado' | 'Anulado' | 'Eliminado';
@@ -26,6 +27,7 @@ export interface ExpedienteDetalle {
   documentos: DocumentoLista[];
   tieneFisico: boolean; ubicacion: string | null; ubicacionId?: string | null; prestadoA: string | null; indiceDocumentoId: string | null;
   areaProductoraId?: string | null; areaProductora?: string | null; procesoProductorId?: string | null; procesoProductor?: string | null;
+  valoracion?: Valoracion | null;
   miNivel: 'Ninguno' | 'Ver' | 'Descargar' | 'Editar' | 'Administrar';
 }
 export interface VersionDocumento {
@@ -40,7 +42,9 @@ export interface DocumentoDetalle {
   motivoAnulacion: string | null; creadoPor: string | null; creadoEn: string; versiones: VersionDocumento[];
   miNivel: 'Ninguno' | 'Ver' | 'Descargar' | 'Editar' | 'Administrar'; heredaPermisos: boolean;
   areaProductoraId?: string | null; areaProductora?: string | null; procesoProductorId?: string | null; procesoProductor?: string | null;
+  valoracion?: Valoracion | null;
 }
+export interface VersionPublicaResumen { id: string; codigo: string; titulo: string; versionOrigen: number | null; fundamentoTachado: string | null; marcasTachado: number | null; creadoEn: string; creador: string | null; }
 export interface OpcionExpediente { id: string; codigo: string; titulo: string; nivelAcceso: string; }
 export interface EventoHistorial { id: number; fecha: string; accion: string; resultado: string; usuario: string | null; descripcion: string | null; ip: string | null; }
 export interface ResultadoIntegridad { integro: boolean; huellaRegistrada: string; huellaCalculada: string | null; detalle: string; }

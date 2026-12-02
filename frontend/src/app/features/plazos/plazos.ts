@@ -1,6 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { NOMBRE_DISPOSICION, Nodo } from '@core/archivo';
 import { DisposicionFinal } from '@core/documentos';
@@ -11,7 +12,7 @@ import { SesionService } from '@core/sesion.service';
 import { FechaPipe, Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 
-type EstadoPropuesta = 'Borrador' | 'EnRevision' | 'Aprobada' | 'Rechazada';
+type EstadoPropuesta = 'Borrador' | 'EnRevision' | 'Aprobada' | 'Rechazada' | 'PorAval';
 interface PropuestaLista { id: string; codigo: string; justificacion: string; estado: EstadoPropuesta; creador: string; creadoEn: string; enviadaEn: string | null; resueltaEn: string | null; acuerdo: string | null; vigenteDesde: string | null; series: number; }
 interface Cambio {
   serieId: string; serie: string; nombreSerie: string; gestionAntes: number; centralAntes: number; disposicionAntes: DisposicionFinal;
@@ -20,15 +21,16 @@ interface Cambio {
 interface Propuesta {
   id: string; codigo: string; justificacion: string; estado: EstadoPropuesta; creadoPor: string; creador: string | null; creadoEn: string; enviadaEn: string | null;
   resueltaEn: string | null; resolvio: string | null; acuerdo: string | null; motivoRechazo: string | null; vigenteDesde: string | null; cambios: Cambio[];
+  avalEntidad: string | null; avalNumero: string | null; avalFecha: string | null; avalDocumentoId: string | null; avalDocumento: string | null; avalRegistradoEn: string | null;
 }
 interface FilaForm { serieId: string; gestion: number; central: number; disposicion: DisposicionFinal; justificacion: string; }
-const NOMBRE_ESTADO: Record<EstadoPropuesta, string> = { Borrador: 'Borrador', EnRevision: 'En el comité', Aprobada: 'Aprobada', Rechazada: 'Rechazada' };
-const CLASE_ESTADO: Record<EstadoPropuesta, string> = { Borrador: '', EnRevision: 'aviso', Aprobada: 'ok', Rechazada: 'error' };
+const NOMBRE_ESTADO: Record<EstadoPropuesta, string> = { Borrador: 'Borrador', EnRevision: 'En el comité', Aprobada: 'Aprobada', Rechazada: 'Rechazada', PorAval: 'Por aval externo' };
+const CLASE_ESTADO: Record<EstadoPropuesta, string> = { Borrador: '', EnRevision: 'aviso', Aprobada: 'ok', Rechazada: 'error', PorAval: 'aviso' };
 
 /** Propuestas de cambio de la tabla de plazos: se redactan, las aprueba el comité y al aprobarse rigen con historial. */
 @Component({
   selector: 'app-plazos',
-  imports: [FormsModule, Icono, Vacio, FechaPipe],
+  imports: [FormsModule, RouterLink, Icono, Vacio, FechaPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
@@ -69,6 +71,28 @@ const CLASE_ESTADO: Record<EstadoPropuesta, string> = { Borrador: '', EnRevision
           <p style="margin-bottom:1rem">{{ p.justificacion }}</p>
           @if (p.motivoRechazo) { <div class="aviso-banda error pequeno" style="margin-bottom:1rem"><app-icono nombre="circle-x" /><div>{{ p.motivoRechazo }}</div></div> }
           @if (p.vigenteDesde) { <div class="aviso-banda ok pequeno" style="margin-bottom:1rem"><app-icono nombre="circle-check" /><div>Rige desde {{ p.vigenteDesde | fecha: false }}.</div></div> }
+          @if (p.estado === 'PorAval') {
+            <div class="aviso-banda aviso pequeno" style="margin-bottom:1rem"><app-icono nombre="hourglass" /><div>Aprobada por el comité. <b>No rige</b> hasta registrar la resolución del ente rector externo.</div></div>
+          }
+          @if (p.avalNumero) {
+            <dl class="dl" style="margin-bottom:1rem"><dt>Aval externo</dt><dd>{{ p.avalEntidad }} · resolución <b>{{ p.avalNumero }}</b> del {{ p.avalFecha | fecha: false }}
+              @if (p.avalDocumentoId) { · <a [routerLink]="['/documentos', p.avalDocumentoId]" class="mono">{{ p.avalDocumento }}</a> }</dd></dl>
+          }
+          @if ((p.estado === 'PorAval' || p.estado === 'Aprobada') && redacta) {
+            <form class="tarjeta" style="margin-bottom:1rem" (ngSubmit)="registrarAval(p)" novalidate>
+              <div class="tarjeta-cab"><div><h3 style="font-size:.95rem">{{ p.avalNumero ? 'Corregir el aval externo' : 'Aval externo de la tabla' }}</h3>
+                <p class="pequeno tenue">Resolución de la comisión nacional de selección y eliminación (o del ente rector que corresponda).@if (p.estado === 'PorAval') { <b> Al registrarla, los plazos rigen desde hoy.</b> }</p></div></div>
+              <div class="rejilla-campos">
+                <label class="campo"><span>Entidad <em>*</em></span><input name="avalEntidad" maxlength="200" [ngModel]="aval().entidad" (ngModelChange)="campoAval('entidad', $event)" /></label>
+                <label class="campo"><span>Número de resolución <em>*</em></span><input name="avalNumero" maxlength="80" [ngModel]="aval().numero" (ngModelChange)="campoAval('numero', $event)" /></label>
+                <label class="campo"><span>Fecha <em>*</em></span><input name="avalFecha" type="date" [ngModel]="aval().fecha" (ngModelChange)="campoAval('fecha', $event)" /></label>
+                <label class="campo"><span>Código del documento en SGDI</span><input name="avalDocumento" maxlength="30" class="mono" placeholder="DOC-2026-000123" [ngModel]="aval().documento" (ngModelChange)="campoAval('documento', $event)" />
+                  <small class="ayuda">Opcional: la resolución registrada como documento.</small></label>
+              </div>
+              @if (errorAval()) { <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ errorAval() }}</div></div> }
+              <button class="btn sec chico" type="submit" [disabled]="!aval().entidad.trim() || !aval().numero.trim() || !aval().fecha"><app-icono nombre="save" [tam]="14" />Registrar aval</button>
+            </form>
+          }
           <div class="tabla-envoltura"><table class="tabla">
             <thead><tr><th>Serie</th><th>Gestión</th><th>Central</th><th>Disposición</th></tr></thead>
             <tbody>
@@ -137,6 +161,8 @@ export class Plazos {
   protected readonly filas = signal<FilaForm[]>([]);
   protected readonly errores = signal<Record<string, string>>({});
   protected readonly ocupado = signal(false);
+  protected readonly aval = signal({ entidad: '', numero: '', fecha: '', documento: '' });
+  protected readonly errorAval = signal('');
 
   protected nombre = (e: EstadoPropuesta) => NOMBRE_ESTADO[e];
   protected clase = (e: EstadoPropuesta) => CLASE_ESTADO[e];
@@ -156,7 +182,10 @@ export class Plazos {
 
   protected async abrir(id: string): Promise<void> {
     try {
-      this.sel.set(await firstValueFrom(this.http.get<Propuesta>(`/api/plazos/${id}`)));
+      const p = await firstValueFrom(this.http.get<Propuesta>(`/api/plazos/${id}`));
+      this.sel.set(p);
+      this.errorAval.set('');
+      this.aval.set({ entidad: p.avalEntidad ?? 'Comisión Nacional de Selección y Eliminación de Documentos', numero: p.avalNumero ?? '', fecha: p.avalFecha ?? '', documento: p.avalDocumento ?? '' });
     } catch (e) {
       this.avisos.error(mensajeError(e));
     }
@@ -232,8 +261,25 @@ export class Plazos {
   protected async resolver(p: Propuesta, aprobar: boolean): Promise<void> {
     const motivo = aprobar ? null : prompt('Motivo del rechazo (mínimo 10 caracteres):');
     if (!aprobar && motivo === null) return;
-    if (aprobar && !confirm(`¿Aprobar ${p.codigo}? Los plazos nuevos rigen desde hoy.`)) return;
-    await this.accion(() => this.http.post(`/api/plazos/${p.id}/${aprobar ? 'aprobar' : 'rechazar'}`, { motivo }), aprobar ? 'Propuesta aprobada: los plazos nuevos ya rigen.' : 'Propuesta rechazada.', p.id);
+    if (aprobar && !confirm(`¿Aprobar ${p.codigo}?${this.config.parametro('archivo.tablas_requieren_aval_externo') === 'true' ? ' Regirá cuando se registre el aval del ente rector.' : ' Los plazos nuevos rigen desde hoy.'}`)) return;
+    await this.accion(() => this.http.post(`/api/plazos/${p.id}/${aprobar ? 'aprobar' : 'rechazar'}`, { motivo }), aprobar ? (this.config.parametro('archivo.tablas_requieren_aval_externo') === 'true' ? 'Propuesta aprobada: rige cuando se registre el aval del ente rector.' : 'Propuesta aprobada: los plazos nuevos ya rigen.') : 'Propuesta rechazada.', p.id);
+  }
+
+  protected campoAval(k: 'entidad' | 'numero' | 'fecha' | 'documento', v: string): void {
+    this.aval.update((x) => ({ ...x, [k]: v }));
+  }
+
+  protected async registrarAval(p: Propuesta): Promise<void> {
+    const v = this.aval();
+    this.errorAval.set('');
+    try {
+      await firstValueFrom(this.http.post(`/api/plazos/${p.id}/aval`, { entidad: v.entidad.trim(), numero: v.numero.trim(), fecha: v.fecha, documento: v.documento.trim() || null }));
+      this.avisos.ok(p.estado === 'PorAval' ? 'Aval registrado: los nuevos plazos ya rigen.' : 'Aval externo registrado.');
+      await this.cargar();
+      await this.abrir(p.id);
+    } catch (e) {
+      this.errorAval.set(Object.values(erroresCampo(e))[0] ?? mensajeError(e));
+    }
   }
 
   private async accion(llamada: () => ReturnType<HttpClient['post']>, ok: string, abrir: string | null): Promise<void> {

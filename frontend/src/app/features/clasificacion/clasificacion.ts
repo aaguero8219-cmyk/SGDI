@@ -4,26 +4,27 @@ import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, signa
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
-import { NOMBRE_DISPOSICION, NOMBRE_TIPO_NODO, Nodo, SeriesService, TipoNodo } from '@core/archivo';
+import { DatosPersonales, NOMBRE_DATOS_PERSONALES, NOMBRE_DISPOSICION, NOMBRE_TIPO_NODO, Nodo, SeriesService, TipoNodo } from '@core/archivo';
 import { CatalogosService, DisposicionFinal, descargarProtegido } from '@core/documentos';
 import { erroresCampo, mensajeError } from '@core/interceptor';
 import { ElementoCatalogo, Unidad } from '@core/modelos';
 import { NotificacionesService } from '@core/notificaciones.service';
 import { SesionService } from '@core/sesion.service';
-import { Vacio } from '@shared/comunes';
+import { FechaPipe, Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { Nivel } from '@shared/nivel';
 
 interface FormNodo {
   id: string | null; codigo: string; nombre: string; descripcion: string; tipo: TipoNodo; padreId: string; unidadId: string;
   plazoGestionAnios: number; plazoCentralAnios: number; disposicion: DisposicionFinal; nivelAccesoSugerido: string; justificacion: string; orden: number;
+  datosPersonales: DatosPersonales; declarada: boolean;
 }
 
 const ICONO_TIPO: Record<TipoNodo, string> = { Seccion: 'folder-tree', Serie: 'folder-open', Subserie: 'file-text' };
 
 @Component({
   selector: 'app-clasificacion',
-  imports: [FormsModule, NgTemplateOutlet, RouterLink, Icono, Vacio, Nivel],
+  imports: [FormsModule, NgTemplateOutlet, RouterLink, Icono, Vacio, Nivel, FechaPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
@@ -105,9 +106,30 @@ const ICONO_TIPO: Record<TipoNodo, string> = { Seccion: 'folder-tree', Serie: 'f
             @if (n.tipo !== 'Seccion') {
               <dt>Nivel sugerido</dt><dd><app-nivel [codigo]="n.nivelAccesoSugerido" /></dd>
               <dt>Justificación</dt><dd>{{ n.justificacion ?? '—' }}</dd>
+              <dt>Datos personales</dt><dd>@if (n.datosPersonales && n.datosPersonales !== 'Ninguno') {
+                <span class="pastilla" [class.error]="n.datosPersonales === 'Sensibles'" [class.aviso]="n.datosPersonales === 'Personales'">{{ datos(n.datosPersonales) }}</span> } @else { No contiene }</dd>
+              <dt>Valor científico-cultural</dt><dd>@if (n.declaratoriaValor) {
+                <span class="pastilla ok"><app-icono nombre="landmark" [tam]="12" />Declarada</span> {{ n.declaratoriaNumero }} del {{ n.declaratoriaFecha | fecha: false }}
+                @if (n.declaratoriaObservacion) { <br /><small class="tenue">{{ n.declaratoriaObservacion }}</small> } } @else { Sin declaratoria }</dd>
               <dt>Expedientes</dt><dd>@if (n.expedientes) { <a [routerLink]="['/expedientes']" [queryParams]="{ serie: n.codigo }">{{ n.expedientes }} clasificados</a> } @else { Ninguno }</dd>
             }
           </dl>
+          @if (n.tipo !== 'Seccion' && puedeGestionar) {
+            <form class="tarjeta" style="margin-bottom:1.2rem" (ngSubmit)="declarar(n)" novalidate>
+              <div class="tarjeta-cab"><div><h3 style="font-size:.95rem">Declaratoria de valor científico-cultural</h3>
+                <p class="pequeno tenue">Resolución del ente rector que declara la serie de conservación permanente. Con ella la disposición pasa a conservación y sus expedientes no se pueden eliminar.</p></div></div>
+              <label class="interruptor" style="margin-bottom:.6rem"><input type="checkbox" name="declarada" [ngModel]="decl().declarada" (ngModelChange)="campoDecl('declarada', $event)" /><span>La serie tiene declaratoria</span></label>
+              @if (decl().declarada) {
+                <div class="rejilla-campos">
+                  <label class="campo"><span>Número de la resolución <em>*</em></span><input name="declNumero" maxlength="80" [ngModel]="decl().numero" (ngModelChange)="campoDecl('numero', $event)" /></label>
+                  <label class="campo"><span>Fecha <em>*</em></span><input name="declFecha" type="date" [ngModel]="decl().fecha" (ngModelChange)="campoDecl('fecha', $event)" /></label>
+                </div>
+              }
+              <label class="campo"><span>Observación</span><input name="declObs" maxlength="1000" [ngModel]="decl().observacion" (ngModelChange)="campoDecl('observacion', $event)" /></label>
+              @if (errorDecl()) { <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ errorDecl() }}</div></div> }
+              <button class="btn sec chico" type="submit" [disabled]="decl().declarada === !!n.declaratoriaValor && !decl().declarada"><app-icono nombre="save" [tam]="14" />Guardar declaratoria</button>
+            </form>
+          }
           @if (hijos(n.id).length) {
             <div class="tarjeta-cab"><h3 style="font-size:.95rem">Contiene</h3></div>
             <ul class="lista">
@@ -165,12 +187,18 @@ const ICONO_TIPO: Record<TipoNodo, string> = { Seccion: 'folder-tree', Serie: 'f
                     <input name="central" type="number" min="0" max="100" [ngModel]="f.plazoCentralAnios" (ngModelChange)="campo('plazoCentralAnios', +$event)" />
                     @if (errores()['plazoCentralAnios']) { <small class="error-campo">{{ errores()['plazoCentralAnios'] }}</small> }</label>
                   <label class="campo"><span>Disposición final <em>*</em></span>
-                    <select name="disposicion" [ngModel]="f.disposicion" (ngModelChange)="campo('disposicion', $event)">
-                      @for (d of disposiciones; track d) { <option [value]="d">{{ disposicion(d) }}</option> }</select></label>
+                    <select name="disposicion" [ngModel]="f.disposicion" (ngModelChange)="campo('disposicion', $event)" [disabled]="f.declarada">
+                      @for (d of disposiciones; track d) { <option [value]="d">{{ disposicion(d) }}</option> }</select>
+                    @if (f.declarada) { <small class="ayuda">Con declaratoria de valor científico-cultural, la disposición es conservación.</small> }
+                    @if (errores()['disposicion']) { <small class="error-campo">{{ errores()['disposicion'] }}</small> }</label>
                   <label class="campo"><span>Nivel de acceso sugerido</span>
                     <select name="nivel" [ngModel]="f.nivelAccesoSugerido" (ngModelChange)="campo('nivelAccesoSugerido', $event)">
                       @for (n of niveles(); track n.codigo) { <option [value]="n.codigo">{{ n.nombre }}</option> }</select></label>
                 </div>
+                <label class="campo"><span>Datos personales</span>
+                  <select name="datosPersonales" [ngModel]="f.datosPersonales" (ngModelChange)="campo('datosPersonales', $event)">
+                    @for (d of tiposDatos; track d) { <option [value]="d">{{ datos(d) }}</option> }</select>
+                  <small class="ayuda">Alimenta el inventario de datos personales y advierte al preparar versiones públicas.</small></label>
                 <label class="campo"><span>Justificación (valor administrativo, legal, fiscal o histórico)</span>
                   <textarea name="justificacion" rows="2" maxlength="1000" [ngModel]="f.justificacion" (ngModelChange)="campo('justificacion', $event)"></textarea></label>
               </fieldset>
@@ -206,6 +234,9 @@ export class Clasificacion {
   protected readonly guardando = signal(false);
   protected readonly unidades = signal<Unidad[]>([]);
   protected readonly niveles = signal<ElementoCatalogo[]>([]);
+  protected readonly tiposDatos: DatosPersonales[] = ['Ninguno', 'Personales', 'Sensibles'];
+  protected readonly decl = signal({ declarada: false, numero: '', fecha: '', observacion: '' });
+  protected readonly errorDecl = signal('');
 
   protected readonly filtrando = computed(() => this.texto().trim().length > 0);
 
@@ -260,6 +291,26 @@ export class Clasificacion {
   protected disposicion(d: DisposicionFinal): string {
     return NOMBRE_DISPOSICION[d];
   }
+  protected datos(d: DatosPersonales): string {
+    return NOMBRE_DATOS_PERSONALES[d];
+  }
+  protected campoDecl(k: 'declarada' | 'numero' | 'fecha' | 'observacion', v: string | boolean): void {
+    this.decl.update((x) => ({ ...x, [k]: v }));
+  }
+  protected async declarar(n: Nodo): Promise<void> {
+    const d = this.decl();
+    if (!d.declarada && n.declaratoriaValor && !confirm('¿Levantar la declaratoria? La disposición no cambia: para eso, use una propuesta de tabla de plazos.')) return;
+    this.errorDecl.set('');
+    try {
+      await firstValueFrom(this.http.post(`/api/clasificacion/${n.id}/declaratoria`, { declarada: d.declarada, numero: d.numero.trim() || null, fecha: d.fecha || null, observacion: d.observacion.trim() || null }));
+      this.avisos.ok(d.declarada ? 'Declaratoria registrada: la serie se conserva.' : 'Declaratoria levantada.');
+      this.series.invalidar();
+      await this.cargar(n.id);
+    } catch (e) {
+      this.errorDecl.set(Object.values(erroresCampo(e))[0] ?? mensajeError(e));
+    }
+  }
+
   protected padreDe(f: FormNodo): Nodo | undefined {
     return this.nodos().find((n) => n.id === f.padreId);
   }
@@ -276,6 +327,8 @@ export class Clasificacion {
 
   protected elegir(n: Nodo): void {
     this.sel.set(n);
+    this.errorDecl.set('');
+    this.decl.set({ declarada: !!n.declaratoriaValor, numero: n.declaratoriaNumero ?? '', fecha: n.declaratoriaFecha ?? '', observacion: n.declaratoriaObservacion ?? '' });
     // Abre la rama para que el nodo elegido quede a la vista en el árbol.
     this.abiertos.update((s) => {
       const c = new Set(s);
@@ -303,7 +356,7 @@ export class Clasificacion {
       id: null, codigo: padre ? `${padre.codigo}.` : '', nombre: '', descripcion: '', tipo, padreId: padre?.id ?? '', unidadId: padre?.unidadId ?? '',
       plazoGestionAnios: padre?.tipo === 'Serie' ? padre.plazoGestionAnios : 2, plazoCentralAnios: padre?.tipo === 'Serie' ? padre.plazoCentralAnios : 5,
       disposicion: padre?.tipo === 'Serie' ? padre.disposicion : 'Conservacion', nivelAccesoSugerido: padre?.nivelAccesoSugerido ?? 'INT', justificacion: '',
-      orden: (this.nodos().reduce((m, n) => Math.max(m, n.orden), 0) + 1),
+      orden: (this.nodos().reduce((m, n) => Math.max(m, n.orden), 0) + 1), datosPersonales: padre?.tipo === 'Serie' ? (padre.datosPersonales ?? 'Ninguno') : 'Ninguno', declarada: false,
     });
     this.dlg()?.nativeElement.showModal();
   }
@@ -313,7 +366,7 @@ export class Clasificacion {
     this.form.set({
       id: n.id, codigo: n.codigo, nombre: n.nombre, descripcion: n.descripcion ?? '', tipo: n.tipo, padreId: n.padreId ?? '', unidadId: n.unidadId ?? '',
       plazoGestionAnios: n.plazoGestionAnios, plazoCentralAnios: n.plazoCentralAnios, disposicion: n.disposicion, nivelAccesoSugerido: n.nivelAccesoSugerido,
-      justificacion: n.justificacion ?? '', orden: n.orden,
+      justificacion: n.justificacion ?? '', orden: n.orden, datosPersonales: n.datosPersonales ?? 'Ninguno', declarada: !!n.declaratoriaValor,
     });
     this.dlg()?.nativeElement.showModal();
   }
@@ -322,7 +375,7 @@ export class Clasificacion {
     const f = this.form();
     if (!f) return;
     this.guardando.set(true);
-    const cuerpo = { ...f, id: undefined, padreId: f.padreId || null, unidadId: f.unidadId || null, descripcion: f.descripcion || null, justificacion: f.justificacion || null };
+    const cuerpo = { ...f, id: undefined, declarada: undefined, padreId: f.padreId || null, unidadId: f.unidadId || null, descripcion: f.descripcion || null, justificacion: f.justificacion || null };
     try {
       let id = f.id;
       if (id) await firstValueFrom(this.http.put(`/api/clasificacion/${id}`, cuerpo));
