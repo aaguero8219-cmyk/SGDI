@@ -28,6 +28,7 @@ public static partial class CatalogoAjustes
     public const string GrupoFirmaRemota = "FirmaRemota";
     public const string GrupoAgente = "Agente";
     public const string GrupoIa = "Ia:AzureOpenAI";
+    public const string GrupoOffice = "Office:Microsoft365";
     public const string PrefijoOidc = "Autenticacion:Oidc:Proveedores";
 
     public static readonly IReadOnlyList<DefinicionAjuste> Fijos =
@@ -65,6 +66,13 @@ public static partial class CatalogoAjustes
         new(GrupoFirmaRemota, "UrlToken", "URL de token OAuth2", TipoAjuste.Url, Destino: true),
         new(GrupoFirmaRemota, "ClienteId", "Id del cliente", TipoAjuste.Texto, Destino: true),
         new(GrupoFirmaRemota, "ClienteSecreto", "Secreto del cliente", TipoAjuste.Secreto),
+
+        new(GrupoOffice, "InquilinoId", "Inquilino (tenant) de Entra ID", TipoAjuste.Texto, Destino: true),
+        new(GrupoOffice, "ClienteId", "Id de la aplicación", TipoAjuste.Texto, "Aplicación con permiso Sites.Selected (escritura) sobre el sitio de edición.", Destino: true),
+        new(GrupoOffice, "ClienteSecreto", "Secreto de la aplicación", TipoAjuste.Secreto),
+        new(GrupoOffice, "SitioId", "Id del sitio de SharePoint", TipoAjuste.Texto, "Las personas que editan necesitan acceso a este sitio con su cuenta de Microsoft 365."),
+        new(GrupoOffice, "BibliotecaId", "Id de la biblioteca (drive)", TipoAjuste.Texto),
+        new(GrupoOffice, "Carpeta", "Carpeta de las copias de trabajo", TipoAjuste.Texto, PorDefecto: "SGDI-edicion"),
 
         new(GrupoIa, "Endpoint", "URL del recurso de Azure OpenAI", TipoAjuste.Url, "Por ejemplo https://mi-recurso.openai.azure.com", Destino: true),
         new(GrupoIa, "Clave", "Clave de la API", TipoAjuste.Secreto, "Vacío = identidad administrada o Entra ID del servidor (rol Cognitive Services OpenAI User)."),

@@ -67,6 +67,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<VerificacionIntegridad> Verificaciones => Set<VerificacionIntegridad>();
     public DbSet<DescripcionArchivistica> Descripciones => Set<DescripcionArchivistica>();
     public DbSet<Ia.IncrustacionDocumento> Incrustaciones => Set<Ia.IncrustacionDocumento>();
+    public DbSet<Edicion.SesionEdicion> SesionesEdicion => Set<Edicion.SesionEdicion>();
     public DbSet<RegistroAutoridad> Autoridades => Set<RegistroAutoridad>();
     public DbSet<FalloIntegridad> FallosIntegridad => Set<FalloIntegridad>();
     public DbSet<EntregaArchivoNacional> EntregasArchivoNacional => Set<EntregaArchivoNacional>();
@@ -817,6 +818,15 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.Valor).HasMaxLength(500);
             e.HasIndex(x => new { x.Clave, x.Valor });
             e.HasOne<Documento>().WithMany(d => d.Metadatos).HasForeignKey(x => x.DocumentoId).OnDelete(DeleteBehavior.Cascade);
+        });
+        m.Entity<Edicion.SesionEdicion>(e =>
+        {
+            e.ToTable("sesiones_edicion");
+            e.Property(x => x.ItemId).HasMaxLength(200);
+            e.Property(x => x.UrlEdicion).HasMaxLength(2000);
+            e.Property(x => x.NombreArchivo).HasMaxLength(260);
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(12);
+            e.HasIndex(x => new { x.DocumentoId, x.Estado });
         });
         m.Entity<Ia.IncrustacionDocumento>(e =>
         {

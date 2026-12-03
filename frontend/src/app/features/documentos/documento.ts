@@ -145,6 +145,43 @@ export class Documento {
   protected readonly editable = computed(() => this.doc()?.estado === 'Registrado');
   protected readonly ia = inject(IaService);
   protected readonly resumen = signal<ResumenIa | null>(null);
+  protected readonly edicion = signal<{ disponible: boolean; extensiones: string[]; sesion: { id: string; versionBase: number; urlEdicion: string; iniciadaEn: string; iniciadaPor: string | null } | null } | null>(null);
+  protected readonly enOffice = signal(false);
+  /** Última versión en un formato de Office editable, documento vigente y con nivel suficiente. */
+  protected readonly puedeEditarEnLinea = computed(() => {
+    const d = this.doc(), e = this.edicion();
+    const v = d?.versiones.find((x) => !x.destruidaEn);
+    return !!d && !!e && d.estado === 'Registrado' && d.fase === 'Gestion' && d.nivelAcceso !== 'RES' && alcanza(d.miNivel, 'Editar')
+      && !!v && e.extensiones.some((x) => v.nombreArchivo.toLowerCase().endsWith(x));
+  });
+
+  private async cargarEdicionOffice(): Promise<void> {
+    try { this.edicion.set(await firstValueFrom(this.http.get<NonNullable<ReturnType<typeof this.edicion>>>(`/api/documentos/${this.id()}/edicion`))); }
+    catch { this.edicion.set(null); }
+  }
+  protected async abrirEnOffice(): Promise<void> {
+    this.enOffice.set(true);
+    try {
+      const s = await firstValueFrom(this.http.post<{ urlEdicion: string }>(`/api/documentos/${this.id()}/edicion`, {}));
+      window.open(s.urlEdicion, '_blank', 'noopener');
+      await this.cargarEdicionOffice();
+    } catch (e) { this.avisos.error(mensajeError(e)); } finally { this.enOffice.set(false); }
+  }
+  protected async guardarEnOffice(): Promise<void> {
+    this.enOffice.set(true);
+    try {
+      const r = await firstValueFrom(this.http.post<{ versionNueva: number | null }>(`/api/documentos/${this.id()}/edicion/guardar`, {}));
+      this.avisos.ok(r.versionNueva ? `Cambios guardados como versión ${r.versionNueva}.` : 'No hubo cambios: la edición se cerró.');
+      await this.cargarEdicionOffice();
+      await this.cargar();
+    } catch (e) { this.avisos.error(mensajeError(e)); } finally { this.enOffice.set(false); }
+  }
+  protected async descartarEnOffice(): Promise<void> {
+    if (!confirm('¿Descartar la edición? Los cambios hechos en Office no se guardarán.')) return;
+    this.enOffice.set(true);
+    try { await firstValueFrom(this.http.post(`/api/documentos/${this.id()}/edicion/descartar`, {})); await this.cargarEdicionOffice(); }
+    catch (e) { this.avisos.error(mensajeError(e)); } finally { this.enOffice.set(false); }
+  }
   protected readonly resumiendo = signal(false);
 
   /** Resumen con IA (solo documentos públicos o de uso interno con texto extraído). */
@@ -161,6 +198,7 @@ export class Documento {
 
   ngOnInit(): void {
     void this.ia.cargar();
+    if (this.sesion.tiene('documentos.crear')) void this.cargarEdicionOffice();
     // Regreso de la firma remota: el resultado llega en el fragmento (#), que no viaja al servidor.
     const f = new URLSearchParams(location.hash.slice(1));
     if (f.has('firma-remota-ok')) this.avisos.ok(`Firma remota incrustada: versión ${f.get('firma-remota-ok')}.`);

@@ -102,6 +102,25 @@
         </dl>
       </section>
 
+      @if (edicion(); as ed) {
+        @if (ed.disponible && (ed.sesion || puedeEditarEnLinea())) {
+          <section class="tarjeta">
+            <div class="tarjeta-cab"><h2>Edición en línea</h2>
+              <p>Word, Excel o PowerPoint para la web con su cuenta de Microsoft 365. Al guardar, los cambios quedan como una versión nueva.</p></div>
+            @if (ed.sesion; as s) {
+              <div class="aviso-banda aviso pequeno"><app-icono nombre="pen-line" /><div>En edición desde {{ s.iniciadaEn | hace }} (versión {{ s.versionBase }}) por {{ s.iniciadaPor }}.</div></div>
+              <div class="fila-btn">
+                <a class="btn" [href]="s.urlEdicion" target="_blank" rel="noopener"><app-icono nombre="pen-line" [tam]="16" />Abrir en Office</a>
+                <button class="btn sec" type="button" (click)="guardarEnOffice()" [disabled]="enOffice()"><app-icono nombre="save" [tam]="16" />Guardar cambios</button>
+                <button class="btn fantasma" type="button" (click)="descartarEnOffice()" [disabled]="enOffice()">Descartar</button>
+              </div>
+            } @else {
+              <button class="btn sec" type="button" (click)="abrirEnOffice()" [disabled]="enOffice()">
+                <app-icono [nombre]="enOffice() ? 'refresh-cw' : 'pen-line'" [tam]="16" [class.giro]="enOffice()" />Editar en Office</button>
+            }
+          </section>
+        }
+      }
       @if (doc(); as d) {
         @if (ia.permite(d.nivelAcceso)) {
           <section class="tarjeta">

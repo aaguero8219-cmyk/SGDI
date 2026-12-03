@@ -20,6 +20,7 @@ const TITULOS: Record<string, [string, string, string]> = {
   'Almacenamiento:SistemaArchivos': ['Sistema de archivos / NAS', 'Carpeta local o recurso compartido donde se guardan los archivos cifrados.', 'hard-drive'],
   'Almacenamiento:S3': ['Amazon S3 o compatible', 'Almacenamiento de objetos para los archivos cifrados.', 'archive'],
   'Almacenamiento:SharePoint': ['SharePoint Online', 'Biblioteca de SharePoint por Microsoft Graph (permiso Sites.Selected).', 'building-2'],
+  'Office:Microsoft365': ['Edición en línea (Microsoft 365)', 'Word, Excel y PowerPoint para la web: la copia de trabajo vive en una biblioteca de SharePoint mientras se edita.', 'pen-line'],
   'Ia:AzureOpenAI': ['Inteligencia artificial (Azure OpenAI)', 'Resúmenes, sugerencias de clasificación y búsqueda por significado. Solo se envían documentos públicos o de uso interno.', 'compass'],
   FirmaDigital: ['Servicio de firma digital', 'Servicio interno que arma y valida las firmas PAdES.', 'shield-check'],
 };

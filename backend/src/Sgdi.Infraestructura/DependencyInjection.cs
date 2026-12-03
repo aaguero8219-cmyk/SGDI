@@ -84,6 +84,10 @@ public static class DependencyInjection
         s.AddSingleton<FirmaDigital.ReselladoArchivo>();
         if (config.GetValue("FirmaDigital:Resellar", true)) s.AddHostedService(sp => sp.GetRequiredService<FirmaDigital.ReselladoArchivo>());
 
+        // Edición en línea con Office para la web (copia de trabajo en SharePoint por Microsoft Graph).
+        s.AddScoped<Edicion.IProveedorEdicion, Edicion.EdicionMicrosoft365>();
+        s.AddScoped<Edicion.ServicioEdicion>();
+
         // Inteligencia artificial (Azure OpenAI): cliente e indexador de incrustaciones (solo público y uso interno).
         s.AddHttpClient<Ia.ClienteIa>(c => c.Timeout = TimeSpan.FromSeconds(90));
         s.AddSingleton<Ia.IndexadorSemantico>();

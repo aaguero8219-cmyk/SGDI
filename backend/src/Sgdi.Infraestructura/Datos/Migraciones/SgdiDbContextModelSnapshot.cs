@@ -17,7 +17,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261203010506_InteligenciaArtificial";
+    public override string LastMigrationId => "20261203011920_EdicionEnLinea";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -5014,6 +5014,74 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 NpgsqlIndexBuilderExtensions.HasMethod(index, "GIN");
 
                 b.ToTable("contenidos_texto");
+            });
+
+        modelBuilder.Entity("Sgdi.Infraestructura.Edicion.SesionEdicion", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset?>("CerradaEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("cerrada_en");
+
+                b.Property<Guid?>("CerradaPor")
+                    .HasColumnType("uuid")
+                    .HasColumnName("cerrada_por");
+
+                b.Property<Guid>("DocumentoId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("documento_id");
+
+                b.Property<string>("Estado")
+                    .IsRequired()
+                    .HasMaxLength(12)
+                    .HasColumnType("character varying(12)")
+                    .HasColumnName("estado");
+
+                b.Property<DateTimeOffset>("IniciadaEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("iniciada_en");
+
+                b.Property<Guid>("IniciadaPor")
+                    .HasColumnType("uuid")
+                    .HasColumnName("iniciada_por");
+
+                b.Property<string>("ItemId")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("item_id");
+
+                b.Property<string>("NombreArchivo")
+                    .IsRequired()
+                    .HasMaxLength(260)
+                    .HasColumnType("character varying(260)")
+                    .HasColumnName("nombre_archivo");
+
+                b.Property<string>("UrlEdicion")
+                    .IsRequired()
+                    .HasMaxLength(2000)
+                    .HasColumnType("character varying(2000)")
+                    .HasColumnName("url_edicion");
+
+                b.Property<int>("VersionBase")
+                    .HasColumnType("integer")
+                    .HasColumnName("version_base");
+
+                b.Property<int?>("VersionResultado")
+                    .HasColumnType("integer")
+                    .HasColumnName("version_resultado");
+
+                b.HasKey("Id")
+                    .HasName("pk_sesiones_edicion");
+
+                b.HasIndex("DocumentoId", "Estado")
+                    .HasDatabaseName("ix_sesiones_edicion_documento_id_estado");
+
+                b.ToTable("sesiones_edicion");
             });
 
         modelBuilder.Entity("Sgdi.Infraestructura.Ia.IncrustacionDocumento", b =>

@@ -41,6 +41,7 @@ public static class ProbadorIntegraciones
                 CatalogoAjustes.GrupoFirma => await FirmaAsync(v, ct),
                 CatalogoAjustes.GrupoFirmaRemota => await CscAsync(v, ct),
                 CatalogoAjustes.GrupoIa => await Ia.ClienteIa.ProbarAsync(v, ct),
+                CatalogoAjustes.GrupoOffice => await OfficeAsync(v, ct),
                 _ when grupo.StartsWith(CatalogoAjustes.PrefijoOidc + ":", StringComparison.Ordinal) => await OidcAsync(v, ct),
                 _ => throw new InvalidOperationException("No hay prueba para este grupo."),
             };
@@ -109,6 +110,19 @@ public static class ProbadorIntegraciones
         var r = await c.GetAsync($"https://graph.microsoft.com/v1.0/sites/{Uri.EscapeDataString(v["SitioId"]!)}?$select=displayName", ct);
         if (!r.IsSuccessStatusCode) throw new InvalidOperationException($"Graph respondió {(int)r.StatusCode}: revise el permiso Sites.Selected sobre el sitio.");
         return "La aplicación accede al sitio.";
+    }
+
+    private static async Task<string> OfficeAsync(IReadOnlyDictionary<string, string?> v, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(v["InquilinoId"]) || string.IsNullOrEmpty(v["ClienteId"]) || string.IsNullOrEmpty(v["ClienteSecreto"]))
+            throw new InvalidOperationException("Faltan el inquilino, la aplicación o su secreto.");
+        if (string.IsNullOrEmpty(v["SitioId"]) || string.IsNullOrEmpty(v["BibliotecaId"])) throw new InvalidOperationException("Faltan el sitio y la biblioteca.");
+        var token = await new ClientSecretCredential(v["InquilinoId"], v["ClienteId"], v["ClienteSecreto"]).GetTokenAsync(new TokenRequestContext(["https://graph.microsoft.com/.default"]), ct);
+        using var c = Cliente();
+        c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.Token);
+        var r = await c.GetAsync($"https://graph.microsoft.com/v1.0/sites/{Uri.EscapeDataString(v["SitioId"]!)}/drives/{Uri.EscapeDataString(v["BibliotecaId"]!)}?$select=name", ct);
+        if (!r.IsSuccessStatusCode) throw new InvalidOperationException($"Graph respondió {(int)r.StatusCode}: revise el permiso Sites.Selected (escritura) sobre el sitio.");
+        return "La aplicación accede a la biblioteca de edición.";
     }
 
     private static async Task<string> FirmaAsync(IReadOnlyDictionary<string, string?> v, CancellationToken ct)

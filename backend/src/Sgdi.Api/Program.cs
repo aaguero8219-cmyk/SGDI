@@ -223,6 +223,7 @@ ExploracionArchivo.Mapear(app);
 PreservacionApi.Mapear(app);
 CapturaCorreoApi.Mapear(app);
 IaApi.Mapear(app);
+EdicionApi.Mapear(app);
 DescripcionApi.Mapear(app);
 ComiteApi.Mapear(app);
 Transferencias.Mapear(app);
