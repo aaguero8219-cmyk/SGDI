@@ -16,6 +16,7 @@ import { EstadoSesionFirma, SesionFirmaCreada } from '@core/firma-digital';
 import { NotificacionesService } from '@core/notificaciones.service';
 import { mensajeError } from '@core/interceptor';
 import { ProductorService } from '@core/estructura';
+import { IaService } from '@core/ia.service';
 import { OpcionSerie, SeriesService } from '@core/archivo';
 import { Agrupacion, Explorador, SeleccionGrupo } from '@shared/explorador';
 
@@ -43,6 +44,10 @@ import { Agrupacion, Explorador, SeleccionGrupo } from '@shared/explorador';
         <button type="button" [attr.aria-pressed]="modo() === 'datos'" (click)="filtrar(() => modo.set('datos'))"><app-icono nombre="tags" [tam]="14" />Datos del documento</button>
         <button type="button" [attr.aria-pressed]="modo() === 'contenido'" (click)="buscarEnContenido()"><app-icono nombre="file-text" [tam]="14" />Dentro del archivo</button>
       </div>
+      @if (modo() === 'contenido' && ia.estado()?.busquedaSemantica) {
+        <label class="interruptor" title="Busca documentos parecidos aunque no usen las mismas palabras (Azure OpenAI; solo públicos y de uso interno)">
+          <input type="checkbox" [ngModel]="semantica()" (ngModelChange)="usarSemantica($event)" /><span>Por significado (IA)</span></label>
+      }
       <div class="pestanas" role="group" aria-label="Cómo ver los documentos">
         <button type="button" [attr.aria-pressed]="vista() === 'lista'" (click)="cambiarVista('lista')"><app-icono nombre="list-ordered" [tam]="15" />Lista</button>
         <button type="button" [attr.aria-pressed]="vista() === 'grupos'" (click)="cambiarVista('grupos')"><app-icono nombre="folder-tree" [tam]="15" />Agrupada</button>
@@ -118,7 +123,7 @@ import { Agrupacion, Explorador, SeleccionGrupo } from '@shared/explorador';
               <span class="ico-c"><app-icono nombre="file-text" /></span>
               <span class="txt"><b>{{ r.titulo }} @if (r.estado !== 'Registrado') { <span class="pastilla error">{{ r.estado }}</span> }</b>
                 <small><span class="mono">{{ r.codigo }}</span> · {{ nombreTipo(r.tipoDocumental) }} · versión {{ r.versionNumero }} · {{ r.creadoEn | fecha: false }}</small>
-                <small class="fragmento">@for (p of partes(r.fragmento); track $index) { @if (p.marca) { <mark>{{ p.texto }}</mark> } @else { {{ p.texto }} } }</small></span>
+                <small class="fragmento">@if (semantica()) { <span class="pastilla info">{{ r.fragmento }}</span> } @else { @for (p of partes(r.fragmento); track $index) { @if (p.marca) { <mark>{{ p.texto }}</mark> } @else { {{ p.texto }} } } }</small></span>
               <app-nivel [codigo]="r.nivelAcceso" />
             </a></li>
           } @empty {
@@ -195,6 +200,8 @@ export class Documentos {
   protected readonly sesion = inject(SesionService);
   protected readonly puedeLote = this.sesion.tiene('documentos.firmar') && this.config.firmaDigital();
 
+  protected readonly ia = inject(IaService);
+  protected readonly semantica = signal(false);
   protected readonly modo = signal<'datos' | 'contenido'>(inject(ActivatedRoute).snapshot.queryParamMap.get('modo') === 'contenido' ? 'contenido' : 'datos');
   protected readonly resultados = signal<Pagina<ResultadoBusqueda> | null>(null);
   protected readonly partes = partesResaltadas;
@@ -261,7 +268,14 @@ export class Documentos {
     return l;
   });
 
+  protected usarSemantica(si: boolean): void {
+    this.semantica.set(si);
+    if (si) { this.vista.set('lista'); this.grupo.set(null); }
+    this.pagina.set(1);
+  }
+
   constructor() {
+    void this.ia.cargar();
     void this.catalogos.lista('tipo_documental').then((l) => this.tipos.set(l));
     void this.catalogos.lista('nivel_acceso').then((l) => this.niveles.set(l));
     void inject(SeriesService).lista().then((l) => this.series.set(l)).catch(() => undefined);
@@ -269,7 +283,7 @@ export class Documentos {
     if (this.cuentaFiltros()) this.panel.set(!matchMedia('(max-width: 640px)').matches);
     effect(() => {
       const t = this.texto();
-      [this.modo(), this.parametrosBase(), this.grupo(), this.orden(), this.pagina(), this.tamano()].forEach(() => undefined);
+      [this.modo(), this.semantica(), this.parametrosBase(), this.grupo(), this.orden(), this.pagina(), this.tamano()].forEach(() => undefined);
       clearTimeout(this.espera);
       this.espera = setTimeout(() => void this.cargar(), t ? 300 : 0);
       this.recordar();
@@ -351,6 +365,12 @@ export class Documentos {
     if (q.length < 2) { this.resultados.set(null); return; }
     this.cargando.set(true);
     try {
+      if (this.semantica()) {
+        // Por significado (IA): documentos parecidos aunque no compartan palabras; sin filtros ni grupos.
+        const r = await firstValueFrom(this.http.get<{ elementos: (Omit<ResultadoBusqueda, 'fragmento' | 'relevancia'> & { puntaje: number })[]; total: number }>('/api/ia/buscar', { params: { q } }));
+        this.resultados.set({ elementos: r.elementos.map((e) => ({ ...e, fragmento: `Parecido: ${Math.round(e.puntaje * 100)} %`, relevancia: e.puntaje })), total: r.total, paginaActual: 1, tamano: Math.max(r.total, 1) });
+        return;
+      }
       const params = this.conGrupo(this.parametrosBase().set('pagina', this.pagina()).set('tamano', 20));
       this.resultados.set(await firstValueFrom(this.http.get<Pagina<ResultadoBusqueda>>('/api/busqueda', { params })));
     } finally {

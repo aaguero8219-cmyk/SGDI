@@ -14,6 +14,7 @@ import { Productor } from '@shared/productor';
 import { ProductorService, seriesPorProductor } from '@core/estructura';
 import { Destinos } from '../recepcion/distribuir';
 import { OpcionSerie, SeriesService } from '@core/archivo';
+import { IaService, SugerenciaIa } from '@core/ia.service';
 
 interface Datos {
   titulo: string; asunto: string; tipoDocumental: string; nivelAcceso: string; soporte: string; canalRecepcion: string;
@@ -53,6 +54,9 @@ export class Captura {
     areaProductoraId: '', procesoProductorId: '',
   });
   protected readonly archivo = signal<File | null>(null);
+  protected readonly ia = inject(IaService);
+  protected readonly sugiriendo = signal(false);
+  protected readonly sugerencia = signal<SugerenciaIa | null>(null);
   protected readonly encima = signal(false);
   protected readonly progreso = signal<number | null>(null);
   protected readonly errores = signal<Record<string, string>>({});
@@ -67,6 +71,7 @@ export class Captura {
   protected readonly nivelesPermitidos = computed(() => this.niveles().filter((n) => n.codigo !== 'RES' || this.sesion.tiene('documentos.restringidos')));
 
   constructor() {
+    void this.ia.cargar();
     void this.seriesSrv.lista().then((s) => this.series.set(s)).catch(() => null);
     void Promise.all([
       this.catalogos.lista('tipo_documental').then((l) => this.tipos.set(l)),
@@ -75,6 +80,30 @@ export class Captura {
       this.catalogos.lista('canal_recepcion').then((l) => this.canales.set(l)),
       this.http.get<OpcionExpediente[]>('/api/expedientes/abiertos').subscribe((l) => this.expedientes.set(l)),
     ]);
+  }
+
+  /** Pide a la IA título, asunto, tipo, serie y otros datos; solo llena lo que está vacío. */
+  protected async sugerir(): Promise<void> {
+    const f = this.archivo();
+    if (!f) return;
+    this.sugiriendo.set(true);
+    const form = new FormData();
+    form.append('archivo', f, f.name);
+    form.append('nivelAcceso', this.datos().nivelAcceso);
+    try {
+      const s = await firstValueFrom(this.http.post<SugerenciaIa>('/api/ia/sugerencias', form));
+      this.sugerencia.set(s);
+      this.datos.update((d) => ({
+        ...d,
+        titulo: d.titulo || s.titulo || '', asunto: d.asunto || s.asunto || '', tipoDocumental: d.tipoDocumental || s.tipoDocumental || '',
+        serie: d.expedienteId ? d.serie : d.serie || s.serie || '', palabrasClave: d.palabrasClave || s.palabrasClave || '',
+        remitente: d.remitente || s.remitente || '', destinatario: d.destinatario || s.destinatario || '', fechaDocumento: s.fechaDocumento ?? d.fechaDocumento,
+      }));
+    } catch (e) {
+      this.errores.update((x) => ({ ...x, archivo: mensajeError(e) }));
+    } finally {
+      this.sugiriendo.set(false);
+    }
   }
 
   protected campo<K extends keyof Datos>(k: K, v: Datos[K]): void {

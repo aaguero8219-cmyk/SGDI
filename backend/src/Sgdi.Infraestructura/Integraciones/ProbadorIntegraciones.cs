@@ -40,6 +40,7 @@ public static class ProbadorIntegraciones
                 CatalogoAjustes.GrupoSharePoint => await SharePointAsync(v, ct),
                 CatalogoAjustes.GrupoFirma => await FirmaAsync(v, ct),
                 CatalogoAjustes.GrupoFirmaRemota => await CscAsync(v, ct),
+                CatalogoAjustes.GrupoIa => await Ia.ClienteIa.ProbarAsync(v, ct),
                 _ when grupo.StartsWith(CatalogoAjustes.PrefijoOidc + ":", StringComparison.Ordinal) => await OidcAsync(v, ct),
                 _ => throw new InvalidOperationException("No hay prueba para este grupo."),
             };

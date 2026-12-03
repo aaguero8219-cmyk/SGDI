@@ -84,6 +84,11 @@ public static class DependencyInjection
         s.AddSingleton<FirmaDigital.ReselladoArchivo>();
         if (config.GetValue("FirmaDigital:Resellar", true)) s.AddHostedService(sp => sp.GetRequiredService<FirmaDigital.ReselladoArchivo>());
 
+        // Inteligencia artificial (Azure OpenAI): cliente e indexador de incrustaciones (solo público y uso interno).
+        s.AddHttpClient<Ia.ClienteIa>(c => c.Timeout = TimeSpan.FromSeconds(90));
+        s.AddSingleton<Ia.IndexadorSemantico>();
+        if (config.GetValue("Ia:Indexar", true)) s.AddHostedService(sp => sp.GetRequiredService<Ia.IndexadorSemantico>());
+
         // Preservación digital: verificación periódica de integridad y paquetes BagIt/METS/PREMIS.
         s.AddSingleton<Preservacion.VerificadorIntegridad>();
         s.AddScoped<Preservacion.GeneradorPaquetes>();

@@ -101,6 +101,15 @@
         }
       </label>
       @if (errores()['archivo']) { <small class="error-campo" id="err-archivo">{{ errores()['archivo'] }}</small> }
+      @if (ia.estado()?.configurado) {
+        <div class="pila" style="gap:.4rem;margin-top:.8rem">
+          <button class="btn sec" type="button" (click)="sugerir()" [disabled]="!archivo() || sugiriendo() || !ia.permite(datos().nivelAcceso)">
+            <app-icono [nombre]="sugiriendo() ? 'refresh-cw' : 'compass'" [tam]="16" [class.giro]="sugiriendo()" />{{ sugiriendo() ? 'Analizando…' : 'Sugerir datos con IA' }}</button>
+          @if (!ia.permite(datos().nivelAcceso)) { <small class="tenue">La IA solo analiza documentos públicos o de uso interno.</small> }
+          @else { <small class="tenue">Completa los campos vacíos; revíselos antes de registrar. El texto del archivo se envía a Azure OpenAI.</small> }
+          @if (sugerencia(); as s) { <div class="aviso-banda info pequeno"><app-icono nombre="compass" /><div><b>Sugerido por IA.</b> {{ s.justificacion }}</div></div> }
+        </div>
+      }
     </div>
 
     <div class="tarjeta pila">

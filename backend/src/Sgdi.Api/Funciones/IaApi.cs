@@ -1,0 +1,166 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
+using Sgdi.Api.Web;
+using Sgdi.Dominio.Archivo;
+using Sgdi.Dominio.Bitacora;
+using Sgdi.Dominio.Documentos;
+using Sgdi.Dominio.Seguridad;
+using Sgdi.Infraestructura.Bitacora;
+using Sgdi.Infraestructura.Busqueda;
+using Sgdi.Infraestructura.Datos;
+using Sgdi.Infraestructura.Documentos;
+using Sgdi.Infraestructura.Ia;
+using Sgdi.Infraestructura.Parametrizacion;
+
+namespace Sgdi.Api.Funciones;
+
+public sealed record SugerenciaIa(string? Titulo, string? Asunto, string? TipoDocumental, string? Serie, string? PalabrasClave, string? Remitente, string? Destinatario,
+    DateOnly? FechaDocumento, string? Justificacion);
+
+/// <summary>
+/// Inteligencia artificial con Azure OpenAI: sugerir la clasificación y los metadatos de un documento, resumirlo y buscar
+/// por significado. Solo procesa documentos públicos o de uso interno; cada uso queda en la bitácora con lo que se envió.
+/// </summary>
+public static class IaApi
+{
+    private const int MaxTexto = 12000;
+
+    public static void Mapear(IEndpointRouteBuilder app)
+    {
+        var g = app.MapGroup("/api/ia").WithTags("Inteligencia artificial");
+        g.MapGet("/estado", Estado).RequierePermiso(Permisos.DocumentosVer);
+        g.MapPost("/sugerencias", SugerirArchivo).RequierePermiso(Permisos.DocumentosCrear).DisableAntiforgery();
+        g.MapPost("/documentos/{id:guid}/sugerencias", SugerirDocumento).RequierePermiso(Permisos.DocumentosVer);
+        g.MapPost("/documentos/{id:guid}/resumen", Resumir).RequierePermiso(Permisos.DocumentosVer);
+        g.MapGet("/buscar", Buscar).RequierePermiso(Permisos.DocumentosVer);
+    }
+
+    private static async Task<IResult> Estado(ClienteIa ia, SgdiDbContext db, CancellationToken ct)
+        => Results.Ok(new
+        {
+            configurado = ia.Configurado, busquedaSemantica = ia.BusquedaSemantica, niveles = PoliticaIa.Niveles,
+            indexados = ia.BusquedaSemantica ? await db.Incrustaciones.CountAsync(ct) : 0,
+        });
+
+    // ───────────── Sugerir clasificación ─────────────
+
+    private static async Task<IResult> SugerirArchivo(HttpRequest req, HttpContext http, ClienteIa ia, SgdiDbContext db, IServicioParametros parametros, IRegistroBitacora bitacora,
+        CancellationToken ct)
+    {
+        if (!ia.Configurado) return Respuestas.Error("La IA no está configurada.", 409);
+        if (!req.HasFormContentType) return Respuestas.Error("Envíe el archivo como formulario multipart.");
+        var form = await req.ReadFormAsync(ct);
+        var nivel = form["nivelAcceso"].ToString();
+        if (!PoliticaIa.Permitido(nivel)) return Respuestas.Error(PoliticaIa.Motivo, 409);
+        var archivo = form.Files["archivo"];
+        if (archivo is null || archivo.Length == 0) return Respuestas.Validacion("archivo", "Adjunte el archivo.");
+        var maxMb = await parametros.EnteroAsync(ClavesParametro.TamanoMaximoMb, 50, ct);
+        if (archivo.Length > maxMb * 1024L * 1024L) return Respuestas.Validacion("archivo", $"El archivo supera el máximo de {maxMb} MB.");
+        using var ms = new MemoryStream();
+        await archivo.CopyToAsync(ms, ct);
+        var texto = (await Extraccion.ExtraerAsync(ms.ToArray(), archivo.FileName, new HerramientasOcr(null, null, 0), false, ct)).Texto;
+        if (string.IsNullOrWhiteSpace(texto)) return Respuestas.Error("El archivo no tiene texto que analizar (por ejemplo, una imagen escaneada sin reconocimiento de texto).", 422);
+        var s = await SugerirAsync(ia, db, $"Nombre del archivo: {Documentos.NombreSeguro(archivo.FileName)}\n\n{Recortar(texto)}", ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "ia.sugerencia",
+            Descripcion: $"Sugerencia de clasificación con IA para el archivo {Documentos.NombreSeguro(archivo.FileName)} (nivel {nivel}; se enviaron {Math.Min(texto.Length, MaxTexto)} caracteres).",
+            Detalle: new { modelo = ia.ModeloChat }), ct);
+        return Results.Ok(s);
+    }
+
+    private static async Task<(Documento? Doc, string? Texto, IResult? Error)> TextoDocumentoAsync(Guid id, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso,
+        IRegistroBitacora bitacora, CancellationToken ct)
+    {
+        var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
+        var d = await ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), sol).FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (d is null) return (null, null, await Documentos.NoVisibleAsync(bitacora, "Documento", id, ct));
+        if (!PoliticaIa.Permitido(d.NivelAcceso)) return (d, null, Respuestas.Error(PoliticaIa.Motivo, 409));
+        var ultima = await db.Versiones.AsNoTracking().Where(v => v.DocumentoId == id && v.DestruidaEn == null).MaxAsync(v => (int?)v.Numero, ct);
+        var texto = await db.Contenidos.AsNoTracking().Where(c => c.DocumentoId == id && c.VersionNumero == ultima && c.Estado == EstadoExtraccion.Extraido)
+            .Select(c => c.Texto).FirstOrDefaultAsync(ct);
+        if (string.IsNullOrWhiteSpace(texto)) return (d, null, Respuestas.Error("Todavía no se extrajo el texto de este documento (o no tiene texto). Intente en unos minutos.", 409));
+        return (d, texto, null);
+    }
+
+    private static async Task<IResult> SugerirDocumento(Guid id, HttpContext http, ClienteIa ia, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora, CancellationToken ct)
+    {
+        if (!ia.Configurado) return Respuestas.Error("La IA no está configurada.", 409);
+        var (d, texto, error) = await TextoDocumentoAsync(id, http, db, acceso, bitacora, ct);
+        if (error is not null) return error;
+        var s = await SugerirAsync(ia, db, $"Título actual: {d!.Titulo}\n\n{Recortar(texto!)}", ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "ia.sugerencia", Descripcion: $"Sugerencia de clasificación con IA para {d.Codigo}.",
+            EntidadTipo: "Documento", EntidadId: id.ToString(), Detalle: new { modelo = ia.ModeloChat }), ct);
+        return Results.Ok(s);
+    }
+
+    /// <summary>Pide la clasificación con los catálogos reales y descarta lo que no exista en ellos.</summary>
+    internal static async Task<SugerenciaIa> SugerirAsync(ClienteIa ia, SgdiDbContext db, string documento, CancellationToken ct)
+    {
+        var tipos = await db.Catalogos.AsNoTracking().Where(c => c.Catalogo == "tipo_documental" && c.Activo && c.Codigo != "IDX" && c.Codigo != "VPU")
+            .Select(c => new { c.Codigo, c.Nombre }).ToListAsync(ct);
+        var series = await db.Clasificacion.AsNoTracking().Where(n => n.Activo && n.Tipo != TipoNodoClasificacion.Seccion).OrderBy(n => n.Codigo)
+            .Select(n => new { n.Codigo, n.Nombre, n.Descripcion }).Take(300).ToListAsync(ct);
+        var instrucciones = new StringBuilder("""
+            Eres archivista. Clasifica el documento y propone sus metadatos en español, sin inventar datos que no estén en él.
+            Devuelve un JSON con: titulo (breve y descriptivo), asunto (una o dos oraciones), tipoDocumental (un código de la lista),
+            serie (un código del cuadro de clasificación), palabrasClave (hasta 6, separadas por coma), remitente, destinatario,
+            fechaDocumento (AAAA-MM-DD, la fecha del documento si aparece), justificacion (por qué esa serie, en una oración).
+            Usa null en lo que no se pueda determinar.
+            """);
+        instrucciones.Append("\nTipos documentales: ").AppendJoin("; ", tipos.Select(t => $"{t.Codigo}={t.Nombre}"));
+        instrucciones.Append("\nCuadro de clasificación: ").AppendJoin("; ", series.Select(s => $"{s.Codigo}={s.Nombre}" + (s.Descripcion is { Length: > 0 } dsc ? $" ({(dsc.Length > 80 ? dsc[..80] : dsc)})" : "")));
+        var j = await ia.JsonAsync(instrucciones.ToString(), documento, ct);
+        string? T(string k, int max) => j[k] is JsonValue v && v.TryGetValue<string>(out var s) && !string.IsNullOrWhiteSpace(s) ? (s.Length > max ? s[..max] : s.Trim()) : null;
+        var tipo = T("tipoDocumental", 60);
+        var serie = T("serie", 60);
+        DateOnly? fecha = DateOnly.TryParseExact(T("fechaDocumento", 10), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var f) ? f : null;
+        return new SugerenciaIa(T("titulo", 300), T("asunto", 2000), tipos.Any(x => x.Codigo == tipo) ? tipo : null, series.Any(x => x.Codigo == serie) ? serie : null,
+            T("palabrasClave", 500), T("remitente", 250), T("destinatario", 250), fecha, T("justificacion", 500));
+    }
+
+    // ───────────── Resumen ─────────────
+
+    private static async Task<IResult> Resumir(Guid id, HttpContext http, ClienteIa ia, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora, CancellationToken ct)
+    {
+        if (!ia.Configurado) return Respuestas.Error("La IA no está configurada.", 409);
+        var (d, texto, error) = await TextoDocumentoAsync(id, http, db, acceso, bitacora, ct);
+        if (error is not null) return error;
+        var j = await ia.JsonAsync("""
+            Resume el documento en español para una persona que decide si debe leerlo completo. Devuelve un JSON con: resumen (un párrafo
+            de hasta 120 palabras), puntos (lista de hasta 5 frases con lo esencial: decisiones, plazos, montos, partes) y fechas (lista de
+            fechas importantes con su significado). No agregues nada que no esté en el documento.
+            """, $"Título: {d!.Titulo}\n\n{Recortar(texto!)}", ct, 900);
+        static IEnumerable<string> Lista(JsonNode? n) => n is JsonArray a ? a.Select(x => x?.ToString() ?? "").Where(x => x.Length > 0).Take(8) : [];
+        var resumen = j["resumen"]?.ToString();
+        if (string.IsNullOrWhiteSpace(resumen)) return Respuestas.Error("La IA no devolvió un resumen.", 502);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "ia.resumen", Descripcion: $"Resumen con IA de {d.Codigo}.",
+            EntidadTipo: "Documento", EntidadId: id.ToString(), Detalle: new { modelo = ia.ModeloChat, caracteres = Math.Min(texto!.Length, MaxTexto) }), ct);
+        return Results.Ok(new { resumen, puntos = Lista(j["puntos"]), fechas = Lista(j["fechas"]), modelo = ia.ModeloChat, generadoEn = DateTimeOffset.UtcNow });
+    }
+
+    // ───────────── Búsqueda por significado ─────────────
+
+    /// <summary>
+    /// Compara el vector de la consulta con los de los documentos que la persona puede ver (públicos o de uso interno, con
+    /// texto extraído). Devuelve los más parecidos aunque no compartan palabras.
+    /// </summary>
+    private static async Task<IResult> Buscar(string q, HttpContext http, ClienteIa ia, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora,
+        CancellationToken ct, int tamano = 20)
+    {
+        if (!ia.BusquedaSemantica) return Respuestas.Error("La búsqueda por significado no está configurada.", 409);
+        if (string.IsNullOrWhiteSpace(q) || q.Trim().Length < 3) return Respuestas.Validacion("q", "Escriba al menos tres caracteres.");
+        var consulta = (await ia.IncrustarAsync([q.Trim()], ct))[0];
+        var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
+        var candidatos = await ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), sol)
+            .Join(db.Incrustaciones.AsNoTracking(), d => d.Id, i => i.DocumentoId, (d, i) => new { d.Id, d.Codigo, d.Titulo, d.TipoDocumental, d.NivelAcceso, d.Estado, d.CreadoEn, i.VersionNumero, i.Vector })
+            .ToListAsync(ct);
+        var mejores = candidatos.Select(c => new { c, p = ClienteIa.Coseno(consulta, ClienteIa.DeBytes(c.Vector)) }).OrderByDescending(x => x.p).Take(Math.Clamp(tamano, 5, 50))
+            .Select(x => new { documentoId = x.c.Id, x.c.Codigo, x.c.Titulo, x.c.TipoDocumental, x.c.NivelAcceso, x.c.Estado, versionNumero = x.c.VersionNumero, x.c.CreadoEn,
+                puntaje = Math.Round(x.p, 3) }).ToList();
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "ia.busqueda", Descripcion: $"Búsqueda por significado «{(q.Length > 80 ? q[..80] : q)}»: {mejores.Count} resultado(s)."), ct);
+        return Results.Ok(new { elementos = mejores, total = mejores.Count, indexados = candidatos.Count });
+    }
+
+    private static string Recortar(string t) => t.Length > MaxTexto ? t[..MaxTexto] : t;
+}

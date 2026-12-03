@@ -17,7 +17,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261203010024_CapturaCorreo";
+    public override string LastMigrationId => "20261203010506_InteligenciaArtificial";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -5016,6 +5016,41 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("contenidos_texto");
             });
 
+        modelBuilder.Entity("Sgdi.Infraestructura.Ia.IncrustacionDocumento", b =>
+            {
+                b.Property<Guid>("DocumentoId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("documento_id");
+
+                b.Property<DateTimeOffset>("CreadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("creado_en");
+
+                b.Property<int>("Dimensiones")
+                    .HasColumnType("integer")
+                    .HasColumnName("dimensiones");
+
+                b.Property<string>("Modelo")
+                    .IsRequired()
+                    .HasMaxLength(160)
+                    .HasColumnType("character varying(160)")
+                    .HasColumnName("modelo");
+
+                b.Property<byte[]>("Vector")
+                    .IsRequired()
+                    .HasColumnType("bytea")
+                    .HasColumnName("vector");
+
+                b.Property<int>("VersionNumero")
+                    .HasColumnType("integer")
+                    .HasColumnName("version_numero");
+
+                b.HasKey("DocumentoId")
+                    .HasName("pk_incrustaciones_documento");
+
+                b.ToTable("incrustaciones_documento");
+            });
+
         modelBuilder.Entity("Sgdi.Dominio.Archivo.ActaDisposicion", b =>
             {
                 b.HasOne("Sgdi.Dominio.Seguridad.Usuario", "Aprobador")
@@ -5861,6 +5896,16 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Rol");
 
                 b.Navigation("Usuario");
+            });
+
+        modelBuilder.Entity("Sgdi.Infraestructura.Ia.IncrustacionDocumento", b =>
+            {
+                b.HasOne("Sgdi.Dominio.Documentos.Documento", null)
+                    .WithOne()
+                    .HasForeignKey("Sgdi.Infraestructura.Ia.IncrustacionDocumento", "DocumentoId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_incrustaciones_documento_documentos_documento_id");
             });
 
         modelBuilder.Entity("Sgdi.Dominio.Archivo.ActaDisposicion", b =>

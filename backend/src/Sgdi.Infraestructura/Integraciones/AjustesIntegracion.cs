@@ -27,6 +27,7 @@ public static partial class CatalogoAjustes
     public const string GrupoFirma = "FirmaDigital";
     public const string GrupoFirmaRemota = "FirmaRemota";
     public const string GrupoAgente = "Agente";
+    public const string GrupoIa = "Ia:AzureOpenAI";
     public const string PrefijoOidc = "Autenticacion:Oidc:Proveedores";
 
     public static readonly IReadOnlyList<DefinicionAjuste> Fijos =
@@ -64,6 +65,13 @@ public static partial class CatalogoAjustes
         new(GrupoFirmaRemota, "UrlToken", "URL de token OAuth2", TipoAjuste.Url, Destino: true),
         new(GrupoFirmaRemota, "ClienteId", "Id del cliente", TipoAjuste.Texto, Destino: true),
         new(GrupoFirmaRemota, "ClienteSecreto", "Secreto del cliente", TipoAjuste.Secreto),
+
+        new(GrupoIa, "Endpoint", "URL del recurso de Azure OpenAI", TipoAjuste.Url, "Por ejemplo https://mi-recurso.openai.azure.com", Destino: true),
+        new(GrupoIa, "Clave", "Clave de la API", TipoAjuste.Secreto, "Vacío = identidad administrada o Entra ID del servidor (rol Cognitive Services OpenAI User)."),
+        new(GrupoIa, "ModeloChat", "Despliegue del modelo de chat", TipoAjuste.Texto, "Nombre del despliegue (por ejemplo gpt-4.1-mini). Resume y sugiere la clasificación."),
+        new(GrupoIa, "ModeloIncrustaciones", "Despliegue de incrustaciones", TipoAjuste.Texto, "Por ejemplo text-embedding-3-small. Vacío = sin búsqueda por significado."),
+        new(GrupoIa, "VersionApi", "Versión de la API", TipoAjuste.Texto, PorDefecto: "2024-10-21"),
+        new(GrupoIa, "Dimensiones", "Dimensiones de las incrustaciones", TipoAjuste.Entero, "Menos dimensiones ocupan menos espacio; cambiarlo vuelve a indexar.", PorDefecto: "256"),
 
         new(GrupoAgente, "Version", "Versión vigente del agente de firma", TipoAjuste.Texto, "Por ejemplo 1.1.0. Los agentes anteriores ofrecen actualizarse."),
         new(GrupoAgente, "Url", "Ruta del instalador en este servidor", TipoAjuste.Texto, "Ruta relativa (por ejemplo /descargas/SgdiFirmador-1.1.0.msi): el agente solo descarga del mismo servidor."),

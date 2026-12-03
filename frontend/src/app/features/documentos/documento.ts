@@ -22,6 +22,7 @@ import { AgenteFirma } from '@shared/agente-firma';
 import { ResultadoFirmas } from '@shared/resultado-firmas';
 import { EstadoSesionFirma, FirmaCertificada, SesionFirmaCreada, VerificacionPdf } from '@core/firma-digital';
 import { ConfiguracionService } from '@core/configuracion.service';
+import { IaService, ResumenIa } from '@core/ia.service';
 import { LineaDiff, diferencias } from '@shared/diferencias';
 import { OpcionSerie, SeriesService } from '@core/archivo';
 
@@ -142,8 +143,24 @@ export class Documento {
   protected readonly canal = computed(() => this.canales()[this.doc()?.canalRecepcion ?? '']?.nombre ?? this.doc()?.canalRecepcion ?? '—');
   protected readonly soporte = computed(() => this.soportes()[this.doc()?.soporte ?? '']?.nombre ?? this.doc()?.soporte);
   protected readonly editable = computed(() => this.doc()?.estado === 'Registrado');
+  protected readonly ia = inject(IaService);
+  protected readonly resumen = signal<ResumenIa | null>(null);
+  protected readonly resumiendo = signal(false);
+
+  /** Resumen con IA (solo documentos públicos o de uso interno con texto extraído). */
+  protected async resumir(): Promise<void> {
+    this.resumiendo.set(true);
+    try {
+      this.resumen.set(await firstValueFrom(this.http.post<ResumenIa>(`/api/ia/documentos/${this.id()}/resumen`, {})));
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    } finally {
+      this.resumiendo.set(false);
+    }
+  }
 
   ngOnInit(): void {
+    void this.ia.cargar();
     // Regreso de la firma remota: el resultado llega en el fragmento (#), que no viaja al servidor.
     const f = new URLSearchParams(location.hash.slice(1));
     if (f.has('firma-remota-ok')) this.avisos.ok(`Firma remota incrustada: versión ${f.get('firma-remota-ok')}.`);

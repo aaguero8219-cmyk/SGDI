@@ -102,6 +102,21 @@
         </dl>
       </section>
 
+      @if (doc(); as d) {
+        @if (ia.permite(d.nivelAcceso)) {
+          <section class="tarjeta">
+            <div class="tarjeta-cab fila-entre"><div><h2>Resumen con IA</h2><p>Lo esencial del documento, generado por Azure OpenAI. Verifíquelo con el original.</p></div>
+              <button class="btn sec chico" type="button" (click)="resumir()" [disabled]="resumiendo()">
+                <app-icono [nombre]="resumiendo() ? 'refresh-cw' : 'compass'" [tam]="14" [class.giro]="resumiendo()" />{{ resumen() ? 'Volver a resumir' : resumiendo() ? 'Resumiendo…' : 'Resumir' }}</button></div>
+            @if (resumen(); as r) {
+              <p style="margin:0">{{ r.resumen }}</p>
+              @if (r.puntos.length) { <ul class="pequeno">@for (p of r.puntos; track $index) { <li>{{ p }}</li> }</ul> }
+              @if (r.fechas.length) { <p class="pequeno tenue"><b>Fechas:</b> {{ r.fechas.join(' · ') }}</p> }
+              <small class="tenue">Generado con {{ r.modelo }} el {{ r.generadoEn | fecha }}.</small>
+            }
+          </section>
+        }
+      }
       <section class="tarjeta">
         <div class="tarjeta-cab"><h2>Versiones</h2><p>Cada versión se cifra con su propia clave; la integridad se comprueba al descifrar.</p></div>
         <ul class="lista versiones">

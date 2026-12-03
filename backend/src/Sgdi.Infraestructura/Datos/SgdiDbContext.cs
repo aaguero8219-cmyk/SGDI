@@ -66,6 +66,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<DocumentoMetadato> DocumentosMetadatos => Set<DocumentoMetadato>();
     public DbSet<VerificacionIntegridad> Verificaciones => Set<VerificacionIntegridad>();
     public DbSet<DescripcionArchivistica> Descripciones => Set<DescripcionArchivistica>();
+    public DbSet<Ia.IncrustacionDocumento> Incrustaciones => Set<Ia.IncrustacionDocumento>();
     public DbSet<RegistroAutoridad> Autoridades => Set<RegistroAutoridad>();
     public DbSet<FalloIntegridad> FallosIntegridad => Set<FalloIntegridad>();
     public DbSet<EntregaArchivoNacional> EntregasArchivoNacional => Set<EntregaArchivoNacional>();
@@ -816,6 +817,13 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.Valor).HasMaxLength(500);
             e.HasIndex(x => new { x.Clave, x.Valor });
             e.HasOne<Documento>().WithMany(d => d.Metadatos).HasForeignKey(x => x.DocumentoId).OnDelete(DeleteBehavior.Cascade);
+        });
+        m.Entity<Ia.IncrustacionDocumento>(e =>
+        {
+            e.ToTable("incrustaciones_documento");
+            e.HasKey(x => x.DocumentoId);
+            e.Property(x => x.Modelo).HasMaxLength(160);
+            e.HasOne<Documento>().WithOne().HasForeignKey<Ia.IncrustacionDocumento>(x => x.DocumentoId).OnDelete(DeleteBehavior.Cascade);
         });
         m.Entity<DescripcionArchivistica>(e =>
         {
