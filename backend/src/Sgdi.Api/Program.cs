@@ -224,6 +224,7 @@ PreservacionApi.Mapear(app);
 CapturaCorreoApi.Mapear(app);
 IaApi.Mapear(app);
 EdicionApi.Mapear(app);
+FlujosApi.Mapear(app);
 DescripcionApi.Mapear(app);
 ComiteApi.Mapear(app);
 Transferencias.Mapear(app);

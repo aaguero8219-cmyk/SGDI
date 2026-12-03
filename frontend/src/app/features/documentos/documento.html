@@ -102,6 +102,38 @@
         </dl>
       </section>
 
+      @if (flujos(); as fl) {
+        @if (fl.length || (opcionesFlujo().length && puedeIniciarFlujo())) {
+          <section class="tarjeta">
+            <div class="tarjeta-cab"><h2>Flujo de trabajo</h2><p>Revisiones y aprobaciones de este documento.</p></div>
+            @for (i of fl; track i.id) {
+              <div class="pila" style="gap:.4rem;margin-bottom:.8rem">
+                <div class="fila-entre"><b>{{ i.nombre }}</b>
+                  <span [class]="'pastilla ' + (i.estado === 'Aprobado' ? 'ok' : i.estado === 'Rechazado' ? 'error' : i.estado === 'EnCurso' ? 'aviso' : '')">{{ estadoFlujo(i.estado) }}</span></div>
+                <ol class="pequeno" style="margin:0;padding-left:1.2rem">
+                  @for (t of i.tareas; track t.id) {
+                    <li>{{ t.pasoNombre }} — {{ t.asignada }}:
+                      @if (t.estado === 'Pendiente') { <span class="pastilla aviso">Pendiente</span>@if (t.vence) { <small class="tenue"> vence {{ t.vence | fecha: false }}</small> }
+                        @if (t.mia) { <a routerLink="/tareas" class="pequeno"> atender</a> } }
+                      @else { <span [class]="'pastilla ' + (t.estado === 'Aprobada' ? 'ok' : t.estado === 'Rechazada' ? 'error' : '')">{{ t.estado }}</span>
+                        <small class="tenue"> {{ t.atendidaPor }} · {{ t.atendidaEn | fecha }}</small>@if (t.comentario) { <br /><small>«{{ t.comentario }}»</small> } }
+                    </li>
+                  }
+                </ol>
+                @if (i.estado === 'EnCurso' && i.puedoCancelar) { <button class="btn fantasma chico" type="button" (click)="cancelarFlujo(i.id)" style="justify-self:start">Cancelar el flujo</button> }
+              </div>
+            }
+            @if (puedeIniciarFlujo() && !enCurso() && opcionesFlujo().length) {
+              <div class="fila-btn">
+                <label class="campo" style="margin:0;flex:1"><span class="sr">Flujo</span>
+                  <select [ngModel]="flujoElegido()" (ngModelChange)="flujoElegido.set($event)"><option value="">Elija un flujo…</option>
+                    @for (o of opcionesFlujo(); track o.id) { <option [value]="o.id">{{ o.nombre }} ({{ o.pasos.length }} pasos)</option> }</select></label>
+                <button class="btn sec" type="button" (click)="iniciarFlujo()" [disabled]="!flujoElegido()"><app-icono nombre="workflow" [tam]="16" />Iniciar flujo</button>
+              </div>
+            }
+          </section>
+        }
+      }
       @if (edicion(); as ed) {
         @if (ed.disponible && (ed.sesion || puedeEditarEnLinea())) {
           <section class="tarjeta">

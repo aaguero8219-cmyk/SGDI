@@ -17,7 +17,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261203011920_EdicionEnLinea";
+    public override string LastMigrationId => "20261203012416_FlujosDeTrabajo";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2960,6 +2960,213 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("expedientes");
             });
 
+        modelBuilder.Entity("Sgdi.Dominio.Documentos.FlujoDefinicion", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<bool>("Activo")
+                    .HasColumnType("boolean")
+                    .HasColumnName("activo");
+
+                b.Property<string>("Codigo")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("codigo");
+
+                b.Property<DateTimeOffset>("CreadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("creado_en");
+
+                b.Property<string>("Descripcion")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("descripcion");
+
+                b.Property<DateTimeOffset?>("ModificadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("modificado_en");
+
+                b.Property<string>("Nombre")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("nombre");
+
+                b.Property<string>("Pasos")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("pasos");
+
+                b.Property<string>("Serie")
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("serie");
+
+                b.Property<string>("TipoDocumental")
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("tipo_documental");
+
+                b.Property<int>("Version")
+                    .HasColumnType("integer")
+                    .HasColumnName("version");
+
+                b.HasKey("Id")
+                    .HasName("pk_flujos_definiciones");
+
+                b.HasIndex("Codigo")
+                    .IsUnique()
+                    .HasDatabaseName("ix_flujos_definiciones_codigo");
+
+                b.ToTable("flujos_definiciones");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Documentos.FlujoInstancia", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid>("DefinicionId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("definicion_id");
+
+                b.Property<int>("DefinicionVersion")
+                    .HasColumnType("integer")
+                    .HasColumnName("definicion_version");
+
+                b.Property<Guid>("DocumentoId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("documento_id");
+
+                b.Property<string>("Estado")
+                    .IsRequired()
+                    .HasMaxLength(12)
+                    .HasColumnType("character varying(12)")
+                    .HasColumnName("estado");
+
+                b.Property<DateTimeOffset>("IniciadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("iniciado_en");
+
+                b.Property<Guid>("IniciadoPor")
+                    .HasColumnType("uuid")
+                    .HasColumnName("iniciado_por");
+
+                b.Property<string>("Nombre")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("nombre");
+
+                b.Property<string>("PasoActual")
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("paso_actual");
+
+                b.Property<string>("Pasos")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("pasos");
+
+                b.Property<DateTimeOffset?>("TerminadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("terminado_en");
+
+                b.HasKey("Id")
+                    .HasName("pk_flujos_instancias");
+
+                b.HasIndex("DocumentoId", "Estado")
+                    .HasDatabaseName("ix_flujos_instancias_documento_id_estado");
+
+                b.ToTable("flujos_instancias");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Documentos.FlujoTarea", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset?>("AtendidaEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("atendida_en");
+
+                b.Property<Guid?>("AtendidaPor")
+                    .HasColumnType("uuid")
+                    .HasColumnName("atendida_por");
+
+                b.Property<string>("Comentario")
+                    .HasMaxLength(2000)
+                    .HasColumnType("character varying(2000)")
+                    .HasColumnName("comentario");
+
+                b.Property<DateTimeOffset>("CreadaEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("creada_en");
+
+                b.Property<string>("Estado")
+                    .IsRequired()
+                    .HasMaxLength(12)
+                    .HasColumnType("character varying(12)")
+                    .HasColumnName("estado");
+
+                b.Property<Guid>("InstanciaId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("instancia_id");
+
+                b.Property<string>("PasoId")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("paso_id");
+
+                b.Property<string>("PasoNombre")
+                    .IsRequired()
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)")
+                    .HasColumnName("paso_nombre");
+
+                b.Property<Guid?>("RolId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("rol_id");
+
+                b.Property<string>("Tipo")
+                    .IsRequired()
+                    .HasMaxLength(12)
+                    .HasColumnType("character varying(12)")
+                    .HasColumnName("tipo");
+
+                b.Property<Guid?>("UnidadId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("unidad_id");
+
+                b.Property<Guid?>("UsuarioId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("usuario_id");
+
+                b.Property<DateTimeOffset?>("Vence")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("vence");
+
+                b.HasKey("Id")
+                    .HasName("pk_flujos_tareas");
+
+                b.HasIndex("InstanciaId")
+                    .HasDatabaseName("ix_flujos_tareas_instancia_id");
+
+                b.HasIndex("Estado", "UsuarioId")
+                    .HasDatabaseName("ix_flujos_tareas_estado_usuario_id");
+
+                b.ToTable("flujos_tareas");
+            });
+
         modelBuilder.Entity("Sgdi.Dominio.Documentos.ImportacionMigracion", b =>
             {
                 b.Property<Guid>("Id")
@@ -5694,6 +5901,18 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Unidad");
             });
 
+        modelBuilder.Entity("Sgdi.Dominio.Documentos.FlujoTarea", b =>
+            {
+                b.HasOne("Sgdi.Dominio.Documentos.FlujoInstancia", "Instancia")
+                    .WithMany("Tareas")
+                    .HasForeignKey("InstanciaId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_flujos_tareas_flujos_instancias_instancia_id");
+
+                b.Navigation("Instancia");
+            });
+
         modelBuilder.Entity("Sgdi.Dominio.Documentos.PermisoRecurso", b =>
             {
                 b.HasOne("Sgdi.Dominio.Documentos.Documento", "Documento")
@@ -6036,6 +6255,11 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Documentos");
 
                 b.Navigation("Permisos");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Documentos.FlujoInstancia", b =>
+            {
+                b.Navigation("Tareas");
             });
 
         modelBuilder.Entity("Sgdi.Dominio.Seguridad.Rol", b =>

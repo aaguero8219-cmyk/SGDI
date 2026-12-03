@@ -68,6 +68,9 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<DescripcionArchivistica> Descripciones => Set<DescripcionArchivistica>();
     public DbSet<Ia.IncrustacionDocumento> Incrustaciones => Set<Ia.IncrustacionDocumento>();
     public DbSet<Edicion.SesionEdicion> SesionesEdicion => Set<Edicion.SesionEdicion>();
+    public DbSet<FlujoDefinicion> FlujosDefiniciones => Set<FlujoDefinicion>();
+    public DbSet<FlujoInstancia> FlujosInstancias => Set<FlujoInstancia>();
+    public DbSet<FlujoTarea> FlujosTareas => Set<FlujoTarea>();
     public DbSet<RegistroAutoridad> Autoridades => Set<RegistroAutoridad>();
     public DbSet<FalloIntegridad> FallosIntegridad => Set<FalloIntegridad>();
     public DbSet<EntregaArchivoNacional> EntregasArchivoNacional => Set<EntregaArchivoNacional>();
@@ -818,6 +821,35 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.Valor).HasMaxLength(500);
             e.HasIndex(x => new { x.Clave, x.Valor });
             e.HasOne<Documento>().WithMany(d => d.Metadatos).HasForeignKey(x => x.DocumentoId).OnDelete(DeleteBehavior.Cascade);
+        });
+        m.Entity<FlujoDefinicion>(e =>
+        {
+            e.ToTable("flujos_definiciones");
+            e.HasIndex(x => x.Codigo).IsUnique();
+            e.Property(x => x.Codigo).HasMaxLength(40);
+            e.Property(x => x.Nombre).HasMaxLength(200);
+            e.Property(x => x.Descripcion).HasMaxLength(1000);
+            e.Property(x => x.TipoDocumental).HasMaxLength(60);
+            e.Property(x => x.Serie).HasMaxLength(60);
+        });
+        m.Entity<FlujoInstancia>(e =>
+        {
+            e.ToTable("flujos_instancias");
+            e.Property(x => x.Nombre).HasMaxLength(200);
+            e.Property(x => x.PasoActual).HasMaxLength(40);
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(12);
+            e.HasIndex(x => new { x.DocumentoId, x.Estado });
+            e.HasMany(x => x.Tareas).WithOne(x => x.Instancia).HasForeignKey(x => x.InstanciaId).OnDelete(DeleteBehavior.Cascade);
+        });
+        m.Entity<FlujoTarea>(e =>
+        {
+            e.ToTable("flujos_tareas");
+            e.Property(x => x.PasoId).HasMaxLength(40);
+            e.Property(x => x.PasoNombre).HasMaxLength(120);
+            e.Property(x => x.Tipo).HasConversion<string>().HasMaxLength(12);
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(12);
+            e.Property(x => x.Comentario).HasMaxLength(2000);
+            e.HasIndex(x => new { x.Estado, x.UsuarioId });
         });
         m.Entity<Edicion.SesionEdicion>(e =>
         {

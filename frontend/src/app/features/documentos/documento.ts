@@ -147,6 +147,33 @@ export class Documento {
   protected readonly resumen = signal<ResumenIa | null>(null);
   protected readonly edicion = signal<{ disponible: boolean; extensiones: string[]; sesion: { id: string; versionBase: number; urlEdicion: string; iniciadaEn: string; iniciadaPor: string | null } | null } | null>(null);
   protected readonly enOffice = signal(false);
+  // Flujos de trabajo del documento.
+  protected readonly flujos = signal<{ id: string; nombre: string; estado: string; puedoCancelar: boolean;
+    tareas: { id: string; pasoNombre: string; estado: string; asignada: string; vence: string | null; atendidaPor: string | null; atendidaEn: string | null; comentario: string | null; mia: boolean }[] }[] | null>(null);
+  protected readonly opcionesFlujo = signal<{ id: string; nombre: string; pasos: unknown[] }[]>([]);
+  protected readonly flujoElegido = signal('');
+  protected readonly enCurso = computed(() => (this.flujos() ?? []).some((f) => f.estado === 'EnCurso'));
+  protected readonly puedeIniciarFlujo = computed(() => this.doc()?.estado === 'Registrado' && alcanza(this.doc()?.miNivel ?? 'Ninguno', 'Editar') && this.sesion.tiene('documentos.crear'));
+  protected estadoFlujo = (e: string) => ({ EnCurso: 'En curso', Aprobado: 'Aprobado', Rechazado: 'Rechazado', Cancelado: 'Cancelado' } as Record<string, string>)[e] ?? e;
+  private async cargarFlujos(): Promise<void> {
+    try {
+      this.flujos.set(await firstValueFrom(this.http.get<NonNullable<ReturnType<typeof this.flujos>>>(`/api/documentos/${this.id()}/flujos`)));
+      this.opcionesFlujo.set(await firstValueFrom(this.http.get<{ id: string; nombre: string; pasos: unknown[] }[]>('/api/flujos/definiciones', { params: { documentoId: this.id() } })));
+    } catch { this.flujos.set([]); }
+  }
+  protected async iniciarFlujo(): Promise<void> {
+    try {
+      await firstValueFrom(this.http.post(`/api/documentos/${this.id()}/flujos`, { definicionId: this.flujoElegido() }));
+      this.avisos.ok('Flujo iniciado: se avisó a quien le toca el primer paso.');
+      this.flujoElegido.set('');
+      await this.cargarFlujos();
+    } catch (e) { this.avisos.error(mensajeError(e)); }
+  }
+  protected async cancelarFlujo(id: string): Promise<void> {
+    if (!confirm('¿Cancelar el flujo? Las tareas pendientes se anulan.')) return;
+    try { await firstValueFrom(this.http.post(`/api/flujos/instancias/${id}/cancelar`, {})); await this.cargarFlujos(); }
+    catch (e) { this.avisos.error(mensajeError(e)); }
+  }
   /** Última versión en un formato de Office editable, documento vigente y con nivel suficiente. */
   protected readonly puedeEditarEnLinea = computed(() => {
     const d = this.doc(), e = this.edicion();
@@ -199,6 +226,7 @@ export class Documento {
   ngOnInit(): void {
     void this.ia.cargar();
     if (this.sesion.tiene('documentos.crear')) void this.cargarEdicionOffice();
+    void this.cargarFlujos();
     // Regreso de la firma remota: el resultado llega en el fragmento (#), que no viaja al servidor.
     const f = new URLSearchParams(location.hash.slice(1));
     if (f.has('firma-remota-ok')) this.avisos.ok(`Firma remota incrustada: versión ${f.get('firma-remota-ok')}.`);
