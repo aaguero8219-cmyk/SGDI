@@ -221,6 +221,7 @@ VersionesPublicasApi.Mapear(app);
 ArchivoAutomaticoApi.Mapear(app);
 ExploracionArchivo.Mapear(app);
 PreservacionApi.Mapear(app);
+CapturaCorreoApi.Mapear(app);
 DescripcionApi.Mapear(app);
 ComiteApi.Mapear(app);
 Transferencias.Mapear(app);

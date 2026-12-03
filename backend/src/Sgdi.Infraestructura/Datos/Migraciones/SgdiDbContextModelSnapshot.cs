@@ -17,7 +17,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261203005356_RetencionPorEvento";
+    public override string LastMigrationId => "20261203010024_CapturaCorreo";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2545,6 +2545,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(30)
                     .HasColumnType("character varying(30)")
                     .HasColumnName("codigo");
+
+                b.Property<Guid?>("CorreoOrigenId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("correo_origen_id");
 
                 b.Property<DateTimeOffset>("CreadoEn")
                     .HasColumnType("timestamp with time zone")

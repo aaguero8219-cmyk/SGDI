@@ -1,4 +1,4 @@
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, input, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -435,7 +435,11 @@ export class Expedientes extends ConFormulario {
             <button class="btn sec" type="button" (click)="compartir()?.abrir()"><app-icono nombre="users" [tam]="16" />Compartir</button> }
           @if (!e.porPrestamo && e.fase === 'Gestion' && alcanza(e.miNivel, 'Editar')) {
             @if (e.estado === 'Abierto' && sesion.tiene('documentos.crear')) {
-              <a class="btn" routerLink="/captura" [queryParams]="{ expediente: e.id }"><app-icono nombre="file-plus-2" [tam]="16" />Agregar documento</a> }
+              <a class="btn" routerLink="/captura" [queryParams]="{ expediente: e.id }"><app-icono nombre="file-plus-2" [tam]="16" />Agregar documento</a>
+              <label class="btn sec" [class.deshabilitado]="capturando()" title="Archivo .eml o .msg de Outlook: el mensaje y cada adjunto quedan como documentos">
+                <input type="file" class="sr" accept=".eml,.msg,message/rfc822,application/vnd.ms-outlook" [disabled]="capturando()"
+                  (change)="capturarCorreo(e.nivelAcceso, $any($event.target).files?.[0]); $any($event.target).value = ''" />
+                <app-icono [nombre]="capturando() ? 'refresh-cw' : 'mail'" [tam]="16" [class.giro]="capturando()" />{{ capturando() ? 'Capturando…' : 'Capturar correo' }}</label> }
             @if (sesion.tiene('expedientes.gestionar')) {
               @if (e.estado === 'Abierto') {
                 <button class="btn sec" type="button" (click)="editar(e)"><app-icono nombre="pen-line" [tam]="16" />Editar</button>
@@ -623,6 +627,30 @@ export class Expediente extends ConFormulario {
   }
 
   protected readonly armando = signal(false);
+
+  protected readonly capturando = signal(false);
+
+  /** Captura un correo (.eml o .msg) en el expediente: el mensaje y cada adjunto como documentos foliados. */
+  protected async capturarCorreo(nivel: string, archivo: File | undefined, repetir = false): Promise<void> {
+    if (!archivo) return;
+    this.capturando.set(true);
+    const f = new FormData();
+    f.append('archivo', archivo, archivo.name);
+    f.append('datos', JSON.stringify({ expedienteId: this.id(), nivelAcceso: nivel, adjuntos: true, repetir }));
+    try {
+      const r = await firstValueFrom(this.http.post<{ mensaje: { codigo: string }; adjuntos: unknown[]; omitidos: string[] }>('/api/correo/captura', f));
+      this.avisos.ok(`Correo capturado como ${r.mensaje.codigo} con ${r.adjuntos.length} adjunto(s).` + (r.omitidos.length ? ` Omitidos: ${r.omitidos.join('; ')}.` : ''));
+      await this.cargar();
+    } catch (e) {
+      if (e instanceof HttpErrorResponse && e.status === 409 && !repetir && confirm(`${mensajeError(e)} ¿Capturarlo de nuevo de todas formas?`)) {
+        this.capturando.set(false);
+        return this.capturarCorreo(nivel, archivo, true);
+      }
+      this.avisos.error(mensajeError(e));
+    } finally {
+      this.capturando.set(false);
+    }
+  }
 
   /** Paquete de preservación (BagIt con METS y PREMIS) del expediente. */
   protected async paquete(codigo: string): Promise<void> {
