@@ -28,6 +28,8 @@ public sealed class FiltroExpedientes
     public bool? Fisico { get; set; }
     /// <summary>Solo los que tienen a la persona como responsable.</summary>
     public bool? Mios { get; set; }
+    /// <summary>Cerrados de una serie con evento de retención cuya fecha aún no se registra.</summary>
+    public bool? EsperaEvento { get; set; }
     /// <summary>Sin asignar: «area», «proceso» o «serie».</summary>
     public string? Sin { get; set; }
     /// <summary>recientes (por defecto), antiguos, codigo, titulo, documentos.</summary>
@@ -112,6 +114,9 @@ public static class ExploracionArchivo
         if (f.Bloqueo is { } b) q = q.Where(e => e.BloqueoLegal == b);
         if (f.Fisico is { } fi) q = q.Where(e => e.TieneFisico == fi);
         if (f.Mios == true) q = q.Where(e => e.ResponsableId == yo);
+        if (f.EsperaEvento == true)
+            q = q.Where(e => e.Estado == EstadoExpediente.Cerrado && e.FechaEvento == null && e.Fase == FaseArchivo.Gestion
+                && db.Clasificacion.Any(n => n.Codigo == e.Serie && n.EventoRetencion != null));
         if (omitir != "serie" && !string.IsNullOrWhiteSpace(f.Serie))
         {
             var codigos = f.Subseries == true ? await SeriesConSubseriesAsync(db, f.Serie.Trim(), ct) : [f.Serie.Trim()];

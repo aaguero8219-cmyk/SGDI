@@ -23,7 +23,8 @@ export interface ExpedienteDetalle {
   id: string; codigo: string; titulo: string; descripcion: string | null; serie: string | null; nivelAcceso: string; unidadId: string | null;
   unidad: string | null; responsableId: string | null; responsable: string | null; estado: EstadoExpediente; creadoEn: string; cerradoEn: string | null;
   fase: FaseArchivo; transferidoEn: string | null; bloqueoLegal: boolean; motivoBloqueo: string | null; nombreSerie: string | null; porPrestamo: boolean;
-  retencion: { plazoGestionAnios: number; plazoCentralAnios: number; disposicion: DisposicionFinal; venceGestion: string | null; venceCentral: string | null } | null;
+  retencion: { plazoGestionAnios: number; plazoCentralAnios: number; disposicion: DisposicionFinal; venceGestion: string | null; venceCentral: string | null;
+    evento?: string | null; fechaEvento?: string | null; eventoNota?: string | null; esperaEvento?: boolean } | null;
   documentos: DocumentoLista[];
   tieneFisico: boolean; ubicacion: string | null; ubicacionId?: string | null; prestadoA: string | null; indiceDocumentoId: string | null;
   areaProductoraId?: string | null; areaProductora?: string | null; procesoProductorId?: string | null; procesoProductor?: string | null;

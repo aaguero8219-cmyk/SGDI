@@ -17,7 +17,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261202225831_DescripcionArchivistica";
+    public override string LastMigrationId => "20261203005356_RetencionPorEvento";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1295,6 +1295,11 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(14)
                     .HasColumnType("character varying(14)")
                     .HasColumnName("disposicion");
+
+                b.Property<string>("EventoRetencion")
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)")
+                    .HasColumnName("evento_retencion");
 
                 b.Property<string>("Justificacion")
                     .HasMaxLength(1000)
@@ -2828,11 +2833,24 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(12)")
                     .HasColumnName("estado");
 
+                b.Property<string>("EventoNota")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("evento_nota");
+
+                b.Property<Guid?>("EventoRegistradoPor")
+                    .HasColumnType("uuid")
+                    .HasColumnName("evento_registrado_por");
+
                 b.Property<string>("Fase")
                     .IsRequired()
                     .HasMaxLength(12)
                     .HasColumnType("character varying(12)")
                     .HasColumnName("fase");
+
+                b.Property<DateOnly?>("FechaEvento")
+                    .HasColumnType("date")
+                    .HasColumnName("fecha_evento");
 
                 b.Property<Guid?>("IndiceDocumentoId")
                     .HasColumnType("uuid")

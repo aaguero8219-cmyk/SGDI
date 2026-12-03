@@ -17,7 +17,7 @@ import { Nivel } from '@shared/nivel';
 interface FormNodo {
   id: string | null; codigo: string; nombre: string; descripcion: string; tipo: TipoNodo; padreId: string; unidadId: string;
   plazoGestionAnios: number; plazoCentralAnios: number; disposicion: DisposicionFinal; nivelAccesoSugerido: string; justificacion: string; orden: number;
-  datosPersonales: DatosPersonales; declarada: boolean;
+  datosPersonales: DatosPersonales; declarada: boolean; eventoRetencion: string;
 }
 
 const ICONO_TIPO: Record<TipoNodo, string> = { Seccion: 'folder-tree', Serie: 'folder-open', Subserie: 'file-text' };
@@ -105,6 +105,7 @@ const ICONO_TIPO: Record<TipoNodo, string> = { Seccion: 'folder-tree', Serie: 'f
             }
             @if (n.tipo !== 'Seccion') {
               <dt>Nivel sugerido</dt><dd><app-nivel [codigo]="n.nivelAccesoSugerido" /></dd>
+              <dt>Plazo de gestión desde</dt><dd>{{ n.eventoRetencion ? 'El evento: ' + n.eventoRetencion : 'El cierre del expediente' }}</dd>
               <dt>Justificación</dt><dd>{{ n.justificacion ?? '—' }}</dd>
               <dt>Datos personales</dt><dd>@if (n.datosPersonales && n.datosPersonales !== 'Ninguno') {
                 <span class="pastilla" [class.error]="n.datosPersonales === 'Sensibles'" [class.aviso]="n.datosPersonales === 'Personales'">{{ datos(n.datosPersonales) }}</span> } @else { No contiene }</dd>
@@ -195,6 +196,11 @@ const ICONO_TIPO: Record<TipoNodo, string> = { Seccion: 'folder-tree', Serie: 'f
                     <select name="nivel" [ngModel]="f.nivelAccesoSugerido" (ngModelChange)="campo('nivelAccesoSugerido', $event)">
                       @for (n of niveles(); track n.codigo) { <option [value]="n.codigo">{{ n.nombre }}</option> }</select></label>
                 </div>
+                <label class="campo"><span>El plazo de gestión corre desde</span>
+                  <input name="evento" maxlength="120" list="eventos-retencion" placeholder="El cierre del expediente" [ngModel]="f.eventoRetencion" (ngModelChange)="campo('eventoRetencion', $event)" />
+                  <datalist id="eventos-retencion"><option value="Fin de la relación laboral"></option><option value="Vencimiento del contrato"></option>
+                    <option value="Finalización del proyecto"></option><option value="Prescripción de la obligación"></option><option value="Baja del activo"></option></datalist>
+                  <small class="ayuda">Vacío: desde el cierre. Con un evento, el plazo corre desde la fecha que se registra en cada expediente (a mano o por un sistema conectado).</small></label>
                 <label class="campo"><span>Datos personales</span>
                   <select name="datosPersonales" [ngModel]="f.datosPersonales" (ngModelChange)="campo('datosPersonales', $event)">
                     @for (d of tiposDatos; track d) { <option [value]="d">{{ datos(d) }}</option> }</select>
@@ -356,7 +362,7 @@ export class Clasificacion {
       id: null, codigo: padre ? `${padre.codigo}.` : '', nombre: '', descripcion: '', tipo, padreId: padre?.id ?? '', unidadId: padre?.unidadId ?? '',
       plazoGestionAnios: padre?.tipo === 'Serie' ? padre.plazoGestionAnios : 2, plazoCentralAnios: padre?.tipo === 'Serie' ? padre.plazoCentralAnios : 5,
       disposicion: padre?.tipo === 'Serie' ? padre.disposicion : 'Conservacion', nivelAccesoSugerido: padre?.nivelAccesoSugerido ?? 'INT', justificacion: '',
-      orden: (this.nodos().reduce((m, n) => Math.max(m, n.orden), 0) + 1), datosPersonales: padre?.tipo === 'Serie' ? (padre.datosPersonales ?? 'Ninguno') : 'Ninguno', declarada: false,
+      orden: (this.nodos().reduce((m, n) => Math.max(m, n.orden), 0) + 1), datosPersonales: padre?.tipo === 'Serie' ? (padre.datosPersonales ?? 'Ninguno') : 'Ninguno', declarada: false, eventoRetencion: '',
     });
     this.dlg()?.nativeElement.showModal();
   }
@@ -366,7 +372,7 @@ export class Clasificacion {
     this.form.set({
       id: n.id, codigo: n.codigo, nombre: n.nombre, descripcion: n.descripcion ?? '', tipo: n.tipo, padreId: n.padreId ?? '', unidadId: n.unidadId ?? '',
       plazoGestionAnios: n.plazoGestionAnios, plazoCentralAnios: n.plazoCentralAnios, disposicion: n.disposicion, nivelAccesoSugerido: n.nivelAccesoSugerido,
-      justificacion: n.justificacion ?? '', orden: n.orden, datosPersonales: n.datosPersonales ?? 'Ninguno', declarada: !!n.declaratoriaValor,
+      justificacion: n.justificacion ?? '', orden: n.orden, datosPersonales: n.datosPersonales ?? 'Ninguno', declarada: !!n.declaratoriaValor, eventoRetencion: n.eventoRetencion ?? '',
     });
     this.dlg()?.nativeElement.showModal();
   }
@@ -375,7 +381,7 @@ export class Clasificacion {
     const f = this.form();
     if (!f) return;
     this.guardando.set(true);
-    const cuerpo = { ...f, id: undefined, declarada: undefined, padreId: f.padreId || null, unidadId: f.unidadId || null, descripcion: f.descripcion || null, justificacion: f.justificacion || null };
+    const cuerpo = { ...f, id: undefined, declarada: undefined, padreId: f.padreId || null, unidadId: f.unidadId || null, descripcion: f.descripcion || null, justificacion: f.justificacion || null, eventoRetencion: f.eventoRetencion.trim() || null };
     try {
       let id = f.id;
       if (id) await firstValueFrom(this.http.put(`/api/clasificacion/${id}`, cuerpo));

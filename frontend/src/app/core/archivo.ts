@@ -17,6 +17,7 @@ export interface Nodo {
   orden: number; activo: boolean; expedientes: number;
   productores?: string[] | null;
   datosPersonales?: DatosPersonales; declaratoriaValor?: boolean; declaratoriaNumero?: string | null; declaratoriaFecha?: string | null; declaratoriaObservacion?: string | null;
+  eventoRetencion?: string | null;
 }
 export type DatosPersonales = 'Ninguno' | 'Personales' | 'Sensibles';
 export const NOMBRE_DATOS_PERSONALES: Record<DatosPersonales, string> = { Ninguno: 'No contiene', Personales: 'Datos personales', Sensibles: 'Datos sensibles' };

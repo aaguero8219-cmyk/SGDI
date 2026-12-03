@@ -207,6 +207,7 @@ const PLANTILLA_FORM = `
               <label class="interruptor"><input type="checkbox" [ngModel]="mios()" (ngModelChange)="poner(mios, $event)" /><span>Solo donde soy responsable</span></label>
               <label class="interruptor"><input type="checkbox" [ngModel]="bloqueo()" (ngModelChange)="poner(bloqueo, $event)" /><span>Con bloqueo legal</span></label>
               <label class="interruptor"><input type="checkbox" [ngModel]="fisico()" (ngModelChange)="poner(fisico, $event)" /><span>Con carpeta física</span></label>
+              <label class="interruptor"><input type="checkbox" [ngModel]="esperaEvento()" (ngModelChange)="poner(esperaEvento, $event)" /><span>Esperan la fecha del evento de retención</span></label>
             </div>
           </div>
         }
@@ -265,6 +266,7 @@ export class Expedientes extends ConFormulario {
   protected readonly mios = signal(this.q.get('mios') === '1');
   protected readonly bloqueo = signal(this.q.get('bloqueo') === '1');
   protected readonly fisico = signal(this.q.get('fisico') === '1');
+  protected readonly esperaEvento = signal(this.q.get('evento') === '1');
   protected readonly orden = signal(this.q.get('orden') ?? '');
   protected readonly vista = signal<'lista' | 'grupos'>(this.q.get('vista') === 'grupos' ? 'grupos' : 'lista');
   protected readonly por = signal<Agrupacion>((['area', 'proceso', 'serie'].includes(this.q.get('por') ?? '') ? this.q.get('por') : 'area') as Agrupacion);
@@ -282,7 +284,7 @@ export class Expedientes extends ConFormulario {
     let p = new HttpParams();
     const poner = (k: string, v: string | boolean) => { if (v) p = p.set(k, v === true ? 'true' : String(v)); };
     poner('texto', this.texto().trim()); poner('estado', this.estado()); poner('fase', this.fase()); poner('nivel', this.nivel());
-    poner('desde', this.desde()); poner('hasta', this.hasta()); poner('mios', this.mios()); poner('bloqueo', this.bloqueo()); poner('fisico', this.fisico());
+    poner('desde', this.desde()); poner('hasta', this.hasta()); poner('mios', this.mios()); poner('bloqueo', this.bloqueo()); poner('fisico', this.fisico()); poner('esperaEvento', this.esperaEvento());
     const g = this.vista() === 'grupos' ? this.por() : null;
     if (g !== 'serie' && this.serie()) p = p.set('serie', this.serie()).set('subseries', 'true');
     if (g !== 'area') poner('area', this.area());
@@ -291,7 +293,7 @@ export class Expedientes extends ConFormulario {
   });
 
   protected readonly cuentaFiltros = computed(() => [this.estado(), this.fase(), this.nivel(), this.serie(), this.area(), this.proceso(), this.desde(), this.hasta(),
-    this.mios(), this.bloqueo(), this.fisico()].filter(Boolean).length);
+    this.mios(), this.bloqueo(), this.fisico(), this.esperaEvento()].filter(Boolean).length);
 
   protected readonly chips = computed(() => {
     const l: { clave: string; texto: string; quitar: () => void }[] = [];
@@ -308,6 +310,7 @@ export class Expedientes extends ConFormulario {
     if (this.mios()) chip('mios', 'Soy responsable', this.mios, false);
     if (this.bloqueo()) chip('bloqueo', 'Con bloqueo legal', this.bloqueo, false);
     if (this.fisico()) chip('fisico', 'Con carpeta física', this.fisico, false);
+    if (this.esperaEvento()) chip('evento', 'Esperan el evento', this.esperaEvento, false);
     return l;
   });
 
@@ -332,7 +335,7 @@ export class Expedientes extends ConFormulario {
 
   protected limpiar(): void {
     for (const s of [this.estado, this.fase, this.nivel, this.serie, this.area, this.proceso, this.desde, this.hasta]) s.set('');
-    for (const s of [this.mios, this.bloqueo, this.fisico]) s.set(false);
+    for (const s of [this.mios, this.bloqueo, this.fisico, this.esperaEvento]) s.set(false);
     this.pagina.set(1);
   }
 
@@ -357,7 +360,7 @@ export class Expedientes extends ConFormulario {
     const qp: Record<string, string | null> = {
       q: this.texto().trim() || null, estado: this.estado() || null, serie: this.serie() || null, fase: this.fase() || null, nivel: this.nivel() || null,
       area: this.area() || null, proceso: this.proceso() || null, desde: this.desde() || null, hasta: this.hasta() || null,
-      mios: this.mios() ? '1' : null, bloqueo: this.bloqueo() ? '1' : null, fisico: this.fisico() ? '1' : null, orden: this.orden() || null,
+      mios: this.mios() ? '1' : null, bloqueo: this.bloqueo() ? '1' : null, fisico: this.fisico() ? '1' : null, evento: this.esperaEvento() ? '1' : null, orden: this.orden() || null,
       vista: this.vista() === 'grupos' ? 'grupos' : null, por: this.vista() === 'grupos' ? this.por() : null,
       grupo: g?.clave ?? null, sin: g?.sin ? '1' : null, gnombre: g?.nombre ?? null, nombre: null,
     };
@@ -508,7 +511,15 @@ export class Expedientes extends ConFormulario {
               <dt>Serie</dt><dd><a routerLink="/clasificacion">{{ e.nombreSerie }}</a> <span class="mono tenue">{{ e.serie }}</span></dd>
               <dt>Plazos</dt><dd>{{ r.plazoGestionAnios }} años en gestión + {{ r.plazoCentralAnios }} en central</dd>
               <dt>Disposición</dt><dd>{{ disposicion(r.disposicion) }}</dd>
-              <dt>Vence gestión</dt><dd>{{ r.venceGestion ? (r.venceGestion | fecha: false) : 'Al cerrarse' }}</dd>
+              @if (r.evento) {
+                <dt>Plazo desde</dt><dd>{{ r.evento }}:
+                  @if (r.fechaEvento) { <b>{{ r.fechaEvento }}</b>@if (r.eventoNota) { <small class="tenue"> · {{ r.eventoNota }}</small> } }
+                  @else { <span class="pastilla aviso">Sin registrar</span> }
+                  @if (sesion.tiene('expedientes.gestionar') && alcanza(e.miNivel, 'Editar') && e.fase === 'Gestion') {
+                    <button class="btn fantasma chico" type="button" (click)="abrirEvento(r.evento, r.fechaEvento ?? null)">{{ r.fechaEvento ? 'Corregir' : 'Registrar fecha' }}</button> }
+                  @if (r.esperaEvento) { <br /><small class="tenue">El plazo no corre hasta que se registre la fecha del evento.</small> }</dd>
+              }
+              <dt>Vence gestión</dt><dd>{{ r.venceGestion ? (r.venceGestion | fecha: false) : r.evento ? 'Al registrar el evento' : 'Al cerrarse' }}</dd>
               <dt>Vence central</dt><dd>{{ r.venceCentral ? (r.venceCentral | fecha: false) : '—' }}</dd>
             </dl>
           } @else if (e.fase !== 'Eliminado') {
@@ -540,6 +551,17 @@ export class Expedientes extends ConFormulario {
       ${PLANTILLA_FORM}
       <app-compartir tipo="expedientes" [id]="e.id" [codigo]="e.codigo" (cambiado)="cargar()" />
       <app-declaratoria (cambiada)="cargar()" />
+      <dialog #dlgEvento aria-labelledby="tit-evento">
+        <div class="dlg-cab"><div><h2 id="tit-evento">{{ evento()?.nombre }}</h2><p>Desde esta fecha corre el plazo de gestión de la tabla de retención.</p></div>
+          <button class="cerrar" type="button" (click)="dlgEvento.close()" aria-label="Cerrar"><app-icono nombre="x" /></button></div>
+        <div class="dlg-cuerpo pila">
+          <label class="campo"><span>Fecha del evento</span><input type="date" [max]="hoy" [ngModel]="evento()?.fecha" (ngModelChange)="evento.set({ nombre: evento()!.nombre, fecha: $event, nota: evento()!.nota, corrige: evento()!.corrige })" /></label>
+          <label class="campo"><span>Nota{{ evento()?.corrige ? ' (motivo de la corrección, obligatoria)' : '' }}</span>
+            <input maxlength="500" [ngModel]="evento()?.nota" (ngModelChange)="evento.set({ nombre: evento()!.nombre, fecha: evento()!.fecha, nota: $event, corrige: evento()!.corrige })" placeholder="Por ejemplo, oficio o resolución que lo acredita" /></label>
+        </div>
+        <div class="dlg-pie"><button class="btn sec" type="button" (click)="dlgEvento.close()">Cancelar</button>
+          <button class="btn" type="button" (click)="guardarEvento()" [disabled]="!evento()?.fecha || (evento()?.corrige && !evento()?.nota?.trim())">Guardar</button></div>
+      </dialog>
       <dialog #dlgUbicar aria-labelledby="tit-ubicar">
         <form (ngSubmit)="ubicar()" novalidate>
           <div class="dlg-cab"><div><h2 id="tit-ubicar">{{ e.ubicacion ? 'Reubicar' : 'Ubicar' }} la carpeta de {{ e.codigo }}</h2><p>Cada cambio queda como movimiento, con su motivo.</p></div>
@@ -611,6 +633,27 @@ export class Expediente extends ConFormulario {
       this.avisos.error(mensajeError(e, 'No se pudo armar el paquete.'));
     } finally {
       this.armando.set(false);
+    }
+  }
+
+  /** Fecha del evento que inicia el plazo de retención (fin de la relación laboral, vencimiento del contrato…). */
+  protected readonly dlgEvento = viewChild<ElementRef<HTMLDialogElement>>('dlgEvento');
+  protected readonly evento = signal<{ nombre: string; fecha: string; nota: string; corrige: boolean } | null>(null);
+  protected readonly hoy = new Date().toISOString().slice(0, 10);
+  protected abrirEvento(nombre: string, actual: string | null): void {
+    this.evento.set({ nombre, fecha: actual ?? '', nota: '', corrige: !!actual });
+    this.dlgEvento()?.nativeElement.showModal();
+  }
+  protected async guardarEvento(): Promise<void> {
+    const ev = this.evento();
+    if (!ev) return;
+    try {
+      await firstValueFrom(this.http.post(`/api/expedientes/${this.id()}/evento`, { fecha: ev.fecha || null, nota: ev.nota.trim() || null }));
+      this.dlgEvento()?.nativeElement.close();
+      this.avisos.ok('Fecha del evento registrada: el plazo de retención ya corre.');
+      await this.cargar();
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
     }
   }
 

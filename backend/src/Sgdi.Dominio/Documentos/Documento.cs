@@ -55,6 +55,10 @@ public sealed class Expediente : Entidad, IAuditable, IConFechas
     public UbicacionFisica? Ubicacion { get; set; }
     /// <summary>Documento que guarda el índice electrónico firmado (cada regeneración es una versión nueva).</summary>
     public Guid? IndiceDocumentoId { get; set; }
+    /// <summary>Fecha del evento que inicia el plazo de retención (si la serie lo define) y quién la registró.</summary>
+    public DateOnly? FechaEvento { get; set; }
+    public Guid? EventoRegistradoPor { get; set; }
+    public string? EventoNota { get; set; }
     /// <summary>Sistema conectado que abrió el expediente y clave de su trámite (archivado automático).</summary>
     public Guid? SistemaOrigenId { get; set; }
     public string? ClaveExterna { get; set; }

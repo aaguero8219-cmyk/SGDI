@@ -870,6 +870,8 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.NumeroRecibo).HasMaxLength(120);
             e.Property(x => x.Observaciones).HasMaxLength(4000);
         });
+        m.Entity<NodoClasificacion>().Property(x => x.EventoRetencion).HasMaxLength(120);
+        m.Entity<Expediente>().Property(x => x.EventoNota).HasMaxLength(500);
         m.Entity<VersionDocumento>().Property(x => x.FormatoPuid).HasMaxLength(20);
         m.Entity<VersionDocumento>().Property(x => x.FormatoNombre).HasMaxLength(120);
         m.Entity<VersionDocumento>().Property(x => x.FormatoVersion).HasMaxLength(20);

@@ -14,11 +14,11 @@ namespace Sgdi.Api.Funciones;
 public sealed record NodoDto(Guid Id, string Codigo, string Nombre, string? Descripcion, TipoNodoClasificacion Tipo, Guid? PadreId, Guid? UnidadId, string? Unidad,
     int PlazoGestionAnios, int PlazoCentralAnios, DisposicionFinal Disposicion, string NivelAccesoSugerido, string? Justificacion, int Orden, bool Activo, int Expedientes,
     IReadOnlyList<string>? Productores = null, DatosPersonales DatosPersonales = DatosPersonales.Ninguno, bool DeclaratoriaValor = false, string? DeclaratoriaNumero = null,
-    DateOnly? DeclaratoriaFecha = null, string? DeclaratoriaObservacion = null);
+    DateOnly? DeclaratoriaFecha = null, string? DeclaratoriaObservacion = null, string? EventoRetencion = null);
 public sealed record SolicitudNodo([Required, MaxLength(60), RegularExpression(@"^[A-Za-z0-9][A-Za-z0-9._-]*$")] string Codigo, [Required, MaxLength(200)] string Nombre,
     [MaxLength(1000)] string? Descripcion, TipoNodoClasificacion Tipo, Guid? PadreId, Guid? UnidadId, [Range(0, 100)] int PlazoGestionAnios, [Range(0, 100)] int PlazoCentralAnios,
     DisposicionFinal Disposicion, [Required, MaxLength(10)] string NivelAccesoSugerido, [MaxLength(1000)] string? Justificacion, int Orden,
-    DatosPersonales DatosPersonales = DatosPersonales.Ninguno);
+    DatosPersonales DatosPersonales = DatosPersonales.Ninguno, [MaxLength(120)] string? EventoRetencion = null);
 public sealed record OpcionSerie(string Codigo, string Nombre, TipoNodoClasificacion Tipo, string Ruta, string NivelAccesoSugerido);
 
 public static class Clasificacion
@@ -49,7 +49,7 @@ public static class Clasificacion
 
     private static NodoDto Dto(NodoClasificacion n, string? unidad, int usos) => new(n.Id, n.Codigo, n.Nombre, n.Descripcion, n.Tipo, n.PadreId, n.UnidadId, unidad,
         n.PlazoGestionAnios, n.PlazoCentralAnios, n.Disposicion, n.NivelAccesoSugerido, n.Justificacion, n.Orden, n.Activo, usos, null,
-        n.DatosPersonales, n.DeclaratoriaValor, n.DeclaratoriaNumero, n.DeclaratoriaFecha, n.DeclaratoriaObservacion);
+        n.DatosPersonales, n.DeclaratoriaValor, n.DeclaratoriaNumero, n.DeclaratoriaFecha, n.DeclaratoriaObservacion, n.EventoRetencion);
 
     /// <summary>Series y subseries activas para clasificar expedientes, con su ruta (Sección › Serie › Subserie).</summary>
     private static async Task<IResult> Series(SgdiDbContext db, CancellationToken ct)
@@ -120,6 +120,7 @@ public static class Clasificacion
         n.PlazoGestionAnios = s.PlazoGestionAnios; n.PlazoCentralAnios = s.PlazoCentralAnios; n.Disposicion = s.Disposicion;
         n.NivelAccesoSugerido = s.NivelAccesoSugerido; n.Justificacion = s.Justificacion?.Trim(); n.Orden = s.Orden;
         n.DatosPersonales = n.LlevaRetencion ? s.DatosPersonales : DatosPersonales.Ninguno;
+        n.EventoRetencion = n.LlevaRetencion && !string.IsNullOrWhiteSpace(s.EventoRetencion) ? s.EventoRetencion.Trim() : null;
     }
 
     private static async Task<IResult> Crear(SolicitudNodo s, SgdiDbContext db, CancellationToken ct)

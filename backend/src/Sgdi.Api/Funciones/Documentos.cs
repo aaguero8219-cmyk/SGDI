@@ -13,6 +13,7 @@ using Sgdi.Infraestructura.Archivo;
 using Sgdi.Infraestructura.Datos;
 using Sgdi.Infraestructura.Documentos;
 using Sgdi.Infraestructura.Parametrizacion;
+using Sgdi.Infraestructura.Produccion;
 
 namespace Sgdi.Api.Funciones;
 
@@ -304,7 +305,7 @@ public static class Documentos
     }
 
     private static async Task<IResult> Descargar(Guid id, int numero, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, ServicioAlmacenamiento almacenamiento,
-        IRegistroBitacora bitacora, ILogger<DocumentoListaDto> log, CancellationToken ct, bool enLinea = false)
+        IRegistroBitacora bitacora, IServicioParametros parametros, ILogger<DocumentoListaDto> log, CancellationToken ct, bool enLinea = false)
     {
         var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
         var v = await db.Versiones.AsNoTracking().Include(x => x.Documento)
@@ -326,6 +327,38 @@ public static class Documentos
         http.Response.ContentLength = v.Tamano;
         http.Response.Headers.CacheControl = "no-store";
         http.Response.Headers["X-Huella-Sha256"] = v.HuellaSha256;
+
+        // Marca de agua: la copia de un PDF lleva quién la descargó, cuándo y desde dónde (según la política).
+        var politica = await parametros.TextoAsync(ClavesParametro.MarcaAgua, ct) ?? PoliticaMarcaAgua.Ninguna;
+        var marcar = v.TipoContenido == "application/pdf" && v.Tamano <= 100L * 1024 * 1024 && (politica == PoliticaMarcaAgua.Todas
+            || politica == PoliticaMarcaAgua.Confidenciales && v.Documento.NivelAcceso is NivelesAcceso.Confidencial or NivelesAcceso.Restringido);
+        if (marcar)
+        {
+            using var ms = new MemoryStream();
+            var h = await almacenamiento.LeerAsync(v, ms, ct);
+            if (h != v.HuellaSha256) return Respuestas.Error("El archivo no pasó la verificación de integridad. Avise a la persona administradora.", 500);
+            var persona = await db.Usuarios.AsNoTracking().Where(u => u.Id == sol.UsuarioId).Select(u => u.NombreCompleto).FirstOrDefaultAsync(ct) ?? "";
+            var ahora = DateTimeOffset.UtcNow;
+            var marcado = MarcaAgua.Aplicar(ms.ToArray(), $"COPIA CONTROLADA · {persona}",
+                $"{v.Documento.Codigo} v{numero} · descargado por {persona} el {ahora:yyyy-MM-dd HH:mm} UTC desde {http.Connection.RemoteIpAddress} · su difusión queda registrada");
+            if (marcado is not null)
+            {
+                http.Response.Headers.Remove("X-Huella-Sha256");
+                http.Response.Headers["X-Marca-Agua"] = "1";
+                http.Response.ContentLength = marcado.Length;
+                await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "documento.marca_agua",
+                    Descripcion: $"Copia con marca de agua de {v.Documento.Codigo} v{numero} para {persona}.", EntidadTipo: "Documento", EntidadId: id.ToString()), ct);
+                await http.Response.Body.WriteAsync(marcado, ct);
+                return Results.Empty;
+            }
+            // Firmado digitalmente o no se pudo marcar: se entrega el original (marcarlo invalidaría la firma).
+            await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "documento.marca_agua", ResultadoEvento.Fallo,
+                Descripcion: $"{v.Documento.Codigo} v{numero} se entregó sin marca de agua: {(MarcaAgua.Firmado(ms.ToArray()) ? "tiene firma digital" : "el PDF no se pudo marcar")}.",
+                EntidadTipo: "Documento", EntidadId: id.ToString()), ct);
+            ms.Position = 0;
+            await ms.CopyToAsync(http.Response.Body, ct);
+            return Results.Empty;
+        }
         var huella = await almacenamiento.LeerAsync(v, http.Response.Body, ct);
         if (huella != v.HuellaSha256)
         {

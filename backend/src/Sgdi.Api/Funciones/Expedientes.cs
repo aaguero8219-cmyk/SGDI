@@ -21,7 +21,9 @@ public sealed record ExpedienteDetalleDto(Guid Id, string Codigo, string Titulo,
     bool BloqueoLegal, string? MotivoBloqueo, string? NombreSerie, RetencionExpedienteDto? Retencion, bool PorPrestamo, IReadOnlyList<DocumentoListaDto> Documentos,
     NivelPermiso MiNivel, bool TieneFisico = false, string? Ubicacion = null, string? PrestadoA = null, Guid? IndiceDocumentoId = null,
     Guid? AreaProductoraId = null, string? AreaProductora = null, Guid? ProcesoProductorId = null, string? ProcesoProductor = null, ValoracionDto? Valoracion = null);
-public sealed record RetencionExpedienteDto(int PlazoGestionAnios, int PlazoCentralAnios, DisposicionFinal Disposicion, DateTimeOffset? VenceGestion, DateTimeOffset? VenceCentral);
+public sealed record RetencionExpedienteDto(int PlazoGestionAnios, int PlazoCentralAnios, DisposicionFinal Disposicion, DateTimeOffset? VenceGestion, DateTimeOffset? VenceCentral,
+    string? Evento = null, DateOnly? FechaEvento = null, string? EventoNota = null, bool EsperaEvento = false);
+public sealed record SolicitudEvento(DateOnly? Fecha, [System.ComponentModel.DataAnnotations.MaxLength(500)] string? Nota);
 public sealed record SolicitudExpediente([Required, MaxLength(250)] string Titulo, [MaxLength(2000)] string? Descripcion, [MaxLength(60)] string? Serie,
     [Required, MaxLength(10)] string NivelAcceso, Guid? UnidadId, Guid? ResponsableId, Guid? AreaProductoraId = null, Guid? ProcesoProductorId = null,
     [MaxLength(500)] string? Motivo = null);
@@ -38,6 +40,7 @@ public static class Expedientes
         g.MapGet("/{id:guid}", Obtener).RequierePermiso(Permisos.ExpedientesVer);
         g.MapPost("/", Crear).RequierePermiso(Permisos.ExpedientesGestionar);
         g.MapPut("/{id:guid}", Editar).RequierePermiso(Permisos.ExpedientesGestionar);
+        g.MapPost("/{id:guid}/evento", RegistrarEvento).RequierePermiso(Permisos.ExpedientesGestionar);
         g.MapPost("/{id:guid}/cerrar", (Guid id, HttpContext h, SgdiDbContext db, ControlAccesoDocumentos c, IRegistroBitacora b, TimeProvider r, ServicioIndice i, IServicioParametros p, CancellationToken ct) => CambiarEstado(id, true, h, db, c, b, r, i, p, ct)).RequierePermiso(Permisos.ExpedientesGestionar);
         g.MapPost("/{id:guid}/reabrir", (Guid id, HttpContext h, SgdiDbContext db, ControlAccesoDocumentos c, IRegistroBitacora b, TimeProvider r, ServicioIndice i, IServicioParametros p, CancellationToken ct) => CambiarEstado(id, false, h, db, c, b, r, i, p, ct)).RequierePermiso(Permisos.ExpedientesGestionar);
     }
@@ -108,7 +111,8 @@ public static class Expedientes
             Descripcion: $"Consulta del expediente {e.x.Codigo}{(porPrestamo ? " (por préstamo)" : "")}.", EntidadTipo: "Expediente", EntidadId: id.ToString()), ct);
         var serie = e.x.Serie is null ? null : await db.Clasificacion.AsNoTracking().FirstOrDefaultAsync(n => n.Codigo == e.x.Serie, ct);
         var retencion = serie is { LlevaRetencion: true }
-            ? new RetencionExpedienteDto(serie.PlazoGestionAnios, serie.PlazoCentralAnios, serie.Disposicion, Retencion.VenceGestion(e.x, serie), Retencion.VenceCentral(e.x, serie))
+            ? new RetencionExpedienteDto(serie.PlazoGestionAnios, serie.PlazoCentralAnios, serie.Disposicion, Retencion.VenceGestion(e.x, serie), Retencion.VenceCentral(e.x, serie),
+                serie.EventoRetencion, e.x.FechaEvento, e.x.EventoNota, Retencion.EsperaEvento(e.x, serie))
             : null;
         var rutas = e.x.AreaProductoraId is null && e.x.ProcesoProductorId is null ? null : await productor.ResumenesAsync(ct);
         string? Ruta(Guid? n) => n is { } v && rutas is not null && rutas.TryGetValue(v, out var r) ? r.Ruta : null;
@@ -204,6 +208,37 @@ public static class Expedientes
                 Detalle: new { antes = new { area = antes.AreaProductoraId, proceso = antes.ProcesoProductorId }, despues = new { area, proceso } }), ct);
         }
         return Results.NoContent();
+    }
+
+    /// <summary>
+    /// Registra (o corrige) la fecha del evento que inicia el plazo de retención de la serie, por ejemplo el fin de la
+    /// relación laboral. Lo puede enviar una persona o un sistema conectado (con su clave de API). Una vez transferido el
+    /// expediente, el plazo ya corrió y la fecha no se cambia.
+    /// </summary>
+    private static async Task<IResult> RegistrarEvento(Guid id, SolicitudEvento s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora,
+        TimeProvider reloj, CancellationToken ct)
+    {
+        var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
+        var e = await ControlAccesoDocumentos.Filtrar(db.Expedientes, sol).FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (e is null) return await Documentos.NoVisibleAsync(bitacora, "Expediente", id, ct);
+        var nivel = await acceso.NivelExpedienteAsync(sol.SinPrestamos(), id, ct);
+        if (nivel < NivelPermiso.Editar) return await Documentos.NivelInsuficienteAsync(bitacora, "Expediente", id, nivel, NivelPermiso.Editar, ct);
+        var serie = e.Serie is null ? null : await db.Clasificacion.AsNoTracking().FirstOrDefaultAsync(n => n.Codigo == e.Serie, ct);
+        if (string.IsNullOrWhiteSpace(serie?.EventoRetencion)) return Respuestas.Error("La serie de este expediente no define un evento: su plazo corre desde el cierre.", 409);
+        if (e.Fase != FaseArchivo.Gestion) return Respuestas.Error("El expediente ya se transfirió: su plazo de gestión ya corrió.", 409);
+        var hoy = DateOnly.FromDateTime(reloj.GetUtcNow().UtcDateTime);
+        if (s.Fecha is { } f && f > hoy) return Respuestas.Validacion("fecha", "La fecha del evento no puede ser futura.");
+        if (s.Fecha is null && string.IsNullOrWhiteSpace(s.Nota)) return Respuestas.Validacion("nota", "Para quitar la fecha del evento, anote el motivo.");
+        if (e.FechaEvento is not null && s.Fecha != e.FechaEvento && string.IsNullOrWhiteSpace(s.Nota))
+            return Respuestas.Validacion("nota", "Para corregir una fecha ya registrada, anote el motivo.");
+        var antes = e.FechaEvento;
+        e.FechaEvento = s.Fecha; e.EventoNota = s.Nota?.Trim(); e.EventoRegistradoPor = sol.UsuarioId;
+        await db.SaveChangesAsync(ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "expediente.evento_retencion", Severidad: antes is null ? SeveridadEvento.Info : SeveridadEvento.Media,
+            Descripcion: $"{serie!.EventoRetencion} de {e.Codigo}: {(s.Fecha is { } fe ? fe.ToString("yyyy-MM-dd") : "sin fecha")}" + (antes is null ? "." : $" (antes {antes:yyyy-MM-dd}).")
+                + (e.EventoNota is null ? "" : $" {e.EventoNota}"),
+            EntidadTipo: "Expediente", EntidadId: id.ToString()), ct);
+        return Results.Ok(new { e.FechaEvento, venceGestion = Retencion.VenceGestion(e, serie), venceCentral = Retencion.VenceCentral(e, serie) });
     }
 
     private static async Task<IResult> CambiarEstado(Guid id, bool cerrar, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora,

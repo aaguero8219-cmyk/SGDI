@@ -63,6 +63,7 @@ public static class ClavesParametro
     public const string CorreoResumenDiario = "correo.resumen_diario";
     public const string PreservacionVerificar = "preservacion.verificar";
     public const string PortalActivo = "portal.activo";
+    public const string MarcaAgua = "descargas.marca_agua";
     public const string PortalTitulo = "portal.titulo";
     public const string PortalPresentacion = "portal.presentacion";
     public const string CodigoPais = "descripcion.codigo_pais";

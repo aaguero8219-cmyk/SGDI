@@ -48,6 +48,12 @@ public sealed class NodoClasificacion : Entidad, IAuditable, IConFechas
     public DateTimeOffset? ModificadoEn { get; set; }
 
     public bool LlevaRetencion => Tipo != TipoNodoClasificacion.Seccion;
+    /// <summary>
+    /// Evento que inicia el plazo de gestión (por ejemplo, «Fin de la relación laboral» o «Vencimiento del contrato»).
+    /// Vacío: el plazo corre desde el cierre del expediente. Con evento, corre desde la fecha del evento registrada en el
+    /// expediente; mientras no se registre, el expediente no vence.
+    /// </summary>
+    public string? EventoRetencion { get; set; }
 }
 
 public enum TipoActa { Transferencia, Conservacion, Eliminacion }

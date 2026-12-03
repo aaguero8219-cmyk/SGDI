@@ -9,8 +9,18 @@ namespace Sgdi.Infraestructura.Archivo;
 /// </summary>
 public static class Retencion
 {
+    /// <summary>Inicio del plazo: la fecha del evento si la serie lo exige (o nada mientras no se registre); si no, el cierre.</summary>
+    public static DateTimeOffset? InicioPlazo(Expediente e, NodoClasificacion? serie)
+        => serie is null || e.CerradoEn is null ? null
+            : string.IsNullOrWhiteSpace(serie.EventoRetencion) ? e.CerradoEn
+            : e.FechaEvento is { } f ? new DateTimeOffset(f.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero) : null;
+
     public static DateTimeOffset? VenceGestion(Expediente e, NodoClasificacion? serie)
-        => serie is null || e.CerradoEn is null ? null : e.CerradoEn.Value.AddYears(serie.PlazoGestionAnios);
+        => InicioPlazo(e, serie) is { } inicio ? inicio.AddYears(serie!.PlazoGestionAnios) : null;
+
+    /// <summary>Cerrado, de una serie con evento y sin la fecha del evento: su plazo no corre todavía.</summary>
+    public static bool EsperaEvento(Expediente e, NodoClasificacion? serie)
+        => serie is { LlevaRetencion: true } && !string.IsNullOrWhiteSpace(serie.EventoRetencion) && e.FechaEvento is null;
 
     public static DateTimeOffset? VenceCentral(Expediente e, NodoClasificacion? serie)
     {
