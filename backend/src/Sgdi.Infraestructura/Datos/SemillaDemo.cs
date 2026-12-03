@@ -814,13 +814,13 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
         db.Autoridades.Add(empresa);
         db.Autoridades.Add(new RegistroAutoridad
         {
-            Codigo = "CR-EDS-AUT-002", FormaAutorizada = $"{_empresa}. Gerencia General", FechasExistencia = "1998-", Estado = EstadoDescripcion.Revisada, Publicada = true,
+            Codigo = "CR-EDS-AUT-002", FormaAutorizada = $"{_empresa.TrimEnd('.')}. Gerencia General", FechasExistencia = "1998-", Estado = EstadoDescripcion.Revisada, Publicada = true,
             Historia = "Dirige la empresa, atiende a la Junta Directiva y aprueba los planes estratégicos.", Funciones = "Dirección, planificación y relación con la Junta Directiva.",
             Relaciones = $"{_empresa} | jerárquica | 1998- | Órgano de dirección", NodoProductorId = _areas["GG"].Id, Reglas = "ISAAR(CPF), 2.ª ed.",
         });
         db.Autoridades.Add(new RegistroAutoridad
         {
-            Codigo = "CR-EDS-AUT-003", FormaAutorizada = $"{_empresa}. Archivo Central", FechasExistencia = "2005-", Estado = EstadoDescripcion.Borrador,
+            Codigo = "CR-EDS-AUT-003", FormaAutorizada = $"{_empresa.TrimEnd('.')}. Archivo Central", FechasExistencia = "2005-", Estado = EstadoDescripcion.Borrador,
             Historia = "Custodia la documentación transferida por las áreas y coordina el comité de selección y eliminación.", NodoProductorId = _areas["ARC"].Id,
         });
         db.Descripciones.Add(new DescripcionArchivistica
