@@ -108,6 +108,8 @@ public sealed class PruebasSemillaDemo : IDisposable
             Assert.True(await db.Descripciones.AnyAsync(d => d.Nivel == Sgdi.Dominio.Archivo.NivelDescripcion.Fondo && d.Publicada));
             Assert.True(await db.Descripciones.AnyAsync(d => d.Nivel == Sgdi.Dominio.Archivo.NivelDescripcion.Expediente && d.Publicada));
             Assert.True(await db.Autoridades.CountAsync(a => a.Publicada) >= 2);
+            // Flujo de trabajo de ejemplo con una tarea pendiente de la jefatura.
+            Assert.True(await db.FlujosTareas.AnyAsync(x => x.Estado == EstadoTarea.Pendiente && x.RolId != null));
             // Sistema conectado de ejemplo con archivado automático.
             var portal = await db.ClientesApi.SingleAsync(c => c.Nombre == "Portal de trámites en línea");
             Assert.True(await db.PerfilesArchivado.AnyAsync(p => p.ClienteApiId == portal.Id && p.Activo));

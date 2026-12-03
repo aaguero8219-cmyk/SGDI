@@ -143,6 +143,7 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
         await DigitalizacionAsync(ct);
         await TransparenciaAsync(ct);
         await DescripcionAsync(ct);
+        await FlujosAsync(ct);
         await NotificacionesAsync(ct);
 
         db.Tareas.Add(new TareaProgramada { Codigo = Marca, UltimaEjecucion = _ahora });
@@ -533,6 +534,7 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
             [ClavesParametro.TablasRequierenAprobacion] = "true",
             [ClavesParametro.EliminacionRequiereAval] = "true",
             [ClavesParametro.PortalActivo] = "true",
+            [ClavesParametro.MarcaAgua] = "Confidenciales",
             [ClavesParametro.PortalTitulo] = "Archivo histórico de Empresa Demo",
             [ClavesParametro.CodigoInstitucion] = "EDS",
         };
@@ -754,6 +756,39 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
         {
             p.D.Codigo = await CodigoAsync("documento", p.Fecha, ct);
             if (p.D.ExpedienteId is { } eid) p.D.Folio = await FolioAsync(eid, ct);
+        }
+        await db.SaveChangesAsync(ct);
+    }
+
+    // ───────────── Flujos de trabajo ─────────────
+
+    /// <summary>Flujo «Aprobación de oficios» (revisión del responsable y aprobación de la jefatura) con uno en curso.</summary>
+    private async Task FlujosAsync(CancellationToken ct)
+    {
+        var jefatura = await db.Roles.FirstAsync(r => r.Codigo == "jefatura", ct);
+        PasoFlujo[] pasos =
+        [
+            new("rev", "Revisión del responsable", TipoPaso.Revisar, AsignacionPaso.ResponsableExpediente, null, 2, "fin"),
+            new("apr", "Aprobación de la jefatura", TipoPaso.Aprobar, AsignacionPaso.Rol, jefatura.Id.ToString(), 3, "rev"),
+        ];
+        var opciones = new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } };
+        var def = new FlujoDefinicion
+        {
+            Codigo = "APR-OFI", Nombre = "Aprobación de oficios", Descripcion = "Todo oficio que sale de la empresa pasa por la revisión del responsable y la aprobación de la jefatura.",
+            TipoDocumental = "OFI", Pasos = JsonSerializer.Serialize(pasos, opciones),
+        };
+        db.FlujosDefiniciones.Add(def);
+        var doc = _docs.Values.Where(d => d.TipoDocumental == "OFI" && d.Estado == EstadoDocumento.Registrado && d.ExpedienteId != null && d.NivelAcceso != NivelesAcceso.Restringido)
+            .OrderByDescending(d => d.FechaDocumento).FirstOrDefault();
+        if (doc is not null)
+        {
+            var inicio = Hace(2, 15);
+            var inst = new FlujoInstancia { DefinicionId = def.Id, Nombre = def.Nombre, Pasos = def.Pasos, DocumentoId = doc.Id, IniciadoPor = U("jose.chaves"), IniciadoEn = inicio, PasoActual = "apr" };
+            inst.Tareas.Add(new FlujoTarea { InstanciaId = inst.Id, PasoId = "rev", PasoNombre = pasos[0].Nombre, Tipo = TipoPaso.Revisar, UsuarioId = U("jose.chaves"),
+                Estado = EstadoTarea.Aprobada, CreadaEn = inicio, Vence = inicio.AddDays(2), AtendidaPor = U("jose.chaves"), AtendidaEn = inicio.AddHours(3), Comentario = "Revisado; listo para aprobar." });
+            inst.Tareas.Add(new FlujoTarea { InstanciaId = inst.Id, PasoId = "apr", PasoNombre = pasos[1].Nombre, Tipo = TipoPaso.Aprobar, RolId = jefatura.Id,
+                CreadaEn = inicio.AddHours(3), Vence = inicio.AddDays(3) });
+            db.FlujosInstancias.Add(inst);
         }
         await db.SaveChangesAsync(ct);
     }

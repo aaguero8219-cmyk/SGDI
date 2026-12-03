@@ -180,6 +180,17 @@ app.Use(async (http, siguiente) =>
 });
 app.UseCors();
 app.UseRateLimiter();
+// CMIS: los clientes esperan el desafío Basic (la contraseña es la clave de API del sistema).
+app.Use(async (ctx, siguiente) =>
+{
+    if (ctx.Request.Path.StartsWithSegments("/cmis"))
+        ctx.Response.OnStarting(() =>
+        {
+            if (ctx.Response.StatusCode == StatusCodes.Status401Unauthorized) ctx.Response.Headers.Append("WWW-Authenticate", "Basic realm=\"SGDI CMIS\"");
+            return Task.CompletedTask;
+        });
+    await siguiente();
+});
 app.UseAuthentication();
 app.UseAuthorization();
 
@@ -225,6 +236,7 @@ CapturaCorreoApi.Mapear(app);
 IaApi.Mapear(app);
 EdicionApi.Mapear(app);
 FlujosApi.Mapear(app);
+CmisApi.Mapear(app);
 DescripcionApi.Mapear(app);
 ComiteApi.Mapear(app);
 Transferencias.Mapear(app);

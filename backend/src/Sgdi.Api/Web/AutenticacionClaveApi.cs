@@ -28,7 +28,19 @@ public sealed class AutenticacionClaveApi(IOptionsMonitor<AuthenticationSchemeOp
         var x = r.Headers["X-Api-Key"].ToString();
         if (x.StartsWith("sgdi_", StringComparison.Ordinal)) return x;
         var a = r.Headers.Authorization.ToString();
-        return a.StartsWith("Bearer sgdi_", StringComparison.Ordinal) ? a["Bearer ".Length..] : null;
+        if (a.StartsWith("Bearer sgdi_", StringComparison.Ordinal)) return a["Bearer ".Length..];
+        // Los clientes CMIS solo saben de usuario y contraseña: en /cmis la clave va como contraseña (Basic).
+        if (r.Path.StartsWithSegments("/cmis") && a.StartsWith("Basic ", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                var par = Encoding.UTF8.GetString(Convert.FromBase64String(a[6..].Trim()));
+                var i = par.IndexOf(':', StringComparison.Ordinal);
+                if (i >= 0 && par[(i + 1)..].StartsWith("sgdi_", StringComparison.Ordinal)) return par[(i + 1)..];
+            }
+            catch (FormatException) { }
+        }
+        return null;
     }
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
