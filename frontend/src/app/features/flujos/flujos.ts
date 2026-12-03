@@ -24,7 +24,7 @@ const TIPOS: Record<TipoPaso, { nombre: string; icono: string; clase: string }> 
 const ASIGNACIONES: Record<Asignacion, string> = {
   Usuario: 'Una persona', Rol: 'Cualquiera con un rol', Unidad: 'Cualquiera de una unidad', ResponsableExpediente: 'Responsable del expediente', Iniciador: 'Quien inicia el flujo',
 };
-const ANCHO = 200, SEP = 64, ALTO = 112, ARRIBA = 70;
+const ANCHO = 184, SEP = 52, ALTO = 112, ARRIBA = 70;
 
 /**
  * Diseñador visual de flujos de trabajo: los pasos son tarjetas en orden, unidas por flechas; las flechas punteadas de
@@ -37,7 +37,8 @@ const ANCHO = 200, SEP = 64, ALTO = 112, ARRIBA = 70;
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `
     .disenador { display: grid; grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); gap: 16px; align-items: start; }
-    @media (max-width: 1000px) { .disenador { grid-template-columns: minmax(0, 1fr); } }
+    /* La lista de flujos pasa arriba antes de que el diagrama se quede sin ancho. */
+    @media (max-width: 1360px) { .disenador { grid-template-columns: minmax(0, 1fr); } .lista-flujos { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); } }
     .lista-flujos { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
     .lista-flujos button { width: 100%; text-align: left; border: 1px solid transparent; background: none; border-radius: 10px; padding: .55rem .7rem; font: inherit; cursor: pointer; color: var(--texto); }
     .lista-flujos button:hover { background: var(--sup-2); }

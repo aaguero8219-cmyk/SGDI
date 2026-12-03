@@ -96,6 +96,7 @@ public sealed class InterceptorAuditoria(IContextoUsuario contexto, TimeProvider
         foreach (var p in e.Properties)
         {
             if (p.Metadata.IsShadowProperty() && !p.Metadata.IsForeignKey()) continue;
+            if (p.Metadata.PropertyInfo?.GetCustomAttribute<SinAuditoriaAttribute>() is not null) continue;
             var sensible = p.Metadata.PropertyInfo?.GetCustomAttribute<SensibleAttribute>() is not null;
             object? Valor(object? v) => sensible ? (v is null ? null : Mascara) : v;
 

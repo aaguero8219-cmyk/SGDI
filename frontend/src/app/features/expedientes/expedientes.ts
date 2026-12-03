@@ -437,7 +437,7 @@ export class Expedientes extends ConFormulario {
             @if (e.estado === 'Abierto' && sesion.tiene('documentos.crear')) {
               <a class="btn" routerLink="/captura" [queryParams]="{ expediente: e.id }"><app-icono nombre="file-plus-2" [tam]="16" />Agregar documento</a>
               <label class="btn sec" [class.deshabilitado]="capturando()" title="Archivo .eml o .msg de Outlook: el mensaje y cada adjunto quedan como documentos">
-                <input type="file" class="sr" accept=".eml,.msg,message/rfc822,application/vnd.ms-outlook" [disabled]="capturando()"
+                <input type="file" class="sr" aria-label="Capturar correo (.eml o .msg)" accept=".eml,.msg,message/rfc822,application/vnd.ms-outlook" [disabled]="capturando()"
                   (change)="capturarCorreo(e.nivelAcceso, $any($event.target).files?.[0]); $any($event.target).value = ''" />
                 <app-icono [nombre]="capturando() ? 'refresh-cw' : 'mail'" [tam]="16" [class.giro]="capturando()" />{{ capturando() ? 'Capturando…' : 'Capturar correo' }}</label> }
             @if (sesion.tiene('expedientes.gestionar')) {

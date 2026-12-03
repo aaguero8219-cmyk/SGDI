@@ -152,7 +152,7 @@ const ICONO_TIPO: Record<TipoNodo, string> = { Seccion: 'folder-tree', Serie: 'f
       @if (form(); as f) {
         <form (ngSubmit)="guardar()" novalidate>
           <div class="dlg-cab"><div><h2 id="tit-nodo">{{ f.id ? 'Editar' : 'Nuevo' }} {{ tipoNombre(f.tipo).toLowerCase() }}</h2>
-            <p>@if (padreDe(f); as p) { Dentro de {{ p.nombre }} (<span class="mono">{{ p.codigo }}</span>) } @else { En la raíz del cuadro }</p></div>
+            <p>@if (padreDe(f); as p) { Dentro de {{ p.nombre }}@if (p.codigo) { (<span class="mono">{{ p.codigo }}</span>) } } @else { En la raíz del cuadro }</p></div>
             <button class="cerrar" type="button" (click)="dlg.close()" aria-label="Cerrar"><app-icono nombre="x" /></button></div>
           <div class="dlg-cuerpo">
             @if (tiposPosibles(f).length > 1) {

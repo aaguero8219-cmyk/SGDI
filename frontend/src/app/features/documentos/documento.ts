@@ -147,6 +147,13 @@ export class Documento {
   protected readonly resumen = signal<ResumenIa | null>(null);
   protected readonly edicion = signal<{ disponible: boolean; extensiones: string[]; sesion: { id: string; versionBase: number; urlEdicion: string; iniciadaEn: string; iniciadaPor: string | null } | null } | null>(null);
   protected readonly enOffice = signal(false);
+  /** Acciones automáticas de la auditoría (entidad.accion) en palabras. */
+  protected accionLegible(a: string): string {
+    const [entidad, accion] = a.split('.');
+    const que = ({ versiondocumento: 'Versión', documento: 'Datos del documento', documentometadato: 'Metadato', firmadocumento: 'Firma', accesodocumento: 'Acceso compartido' } as Record<string, string>)[entidad] ?? entidad;
+    const hecho = ({ crear: 'registrada', modificar: 'actualizada', eliminar: 'eliminada' } as Record<string, string>)[accion] ?? accion;
+    return accion ? `${que} ${hecho}` : a;
+  }
   // Flujos de trabajo del documento.
   protected readonly flujos = signal<{ id: string; nombre: string; estado: string; puedoCancelar: boolean;
     tareas: { id: string; pasoNombre: string; estado: string; asignada: string; vence: string | null; atendidaPor: string | null; atendidaEn: string | null; comentario: string | null; mia: boolean }[] }[] | null>(null);

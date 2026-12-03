@@ -27,3 +27,10 @@ public interface IConFechas : IConCreacion
 /// <summary>Campos cuyo valor nunca se escribe en la bitácora (se enmascara).</summary>
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class SensibleAttribute : Attribute;
+
+/// <summary>
+/// Datos técnicos que mantiene un proceso del sistema con su propio registro en la bitácora (por ejemplo, la verificación
+/// de integridad): su cambio no se registra como una modificación de la entidad.
+/// </summary>
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class SinAuditoriaAttribute : Attribute;

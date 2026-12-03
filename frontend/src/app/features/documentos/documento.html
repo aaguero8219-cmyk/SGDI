@@ -266,7 +266,7 @@
       <ol class="linea-tiempo">
         @for (e of historial(); track e.id) {
           <li [class.firma]="e.accion.includes('registro')">
-            <b><app-icono [nombre]="icono(e.accion)" [tam]="13" /> {{ e.descripcion ?? e.accion }}</b>
+            <b><app-icono [nombre]="icono(e.accion)" [tam]="13" /> {{ e.descripcion ?? accionLegible(e.accion) }}</b>
             <small>{{ e.usuario ?? 'sistema' }} · {{ e.fecha | hace }} · {{ e.fecha | fecha }}</small>
           </li>
         } @empty { <li class="tenue pequeno">Sin eventos.</li> }

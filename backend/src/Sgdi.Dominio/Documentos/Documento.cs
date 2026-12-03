@@ -156,13 +156,13 @@ public sealed class VersionDocumento : Entidad, IAuditable, IConCreacion
     /// <summary>Destrucción criptográfica: se borró el objeto cifrado y su clave (DEK). El contenido es irrecuperable.</summary>
     public DateTimeOffset? DestruidaEn { get; set; }
     /// <summary>Formato identificado por su firma interna: identificador PRONOM (PUID), nombre, versión y riesgo de obsolescencia.</summary>
-    public string? FormatoPuid { get; set; }
-    public string? FormatoNombre { get; set; }
-    public string? FormatoVersion { get; set; }
-    public string? FormatoRiesgo { get; set; }
+    [SinAuditoria] public string? FormatoPuid { get; set; }
+    [SinAuditoria] public string? FormatoNombre { get; set; }
+    [SinAuditoria] public string? FormatoVersion { get; set; }
+    [SinAuditoria] public string? FormatoRiesgo { get; set; }
     /// <summary>Última verificación de integridad (descifrado, autenticación y huella) y su resultado.</summary>
-    public DateTimeOffset? VerificadaEn { get; set; }
-    public bool? Integra { get; set; }
+    [SinAuditoria] public DateTimeOffset? VerificadaEn { get; set; }
+    [SinAuditoria] public bool? Integra { get; set; }
     public Guid CreadoPor { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
 }

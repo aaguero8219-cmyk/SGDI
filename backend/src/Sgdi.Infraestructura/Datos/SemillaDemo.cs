@@ -471,7 +471,8 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
         }
         if (_series.TryGetValue("THU", out var thu)) thu.UnidadId ??= _un["THU"].Id;
         if (_series.TryGetValue("CONT", out var cont)) cont.DatosPersonales = DatosPersonales.Personales;
-        if (_series.TryGetValue("RRHH", out var rrhh)) rrhh.DatosPersonales = DatosPersonales.Sensibles;
+        // Expedientes de personal: el plazo corre desde el fin de la relación laboral (el del cesado espera su fecha).
+        if (_series.TryGetValue("RRHH", out var rrhh)) { rrhh.DatosPersonales = DatosPersonales.Sensibles; rrhh.EventoRetencion = "Fin de la relación laboral"; }
         if (_series.TryGetValue("LEGA", out var lega)) lega.DatosPersonales = DatosPersonales.Personales;
         var plan = N("PLAN", "Planes estratégicos e institucionales", TipoNodoClasificacion.Serie, "DIR", null, 5, 10, DisposicionFinal.Conservacion,
             NivelesAcceso.Publico, justificacion: "Testimonio de la dirección y la evolución de la organización.",
