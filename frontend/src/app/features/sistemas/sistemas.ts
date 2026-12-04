@@ -29,6 +29,19 @@ interface Rol { id: string; codigo: string; nombre: string; }
           El directorio de la empresa puede crear y desactivar cuentas por SCIM.</p></div>
       <button class="btn" type="button" (click)="abrirNuevo()"><app-icono nombre="plus" [tam]="16" />Conectar sistema</button>
     </div>
+    <details class="tarjeta ayuda-api">
+      <summary><b>Registrar documentos desde otra aplicación</b> <span class="tenue">— los mismos pasos que «Registrar documento» y «Recepción»</span></summary>
+      <p>Conecte la aplicación como sistema de tipo API, con un rol que pueda crear documentos (por ejemplo, Gestor documental o Colaborador), y
+        use su clave en el encabezado <code>X-Api-Key</code>:</p>
+      <ul>
+        <li><code>GET /api/registro-externo/esquema</code>: campos, obligatorios y valores admitidos (tipos, niveles, canales, series, unidades).</li>
+        <li><code>GET /api/registro-externo/personas</code>, <code>/entes-externos</code> y <code>/expedientes</code>: búsqueda de remitentes, destinatarios y expedientes abiertos.</li>
+        <li><code>POST /api/registro-externo/documentos</code>: registra el documento (multipart o JSON con Base64), con remitente y destinatarios
+          internos o externos, expediente o serie, y distribución a unidades o personas. No duplica: la misma referencia devuelve «Duplicado».</li>
+        <li><code>GET /api/registro-externo/documentos/&#123;referencia&#125;</code>: estado del documento y de su distribución, con las respuestas.</li>
+      </ul>
+      <p class="tenue">Detalle y ejemplos en <code>docs/INTEGRACIONES.md</code>. Para que SGDI archive solo, con perfil y metadatos propios, use «Archivado automático».</p>
+    </details>
     <section class="tarjeta">
       <div class="tabla-envoltura">
         <table class="tabla">

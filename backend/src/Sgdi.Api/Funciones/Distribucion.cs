@@ -64,7 +64,7 @@ public static class RecepcionDistribucion
         return Results.Ok(await Proyectar(db, db.Distribuciones.AsNoTracking().Where(x => x.DocumentoId == id).OrderBy(x => x.CreadoEn), Hoy(reloj)).ToListAsync(ct));
     }
 
-    private static async Task<IResult> Distribuir(Guid id, SolicitudDistribuir s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora,
+    internal static async Task<IResult> Distribuir(Guid id, SolicitudDistribuir s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora,
         ServicioNotificaciones avisos, CancellationToken ct)
     {
         var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);

@@ -228,16 +228,28 @@ public static class Documentos
             return Results.ValidationProblem(errores.GroupBy(e => e.MemberNames.FirstOrDefault() ?? "datos")
                 .ToDictionary(g => char.ToLowerInvariant(g.Key[0]) + g.Key[1..], g => g.Select(e => e.ErrorMessage ?? "Dato no válido.").ToArray()), title: "Hay datos por corregir.");
         var archivo = form.Files["archivo"];
-        if (await ValidarArchivoAsync(archivo, parametros, ct) is { } errArchivo) return errArchivo;
-
         var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
-        if (await ValidarDatosAsync(datos, db, sol, parametros, ct) is { } errDatos) return errDatos;
+        var (doc, error) = await RegistrarNucleoAsync(datos, archivo, sol, db, acceso, consecutivos, almacenamiento, parametros, bitacora, productor, log, null, ct);
+        return error ?? Results.Created($"/api/documentos/{doc!.Id}", new { doc.Id, doc.Codigo });
+    }
+
+    /// <summary>
+    /// Registro de un documento con las mismas validaciones para la pantalla y para la API de registro externo: archivo
+    /// (tamaño y tipo), catálogos, nivel de acceso, expediente, productor, consecutivo, folio, cifrado y bitácora.
+    /// <paramref name="ajustar"/> completa el documento antes de guardarlo (por ejemplo, el sistema de origen).
+    /// </summary>
+    internal static async Task<(Documento? Doc, IResult? Error)> RegistrarNucleoAsync(DatosDocumento datos, IFormFile? archivo, Solicitante sol, SgdiDbContext db,
+        ControlAccesoDocumentos acceso, ServicioConsecutivos consecutivos, ServicioAlmacenamiento almacenamiento, IServicioParametros parametros, IRegistroBitacora bitacora,
+        ServicioProductor productor, ILogger log, Action<Documento>? ajustar, CancellationToken ct)
+    {
+        if (await ValidarArchivoAsync(archivo, parametros, ct) is { } errArchivo) return (null, errArchivo);
+        if (await ValidarDatosAsync(datos, db, sol, parametros, ct) is { } errDatos) return (null, errDatos);
         if (datos.ExpedienteId is { } expId && await acceso.NivelExpedienteAsync(sol.SinPrestamos(), expId, ct) is var nivelExp && nivelExp < NivelPermiso.Editar)
-            return Respuestas.Validacion("expedienteId", "Su acceso a ese expediente no le permite agregarle documentos.");
+            return (null, Respuestas.Validacion("expedienteId", "Su acceso a ese expediente no le permite agregarle documentos."));
         // Todo documento queda ligado a su productor: el del expediente o el que se indica (o el área de la unidad).
         var prod = await productor.ResolverAsync(datos.AreaProductoraId, datos.ProcesoProductorId, datos.ExpedienteId, datos.UnidadId ?? sol.UnidadId,
             datos.ExpedienteId is null ? datos.Serie : null, ct);
-        if (!prod.Ok) return Respuestas.Validacion(prod.Campo!, prod.Error!);
+        if (!prod.Ok) return (null, Respuestas.Validacion(prod.Campo!, prod.Error!));
 
         ArchivoGuardado guardado;
         await using (var flujo = archivo!.OpenReadStream())
@@ -254,6 +266,7 @@ public static class Documentos
             Serie = datos.ExpedienteId is null ? datos.Serie : null,
             Folio = datos.ExpedienteId is { } eFolio ? await consecutivos.SiguienteFolioAsync(eFolio, ct) : null,
         };
+        ajustar?.Invoke(doc);
         doc.Versiones.Add(NuevaVersionEntidad(doc.Id, 1, archivo, guardado, sol.UsuarioId, "Versión inicial"));
         db.Documentos.Add(doc);
         try
@@ -267,8 +280,8 @@ public static class Documentos
         }
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "documento.registro", Descripcion: $"Registro de {doc.Codigo} ({archivo.FileName}, {archivo.Length:N0} bytes).",
             EntidadTipo: "Documento", EntidadId: doc.Id.ToString(),
-            Detalle: new { doc.Codigo, archivo = NombreSeguro(archivo.FileName), tamano = archivo.Length, guardado.Proveedor, sha256 = guardado.Cifrado.HuellaSha256, kek = guardado.Cifrado.KekId }), ct);
-        return Results.Created($"/api/documentos/{doc.Id}", new { doc.Id, doc.Codigo });
+            Detalle: new { doc.Codigo, archivo = NombreSeguro(archivo.FileName), tamano = archivo.Length, guardado.Proveedor, sha256 = guardado.Cifrado.HuellaSha256, kek = guardado.Cifrado.KekId, referencia = doc.ReferenciaExterna }), ct);
+        return (doc, null);
     }
 
     private static async Task<IResult?> ValidarDatosAsync(DatosDocumento d, SgdiDbContext db, Solicitante sol, IServicioParametros parametros, CancellationToken ct)

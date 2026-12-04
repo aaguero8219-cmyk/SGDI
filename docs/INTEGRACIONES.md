@@ -100,6 +100,116 @@ archivo, las versiones, la última huella, el expediente y los metadatos.
 con la huella, el tamaño, la IP y el tiempo de proceso. La cuenta de servicio del sistema necesita el permiso
 *Crear documentos* (por ejemplo, el rol Colaborador).
 
+### Registro de documentos desde otras aplicaciones
+
+Para que otra aplicación (ventanilla en línea, portal de trámites, sistema de correspondencia…) registre documentos **con
+los mismos pasos y validaciones que una persona** en *Registrar documento* o en *Recepción y distribución*. No necesita un
+perfil: aplican los roles de la cuenta de servicio, como a una persona.
+
+| | Registro externo | Archivado automático |
+| --- | --- | --- |
+| Para qué | Registrar correspondencia y documentos como en la pantalla | Archivar sin intervención lo que produce otro sistema |
+| Reglas | Las de la pantalla y los roles de la cuenta de servicio | El perfil de archivado del sistema |
+| Remitente y destinatarios | Personas internas o entes externos (catálogo) | Texto libre |
+| Expediente | Uno existente, por su código | Por clave de trámite (lo abre si no existe) o fijo |
+| Distribución a unidades y personas | Sí, como en Recepción | No |
+
+**1. Qué hay que enviar.** Todo va por códigos, no por identificadores internos.
+
+| Consulta | Devuelve |
+| --- | --- |
+| `GET /api/registro-externo/esquema` | Cada campo con si es obligatorio y su valor por defecto. Los valores admitidos: tipos documentales, niveles que la cuenta puede usar, soportes, canales de recepción, series, unidades, áreas y procesos. También los límites del archivo. |
+| `GET /api/registro-externo/personas?texto=` | Personas internas activas: correo, cargo, código de unidad y el texto que queda en el documento. |
+| `GET /api/registro-externo/entes-externos?texto=` | Entes externos activos del catálogo (*Parametrización › Entes externos*). |
+| `GET /api/registro-externo/expedientes?texto=` | Expedientes abiertos a los que la cuenta tiene acceso. |
+
+**2. Registrar.** En `multipart/form-data` (parte `archivo` y parte `datos` con el JSON) o en JSON con `archivoBase64` y
+`nombreArchivo`:
+
+```http
+POST /api/registro-externo/documentos
+X-Api-Key: sgdi_ab12cd34ef_…
+Content-Type: application/json
+
+{
+  "referencia": "VEN-2026-000381",
+  "titulo": "Solicitud de patente comercial",
+  "tipoDocumental": "OFI",
+  "nivelAcceso": "INT",
+  "canalRecepcion": "VEN",
+  "asunto": "Solicitud recibida por la ventanilla en línea",
+  "fechaDocumento": "2026-12-04",
+  "remitente": { "nombre": "Comercial La Esquina S.A.", "contacto": "María Vargas", "cargo": "Representante legal" },
+  "destinatarios": [ { "usuario": "jefatura.patentes@empresa.com" } ],
+  "unidad": "FIN",
+  "distribuir": [
+    { "unidad": "FIN", "tipo": "tramite", "instruccion": "Revisar requisitos", "fechaLimite": "2026-12-15" },
+    { "unidad": "LEG", "tipo": "copia" }
+  ],
+  "nombreArchivo": "solicitud.pdf",
+  "archivoBase64": "JVBERi0xLjcK…",
+  "sha256": "…opcional, se comprueba…"
+}
+```
+
+**Campos**
+
+- **Obligatorios:** `referencia` (su identificador), `titulo`, `tipoDocumental` y el archivo.
+- **Por defecto:** `nivelAcceso` es `INT` y `soporte` es `ELE`.
+- **Remitente y destinatarios.** Cada uno se indica de **una sola** de estas formas:
+  - `usuario`: correo o nombre de usuario de una persona interna. Queda como «Nombre, Cargo, Unidad».
+  - `enteExternoId`: un ente del catálogo. Queda como «Contacto, Cargo, Institución».
+  - `nombre`, con `siglas`, `identificacion`, `contacto`, `cargo`, `correo` y `telefono` opcionales. Si no hay un ente
+    con ese nombre y contacto, SGDI lo agrega al catálogo.
+
+  Si hay varios destinatarios, quedan separados por «; ».
+- **Recepción.** Con `canalRecepcion`, el remitente es obligatorio. Para usar `distribuir` hace falta el canal.
+  - Cada destino lleva el código de `unidad` y, si se quiere, el `usuario` de esa unidad.
+  - `tipo` es `tramite`, que puede llevar `fechaLimite`, o `copia`.
+  - Las unidades y las personas reciben el documento en su bandeja y un aviso.
+- **Expediente o serie.**
+  - `expediente`: código de un expediente abierto. El documento recibe folio y toma el productor del expediente.
+  - Sin expediente se usan `serie`, `unidad`, `areaProductora` y `procesoProductor`, según el modelo de productor. Si no
+    se indica la unidad, se usa la de la cuenta de servicio.
+  - Si la empresa exige expediente, el campo es obligatorio.
+
+**Respuestas**
+
+| Código | Significado |
+| --- | --- |
+| **201 Registrado** | Devuelve el código (`DOC-…`), el folio, el expediente, el texto del remitente y de los destinatarios, cuántas distribuciones se hicieron y los entes externos agregados al catálogo. |
+| **200 Duplicado** | Esa referencia ya estaba registrada con el mismo archivo. No se duplica, así que reintentar es seguro. |
+| **400** | Los errores por campo (`titulo`, `remitente.usuario`, `distribuir[0].unidad`, `nombreArchivo`…), para corregirlos de una vez, con el enlace al esquema. |
+| **401 o 403** | Falta la clave, o se usó una sesión de persona en lugar de la clave de un sistema. |
+| **409** | Esa referencia ya está registrada con **otro** archivo. Para una versión nueva, use `POST /api/documentos/{id}/versiones`. |
+
+Al registrar, SGDI:
+
+1. valida contra los catálogos y los permisos;
+2. cifra el archivo;
+3. asigna el consecutivo y el folio;
+4. aplica la retención de la serie;
+5. indexa el documento;
+6. lo deja en la bitácora;
+7. avisa por los **webhooks** (`documento.registro` y `documento.distribucion`).
+
+**3. Seguimiento.** `GET /api/registro-externo/documentos/{referencia}` devuelve el código, el estado, las versiones, el
+expediente y cada distribución. De cada distribución da la unidad, la persona, el tipo y el estado (`Pendiente`,
+`Recibida`, `Atendida` o `Devuelta`), con la fecha límite y la respuesta de quien la atendió.
+
+**Ejemplo en PowerShell**
+
+```powershell
+$cuerpo = @{
+  referencia = 'VEN-2026-000381'; titulo = 'Solicitud de patente comercial'; tipoDocumental = 'OFI'; canalRecepcion = 'VEN'
+  remitente = @{ nombre = 'Comercial La Esquina S.A.'; contacto = 'María Vargas' }
+  unidad = 'FIN'; distribuir = @(@{ unidad = 'FIN'; tipo = 'tramite' })
+  nombreArchivo = 'solicitud.pdf'; archivoBase64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes('solicitud.pdf'))
+} | ConvertTo-Json -Depth 5
+Invoke-RestMethod https://sgdi.empresa.com/api/registro-externo/documentos -Method Post -ContentType 'application/json; charset=utf-8' `
+  -Headers @{ 'X-Api-Key' = $env:SGDI_CLAVE } -Body ([Text.Encoding]::UTF8.GetBytes($cuerpo))
+```
+
 ### Webhooks
 
 Suscripciones por sistema a eventos del catálogo (documento registrado, nueva versión, firma certificada, expediente cerrado…).

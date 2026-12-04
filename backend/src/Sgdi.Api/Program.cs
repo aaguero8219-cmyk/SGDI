@@ -231,6 +231,7 @@ ValoracionApi.Mapear(app);
 SolicitudesApi.Mapear(app);
 VersionesPublicasApi.Mapear(app);
 ArchivoAutomaticoApi.Mapear(app);
+RegistroExternoApi.Mapear(app);
 ExploracionArchivo.Mapear(app);
 PreservacionApi.Mapear(app);
 CapturaCorreoApi.Mapear(app);
