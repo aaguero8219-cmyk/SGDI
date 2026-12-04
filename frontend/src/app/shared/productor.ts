@@ -2,6 +2,8 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, model } fr
 import { FormsModule } from '@angular/forms';
 import { OpcionProductor, ProductorService, exigeArea, exigeProceso } from '@core/estructura';
 import { Icono } from './icono';
+import { Selector } from './selector';
+import { opcionDe } from '@core/fuentes';
 
 /**
  * Área productora y proceso productor de un documento o expediente, según el modelo que eligió la organización.
@@ -9,7 +11,7 @@ import { Icono } from './icono';
  */
 @Component({
   selector: 'app-productor',
-  imports: [FormsModule, Icono],
+  imports: [FormsModule, Icono, Selector],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (heredado()) {
@@ -19,20 +21,16 @@ import { Icono } from './icono';
       <div class="rejilla-campos">
         @if (verArea()) {
           <label class="campo"><span>Área productora @if (pideArea()) { <em>*</em> }</span>
-            <select name="areaProductora" [ngModel]="area()" (ngModelChange)="area.set($event)" [attr.aria-invalid]="!!errores()['areaProductoraId']">
-              <option value="">{{ pideArea() ? 'Elija…' : 'Sin área' }}</option>
-              @for (a of areas(); track a.id) { <option [value]="a.id">{{ a.ruta }}</option> }
-            </select>
+            <app-selector name="areaProductora" [opciones]="optAreas()" [placeholder]="pideArea() ? 'Busque el área por nombre o código' : 'Sin área'"
+              [ngModel]="area()" (ngModelChange)="area.set($event)" [invalido]="!!errores()['areaProductoraId']" vacio="No hay áreas vigentes." />
             @if (errores()['areaProductoraId']) { <small class="error-campo">{{ errores()['areaProductoraId'] }}</small> }
             @else if (pideArea() && !area() && o.areaSugerida) { <small class="ayuda">Si la deja vacía se usa el área de su unidad.</small> }
           </label>
         }
         @if (verProceso()) {
           <label class="campo"><span>Proceso productor @if (pideProceso()) { <em>*</em> }</span>
-            <select name="procesoProductor" [ngModel]="proceso()" (ngModelChange)="proceso.set($event)" [attr.aria-invalid]="!!errores()['procesoProductorId']">
-              <option value="">{{ pideProceso() ? 'Elija…' : 'Sin proceso' }}</option>
-              @for (p of procesos(); track p.id) { <option [value]="p.id">{{ p.ruta }}</option> }
-            </select>
+            <app-selector name="procesoProductor" [opciones]="optProcesos()" [placeholder]="pideProceso() ? 'Busque el proceso por nombre o código' : 'Sin proceso'"
+              [ngModel]="proceso()" (ngModelChange)="proceso.set($event)" [invalido]="!!errores()['procesoProductorId']" vacio="No hay procesos vigentes." />
             @if (errores()['procesoProductorId']) { <small class="error-campo">{{ errores()['procesoProductorId'] }}</small> }
           </label>
         }
@@ -56,6 +54,8 @@ export class Productor {
   protected readonly op = this.srv.opciones;
   protected readonly areas = computed(() => this.unir(this.op()?.areas ?? [], this.area()));
   protected readonly procesos = computed(() => this.unir(this.op()?.procesos ?? [], this.proceso()));
+  protected readonly optAreas = computed(() => this.areas().map(opcionDe.nodo));
+  protected readonly optProcesos = computed(() => this.procesos().map(opcionDe.nodo));
   protected readonly pideArea = computed(() => !!this.op() && exigeArea(this.op()!.modelo));
   protected readonly pideProceso = computed(() => !!this.op() && exigeProceso(this.op()!.modelo));
   protected readonly verArea = computed(() => this.op()?.modelo !== 'Procesos' || this.areas().length > 0);

@@ -236,10 +236,7 @@
           </label>
         </div>
         <label class="campo"><span>Depende de</span>
-          <select name="padre" [ngModel]="u.unidadPadreId ?? ''" (ngModelChange)="campoUni('unidadPadreId', $event)">
-            <option value="">Ninguna (nivel superior)</option>
-            @for (x of unidades(); track x.id) { @if (x.id !== u.id) { <option [value]="x.id">{{ x.nombre }}</option> } }
-          </select>
+          <app-selector name="padre" [opciones]="optPadres()" placeholder="Ninguna (nivel superior)" [ngModel]="u.unidadPadreId ?? ''" (ngModelChange)="campoUni('unidadPadreId', $event)" />
         </label>
         <label class="interruptor">Activa<input type="checkbox" name="activa" [ngModel]="u.activa" (ngModelChange)="campoUni('activa', $event)" /></label>
         @if (erroresUni()['general']) { <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ erroresUni()['general'] }}</div></div> }

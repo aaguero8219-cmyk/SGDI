@@ -13,6 +13,8 @@ import { SesionService } from '@core/sesion.service';
 import { FechaPipe, Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { Nivel } from '@shared/nivel';
+import { Selector } from '@shared/selector';
+import { opcionDe } from '@core/fuentes';
 
 interface FormNodo {
   id: string | null; codigo: string; nombre: string; descripcion: string; tipo: TipoNodo; padreId: string; unidadId: string;
@@ -24,7 +26,7 @@ const ICONO_TIPO: Record<TipoNodo, string> = { Seccion: 'folder-tree', Serie: 'f
 
 @Component({
   selector: 'app-clasificacion',
-  imports: [FormsModule, NgTemplateOutlet, RouterLink, Icono, Vacio, Nivel, FechaPipe],
+  imports: [FormsModule, NgTemplateOutlet, RouterLink, Icono, Vacio, Nivel, FechaPipe, Selector],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
@@ -173,8 +175,7 @@ const ICONO_TIPO: Record<TipoNodo, string> = { Seccion: 'folder-tree', Serie: 'f
               <textarea name="descripcion" rows="2" maxlength="1000" [ngModel]="f.descripcion" (ngModelChange)="campo('descripcion', $event)"></textarea></label>
             <div class="rejilla-campos">
               <label class="campo"><span>Unidad productora</span>
-                <select name="unidad" [ngModel]="f.unidadId" (ngModelChange)="campo('unidadId', $event)"><option value="">—</option>
-                  @for (u of unidades(); track u.id) { <option [value]="u.id">{{ u.nombre }}</option> }</select></label>
+                <app-selector name="unidad" [opciones]="optUnidades()" placeholder="Ninguna" [ngModel]="f.unidadId" (ngModelChange)="campo('unidadId', $event)" /></label>
               <label class="campo"><span>Orden</span>
                 <input name="orden" type="number" min="0" [ngModel]="f.orden" (ngModelChange)="campo('orden', +$event)" /></label>
             </div>
@@ -239,6 +240,7 @@ export class Clasificacion {
   protected readonly errores = signal<Record<string, string>>({});
   protected readonly guardando = signal(false);
   protected readonly unidades = signal<Unidad[]>([]);
+  protected readonly optUnidades = computed(() => this.unidades().map(opcionDe.unidad));
   protected readonly niveles = signal<ElementoCatalogo[]>([]);
   protected readonly tiposDatos: DatosPersonales[] = ['Ninguno', 'Personales', 'Sensibles'];
   protected readonly decl = signal({ declarada: false, numero: '', fecha: '', observacion: '' });

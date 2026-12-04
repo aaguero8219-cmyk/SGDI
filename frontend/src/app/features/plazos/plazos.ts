@@ -11,6 +11,8 @@ import { NotificacionesService } from '@core/notificaciones.service';
 import { SesionService } from '@core/sesion.service';
 import { FechaPipe, Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
+import { Selector } from '@shared/selector';
+import { FuentesService } from '@core/fuentes';
 
 type EstadoPropuesta = 'Borrador' | 'EnRevision' | 'Aprobada' | 'Rechazada' | 'PorAval';
 interface PropuestaLista { id: string; codigo: string; justificacion: string; estado: EstadoPropuesta; creador: string; creadoEn: string; enviadaEn: string | null; resueltaEn: string | null; acuerdo: string | null; vigenteDesde: string | null; series: number; }
@@ -30,7 +32,7 @@ const CLASE_ESTADO: Record<EstadoPropuesta, string> = { Borrador: '', EnRevision
 /** Propuestas de cambio de la tabla de plazos: se redactan, las aprueba el comité y al aprobarse rigen con historial. */
 @Component({
   selector: 'app-plazos',
-  imports: [FormsModule, RouterLink, Icono, Vacio, FechaPipe],
+  imports: [FormsModule, RouterLink, Icono, Vacio, FechaPipe, Selector],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
@@ -86,7 +88,7 @@ const CLASE_ESTADO: Record<EstadoPropuesta, string> = { Borrador: '', EnRevision
                 <label class="campo"><span>Entidad <em>*</em></span><input name="avalEntidad" maxlength="200" [ngModel]="aval().entidad" (ngModelChange)="campoAval('entidad', $event)" /></label>
                 <label class="campo"><span>Número de resolución <em>*</em></span><input name="avalNumero" maxlength="80" [ngModel]="aval().numero" (ngModelChange)="campoAval('numero', $event)" /></label>
                 <label class="campo"><span>Fecha <em>*</em></span><input name="avalFecha" type="date" [ngModel]="aval().fecha" (ngModelChange)="campoAval('fecha', $event)" /></label>
-                <label class="campo"><span>Código del documento en SGDI</span><input name="avalDocumento" maxlength="30" class="mono" placeholder="DOC-2026-000123" [ngModel]="aval().documento" (ngModelChange)="campoAval('documento', $event)" />
+                <label class="campo"><span>Documento en SGDI</span><app-selector name="avalDocumento" [fuente]="docsPorCodigo" placeholder="Busque por código o título" [ngModel]="aval().documento" (ngModelChange)="campoAval('documento', $event)" />
                   <small class="ayuda">Opcional: la resolución registrada como documento.</small></label>
               </div>
               @if (errorAval()) { <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ errorAval() }}</div></div> }
@@ -118,8 +120,7 @@ const CLASE_ESTADO: Record<EstadoPropuesta, string> = { Borrador: '', EnRevision
           @for (f of filas(); track $index; let i = $index) {
             <fieldset class="grupo-campos"><legend>Serie {{ i + 1 }}</legend>
               <label class="campo"><span>Serie</span>
-                <select [name]="'serie' + i" [ngModel]="f.serieId" (ngModelChange)="elegirSerie(i, $event)"><option value="">Elija…</option>
-                  @for (s of series(); track s.id) { <option [value]="s.id">{{ s.codigo }} · {{ s.nombre }} ({{ s.plazoGestionAnios }}+{{ s.plazoCentralAnios }}, {{ disp(s.disposicion) }})</option> }</select></label>
+                <app-selector [name]="'serie' + i" [opciones]="optSeriesPlazo()" placeholder="Busque la serie por código o nombre" [ngModel]="f.serieId" (ngModelChange)="elegirSerie(i, $event)" /></label>
               <div class="rejilla-campos">
                 <label class="campo"><span>Años en gestión</span><input [name]="'g' + i" type="number" min="0" max="100" [ngModel]="f.gestion" (ngModelChange)="fila(i, 'gestion', +$event)" /></label>
                 <label class="campo"><span>Años en central</span><input [name]="'c' + i" type="number" min="0" max="100" [ngModel]="f.central" (ngModelChange)="fila(i, 'central', +$event)" /></label>
@@ -142,6 +143,7 @@ const CLASE_ESTADO: Record<EstadoPropuesta, string> = { Borrador: '', EnRevision
   `,
 })
 export class Plazos {
+  protected readonly docsPorCodigo = inject(FuentesService).documentos({ valor: 'codigo' });
   private readonly http = inject(HttpClient);
   private readonly avisos = inject(NotificacionesService);
   private readonly config = inject(ConfiguracionService);
@@ -156,6 +158,8 @@ export class Plazos {
   protected readonly lista = signal<PropuestaLista[]>([]);
   protected readonly sel = signal<Propuesta | null>(null);
   protected readonly series = signal<Nodo[]>([]);
+  protected readonly optSeriesPlazo = computed(() => this.series().map((s) => ({ id: s.id, codigo: s.codigo, etiqueta: s.nombre, icono: 'folder-tree',
+    detalle: `Hoy: ${s.plazoGestionAnios} años en gestión + ${s.plazoCentralAnios} en central · ${this.disp(s.disposicion)}` })));
   protected readonly editando = signal<string | null>(null);
   protected readonly justificacion = signal('');
   protected readonly filas = signal<FilaForm[]>([]);

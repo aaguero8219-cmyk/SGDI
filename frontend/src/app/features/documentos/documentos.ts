@@ -19,10 +19,12 @@ import { ProductorService } from '@core/estructura';
 import { IaService } from '@core/ia.service';
 import { OpcionSerie, SeriesService } from '@core/archivo';
 import { Agrupacion, Explorador, SeleccionGrupo } from '@shared/explorador';
+import { Selector } from '@shared/selector';
+import { opcionDe } from '@core/fuentes';
 
 @Component({
   selector: 'app-documentos',
-  imports: [FormsModule, RouterLink, Icono, Paginador, Vacio, FechaPipe, Nivel, AgenteFirma, Explorador],
+  imports: [FormsModule, RouterLink, Icono, Paginador, Vacio, FechaPipe, Nivel, AgenteFirma, Explorador, Selector],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
@@ -91,20 +93,17 @@ import { Agrupacion, Explorador, SeleccionGrupo } from '@shared/explorador';
               <select [ngModel]="sueltos()" (ngModelChange)="filtrar(() => sueltos.set($event))"><option value="">Todos</option><option value="true">Sueltos</option><option value="false">En expedientes</option></select></label>
             @if (vista() !== 'grupos' || por() !== 'serie') {
               <label class="campo"><span>Serie</span>
-                <select [ngModel]="serie()" (ngModelChange)="filtrar(() => serie.set($event))"><option value="">Todas</option>
-                  @for (s of series(); track s.codigo) { <option [value]="s.codigo">{{ s.codigo }} · {{ s.nombre }}</option> }</select></label>
+                <app-selector [etiqueta]="'Serie'" [opciones]="optSeries()" placeholder="Todas" [ngModel]="serie()" (ngModelChange)="filtrar(() => serie.set($event))" /></label>
             }
             <label class="campo"><span>Fecha desde</span><input type="date" [ngModel]="desde()" (ngModelChange)="filtrar(() => desde.set($event))" /></label>
             <label class="campo"><span>Fecha hasta</span><input type="date" [ngModel]="hasta()" (ngModelChange)="filtrar(() => hasta.set($event))" /></label>
           @if (productor.opciones(); as op) {
             @if (op.areas.length && (vista() !== 'grupos' || por() !== 'area')) {
               <label class="campo"><span>Área productora</span>
-                <select [ngModel]="area()" (ngModelChange)="filtrar(() => area.set($event))"><option value="">Todas</option>
-                  @for (a of op.areas; track a.id) { <option [value]="a.id">{{ a.ruta }}</option> }</select></label> }
+                <app-selector [etiqueta]="'Área productora'" [opciones]="optAreasF()" placeholder="Todas" [ngModel]="area()" (ngModelChange)="filtrar(() => area.set($event))" /></label> }
             @if (op.procesos.length && (vista() !== 'grupos' || por() !== 'proceso')) {
               <label class="campo"><span>Proceso</span>
-                <select [ngModel]="proceso()" (ngModelChange)="filtrar(() => proceso.set($event))"><option value="">Todos</option>
-                  @for (a of op.procesos; track a.id) { <option [value]="a.id">{{ a.ruta }}</option> }</select></label> }
+                <app-selector [etiqueta]="'Proceso'" [opciones]="optProcesosF()" placeholder="Todos" [ngModel]="proceso()" (ngModelChange)="filtrar(() => proceso.set($event))" /></label> }
           }
         </div>
       }
@@ -164,6 +163,9 @@ import { Agrupacion, Explorador, SeleccionGrupo } from '@shared/explorador';
   `,
 })
 export class Documentos {
+  protected readonly optSeries = computed(() => this.series().map(opcionDe.serie));
+  protected readonly optAreasF = computed(() => (this.productor.opciones()?.areas ?? []).map(opcionDe.nodo));
+  protected readonly optProcesosF = computed(() => (this.productor.opciones()?.procesos ?? []).map(opcionDe.nodo));
   private readonly http = inject(HttpClient);
   private readonly avisos = inject(NotificacionesService);
   private readonly agente = viewChild(AgenteFirma);

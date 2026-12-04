@@ -10,6 +10,8 @@ import { NotificacionesService } from '@core/notificaciones.service';
 import { Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { Pestanas } from '@shared/pestanas';
+import { opcionDe } from '@core/fuentes';
+import { Selector } from '@shared/selector';
 
 type Nivel = 'Fondo' | 'Seccion' | 'Serie' | 'Subserie' | 'Expediente';
 type Estado = 'Borrador' | 'Revisada';
@@ -58,7 +60,7 @@ const NOMBRE_NIVEL: Record<Nivel, string> = { Fondo: 'Fondo', Seccion: 'Sección
  */
 @Component({
   selector: 'app-descripcion',
-  imports: [FormsModule, RouterLink, Icono, Vacio, Pestanas],
+  imports: [FormsModule, RouterLink, Icono, Vacio, Pestanas, Selector],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `
     .descr { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 16px; align-items: start; }
@@ -140,8 +142,7 @@ const NOMBRE_NIVEL: Record<Nivel, string> = { Fondo: 'Fondo', Seccion: 'Sección
               </div>
               @if (!v.publicable) { <div class="aviso-banda pequeno"><app-icono nombre="info" /><div>{{ v.motivoNoPublicable }}</div></div> }
               <label class="campo"><span>Registro de autoridad del productor (ISAAR)</span>
-                <select name="aut" [ngModel]="autoridadId()" (ngModelChange)="autoridadId.set($event)"><option value="">El del área productora (si tiene)</option>
-                  @for (a of autoridades(); track a.id) { <option [value]="a.id">{{ a.formaAutorizada }} ({{ a.codigo }})</option> }</select></label>
+                <app-selector name="aut" [opciones]="optAutoridades()" placeholder="El del área productora (si tiene)" [ngModel]="autoridadId()" (ngModelChange)="autoridadId.set($event)" /></label>
               @for (area of areas(); track area) {
                 <fieldset class="area-isad"><legend>{{ area }}</legend>
                   @for (e of porArea(area); track e.clave) {
@@ -201,9 +202,8 @@ const NOMBRE_NIVEL: Record<Nivel, string> = { Fondo: 'Fondo', Seccion: 'Sección
             <label class="campo" style="grid-column:1/-1"><span>5.1.2 Forma autorizada del nombre</span><input maxlength="300" [ngModel]="a.formaAutorizada" (ngModelChange)="ponerAut('formaAutorizada', $event)" /></label>
             <label class="campo"><span>5.2.1 Fechas de existencia</span><input maxlength="200" placeholder="1990-" [ngModel]="a.fechasExistencia ?? ''" (ngModelChange)="ponerAut('fechasExistencia', $event)" /></label>
             <label class="campo"><span>Productor en la estructura</span>
-              <select [ngModel]="a.nodoProductorId ?? ''" (ngModelChange)="ponerAut('nodoProductorId', $event || null)"><option value="">—</option>
-                @for (n of productores()?.areas ?? []; track n.id) { <option [value]="n.id">{{ n.ruta }}</option> }
-                @for (n of productores()?.procesos ?? []; track n.id) { <option [value]="n.id">{{ n.ruta }}</option> }</select></label>
+              <app-selector etiqueta="Productor en la estructura" [opciones]="optNodos()" placeholder="Ninguno (busque un área o proceso)"
+                [ngModel]="a.nodoProductorId ?? ''" (ngModelChange)="ponerAut('nodoProductorId', $event || null)" /></label>
           </div>
           @for (c of camposAut; track c.clave) {
             <label class="campo"><span>{{ c.etiqueta }}</span>
@@ -241,6 +241,9 @@ export class Descripcion {
   protected readonly soloHistorico = signal(true);
   protected readonly autoridades = signal<AutoridadFila[]>([]);
   protected readonly productores = signal<OpcionesProductor | null>(null);
+  protected readonly optAutoridades = computed(() => this.autoridades().map((a) => ({ id: a.id, codigo: a.codigo, etiqueta: a.formaAutorizada, icono: 'landmark' })));
+  protected readonly optNodos = computed(() => [...(this.productores()?.areas ?? []).map((n) => ({ ...opcionDe.nodo(n), detalle: 'Área' + (opcionDe.nodo(n).detalle ? ' · ' + opcionDe.nodo(n).detalle : '') })),
+    ...(this.productores()?.procesos ?? []).map((n) => ({ ...opcionDe.nodo(n), detalle: 'Proceso' + (opcionDe.nodo(n).detalle ? ' · ' + opcionDe.nodo(n).detalle : ''), icono: 'workflow' }))]);
   protected readonly vista = signal<Vista | null>(null);
   protected readonly valores = signal<Record<string, string | null>>({});
   protected readonly estado = signal<Estado>('Borrador');

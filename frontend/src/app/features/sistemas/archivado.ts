@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, inject, signal, viewChild, computed } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -11,6 +11,8 @@ import { ElementoCatalogo, Unidad } from '@core/modelos';
 import { NotificacionesService } from '@core/notificaciones.service';
 import { FechaPipe } from '@shared/comunes';
 import { Icono } from '@shared/icono';
+import { Selector } from '@shared/selector';
+import { FuentesService, opcionDe, listaComas, unirComas } from '@core/fuentes';
 
 type Modo = 'Ninguno' | 'Fijo' | 'PorClave';
 type TipoMetadato = 'Texto' | 'Numero' | 'Fecha' | 'Lista';
@@ -39,7 +41,7 @@ const PERFIL_NUEVO: Perfil = {
  */
 @Component({
   selector: 'app-archivado-sistema',
-  imports: [FormsModule, RouterLink, Icono, FechaPipe],
+  imports: [FormsModule, RouterLink, Icono, FechaPipe, Selector],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `
     .metadato { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.3fr) 120px auto auto; gap: 8px; align-items: end; padding: .6rem; border: 1px solid var(--borde-suave); border-radius: var(--r-md); }
@@ -68,27 +70,29 @@ const PERFIL_NUEVO: Perfil = {
                 <label class="campo"><span>Tipo documental por defecto</span>
                   <select name="tipo" [ngModel]="f.tipoDocumental ?? ''" (ngModelChange)="campo('tipoDocumental', $event || null)"><option value="">El sistema lo envía</option>
                     @for (t of tipos(); track t.codigo) { <option [value]="t.codigo">{{ t.nombre }}</option> }</select></label>
-                <label class="campo"><span>Tipos permitidos</span><input name="tipos" class="mono" placeholder="OFI,INF (vacío = todos)" [ngModel]="f.tiposPermitidos ?? ''" (ngModelChange)="campo('tiposPermitidos', $event || null)" /></label>
+                <label class="campo"><span>Tipos permitidos</span><app-selector name="tipos" multiple [opciones]="optTipos()" placeholder="Todos (elija para limitar)"
+                  [ngModel]="tiposPermitidos()" (ngModelChange)="campo('tiposPermitidos', unirComas($event))" /></label>
                 <label class="campo"><span>Nivel de acceso</span>
                   <select name="nivel" [ngModel]="f.nivelAcceso" (ngModelChange)="campo('nivelAcceso', $event)">@for (n of niveles(); track n.codigo) { <option [value]="n.codigo">{{ n.nombre }}</option> }</select></label>
                 <label class="interruptor" style="align-self:end"><input type="checkbox" name="nivelFijo" [ngModel]="f.nivelFijo" (ngModelChange)="campo('nivelFijo', $event)" /><span>El sistema no puede cambiarlo</span></label>
                 <label class="campo"><span>Serie por defecto</span>
-                  <select name="serie" [ngModel]="f.serie ?? ''" (ngModelChange)="campo('serie', $event || null)"><option value="">El sistema la envía</option>
-                    @for (s of series(); track s.codigo) { <option [value]="s.codigo">{{ s.codigo }} · {{ s.nombre }}</option> }</select></label>
-                <label class="campo"><span>Series permitidas</span><input name="seriesP" class="mono" placeholder="vacío = todas" [ngModel]="f.seriesPermitidas ?? ''" (ngModelChange)="campo('seriesPermitidas', $event || null)" /></label>
+                  <app-selector name="serie" [opciones]="optSeries()" placeholder="El sistema la envía"
+                    [ngModel]="f.serie ?? ''" (ngModelChange)="campo('serie', $event || null)" /></label>
+                <label class="campo"><span>Series permitidas</span><app-selector name="seriesP" multiple [opciones]="optSeries()" placeholder="Todas (elija para limitar)"
+                  [ngModel]="seriesPermitidas()" (ngModelChange)="campo('seriesPermitidas', unirComas($event))" /></label>
               </div>
             </fieldset>
             <fieldset class="grupo-campos"><legend>Productor</legend>
               <div class="rejilla-campos">
                 <label class="campo"><span>Área productora</span>
-                  <select name="area" [ngModel]="f.areaProductoraId ?? ''" (ngModelChange)="campo('areaProductoraId', $event || null)"><option value="">El sistema la envía</option>
-                    @for (a of productor()?.areas ?? []; track a.id) { <option [value]="a.id">{{ a.ruta }}</option> }</select></label>
+                  <app-selector name="area" [opciones]="optAreas()" placeholder="El sistema la envía"
+                    [ngModel]="f.areaProductoraId ?? ''" (ngModelChange)="campo('areaProductoraId', $event || null)" /></label>
                 <label class="campo"><span>Proceso productor</span>
-                  <select name="proceso" [ngModel]="f.procesoProductorId ?? ''" (ngModelChange)="campo('procesoProductorId', $event || null)"><option value="">—</option>
-                    @for (a of productor()?.procesos ?? []; track a.id) { <option [value]="a.id">{{ a.ruta }}</option> }</select></label>
+                  <app-selector name="proceso" [opciones]="optProcesos()" placeholder="Ninguno"
+                    [ngModel]="f.procesoProductorId ?? ''" (ngModelChange)="campo('procesoProductorId', $event || null)" /></label>
                 <label class="campo"><span>Unidad</span>
-                  <select name="unidad" [ngModel]="f.unidadId ?? ''" (ngModelChange)="campo('unidadId', $event || null)"><option value="">La de la cuenta de servicio</option>
-                    @for (u of unidades(); track u.id) { <option [value]="u.id">{{ u.nombre }}</option> }</select></label>
+                  <app-selector name="unidad" [opciones]="optUnidades()" placeholder="La de la cuenta de servicio"
+                    [ngModel]="f.unidadId ?? ''" (ngModelChange)="campo('unidadId', $event || null)" /></label>
                 <label class="interruptor" style="align-self:end"><input type="checkbox" name="prodFijo" [ngModel]="f.productorFijo" (ngModelChange)="campo('productorFijo', $event)" /><span>Área y proceso fijos</span></label>
               </div>
             </fieldset>
@@ -99,13 +103,13 @@ const PERFIL_NUEVO: Perfil = {
                     <option value="Ninguno">Documentos sueltos</option><option value="PorClave">Un expediente por trámite (clave)</option><option value="Fijo">Un expediente fijo</option></select></label>
                 @if (f.modoExpediente === 'PorClave') {
                   <label class="campo"><span>Serie de los expedientes que se abren</span>
-                    <select name="serieExp" [ngModel]="f.serieExpediente ?? ''" (ngModelChange)="campo('serieExpediente', $event || null)"><option value="">La serie por defecto</option>
-                      @for (s of series(); track s.codigo) { <option [value]="s.codigo">{{ s.codigo }} · {{ s.nombre }}</option> }</select></label>
+                    <app-selector name="serieExp" [opciones]="optSeries()" placeholder="La serie por defecto"
+                      [ngModel]="f.serieExpediente ?? ''" (ngModelChange)="campo('serieExpediente', $event || null)" /></label>
                 }
                 @if (f.modoExpediente === 'Fijo') {
                   <label class="campo"><span>Expediente</span>
-                    <select name="expFijo" [ngModel]="f.expedienteFijoId ?? ''" (ngModelChange)="campo('expedienteFijoId', $event || null)"><option value="">Elija…</option>
-                      @for (e of expedientes(); track e.id) { <option [value]="e.id">{{ e.codigo }} · {{ e.titulo }}</option> }</select>
+                    <app-selector name="expFijo" [fuente]="expAbiertos" placeholder="Busque el expediente por código o título"
+                      [ngModel]="f.expedienteFijoId ?? ''" (ngModelChange)="campo('expedienteFijoId', $event || null)" [invalido]="!!errores()['expedienteFijoId']" />
                     @if (errores()['expedienteFijoId']) { <small class="error-campo">{{ errores()['expedienteFijoId'] }}</small> }</label>
                 }
               </div>
@@ -175,6 +179,7 @@ Content-Type: multipart/form-data
   `,
 })
 export class ArchivadoSistema {
+  protected readonly expAbiertos = inject(FuentesService).expedientes({ estado: 'Abierto' });
   private readonly http = inject(HttpClient);
   private readonly avisos = inject(NotificacionesService);
   private readonly catalogos = inject(CatalogosService);
@@ -193,6 +198,14 @@ export class ArchivadoSistema {
   protected readonly series = signal<OpcionSerie[]>([]);
   protected readonly productor = signal<OpcionesProductor | null>(null);
   protected readonly unidades = signal<Unidad[]>([]);
+  protected readonly optSeries = computed(() => this.series().map(opcionDe.serie));
+  protected readonly optTipos = computed(() => this.tipos().map(opcionDe.catalogo));
+  protected readonly optAreas = computed(() => (this.productor()?.areas ?? []).map(opcionDe.nodo));
+  protected readonly optProcesos = computed(() => (this.productor()?.procesos ?? []).map(opcionDe.nodo));
+  protected readonly optUnidades = computed(() => this.unidades().map(opcionDe.unidad));
+  protected readonly seriesPermitidas = computed(() => listaComas(this.p()?.seriesPermitidas));
+  protected readonly tiposPermitidos = computed(() => listaComas(this.p()?.tiposPermitidos));
+  protected readonly unirComas = unirComas;
   protected readonly expedientes = signal<OpcionExpediente[]>([]);
   protected readonly recepciones = signal<Recepcion[]>([]);
   protected readonly errores = signal<Record<string, string>>({});

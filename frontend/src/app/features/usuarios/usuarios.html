@@ -169,10 +169,7 @@
             @if (errores()['identificacion']) { <small class="error-campo">{{ errores()['identificacion'] }}</small> }
           </label>
           <label class="campo"><span>Unidad</span>
-            <select name="unidadId" [ngModel]="f.unidadId" (ngModelChange)="campo('unidadId', $event)">
-              <option value="">Sin unidad</option>
-              @for (u of unidades(); track u.id) { <option [value]="u.id">{{ u.nombre }}</option> }
-            </select>
+            <app-selector name="unidadId" [opciones]="optUnidades()" placeholder="Sin unidad" [ngModel]="f.unidadId" (ngModelChange)="campo('unidadId', $event)" />
           </label>
         </div>
 

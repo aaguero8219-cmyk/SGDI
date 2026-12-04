@@ -11,6 +11,8 @@ import { SesionService } from '@core/sesion.service';
 import { Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { Nivel } from '@shared/nivel';
+import { Selector } from '@shared/selector';
+import { FuentesService } from '@core/fuentes';
 
 interface NodoUbicacion { u: UbicacionFisica; hijos: NodoUbicacion[]; }
 interface FormUbicacion { id: string | null; codigo: string; nombre: string; tipo: TipoUbicacion; padreId: string; capacidad: number | null; observaciones: string; }
@@ -18,7 +20,7 @@ interface FormUbicacion { id: string | null; codigo: string; nombre: string; tip
 /** Archivo físico: árbol topográfico (edificio › depósito › estante › caja), ocupación y carpetas guardadas en cada ubicación. */
 @Component({
   selector: 'app-archivo-fisico',
-  imports: [FormsModule, RouterLink, NgTemplateOutlet, Icono, Vacio, Nivel],
+  imports: [FormsModule, RouterLink, NgTemplateOutlet, Icono, Vacio, Nivel, Selector],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
@@ -72,6 +74,20 @@ interface FormUbicacion { id: string | null; codigo: string; nombre: string; tip
             @if (u.observaciones) { <dt>Observaciones</dt><dd>{{ u.observaciones }}</dd> }
           </dl>
           <div class="tarjeta-cab" style="margin:1.2rem 0 .6rem"><h2>Carpetas aquí ({{ contenido().length }})</h2></div>
+          @if (gestiona && u.activa) {
+            <form class="pila" style="gap:8px;margin-bottom:1rem" (ngSubmit)="guardarAqui(u)" novalidate>
+              <label class="campo"><span>Ubicar carpetas aquí</span>
+                <app-selector name="aqui" multiple [fuente]="expedientesFisicos" placeholder="Busque expedientes por código o título; elija uno o varios"
+                  [ngModel]="aqui()" (ngModelChange)="aqui.set($event)" />
+                @if (u.capacidad) { <small class="ayuda">Espacio libre: {{ libre(u) }} carpeta(s).</small> }</label>
+              @if (aqui().length) {
+                <label class="campo"><span>Motivo <em>*</em></span><input name="motivoAqui" maxlength="500" [ngModel]="motivoAqui()" (ngModelChange)="motivoAqui.set($event)" placeholder="Ingreso al archivo, reorganización…" /></label>
+                <button class="btn chico" type="submit" style="justify-self:start" [disabled]="motivoAqui().trim().length < 5 || guardandoAqui() || (!!u.capacidad && aqui().length > libre(u))">
+                  <app-icono nombre="map-pin" [tam]="14" />{{ guardandoAqui() ? 'Ubicando…' : 'Ubicar ' + aqui().length + ' carpeta(s)' }}</button>
+                @if (u.capacidad && aqui().length > libre(u)) { <small class="error-campo">No caben: hay {{ libre(u) }} espacio(s) libre(s).</small> }
+              }
+            </form>
+          }
           <ul class="lista">
             @for (e of contenido(); track e.id) {
               <li class="con-boton"><a class="fila-boton" [routerLink]="['/expedientes', e.id]">
@@ -102,9 +118,8 @@ interface FormUbicacion { id: string | null; codigo: string; nombre: string; tip
           <label class="campo"><span>Nombre <em>*</em></span><input name="nombre" maxlength="160" [ngModel]="f.nombre" (ngModelChange)="campo('nombre', $event)" [attr.aria-invalid]="!!errores()['nombre']" />
             @if (errores()['nombre']) { <small class="error-campo">{{ errores()['nombre'] }}</small> }</label>
           <label class="campo"><span>Dentro de</span>
-            <select name="padre" [ngModel]="f.padreId" (ngModelChange)="campo('padreId', $event)" [attr.aria-invalid]="!!errores()['padreId']">
-              <option value="">— (nivel superior)</option>
-              @for (u of contenedores(); track u.id) { <option [value]="u.id" [disabled]="u.id === f.id">{{ u.ruta }}</option> }</select>
+            <app-selector name="padre" [opciones]="optContenedores()" placeholder="Nivel superior" [invalido]="!!errores()['padreId']"
+              [ngModel]="f.padreId" (ngModelChange)="campo('padreId', $event)" />
             @if (errores()['padreId']) { <small class="error-campo">{{ errores()['padreId'] }}</small> }</label>
           <div class="fila-form">
             <label class="campo"><span>Capacidad (carpetas)</span><input type="number" min="1" name="cap" [ngModel]="f.capacidad" (ngModelChange)="campo('capacidad', $event)" [attr.aria-invalid]="!!errores()['capacidad']" />
@@ -147,6 +162,8 @@ export class ArchivoFisico {
     return raices;
   });
   protected readonly contenedores = computed(() => this.todas().filter((u) => u.activa && u.tipo !== 'Caja'));
+  protected readonly optContenedores = computed(() => this.contenedores().map((u) => ({ id: u.id, codigo: u.codigo, etiqueta: u.ruta, icono: 'map-pin',
+    deshabilitada: u.id === this.form()?.id, motivo: 'Es la misma ubicación que edita.' })));
 
   ngOnInit(): void {
     void this.cargar();
@@ -166,8 +183,43 @@ export class ArchivoFisico {
     }
   }
 
+  protected readonly aqui = signal<string[]>([]);
+  protected readonly motivoAqui = signal('');
+  protected readonly guardandoAqui = signal(false);
+  /** Expedientes visibles que no están ya en la ubicación elegida. */
+  protected readonly expedientesFisicos = inject(FuentesService).expedientes({ excluir: () => this.contenido().map((e) => e.id) });
+
+  protected libre(u: UbicacionFisica): number {
+    return Math.max(0, (u.capacidad ?? 0) - u.expedientes);
+  }
+
+  /** Registra el movimiento de cada carpeta elegida hacia esta ubicación. */
+  protected async guardarAqui(u: UbicacionFisica): Promise<void> {
+    this.guardandoAqui.set(true);
+    const ids = this.aqui();
+    const fallidos: string[] = [];
+    for (const id of ids) {
+      try {
+        await firstValueFrom(this.http.post(`/api/expedientes/${id}/ubicacion`, { ubicacionId: u.id, motivo: this.motivoAqui().trim(), folios: null }));
+      } catch (e) {
+        fallidos.push(id);
+        const c = erroresCampo(e);
+        this.avisos.error(c['ubicacionId'] ?? c['motivo'] ?? mensajeError(e));
+      }
+    }
+    this.guardandoAqui.set(false);
+    const hechos = ids.length - fallidos.length;
+    if (hechos) this.avisos.ok(hechos === 1 ? 'Carpeta ubicada.' : `${hechos} carpetas ubicadas.`);
+    this.aqui.set(fallidos);
+    if (!fallidos.length) this.motivoAqui.set('');
+    await this.cargar();
+    const actual = this.todas().find((x) => x.id === u.id);
+    if (actual) await this.elegir(actual);
+  }
+
   protected async elegir(u: UbicacionFisica): Promise<void> {
     this.sel.set(u);
+    this.aqui.set([]);
     this.contenido.set([]);
     try {
       this.contenido.set(await firstValueFrom(this.http.get<ExpedienteFisico[]>(`/api/ubicaciones/${u.id}/expedientes`)));

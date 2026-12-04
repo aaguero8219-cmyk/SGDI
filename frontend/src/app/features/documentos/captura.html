@@ -55,10 +55,8 @@
         </select>
       </label>
       <label class="campo"><span>Expediente @if (exigirExpediente()) { <em>*</em> }</span>
-        <select name="expediente" [ngModel]="datos().expedienteId" (ngModelChange)="campo('expedienteId', $event)" [attr.aria-invalid]="!!errores()['expedienteId']">
-          <option value="">{{ exigirExpediente() ? 'Elija…' : 'Sin expediente' }}</option>
-          @for (e of expedientes(); track e.id) { <option [value]="e.id">{{ e.codigo }} · {{ e.titulo }}</option> }
-        </select>
+        <app-selector name="expediente" [fuente]="expAbiertos" [placeholder]="exigirExpediente() ? 'Busque el expediente por código o título' : 'Sin expediente'"
+          [ngModel]="datos().expedienteId" (ngModelChange)="campo('expedienteId', $event)" [invalido]="!!errores()['expedienteId']" />
         @if (errores()['expedienteId']) { <small class="error-campo">{{ errores()['expedienteId'] }}</small> }
       </label>
     </div>
@@ -67,13 +65,7 @@
       [proceso]="datos().procesoProductorId" (procesoChange)="campo('procesoProductorId', $event)" />
     @if (!datos().expedienteId) {
       <label class="campo"><span>Serie documental</span>
-        <select name="serie" [ngModel]="datos().serie" (ngModelChange)="campo('serie', $event)" [attr.aria-invalid]="!!errores()['serie']">
-          <option value="">Sin serie</option>
-          @if (seriesAgr().propias.length) {
-            <optgroup label="Series de este productor">@for (s of seriesAgr().propias; track s.codigo) { <option [value]="s.codigo">{{ s.ruta }}</option> }</optgroup>
-            @if (seriesAgr().otras.length) { <optgroup label="Otras series">@for (s of seriesAgr().otras; track s.codigo) { <option [value]="s.codigo">{{ s.ruta }}</option> }</optgroup> }
-          } @else { @for (s of seriesAgr().otras; track s.codigo) { <option [value]="s.codigo">{{ s.ruta }}</option> } }
-        </select>
+        <app-selector name="serie" [opciones]="optSeriesAgr()" placeholder="Sin serie" [invalido]="!!errores()['serie']" [ngModel]="datos().serie" (ngModelChange)="campo('serie', $event)" />
         <small class="ayuda">Para documentos sueltos: define su plazo de retención. Dentro de un expediente rige la serie del expediente.</small>
         @if (errores()['serie']) { <small class="error-campo">{{ errores()['serie'] }}</small> }
       </label>

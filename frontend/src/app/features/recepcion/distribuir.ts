@@ -7,6 +7,8 @@ import { ConfiguracionService } from '@core/configuracion.service';
 import { mensajeError } from '@core/interceptor';
 import { Unidad } from '@core/modelos';
 import { Icono } from '@shared/icono';
+import { OpcionSel, Selector } from '@shared/selector';
+import { opcionDe } from '@core/fuentes';
 
 export interface FilaDestino { unidadId: string; usuarioId: string; tipo: TipoDistribucion; instruccion: string; fechaLimite: string; }
 
@@ -23,20 +25,22 @@ export function fechaEnDias(dias: number): string {
  */
 @Component({
   selector: 'app-destinos',
-  imports: [FormsModule, Icono],
+  imports: [FormsModule, Icono, Selector],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="destinos">
+      <label class="campo"><span>Agregar destinos</span>
+        <app-selector name="rapido" multiple [opciones]="optRapido()" placeholder="Busque unidades o personas y elija varias de una vez"
+          [ngModel]="rapido()" (ngModelChange)="agregarVarios($event)" />
+        <small class="ayuda">Cada unidad o persona elegida se agrega como un destino; luego ajuste el trámite, la instrucción y la fecha de cada uno.</small></label>
       @for (d of filas(); track $index; let i = $index) {
         <div class="destino">
           <label class="campo"><span>Unidad <em>*</em></span>
-            <select [name]="'u' + i" [ngModel]="d.unidadId" (ngModelChange)="cambiar(i, 'unidadId', $event); cambiar(i, 'usuarioId', '')">
-              <option value="">Elija…</option>
-              @for (u of unidades(); track u.id) { <option [value]="u.id">{{ u.nombre }}</option> }</select></label>
+            <app-selector [name]="'u' + i" [opciones]="optUnidades()" placeholder="Busque la unidad" [limpiable]="false"
+              [ngModel]="d.unidadId" (ngModelChange)="cambiar(i, 'unidadId', $event); cambiar(i, 'usuarioId', '')" /></label>
           <label class="campo"><span>Persona</span>
-            <select [name]="'p' + i" [ngModel]="d.usuarioId" (ngModelChange)="cambiar(i, 'usuarioId', $event)" [disabled]="!d.unidadId">
-              <option value="">Toda la unidad</option>
-              @for (p of personasDe(d.unidadId); track p.id) { <option [value]="p.id">{{ p.nombre }}</option> }</select></label>
+            <app-selector [name]="'p' + i" [opciones]="porUnidad().get(d.unidadId) ?? []" placeholder="Toda la unidad" [disabled]="!d.unidadId"
+              vacio="Nadie en esta unidad." [ngModel]="d.usuarioId" (ngModelChange)="cambiar(i, 'usuarioId', $event)" /></label>
           <label class="campo"><span>Para</span>
             <select [name]="'t' + i" [ngModel]="d.tipo" (ngModelChange)="cambiar(i, 'tipo', $event)">
               <option value="Tramite">Trámite</option><option value="Copia">Copia informativa</option></select></label>
@@ -72,8 +76,42 @@ export class Destinos {
     this.filas.set([this.nueva()]);
   }
 
-  protected personasDe(unidadId: string): Destinatario[] {
-    return this.personas().filter((p) => p.unidadId === unidadId);
+  protected readonly rapido = signal<string[]>([]);
+  protected readonly optUnidades = computed(() => this.unidades().map(opcionDe.unidad));
+  /** Personas por unidad, para el selector de cada fila. */
+  protected readonly porUnidad = computed(() => {
+    const m = new Map<string, OpcionSel[]>();
+    for (const p of this.personas()) {
+      if (!p.unidadId) continue;
+      const l = m.get(p.unidadId) ?? [];
+      l.push({ id: p.id, etiqueta: p.nombre, icono: 'circle-user' });
+      m.set(p.unidadId, l);
+    }
+    return m;
+  });
+  /** Unidades y personas juntas para agregar varios destinos de una vez (las personas llevan el prefijo «p:»). */
+  protected readonly optRapido = computed<OpcionSel[]>(() => {
+    const nombre = new Map(this.unidades().map((u) => [u.id, u.nombre]));
+    return [
+      ...this.unidades().map((u) => ({ ...opcionDe.unidad(u), detalle: 'Toda la unidad' })),
+      ...this.personas().filter((p) => p.unidadId && nombre.has(p.unidadId))
+        .map((p) => ({ id: 'p:' + p.id, etiqueta: p.nombre, detalle: nombre.get(p.unidadId!) ?? null, icono: 'circle-user' })),
+    ];
+  });
+
+  protected agregarVarios(ids: string[]): void {
+    const nuevas = ids.map((id) => {
+      const f = this.nueva();
+      if (id.startsWith('p:')) {
+        const p = this.personas().find((x) => x.id === id.slice(2));
+        return { ...f, unidadId: p?.unidadId ?? '', usuarioId: p?.id ?? '' };
+      }
+      return { ...f, unidadId: id };
+    }).filter((f) => f.unidadId);
+    // Las filas vacías se reemplazan; las ya llenas se conservan.
+    this.filas.update((l) => [...l.filter((f) => f.unidadId), ...nuevas]);
+    if (!this.filas().length) this.reiniciar();
+    queueMicrotask(() => this.rapido.set([]));
   }
 
   protected cambiar<K extends keyof FilaDestino>(i: number, k: K, v: FilaDestino[K]): void {

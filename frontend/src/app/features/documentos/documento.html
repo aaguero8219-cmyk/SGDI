@@ -317,8 +317,7 @@
         <label class="campo"><span>Palabras clave</span><input name="claves" maxlength="500" [ngModel]="e.palabrasClave" (ngModelChange)="campoEd('palabrasClave', $event)" /></label>
         @if (!d.expedienteId) {
           <label class="campo"><span>Serie documental</span>
-            <select name="serie" [ngModel]="e.serie" (ngModelChange)="campoEd('serie', $event)" [attr.aria-invalid]="!!erroresEd()['serie']"><option value="">Sin serie</option>
-              @for (s of series(); track s.codigo) { <option [value]="s.codigo">{{ s.ruta }}</option> }</select>
+            <app-selector name="serie" [opciones]="optSeries()" placeholder="Sin serie" [invalido]="!!erroresEd()['serie']" [ngModel]="e.serie" (ngModelChange)="campoEd('serie', $event)" />
             <small class="ayuda">Define el plazo de retención del documento suelto.</small>
             @if (erroresEd()['serie']) { <small class="error-campo">{{ erroresEd()['serie'] }}</small> }</label>
         }
@@ -333,8 +332,7 @@
                 @for (x of listaNiveles(); track x.codigo) { <option [value]="x.codigo">{{ x.nombre }}</option> }</select>
               @if (erroresEd()['nivelAcceso']) { <small class="error-campo">{{ erroresEd()['nivelAcceso'] }}</small> }</label>
             <label class="campo"><span>Unidad</span>
-              <select name="unidad" [ngModel]="e.unidadId" (ngModelChange)="campoEd('unidadId', $event)" [disabled]="!alcanza(nivel(), 'Administrar')"><option value="">—</option>
-                @for (u of unidades(); track u.id) { <option [value]="u.id">{{ u.nombre }}</option> }</select></label>
+              <app-selector name="unidad" [opciones]="optUnidades()" placeholder="Ninguna" [disabled]="!alcanza(nivel(), 'Administrar')" [ngModel]="e.unidadId" (ngModelChange)="campoEd('unidadId', $event)" /></label>
           </div>
           @if (!alcanza(nivel(), 'Administrar')) { <small class="ayuda">Su nivel sobre el documento no permite reclasificarlo.</small> }
           @if (reclasifica()) {
@@ -359,10 +357,8 @@
       <div class="dlg-cuerpo">
         <p class="pequeno">Ubicación actual: <b>{{ d.expediente ?? 'documento suelto' }}</b>@if (d.folio) { · folio {{ d.folio }} }</p>
         <label class="campo"><span>Destino</span>
-          <select name="destino" [ngModel]="destino()" (ngModelChange)="destino.set($event)">
-            @if (d.expedienteId) { <option value="">Dejarlo suelto (sin expediente)</option> } @else { <option value="" disabled>Elija un expediente…</option> }
-            @for (x of expedientes(); track x.id) { <option [value]="x.id">{{ x.codigo }} · {{ x.titulo }}</option> }
-          </select><small class="ayuda">Solo expedientes abiertos en los que usted puede agregar documentos.</small></label>
+          <app-selector name="destino" [fuente]="expDestino" [placeholder]="d.expedienteId ? 'Vacío = dejarlo suelto' : 'Busque el expediente por código o título'"
+            [ngModel]="destino()" (ngModelChange)="destino.set($event)" /><small class="ayuda">Solo expedientes abiertos en los que usted puede agregar documentos.</small></label>
         <label class="campo"><span>Motivo <em>*</em></span>
           <textarea name="motivoMover" rows="2" maxlength="500" [ngModel]="motivoMover()" (ngModelChange)="motivoMover.set($event)"></textarea>
           <small class="ayuda">Al menos 10 caracteres.</small></label>

@@ -18,6 +18,8 @@ import { Productor } from '@shared/productor';
 import { Declaratoria } from '@shared/declaratoria';
 import { Agrupacion, Explorador, SeleccionGrupo } from '@shared/explorador';
 import { OpcionProductor, ProductorService, seriesPorProductor } from '@core/estructura';
+import { Selector } from '@shared/selector';
+import { opcionDe, opcionesSeries, FuentesService } from '@core/fuentes';
 
 interface FormExpediente {
   id: string | null; titulo: string; descripcion: string; serie: string; nivelAcceso: string; unidadId: string;
@@ -38,6 +40,8 @@ abstract class ConFormulario {
   protected readonly form = signal<FormExpediente | null>(null);
   private readonly productorSrv = inject(ProductorService);
   protected readonly seriesAgr = computed(() => seriesPorProductor(this.series(), this.productorSrv.opciones(), this.form()?.areaProductoraId ?? '', this.form()?.procesoProductorId ?? ''));
+  protected readonly optSeriesAgr = computed(() => opcionesSeries(this.seriesAgr()));
+  protected readonly optUnidades = computed(() => this.unidades().map(opcionDe.unidad));
   protected readonly errores = signal<Record<string, string>>({});
   protected abstract readonly dlg: () => ElementRef<HTMLDialogElement> | undefined;
 
@@ -107,19 +111,14 @@ const PLANTILLA_FORM = `
           @if (errores()['titulo']) { <small class="error-campo">{{ errores()['titulo'] }}</small> }</label>
         <div class="rejilla-campos">
           <label class="campo"><span>Serie documental</span>
-            <select name="serie" [ngModel]="f.serie" (ngModelChange)="campo('serie', $event)"><option value="">Sin serie (no se le aplica retención)</option>
-              @if (seriesAgr().propias.length) {
-            <optgroup label="Series de este productor">@for (s of seriesAgr().propias; track s.codigo) { <option [value]="s.codigo">{{ s.codigo }} · {{ s.ruta }}</option> }</optgroup>
-            @if (seriesAgr().otras.length) { <optgroup label="Otras series">@for (s of seriesAgr().otras; track s.codigo) { <option [value]="s.codigo">{{ s.codigo }} · {{ s.ruta }}</option> }</optgroup> }
-          } @else { @for (s of seriesAgr().otras; track s.codigo) { <option [value]="s.codigo">{{ s.codigo }} · {{ s.ruta }}</option> } }</select>
+            <app-selector name="serie" [opciones]="optSeriesAgr()" placeholder="Sin serie (no se le aplica retención)" [ngModel]="f.serie" (ngModelChange)="campo('serie', $event)" />
             @if (errores()['serie']) { <small class="error-campo">{{ errores()['serie'] }}</small> }</label>
           <label class="campo"><span>Nivel de acceso <em>*</em></span>
             <select name="nivel" [ngModel]="f.nivelAcceso" (ngModelChange)="campo('nivelAcceso', $event)">
               @for (n of niveles(); track n.codigo) { <option [value]="n.codigo">{{ n.nombre }}</option> }</select>
             @if (errores()['nivelAcceso']) { <small class="error-campo">{{ errores()['nivelAcceso'] }}</small> }</label>
           <label class="campo"><span>Unidad</span>
-            <select name="unidad" [ngModel]="f.unidadId" (ngModelChange)="campo('unidadId', $event)"><option value="">La mía</option>
-              @for (u of unidades(); track u.id) { <option [value]="u.id">{{ u.nombre }}</option> }</select></label>
+            <app-selector name="unidad" [opciones]="optUnidades()" placeholder="La mía" [ngModel]="f.unidadId" (ngModelChange)="campo('unidadId', $event)" /></label>
         </div>
         @if (f.id && (f.nivelAcceso !== f.nivelOriginal || f.unidadId !== f.unidadOriginal)) {
           <label class="campo"><span>Motivo de la reclasificación <em>*</em></span>
@@ -142,7 +141,7 @@ const PLANTILLA_FORM = `
 
 @Component({
   selector: 'app-expedientes',
-  imports: [FormsModule, Icono, Paginador, Vacio, FechaPipe, Nivel, Productor, Explorador],
+  imports: [FormsModule, Icono, Paginador, Vacio, FechaPipe, Nivel, Productor, Explorador, Selector],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
@@ -188,18 +187,15 @@ const PLANTILLA_FORM = `
                 @for (n of niveles(); track n.codigo) { <option [value]="n.codigo">{{ n.nombre }}</option> }</select></label>
             @if (vista() !== 'grupos' || por() !== 'serie') {
               <label class="campo"><span>Serie</span>
-                <select [ngModel]="serie()" (ngModelChange)="poner(serie, $event)"><option value="">Todas</option>
-                  @for (s of series(); track s.codigo) { <option [value]="s.codigo">{{ s.codigo }} · {{ s.nombre }}</option> }</select></label>
+                <app-selector [etiqueta]="'Serie'" [opciones]="optSeries()" placeholder="Todas" [ngModel]="serie()" (ngModelChange)="poner(serie, $event)" /></label>
             }
             @if (productor.opciones(); as op) {
               @if (op.areas.length && (vista() !== 'grupos' || por() !== 'area')) {
                 <label class="campo"><span>Área productora</span>
-                  <select [ngModel]="area()" (ngModelChange)="poner(area, $event)"><option value="">Todas</option>
-                    @for (a of op.areas; track a.id) { <option [value]="a.id">{{ a.ruta }}</option> }</select></label> }
+                  <app-selector [etiqueta]="'Área productora'" [opciones]="optAreasF()" placeholder="Todas" [ngModel]="area()" (ngModelChange)="poner(area, $event)" /></label> }
               @if (op.procesos.length && (vista() !== 'grupos' || por() !== 'proceso')) {
                 <label class="campo"><span>Proceso productor</span>
-                  <select [ngModel]="proceso()" (ngModelChange)="poner(proceso, $event)"><option value="">Todos</option>
-                    @for (a of op.procesos; track a.id) { <option [value]="a.id">{{ a.ruta }}</option> }</select></label> }
+                  <app-selector [etiqueta]="'Proceso'" [opciones]="optProcesosF()" placeholder="Todos" [ngModel]="proceso()" (ngModelChange)="poner(proceso, $event)" /></label> }
             }
             <label class="campo"><span>Abierto desde</span><input type="date" [ngModel]="desde()" (ngModelChange)="poner(desde, $event)" /></label>
             <label class="campo"><span>Abierto hasta</span><input type="date" [ngModel]="hasta()" (ngModelChange)="poner(hasta, $event)" /></label>
@@ -247,6 +243,9 @@ const PLANTILLA_FORM = `
   `,
 })
 export class Expedientes extends ConFormulario {
+  protected readonly optSeries = computed(() => this.series().map(opcionDe.serie));
+  protected readonly optAreasF = computed(() => (this.productor.opciones()?.areas ?? []).map(opcionDe.nodo));
+  protected readonly optProcesosF = computed(() => (this.productor.opciones()?.procesos ?? []).map(opcionDe.nodo));
   private readonly router = inject(Router);
   private readonly ruta = inject(ActivatedRoute);
   private readonly config = inject(ConfiguracionService);
@@ -412,7 +411,7 @@ export class Expedientes extends ConFormulario {
 
 @Component({
   selector: 'app-expediente',
-  imports: [FormsModule, RouterLink, Icono, Vacio, FechaPipe, Nivel, Compartir, Productor, Declaratoria],
+  imports: [FormsModule, RouterLink, Icono, Vacio, FechaPipe, Nivel, Compartir, Productor, Declaratoria, Selector],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (error()) {
@@ -436,6 +435,7 @@ export class Expedientes extends ConFormulario {
           @if (!e.porPrestamo && e.fase === 'Gestion' && alcanza(e.miNivel, 'Editar')) {
             @if (e.estado === 'Abierto' && sesion.tiene('documentos.crear')) {
               <a class="btn" routerLink="/captura" [queryParams]="{ expediente: e.id }"><app-icono nombre="file-plus-2" [tam]="16" />Agregar documento</a>
+              <button class="btn sec" type="button" (click)="abrirIncorporar()" title="Traer documentos ya registrados: sueltos o de otros expedientes"><app-icono nombre="folder-input" [tam]="16" />Agregar existentes</button>
               <label class="btn sec" [class.deshabilitado]="capturando()" title="Archivo .eml o .msg de Outlook: el mensaje y cada adjunto quedan como documentos">
                 <input type="file" class="sr" aria-label="Capturar correo (.eml o .msg)" accept=".eml,.msg,message/rfc822,application/vnd.ms-outlook" [disabled]="capturando()"
                   (change)="capturarCorreo(e.nivelAcceso, $any($event.target).files?.[0]); $any($event.target).value = ''" />
@@ -566,6 +566,30 @@ export class Expedientes extends ConFormulario {
         <div class="dlg-pie"><button class="btn sec" type="button" (click)="dlgEvento.close()">Cancelar</button>
           <button class="btn" type="button" (click)="guardarEvento()" [disabled]="!evento()?.fecha || (evento()?.corrige && !evento()?.nota?.trim())">Guardar</button></div>
       </dialog>
+      <dialog #dlgIncorporar aria-labelledby="tit-incorporar" class="ancho">
+        <form (ngSubmit)="incorporar(e)" novalidate>
+          <div class="dlg-cab"><div><h2 id="tit-incorporar">Agregar documentos existentes a {{ e.codigo }}</h2>
+            <p>Cada documento recibe un folio nuevo al final de este expediente; si estaba en otro, sale de él y queda en la bitácora.</p></div>
+            <button class="cerrar" type="button" (click)="dlgIncorporar.close()" aria-label="Cerrar"><app-icono nombre="x" /></button></div>
+          <div class="dlg-cuerpo">
+            <div class="seg" role="group" aria-label="Qué documentos buscar">
+              <button type="button" [attr.aria-pressed]="soloSueltos()" (click)="soloSueltos.set(true)">Solo sueltos</button>
+              <button type="button" [attr.aria-pressed]="!soloSueltos()" (click)="soloSueltos.set(false)">También de otros expedientes</button>
+            </div>
+            <label class="campo"><span>Documentos <em>*</em></span>
+              <app-selector name="docs" multiple [fuente]="soloSueltos() ? docsSueltos : docsOtros" placeholder="Busque por código, título, asunto o remitente; elija uno o varios"
+                [ngModel]="incorporarIds()" (ngModelChange)="incorporarIds.set($event)" vacio="No hay documentos que pueda agregar." /></label>
+            <label class="campo"><span>Motivo <em>*</em></span>
+              <textarea name="motivoInc" rows="2" maxlength="500" [ngModel]="motivoInc()" (ngModelChange)="motivoInc.set($event)" placeholder="Por qué estos documentos pertenecen a este expediente"></textarea>
+              <small class="ayuda">Al menos 10 caracteres. Se registra en cada documento.</small></label>
+            @if (erroresInc().length) {
+              <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>@for (x of erroresInc(); track $index) { <div>{{ x }}</div> }</div></div> }
+          </div>
+          <div class="dlg-pie"><button class="btn sec" type="button" (click)="dlgIncorporar.close()">Cancelar</button>
+            <button class="btn" type="submit" [disabled]="!incorporarIds().length || motivoInc().trim().length < 10 || incorporando()">
+              <app-icono nombre="folder-input" [tam]="16" />{{ incorporando() ? 'Agregando…' : 'Agregar ' + (incorporarIds().length || '') }}</button></div>
+        </form>
+      </dialog>
       <dialog #dlgUbicar aria-labelledby="tit-ubicar">
         <form (ngSubmit)="ubicar()" novalidate>
           <div class="dlg-cab"><div><h2 id="tit-ubicar">{{ e.ubicacion ? 'Reubicar' : 'Ubicar' }} la carpeta de {{ e.codigo }}</h2><p>Cada cambio queda como movimiento, con su motivo.</p></div>
@@ -573,11 +597,8 @@ export class Expedientes extends ConFormulario {
           <div class="dlg-cuerpo">
             @if (e.ubicacion) { <p class="pequeno">Ubicación actual: <b>{{ e.ubicacion }}</b></p> }
             <label class="campo"><span>Nueva ubicación</span>
-              <select name="ub" [ngModel]="ubDestino()" (ngModelChange)="ubDestino.set($event)">
-                <option value="">Sacarla del archivo (sin ubicación)</option>
-                @for (u of ubicaciones(); track u.id) {
-                  <option [value]="u.id" [disabled]="u.capacidad !== null && u.expedientes >= u.capacidad">{{ u.ruta }}@if (u.capacidad) { ({{ u.expedientes }}/{{ u.capacidad }}) }</option> }
-              </select><small class="ayuda">Las ubicaciones llenas aparecen deshabilitadas.</small></label>
+              <app-selector name="ub" [opciones]="optUbicaciones()" placeholder="Sin ubicación (sacarla del archivo)"
+                [ngModel]="ubDestino()" (ngModelChange)="ubDestino.set($event)" /><small class="ayuda">Las ubicaciones llenas se ven pero no se pueden elegir.</small></label>
             <div class="fila-form">
               <label class="campo"><span>Folios en papel</span><input type="number" name="folios" min="0" [ngModel]="ubFolios()" (ngModelChange)="ubFolios.set($event)" /></label>
             </div>
@@ -604,10 +625,53 @@ export class Expediente extends ConFormulario {
   protected readonly generando = signal(false);
   protected readonly movimientos = signal<MovimientoFisico[] | null>(null);
   protected readonly ubicaciones = signal<UbicacionFisica[]>([]);
+  protected readonly optUbicaciones = computed(() => this.ubicaciones().map((u) => ({ id: u.id, codigo: u.codigo, etiqueta: u.ruta, icono: 'map-pin',
+    detalle: u.capacidad !== null ? `${u.expedientes} de ${u.capacidad} carpetas` : `${u.expedientes} carpetas`,
+    deshabilitada: u.capacidad !== null && u.expedientes >= u.capacidad, motivo: 'Llena: no tiene espacio.' })));
   protected readonly ubDestino = signal('');
   protected readonly ubMotivo = signal('');
   protected readonly ubFolios = signal<number | null>(null);
   private readonly dlgUbicar = viewChild<ElementRef<HTMLDialogElement>>('dlgUbicar');
+  private readonly dlgIncorporar = viewChild<ElementRef<HTMLDialogElement>>('dlgIncorporar');
+  protected readonly soloSueltos = signal(true);
+  protected readonly incorporarIds = signal<string[]>([]);
+  protected readonly motivoInc = signal('');
+  protected readonly incorporando = signal(false);
+  protected readonly erroresInc = signal<string[]>([]);
+  protected readonly docsSueltos = inject(FuentesService).documentos({ sueltos: true, acceso: 'Administrar' });
+  /** Cualquier documento visible que no esté ya en este expediente. */
+  protected readonly docsOtros = inject(FuentesService).documentos({ excluirExpediente: () => this.exp()?.id ?? '', acceso: 'Administrar' });
+
+  protected abrirIncorporar(): void {
+    this.incorporarIds.set([]);
+    this.motivoInc.set('');
+    this.erroresInc.set([]);
+    this.dlgIncorporar()?.nativeElement.showModal();
+  }
+
+  /** Mueve los documentos elegidos a este expediente, uno por uno (cada uno con su folio y su registro en la bitácora). */
+  protected async incorporar(e: ExpedienteDetalle): Promise<void> {
+    this.incorporando.set(true);
+    this.erroresInc.set([]);
+    const ids = this.incorporarIds();
+    const fallidos: string[] = [];
+    const errores: string[] = [];
+    for (const id of ids) {
+      try {
+        await firstValueFrom(this.http.post(`/api/documentos/${id}/mover`, { expedienteId: e.id, motivo: this.motivoInc().trim() }));
+      } catch (x) {
+        fallidos.push(id);
+        errores.push(mensajeError(x));
+      }
+    }
+    this.incorporando.set(false);
+    const hechos = ids.length - fallidos.length;
+    if (hechos) this.avisos.ok(hechos === 1 ? 'Documento agregado al expediente.' : `${hechos} documentos agregados al expediente.`);
+    this.incorporarIds.set(fallidos);
+    this.erroresInc.set(errores);
+    if (!fallidos.length) this.dlgIncorporar()?.nativeElement.close();
+    await this.cargar();
+  }
 
   ngOnInit(): void {
     void this.cargar();

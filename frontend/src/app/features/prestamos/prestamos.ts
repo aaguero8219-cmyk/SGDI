@@ -12,6 +12,7 @@ import { SesionService } from '@core/sesion.service';
 import { FechaPipe, Paginador, Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { Nivel } from '@shared/nivel';
+import { FuenteSel, Selector } from '@shared/selector';
 
 type Ambito = 'mios' | 'gestion';
 type Dialogo =
@@ -23,7 +24,7 @@ type Dialogo =
 
 @Component({
   selector: 'app-prestamos',
-  imports: [FormsModule, RouterLink, Icono, Paginador, Vacio, FechaPipe, Nivel],
+  imports: [FormsModule, RouterLink, Icono, Paginador, Vacio, FechaPipe, Nivel, Selector],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
@@ -99,8 +100,10 @@ type Dialogo =
           <div class="dlg-cuerpo">
             @if (d.modo === 'solicitar') {
               <div class="rejilla-campos">
-                <label class="campo"><span>Código del expediente <em>*</em></span>
-                  <input name="codigo" class="mono" placeholder="EXP-2026-0001" [ngModel]="codigo()" (ngModelChange)="codigo.set($event)" (blur)="buscar()" (keydown.enter)="$event.preventDefault(); buscar()" />
+                <label class="campo"><span>Expediente <em>*</em></span>
+                  <app-selector name="codigo" [fuente]="fuenteExpedientes" placeholder="Busque por código o título" [invalido]="!!errores()['expedienteId']"
+                    [ngModel]="codigo()" (ngModelChange)="codigo.set($event); buscar()" />
+                  <small class="ayuda">De los reservados solo se muestra el código.</small>
                   @if (errores()['expedienteId']) { <small class="error-campo">{{ errores()['expedienteId'] }}</small> }</label>
                 <label class="campo"><span>Tipo</span>
                   <select name="tipo" [ngModel]="tipo()" (ngModelChange)="tipo.set($event)"><option value="Digital">Digital (consulta en el sistema)</option><option value="Fisico">Físico (carpeta)</option></select>
@@ -160,6 +163,13 @@ export class Prestamos {
   protected readonly cargando = signal(false);
   protected readonly dialogo = signal<Dialogo | null>(null);
   protected readonly codigo = signal('');
+  /** Expedientes que se pueden pedir: los visibles por código o título; los reservados solo por código. */
+  protected readonly fuenteExpedientes: FuenteSel = {
+    buscar: async (t) => (await firstValueFrom(this.http.get<ExpedienteParaPrestamo[]>('/api/prestamos/expedientes', { params: { texto: t } })))
+      .map((e) => ({ id: e.codigo, codigo: e.codigo, etiqueta: e.titulo ?? 'Expediente reservado', icono: e.visible ? 'folder-open' : 'lock',
+        detalle: e.visible ? 'Ya lo puede consultar en el sistema' : 'Reservado: el título se ve al aprobarse el préstamo' })),
+    resolver: async (ids) => ids.map((c) => ({ id: c, codigo: c, etiqueta: this.expediente()?.codigo === c ? (this.expediente()!.titulo ?? 'Expediente reservado') : 'Expediente' })),
+  };
   protected readonly expediente = signal<ExpedienteParaPrestamo | null>(null);
   protected readonly tipo = signal<TipoPrestamo>('Digital');
   protected readonly dias = signal(5);

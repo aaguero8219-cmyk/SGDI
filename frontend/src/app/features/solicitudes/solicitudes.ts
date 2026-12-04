@@ -11,6 +11,8 @@ import { SesionService } from '@core/sesion.service';
 import { FechaPipe, Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { Pestanas } from '@shared/pestanas';
+import { Selector } from '@shared/selector';
+import { FuentesService } from '@core/fuentes';
 
 type TipoSolicitud = 'InformacionPublica' | 'Peticion' | 'AccesoDatos' | 'Rectificacion' | 'Cancelacion' | 'Oposicion';
 type EstadoSolicitud = 'Recibida' | 'EnTramite' | 'Atendida' | 'Rechazada' | 'Desistida';
@@ -52,7 +54,7 @@ function textoPlazo(s: { semaforo: Semaforo; restantes: number }): string {
 /** Bandeja de solicitudes: indicadores, filtros, registro de nuevas y los días no hábiles del calendario. */
 @Component({
   selector: 'app-solicitudes',
-  imports: [FormsModule, RouterLink, Icono, Vacio, FechaPipe, Pestanas],
+  imports: [FormsModule, RouterLink, Icono, Vacio, FechaPipe, Pestanas, Selector],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
@@ -155,7 +157,7 @@ function textoPlazo(s: { semaforo: Semaforo; restantes: number }): string {
             @if (errores()['asunto']) { <small class="error-campo">{{ errores()['asunto'] }}</small> }</label>
           <label class="campo"><span>Qué solicita <em>*</em></span><textarea name="detalle" rows="4" maxlength="4000" [ngModel]="f().detalle" (ngModelChange)="campo('detalle', $event)" [attr.aria-invalid]="!!errores()['detalle']"></textarea>
             @if (errores()['detalle']) { <small class="error-campo">{{ errores()['detalle'] }}</small> }</label>
-          <label class="campo"><span>Documento de la solicitud en SGDI</span><input name="entrada" maxlength="30" class="mono" placeholder="DOC-2026-000123" [ngModel]="f().documentoEntrada" (ngModelChange)="campo('documentoEntrada', $event)" [attr.aria-invalid]="!!errores()['documentoEntrada']" />
+          <label class="campo"><span>Documento de la solicitud en SGDI</span><app-selector name="entrada" [fuente]="docsPorCodigo" placeholder="Busque por código, título o remitente" [ngModel]="f().documentoEntrada" (ngModelChange)="campo('documentoEntrada', $event)" [invalido]="!!errores()['documentoEntrada']" />
             <small class="ayuda">Opcional: el escrito o correo recibido, si ya está registrado.</small>
             @if (errores()['documentoEntrada']) { <small class="error-campo">{{ errores()['documentoEntrada'] }}</small> }</label>
           @if (errores()['general'] || errores()['recibidaEl']) { <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ errores()['general'] || errores()['recibidaEl'] }}</div></div> }
@@ -167,6 +169,7 @@ function textoPlazo(s: { semaforo: Semaforo; restantes: number }): string {
   `,
 })
 export class Solicitudes implements OnInit {
+  protected readonly docsPorCodigo = inject(FuentesService).documentos({ valor: 'codigo' });
   private readonly http = inject(HttpClient);
   private readonly avisos = inject(NotificacionesService);
   private readonly router = inject(Router);
@@ -299,7 +302,7 @@ export class Solicitudes implements OnInit {
 /** Ficha de una solicitud: plazo, asignación, prórroga, documentos que se entregan y respuesta. */
 @Component({
   selector: 'app-solicitud',
-  imports: [FormsModule, RouterLink, Icono, FechaPipe],
+  imports: [FormsModule, RouterLink, Icono, FechaPipe, Selector],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (s(); as s) {
@@ -343,8 +346,8 @@ export class Solicitudes implements OnInit {
             </ul>
             @if (abierta()) {
               <form class="fila-btn" style="margin-top:.6rem;align-items:end" (ngSubmit)="adjuntar(s)" novalidate>
-                <label class="campo" style="flex:1"><span>Código del documento</span><input name="adj" maxlength="30" class="mono" placeholder="DOC-2026-000123" [ngModel]="adjunto()" (ngModelChange)="adjunto.set($event)" /></label>
-                <button class="btn sec" type="submit" [disabled]="!adjunto().trim()"><app-icono nombre="plus" [tam]="16" />Agregar</button>
+                <label class="campo" style="flex:1"><span>Documentos a entregar</span><app-selector name="adj" multiple [fuente]="docsEntregables" placeholder="Busque y elija uno o varios documentos" [ngModel]="adjunto()" (ngModelChange)="adjunto.set($event)" /></label>
+                <button class="btn sec" type="submit" [disabled]="!adjunto().length || enviandoAdj()"><app-icono nombre="plus" [tam]="16" />Agregar{{ adjunto().length > 1 ? ' ' + adjunto().length : '' }}</button>
               </form>
               @if (errorAdjunto()) { <div class="aviso-banda error pequeno" role="alert" style="margin-top:.5rem"><app-icono nombre="circle-alert" /><div>{{ errorAdjunto() }}</div></div> }
             }
@@ -404,7 +407,7 @@ export class Solicitudes implements OnInit {
                   <textarea name="fund" rows="2" maxlength="2000" [ngModel]="rFundamento()" (ngModelChange)="rFundamento.set($event)" [attr.aria-invalid]="!!erroresResp()['fundamento']"></textarea>
                   @if (erroresResp()['fundamento']) { <small class="error-campo">{{ erroresResp()['fundamento'] }}</small> }</label>
               }
-              <label class="campo"><span>Oficio de respuesta en SGDI</span><input name="oficio" maxlength="30" class="mono" placeholder="DOC-2026-000123" [ngModel]="rOficio()" (ngModelChange)="rOficio.set($event)" />
+              <label class="campo"><span>Oficio de respuesta en SGDI</span><app-selector name="oficio" [fuente]="docsPorCodigo" placeholder="Busque el oficio por código o título" [ngModel]="rOficio()" (ngModelChange)="rOficio.set($event)" />
                 @if (erroresResp()['documentoRespuesta']) { <small class="error-campo">{{ erroresResp()['documentoRespuesta'] }}</small> }</label>
               @if (erroresResp()['general']) { <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ erroresResp()['general'] }}</div></div> }
               <button class="btn" type="submit" [disabled]="rTexto().trim().length < 10"><app-icono nombre="circle-check" [tam]="16" />Registrar respuesta</button>
@@ -416,6 +419,10 @@ export class Solicitudes implements OnInit {
   `,
 })
 export class Solicitud implements OnInit {
+  protected readonly docsPorCodigo = inject(FuentesService).documentos({ valor: 'codigo' });
+  /** Documentos que aún no se entregan en esta solicitud. */
+  protected readonly docsEntregables = inject(FuentesService).documentos({ valor: 'codigo', excluir: () => this.s()?.documentos.map((d) => d.codigo) ?? [] });
+  protected readonly enviandoAdj = signal(false);
   private readonly http = inject(HttpClient);
   private readonly avisos = inject(NotificacionesService);
   private readonly sesion = inject(SesionService);
@@ -426,7 +433,7 @@ export class Solicitud implements OnInit {
   protected readonly s = signal<SolicitudDetalle | null>(null);
   protected readonly error = signal('');
   protected readonly abierta = computed(() => this.s()?.estado === 'Recibida' || this.s()?.estado === 'EnTramite');
-  protected readonly adjunto = signal('');
+  protected readonly adjunto = signal<string[]>([]);
   protected readonly errorAdjunto = signal('');
   protected readonly buscar = signal('');
   protected readonly sujetos = signal<Sujeto[]>([]);
@@ -496,13 +503,20 @@ export class Solicitud implements OnInit {
 
   protected async adjuntar(s: SolicitudDetalle): Promise<void> {
     this.errorAdjunto.set('');
-    try {
-      await firstValueFrom(this.http.post(`/api/solicitudes/${s.id}/documentos`, { codigo: this.adjunto().trim() }));
-      this.adjunto.set('');
-      await this.cargar();
-    } catch (e) {
-      this.errorAdjunto.set(Object.values(erroresCampo(e))[0] ?? mensajeError(e));
+    this.enviandoAdj.set(true);
+    const pendientes = [...this.adjunto()];
+    const fallos: string[] = [];
+    for (const codigo of pendientes) {
+      try {
+        await firstValueFrom(this.http.post(`/api/solicitudes/${s.id}/documentos`, { codigo }));
+      } catch (e) {
+        fallos.push(`${codigo}: ${Object.values(erroresCampo(e))[0] ?? mensajeError(e)}`);
+      }
     }
+    this.adjunto.set(pendientes.filter((c) => fallos.some((f) => f.startsWith(c + ':'))));
+    if (fallos.length) this.errorAdjunto.set(fallos.join(' · '));
+    this.enviandoAdj.set(false);
+    await this.cargar();
   }
 
   protected async quitarDoc(s: SolicitudDetalle, d: DocumentoEntregado): Promise<void> {

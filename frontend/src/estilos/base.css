@@ -104,7 +104,7 @@ i[data-lucide], svg.lucide { width: 18px; height: 18px; stroke-width: 1.7; flex:
 .pastilla.oro { background: color-mix(in srgb, var(--oro) 18%, var(--blanco)); color: var(--oro-texto); }
 .hu { display: inline-block; padding: .08rem .45rem; border-radius: var(--r-sm); font-family: var(--mono); font-size: .66rem; font-weight: 500; color: var(--texto-tenue); background: var(--blanco); border: 1px dashed var(--borde-campo); }
 
-.campo { display: grid; gap: .3rem; min-width: 0; }
+.campo { display: grid; gap: .3rem; min-width: 0; align-content: start; }
 .campo > span { font-size: .8rem; font-weight: 600; color: var(--texto-suave); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .campo > span em { font-style: normal; color: var(--error); }
 .campo input, .campo select, .campo textarea, .entrada { box-sizing: border-box; width: 100%; min-height: 42px; padding: .55rem .75rem; font: inherit; font-size: .875rem; color: var(--texto); background: var(--blanco); border: 1px solid var(--borde-control); border-radius: var(--r-md); }

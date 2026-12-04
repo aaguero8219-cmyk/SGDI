@@ -56,6 +56,7 @@ public static class Documentos
     {
         var g = app.MapGroup("/api/documentos").WithTags("Documentos");
         g.MapGet("/", Listar).RequierePermiso(Permisos.DocumentosVer);
+        g.MapGet("/opciones", Opciones).RequierePermiso(Permisos.DocumentosVer);
         g.MapGet("/{id:guid}", Obtener).RequierePermiso(Permisos.DocumentosVer);
         g.MapGet("/{id:guid}/historial", Historial).RequierePermiso(Permisos.DocumentosVer);
         // Los formularios llevan token Bearer (no cookies): no aplica la protección antifalsificación de formularios.
@@ -113,6 +114,28 @@ public static class Documentos
         var total = await q.CountAsync(ct);
         var lista = await ProyectarLista(ExploracionArchivo.Ordenar(q, f.Orden).Skip((pagina - 1) * tamano).Take(tamano)).ToListAsync(ct);
         return Results.Ok(new Pagina<DocumentoListaDto>(lista, total, pagina, tamano));
+    }
+
+    /// <summary>
+    /// Búsqueda para selectores: hasta 20 documentos que cumplen los filtros y sobre los que la persona tiene al menos
+    /// el nivel pedido (p. ej. Administrar para moverlos), para no ofrecer lo que luego se rechazaría.
+    /// </summary>
+    private static async Task<IResult> Opciones(HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, ServicioProductor productor,
+        [AsParameters] FiltroDocumentos f, CancellationToken ct, NivelPermiso permiso = NivelPermiso.Ver, Guid? excluirExpediente = null)
+    {
+        var s = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
+        var q = await ExploracionArchivo.FiltrarAsync(ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), s), f, db, productor, ct);
+        if (excluirExpediente is { } ex) q = q.Where(d => d.ExpedienteId == null || d.ExpedienteId != ex);
+        var candidatos = await ProyectarLista(ExploracionArchivo.Ordenar(q, f.Orden).Take(permiso > NivelPermiso.Ver ? 80 : 20)).ToListAsync(ct);
+        if (permiso <= NivelPermiso.Ver) return Results.Ok(candidatos);
+        var sin = s.SinPrestamos();
+        var r = new List<DocumentoListaDto>();
+        foreach (var d in candidatos)
+        {
+            if (await acceso.NivelDocumentoAsync(sin, d.Id, ct) >= permiso) r.Add(d);
+            if (r.Count == 20) break;
+        }
+        return Results.Ok(r);
     }
 
     private static async Task<IResult> Obtener(Guid id, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora,

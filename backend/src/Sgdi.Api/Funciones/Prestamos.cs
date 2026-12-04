@@ -29,6 +29,7 @@ public static class Prestamos
         var g = app.MapGroup("/api/prestamos").WithTags("Préstamos");
         g.MapGet("/", Listar).RequiereAlgunPermiso(Permisos.PrestamosSolicitar, Permisos.PrestamosGestionar);
         g.MapGet("/expediente", BuscarExpediente).RequierePermiso(Permisos.PrestamosSolicitar);
+        g.MapGet("/expedientes", BuscarExpedientes).RequierePermiso(Permisos.PrestamosSolicitar);
         g.MapPost("/", Solicitar).RequierePermiso(Permisos.PrestamosSolicitar);
         g.MapPost("/{id:guid}/aprobar", Aprobar).RequierePermiso(Permisos.PrestamosGestionar);
         g.MapPost("/{id:guid}/rechazar", Rechazar).RequierePermiso(Permisos.PrestamosGestionar);
@@ -96,6 +97,30 @@ public static class Prestamos
             await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "prestamo.busqueda_reservado", Descripcion: $"Búsqueda del expediente reservado {e.Codigo} para préstamo.",
                 EntidadTipo: "Expediente", EntidadId: e.Id.ToString()), ct);
         return Results.Ok(new ExpedienteParaPrestamo(e.Id, e.Codigo, visible ? e.Titulo : null, e.NivelAcceso, e.Fase, visible));
+    }
+
+    /// <summary>
+    /// Búsqueda para elegir el expediente a pedir: los visibles por código o título; los reservados solo por código (sin revelar el título).
+    /// </summary>
+    private static async Task<IResult> BuscarExpedientes(HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, CancellationToken ct, string? texto = null)
+    {
+        var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
+        var t = (texto ?? "").Trim();
+        var visibles = ControlAccesoDocumentos.Filtrar(db.Expedientes.AsNoTracking(), sol.SinPrestamos()).Select(x => x.Id);
+        var q = db.Expedientes.AsNoTracking().Where(x => x.Fase != FaseArchivo.Eliminado);
+        var npg = db.Database.IsNpgsql();
+        if (t.Length > 0)
+        {
+            var patron = $"%{t}%";
+            var codigo = t.ToUpperInvariant();
+            q = npg
+                ? q.Where(x => EF.Functions.ILike(x.Codigo, patron) || (visibles.Contains(x.Id) && EF.Functions.ILike(x.Titulo, patron)))
+                : q.Where(x => x.Codigo.Contains(codigo) || (visibles.Contains(x.Id) && x.Titulo.Contains(t)));
+        }
+        else q = q.Where(x => visibles.Contains(x.Id));
+        var lista = await q.OrderByDescending(x => x.CreadoEn).Take(20)
+            .Select(x => new { x.Id, x.Codigo, x.Titulo, x.NivelAcceso, x.Fase, Visible = visibles.Contains(x.Id) }).ToListAsync(ct);
+        return Results.Ok(lista.Select(e => new ExpedienteParaPrestamo(e.Id, e.Codigo, e.Visible ? e.Titulo : null, e.NivelAcceso, e.Fase, e.Visible)));
     }
 
     private static async Task<IResult> Solicitar(SolicitudPrestamo s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, ServicioConsecutivos consecutivos,

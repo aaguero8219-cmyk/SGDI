@@ -15,6 +15,8 @@ import { ProductorService, seriesPorProductor } from '@core/estructura';
 import { Destinos } from '../recepcion/distribuir';
 import { OpcionSerie, SeriesService } from '@core/archivo';
 import { IaService, SugerenciaIa } from '@core/ia.service';
+import { Selector } from '@shared/selector';
+import { FuentesService, opcionDe, opcionesSeries } from '@core/fuentes';
 
 interface Datos {
   titulo: string; asunto: string; tipoDocumental: string; nivelAcceso: string; soporte: string; canalRecepcion: string;
@@ -24,11 +26,12 @@ interface Datos {
 
 @Component({
   selector: 'app-captura',
-  imports: [FormsModule, Icono, Destinos, Productor],
+  imports: [FormsModule, Icono, Destinos, Productor, Selector],
   templateUrl: './captura.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class Captura {
+  protected readonly expAbiertos = inject(FuentesService).expedientes({ estado: 'Abierto' });
   private readonly http = inject(HttpClient);
   private readonly router = inject(Router);
   private readonly avisos = inject(NotificacionesService);
@@ -68,6 +71,7 @@ export class Captura {
   private readonly productor = inject(ProductorService);
   /** Series del productor elegido primero (o solas, si la organización lo exige). */
   protected readonly seriesAgr = computed(() => seriesPorProductor(this.series(), this.productor.opciones(), this.datos().areaProductoraId, this.datos().procesoProductorId));
+  protected readonly optSeriesAgr = computed(() => opcionesSeries(this.seriesAgr()));
   protected readonly nivelesPermitidos = computed(() => this.niveles().filter((n) => n.codigo !== 'RES' || this.sesion.tiene('documentos.restringidos')));
 
   constructor() {
@@ -78,7 +82,6 @@ export class Captura {
       this.catalogos.lista('nivel_acceso').then((l) => this.niveles.set(l)),
       this.catalogos.lista('soporte').then((l) => this.soportes.set(l)),
       this.catalogos.lista('canal_recepcion').then((l) => this.canales.set(l)),
-      this.http.get<OpcionExpediente[]>('/api/expedientes/abiertos').subscribe((l) => this.expedientes.set(l)),
     ]);
   }
 

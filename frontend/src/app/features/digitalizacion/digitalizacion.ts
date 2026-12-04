@@ -15,6 +15,8 @@ import { ProductorService, seriesPorProductor } from '@core/estructura';
 import { Icono } from '@shared/icono';
 import { Nivel } from '@shared/nivel';
 import { Visor } from '@shared/visor';
+import { Selector } from '@shared/selector';
+import { FuentesService, opcionDe, opcionesSeries } from '@core/fuentes';
 
 type EstadoLote = 'Abierto' | 'EnControl' | 'Cerrado' | 'Anulado';
 type EstadoItem = 'Pendiente' | 'Aprobado' | 'Rechazado' | 'Registrado';
@@ -37,7 +39,7 @@ const CLASE_ESTADO: Record<EstadoLote, string> = { Abierto: '', EnControl: 'avis
 /** Lista de lotes de digitalización y alta de un lote nuevo. */
 @Component({
   selector: 'app-digitalizacion',
-  imports: [FormsModule, RouterLink, Icono, Vacio, Nivel, FechaPipe, Productor],
+  imports: [FormsModule, RouterLink, Icono, Vacio, Nivel, FechaPipe, Productor, Selector],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
@@ -76,17 +78,12 @@ const CLASE_ESTADO: Record<EstadoLote, string> = { Abierto: '', EnControl: 'avis
           <label class="campo"><span>Descripción <em>*</em></span>
             <input name="desc" maxlength="500" placeholder="Ej.: Correspondencia recibida marzo, caja 12" [ngModel]="descripcion()" (ngModelChange)="descripcion.set($event)" [attr.aria-invalid]="!!errores()['descripcion']" /></label>
           <label class="campo"><span>Expediente destino</span>
-            <select name="exp" [ngModel]="expedienteId()" (ngModelChange)="expedienteId.set($event)" [attr.aria-invalid]="!!errores()['expedienteId']">
-              <option value="">Documentos sueltos</option>
-              @for (e of expedientes(); track e.id) { <option [value]="e.id">{{ e.codigo }} · {{ e.titulo }}</option> }</select>
+            <app-selector name="exp" [fuente]="expAbiertos" placeholder="Documentos sueltos"
+              [ngModel]="expedienteId()" (ngModelChange)="expedienteId.set($event)" [invalido]="!!errores()['expedienteId']" />
             @if (errores()['expedienteId']) { <small class="error-campo">{{ errores()['expedienteId'] }}</small> }</label>
           @if (!expedienteId()) {
             <label class="campo"><span>Serie documental</span>
-              <select name="serie" [ngModel]="serie()" (ngModelChange)="serie.set($event)"><option value="">Sin serie</option>
-                @if (seriesAgr().propias.length) {
-            <optgroup label="Series de este productor">@for (s of seriesAgr().propias; track s.codigo) { <option [value]="s.codigo">{{ s.ruta }}</option> }</optgroup>
-            @if (seriesAgr().otras.length) { <optgroup label="Otras series">@for (s of seriesAgr().otras; track s.codigo) { <option [value]="s.codigo">{{ s.ruta }}</option> }</optgroup> }
-          } @else { @for (s of seriesAgr().otras; track s.codigo) { <option [value]="s.codigo">{{ s.ruta }}</option> } }</select></label>
+              <app-selector name="serie" [opciones]="optSeriesAgr()" placeholder="Sin serie" [ngModel]="serie()" (ngModelChange)="serie.set($event)" /></label>
           }
           <app-productor [heredado]="!!expedienteId()" [errores]="errores()" [area]="area()" (areaChange)="area.set($event)" [proceso]="proceso()" (procesoChange)="proceso.set($event)" />
           <div class="fila-form">
@@ -106,6 +103,7 @@ const CLASE_ESTADO: Record<EstadoLote, string> = { Abierto: '', EnControl: 'avis
   `,
 })
 export class Digitalizacion {
+  protected readonly expAbiertos = inject(FuentesService).expedientes({ estado: 'Abierto' });
   private readonly http = inject(HttpClient);
   private readonly router = inject(Router);
   private readonly avisos = inject(NotificacionesService);
@@ -133,6 +131,7 @@ export class Digitalizacion {
   protected readonly series = signal<OpcionSerie[]>([]);
   private readonly productorSrv = inject(ProductorService);
   protected readonly seriesAgr = computed(() => seriesPorProductor(this.series(), this.productorSrv.opciones(), this.area(), this.proceso()));
+  protected readonly optSeriesAgr = computed(() => opcionesSeries(this.seriesAgr()));
   protected readonly tipos = signal<ElementoCatalogo[]>([]);
   protected readonly niveles = signal<ElementoCatalogo[]>([]);
   private readonly dlg = viewChild<ElementRef<HTMLDialogElement>>('dlg');
@@ -144,7 +143,6 @@ export class Digitalizacion {
   protected abrir(): void {
     this.descripcion.set(''); this.expedienteId.set(''); this.serie.set(''); this.area.set(''); this.proceso.set(''); this.tipo.set(''); this.nivel.set(''); this.errores.set({});
     this.dlg()?.nativeElement.showModal();
-    void firstValueFrom(this.http.get<OpcionExpediente[]>('/api/expedientes/abiertos')).then((l) => this.expedientes.set(l));
     void this.seriesSrv.lista().then((s) => this.series.set(s)).catch(() => null);
     void this.catalogos.lista('tipo_documental').then((l) => this.tipos.set(l));
     void this.catalogos.lista('nivel_acceso').then((l) => this.niveles.set(l));

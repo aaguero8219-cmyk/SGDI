@@ -16,6 +16,8 @@ import { NotificacionesService } from '@core/notificaciones.service';
 import { SesionService } from '@core/sesion.service';
 import { FechaPipe, Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
+import { Selector } from '@shared/selector';
+import { opcionDe } from '@core/fuentes';
 
 type Pestana = DimensionProductor | 'Pendientes';
 interface FormNodo {
@@ -35,7 +37,7 @@ interface Pendientes { modelo: ModeloProductor; totalExpedientes: number; totalD
  */
 @Component({
   selector: 'app-estructura',
-  imports: [Pestanas, FormsModule, NgTemplateOutlet, RouterLink, Icono, Vacio, FechaPipe],
+  imports: [Pestanas, FormsModule, NgTemplateOutlet, RouterLink, Icono, Vacio, FechaPipe, Selector],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
@@ -230,13 +232,12 @@ interface Pendientes { modelo: ModeloProductor; totalExpedientes: number; totalD
             <div class="rejilla-campos">
               @if (f.dimension === 'Organica') {
                 <label class="campo"><span>Unidad administrativa</span>
-                  <select name="unidad" [ngModel]="f.unidadId" (ngModelChange)="campo('unidadId', $event)"><option value="">—</option>
-                    @for (u of unidades(); track u.id) { <option [value]="u.id">{{ u.nombre }}</option> }</select>
+                  <app-selector name="unidad" [opciones]="optUnidades()" placeholder="Ninguna" [ngModel]="f.unidadId" (ngModelChange)="campo('unidadId', $event)" />
                   <small class="ayuda">Sirve para proponer el área a quienes trabajan en esa unidad.</small></label>
               }
               <label class="campo"><span>Responsable</span>
-                <select name="responsable" [ngModel]="f.responsableId" (ngModelChange)="campo('responsableId', $event)" [attr.aria-invalid]="!!errores()['responsableId']"><option value="">—</option>
-                  @for (p of personas(); track p.id) { <option [value]="p.id">{{ p.nombre }}@if (p.cargo) { — {{ p.cargo }} }</option> }</select>
+                <app-selector name="responsable" [opciones]="optPersonas()" placeholder="Nadie (busque por nombre o cargo)" [invalido]="!!errores()['responsableId']"
+                  [ngModel]="f.responsableId" (ngModelChange)="campo('responsableId', $event)" />
                 @if (errores()['responsableId']) { <small class="error-campo">{{ errores()['responsableId'] }}</small> }</label>
               <label class="campo"><span>Vigente desde</span>
                 <input name="desde" type="date" [ngModel]="f.vigenteDesde" (ngModelChange)="campo('vigenteDesde', $event)" /></label>
@@ -363,6 +364,8 @@ export class EstructuraArchivistica {
   private readonly dlgSeries = viewChild<ElementRef<HTMLDialogElement>>('dlgSeries');
   private readonly dlgCarga = viewChild<ElementRef<HTMLDialogElement>>('dlgCarga');
   protected readonly personas = signal<Persona[]>([]);
+  protected readonly optPersonas = computed(() => this.personas().map((p) => ({ id: p.id, etiqueta: p.nombre, detalle: p.cargo ?? null, icono: 'circle-user' })));
+  protected readonly optUnidades = computed(() => this.unidades().map(opcionDe.unidad));
   protected readonly csv = signal<File | null>(null);
   protected readonly carga = signal<ResultadoCarga | null>(null);
 

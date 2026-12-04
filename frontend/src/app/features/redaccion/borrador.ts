@@ -14,6 +14,8 @@ import { FechaPipe } from '@shared/comunes';
 import { Productor } from '@shared/productor';
 import { Icono } from '@shared/icono';
 import { CredencialFirma, Reautenticar } from '@shared/reautenticar';
+import { Selector } from '@shared/selector';
+import { FuentesService, opcionDe } from '@core/fuentes';
 
 interface Form {
   titulo: string; tipoDocumental: string; nivelAcceso: string; destinatario: string; asunto: string; cuerpo: string; expedienteId: string; firmanteId: string;
@@ -22,7 +24,7 @@ interface Form {
 
 @Component({
   selector: 'app-borrador',
-  imports: [FormsModule, RouterLink, Icono, FechaPipe, Reautenticar, Productor],
+  imports: [FormsModule, RouterLink, Icono, FechaPipe, Reautenticar, Productor, Selector],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(document:keydown.control.s)': 'atajoGuardar($event)' },
   template: `
@@ -100,14 +102,12 @@ interface Form {
               <li [class.hecho]="b.estado === 'Emitido'" [class.actual]="b.estado === 'Aprobado'"><b>Firma y emisión</b><small>{{ b.firmante ?? b.autor }}</small></li>
             </ol>
             <label class="campo"><span>Firma</span>
-              <select name="firmante" [ngModel]="f().firmanteId" (ngModelChange)="campo('firmanteId', $event)" [disabled]="!editable()">
-                <option value="">{{ esAutor() ? 'Yo (' + b.autor + ')' : b.autor }}</option>
-                @for (p of firmantes(); track p.id) { @if (p.id !== b.autorId) { <option [value]="p.id">{{ p.nombre }}@if (p.cargo) { — {{ p.cargo }} }</option> } }</select>
+              <app-selector name="firmante" [opciones]="optFirmantes()" [placeholder]="esAutor() ? 'Yo (' + b.autor + ')' : (b.autor ?? '')"
+                [disabled]="!editable()" [ngModel]="f().firmanteId" (ngModelChange)="campo('firmanteId', $event)" vacio="Nadie más tiene permiso de firma." />
               @if (errores()['firmanteId']) { <small class="error-campo">{{ errores()['firmanteId'] }}</small> }</label>
             <label class="campo"><span>Expediente</span>
-              <select name="exp" [ngModel]="f().expedienteId" (ngModelChange)="campo('expedienteId', $event)" [disabled]="!editable()">
-                <option value="">Sin expediente</option>
-                @for (e of expedientes(); track e.id) { <option [value]="e.id">{{ e.codigo }} · {{ e.titulo }}</option> }</select>
+              <app-selector name="exp" [fuente]="expAbiertos" placeholder="Sin expediente" [disabled]="!editable()"
+                [ngModel]="f().expedienteId" (ngModelChange)="campo('expedienteId', $event)" />
               @if (errores()['expedienteId']) { <small class="error-campo">{{ errores()['expedienteId'] }}</small> }</label>
             @if (editable()) {
               <app-productor [heredado]="!!f().expedienteId" [sugerir]="false" [errores]="errores()"
@@ -117,9 +117,8 @@ interface Form {
 
             @if (esAutor() && editable()) {
               <label class="campo"><span>Revisor</span>
-                <select name="rev" [ngModel]="revisorId()" (ngModelChange)="revisorId.set($event)">
-                  <option value="">Elija quién revisa…</option>
-                  @for (p of revisores(); track p.id) { @if (p.id !== b.autorId) { <option [value]="p.id">{{ p.nombre }}@if (p.unidad) { — {{ p.unidad }} }</option> } }</select></label>
+                <app-selector name="rev" [opciones]="optRevisores()" placeholder="Busque quién revisa por nombre, cargo o unidad"
+                  [ngModel]="revisorId()" (ngModelChange)="revisorId.set($event)" vacio="Nadie más tiene permiso de revisión." /></label>
               <div class="fila-btn">
                 <button class="btn" type="button" (click)="enviar()" [disabled]="!revisorId() || ocupado()"><app-icono nombre="send" [tam]="16" />Enviar a revisión</button>
                 @if (!exigeRevision() && soyFirmante()) { <button class="btn sec" type="button" (click)="emitir()"><app-icono nombre="pen-line" [tam]="16" />Emitir y firmar</button> }
@@ -147,6 +146,7 @@ interface Form {
   `,
 })
 export class Borrador {
+  protected readonly expAbiertos = inject(FuentesService).expedientes({ estado: 'Abierto' });
   readonly id = input.required<string>();
   private readonly http = inject(HttpClient);
   private readonly router = inject(Router);
@@ -173,6 +173,8 @@ export class Borrador {
   protected readonly expedientes = signal<OpcionExpediente[]>([]);
   protected readonly revisores = signal<PersonaOpcion[]>([]);
   protected readonly firmantes = signal<PersonaOpcion[]>([]);
+  protected readonly optFirmantes = computed(() => this.firmantes().filter((p) => p.id !== this.b()?.autorId).map(opcionDe.persona));
+  protected readonly optRevisores = computed(() => this.revisores().filter((p) => p.id !== this.b()?.autorId).map(opcionDe.persona));
   protected readonly variables = signal<VariablePlantilla[]>([]);
   private espera: ReturnType<typeof setTimeout> | undefined;
 
@@ -188,7 +190,6 @@ export class Borrador {
   constructor() {
     void this.catalogos.lista('tipo_documental').then((l) => this.tipos.set(l));
     void this.catalogos.lista('nivel_acceso').then((l) => this.niveles.set(l.filter((n) => n.codigo !== 'RES' || this.sesion.tiene('documentos.restringidos'))));
-    void firstValueFrom(this.http.get<OpcionExpediente[]>('/api/expedientes/abiertos')).then((l) => this.expedientes.set(l)).catch(() => undefined);
     void firstValueFrom(this.http.get<PersonaOpcion[]>('/api/borradores/personas', { params: { permiso: 'documentos.revisar' } })).then((l) => this.revisores.set(l)).catch(() => undefined);
     void firstValueFrom(this.http.get<PersonaOpcion[]>('/api/borradores/personas', { params: { permiso: 'documentos.firmar' } })).then((l) => this.firmantes.set(l)).catch(() => undefined);
     void firstValueFrom(this.http.get<VariablePlantilla[]>('/api/plantillas/variables')).then((l) => this.variables.set(l)).catch(() => undefined);

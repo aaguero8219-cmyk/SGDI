@@ -6,6 +6,7 @@ import { erroresCampo, mensajeError } from '@core/interceptor';
 import { NotificacionesService } from '@core/notificaciones.service';
 import { Cajon, FechaPipe } from './comunes';
 import { Icono } from './icono';
+import { FuenteSel, OpcionSel, Selector } from './selector';
 
 export type NivelPermiso = 'Ninguno' | 'Ver' | 'Descargar' | 'Editar' | 'Administrar';
 type TipoSujeto = 'Usuario' | 'Unidad' | 'Rol';
@@ -34,7 +35,7 @@ const ICONO_SUJETO: Record<TipoSujeto, string> = { Usuario: 'circle-user', Unida
  */
 @Component({
   selector: 'app-compartir',
-  imports: [FormsModule, Icono, Cajon, FechaPipe],
+  imports: [FormsModule, Icono, Cajon, FechaPipe, Selector],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-cajon [abierto]="abierto()" titulo="Quién tiene acceso" [ceja]="codigo()" (cerrar)="abierto.set(false)">
@@ -76,22 +77,9 @@ const ICONO_SUJETO: Record<TipoSujeto, string> = { Usuario: 'circle-user', Unida
         @if (d.puedeAdministrar) {
           <h3 class="sub">Agregar</h3>
           <div class="pila" style="gap:10px">
-            @if (sujeto(); as s) {
-              <div class="fila-btn" style="justify-content:space-between;padding:.5rem .7rem;border:1px solid var(--borde);border-radius:var(--r-md)">
-                <span><app-icono [nombre]="icono(s.tipo)" [tam]="14" /> <b>{{ s.nombre }}</b> <small class="tenue">{{ s.detalle }}</small></span>
-                <button class="btn fantasma chico" type="button" (click)="sujeto.set(null)">Cambiar</button></div>
-            } @else {
-              <label class="campo"><span>Persona, unidad o rol</span>
-                <input type="search" placeholder="Escriba un nombre" [ngModel]="buscar()" (ngModelChange)="buscarSujetos($event)" /></label>
-              @if (resultados().length) {
-                <ul class="lista compacta resultados">
-                  @for (r of resultados(); track r.tipo + r.id) {
-                    <li class="con-boton"><button type="button" class="fila-boton" (click)="sujeto.set(r)">
-                      <span class="ico-c"><app-icono [nombre]="icono(r.tipo)" /></span><span class="txt"><b>{{ r.nombre }}</b><small>{{ r.detalle }}</small></span></button></li>
-                  }
-                </ul>
-              }
-            }
+            <label class="campo"><span>Personas, unidades o roles</span>
+              <app-selector multiple [fuente]="fuenteSujetos" placeholder="Busque por nombre o correo; elija uno o varios"
+                [ngModel]="elegidos()" (ngModelChange)="elegidos.set($event)" /></label>
             <div class="seg" role="group" aria-label="Tipo de acceso">
               <button type="button" [attr.aria-pressed]="!negar()" (click)="negar.set(false)">Dar acceso</button>
               <button type="button" [attr.aria-pressed]="negar()" (click)="negar.set(true)">Negar acceso</button>
@@ -107,7 +95,7 @@ const ICONO_SUJETO: Record<TipoSujeto, string> = { Usuario: 'circle-user', Unida
             <label class="campo"><span>Motivo</span><input maxlength="500" [ngModel]="motivo()" (ngModelChange)="motivo.set($event)" placeholder="Para qué se comparte o por qué se niega" /></label>
             @if (negar()) { <div class="aviso-banda aviso pequeno"><app-icono nombre="triangle-alert" /><div>La negación quita todo acceso aunque su rol, su unidad o un préstamo se lo dieran.</div></div> }
             @if (error()) { <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ error() }}</div></div> }
-            <button class="btn" [class.peligro]="negar()" type="button" (click)="agregar()" [disabled]="!sujeto() || enviando()">
+            <button class="btn" [class.peligro]="negar()" type="button" (click)="agregar()" [disabled]="!elegidos().length || enviando()">
               <app-icono [nombre]="negar() ? 'circle-x' : 'user-plus'" [tam]="16" />{{ negar() ? 'Negar acceso' : 'Compartir' }}</button>
           </div>
         }
@@ -125,16 +113,12 @@ export class Compartir {
   protected readonly niveles: NivelPermiso[] = ['Ver', 'Descargar', 'Editar', 'Administrar'];
   protected readonly abierto = signal(false);
   protected readonly datos = signal<Accesos | null>(null);
-  protected readonly buscar = signal('');
-  protected readonly resultados = signal<Sujeto[]>([]);
-  protected readonly sujeto = signal<Sujeto | null>(null);
   protected readonly nivel = signal<NivelPermiso>('Ver');
   protected readonly negar = signal(false);
   protected readonly vence = signal('');
   protected readonly motivo = signal('');
   protected readonly error = signal('');
   protected readonly enviando = signal(false);
-  private espera: ReturnType<typeof setTimeout> | undefined;
   private readonly base = computed(() => `/api/${this.tipo()}/${this.id()}`);
 
   async abrir(): Promise<void> {
@@ -144,7 +128,7 @@ export class Compartir {
   }
 
   private limpiar(): void {
-    this.sujeto.set(null); this.buscar.set(''); this.resultados.set([]); this.nivel.set('Ver'); this.negar.set(false); this.vence.set(''); this.motivo.set(''); this.error.set('');
+    this.elegidos.set([]); this.nivel.set('Ver'); this.negar.set(false); this.vence.set(''); this.motivo.set(''); this.error.set('');
   }
 
   private async cargar(): Promise<void> {
@@ -160,34 +144,42 @@ export class Compartir {
   protected icono = (t: TipoSujeto) => ICONO_SUJETO[t];
   protected clase = (n: NivelPermiso) => (n === 'Administrar' ? 'oro' : n === 'Editar' ? 'info' : n === 'Ninguno' ? 'error' : 'ok');
 
-  protected buscarSujetos(t: string): void {
-    this.buscar.set(t);
-    clearTimeout(this.espera);
-    this.espera = setTimeout(async () => {
-      this.resultados.set(t.trim().length < 2 ? [] : await firstValueFrom(this.http.get<Sujeto[]>('/api/accesos/sujetos', { params: { texto: t.trim() } })).catch(() => []));
-    }, 250);
-  }
+  /** Valor de cada opción: «Tipo:id», para distinguir personas, unidades y roles. */
+  protected readonly elegidos = signal<string[]>([]);
+  private readonly nombres = new Map<string, string>();
+  protected readonly fuenteSujetos: FuenteSel = {
+    buscar: async (t) => (await firstValueFrom(this.http.get<Sujeto[]>('/api/accesos/sujetos', { params: { texto: t } }))).map((x): OpcionSel => {
+      this.nombres.set(`${x.tipo}:${x.id}`, x.nombre);
+      return { id: `${x.tipo}:${x.id}`, etiqueta: x.nombre, detalle: x.detalle, icono: ICONO_SUJETO[x.tipo] };
+    }),
+    espera: 250,
+  };
 
   protected async agregar(): Promise<void> {
-    const s = this.sujeto();
-    if (!s) return;
+    const ids = this.elegidos();
+    if (!ids.length) return;
     this.enviando.set(true);
     this.error.set('');
-    try {
-      const venceEn = this.vence() ? new Date(`${this.vence()}T23:59:59`).toISOString() : null;
-      await firstValueFrom(this.http.post(`${this.base()}/accesos`, {
-        sujetoTipo: s.tipo, sujetoId: s.id, nivel: this.negar() ? 'Ninguno' : this.nivel(), negado: this.negar(), venceEn, motivo: this.motivo().trim() || null,
-      }));
-      this.avisos.ok(this.negar() ? `Acceso negado a ${s.nombre}.` : `Compartido con ${s.nombre}.`);
-      this.limpiar();
-      await this.cargar();
-      this.cambiado.emit();
-    } catch (e) {
-      const c = erroresCampo(e);
-      this.error.set(Object.values(c)[0] ?? mensajeError(e));
-    } finally {
-      this.enviando.set(false);
+    const venceEn = this.vence() ? new Date(`${this.vence()}T23:59:59`).toISOString() : null;
+    const fallidos: string[] = [];
+    const errores: string[] = [];
+    for (const v of ids) {
+      const [tipo, id] = v.split(':') as [TipoSujeto, string];
+      try {
+        await firstValueFrom(this.http.post(`${this.base()}/accesos`, {
+          sujetoTipo: tipo, sujetoId: id, nivel: this.negar() ? 'Ninguno' : this.nivel(), negado: this.negar(), venceEn, motivo: this.motivo().trim() || null,
+        }));
+      } catch (e) {
+        fallidos.push(v);
+        errores.push(`${this.nombres.get(v) ?? v}: ${Object.values(erroresCampo(e))[0] ?? mensajeError(e)}`);
+      }
     }
+    const hechos = ids.filter((v) => !fallidos.includes(v)).map((v) => this.nombres.get(v) ?? v);
+    if (hechos.length) this.avisos.ok(this.negar() ? `Acceso negado a ${hechos.join(', ')}.` : `Compartido con ${hechos.join(', ')}.`);
+    if (fallidos.length) { this.elegidos.set(fallidos); this.error.set(errores.join(' · ')); } else this.limpiar();
+    this.enviando.set(false);
+    await this.cargar();
+    if (hechos.length) this.cambiado.emit();
   }
 
   protected async quitar(e: Entrada): Promise<void> {

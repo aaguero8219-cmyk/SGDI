@@ -9,6 +9,8 @@ import { ElementoCatalogo } from '@core/modelos';
 import { NotificacionesService } from '@core/notificaciones.service';
 import { Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
+import { Selector } from '@shared/selector';
+import { opcionDe } from '@core/fuentes';
 
 type TipoPaso = 'Revisar' | 'Aprobar' | 'VistoBueno';
 type Asignacion = 'Usuario' | 'Rol' | 'Unidad' | 'ResponsableExpediente' | 'Iniciador';
@@ -33,7 +35,7 @@ const ANCHO = 184, SEP = 52, ALTO = 112, ARRIBA = 70;
  */
 @Component({
   selector: 'app-flujos',
-  imports: [FormsModule, Icono, Vacio],
+  imports: [FormsModule, Icono, Vacio, Selector],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `
     .disenador { display: grid; grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); gap: 16px; align-items: start; }
@@ -88,8 +90,7 @@ const ANCHO = 184, SEP = 52, ALTO = 112, ARRIBA = 70;
               <select [ngModel]="f.tipoDocumental ?? ''" (ngModelChange)="poner('tipoDocumental', $event || null)"><option value="">Todos</option>
                 @for (t of tipos(); track t.codigo) { <option [value]="t.codigo">{{ t.nombre }}</option> }</select></label>
             <label class="campo"><span>Aplica a la serie</span>
-              <select [ngModel]="f.serie ?? ''" (ngModelChange)="poner('serie', $event || null)"><option value="">Todas</option>
-                @for (s of series(); track s.codigo) { <option [value]="s.codigo">{{ s.codigo }} · {{ s.nombre }}</option> }</select></label>
+              <app-selector etiqueta="Aplica a la serie" [opciones]="optSeries()" placeholder="Todas" [ngModel]="f.serie ?? ''" (ngModelChange)="poner('serie', $event || null)" /></label>
             <label class="campo" style="grid-column:1/-1"><span>Descripción</span><input maxlength="1000" [ngModel]="f.descripcion ?? ''" (ngModelChange)="poner('descripcion', $event || null)" /></label>
           </div>
           <label class="interruptor" style="margin:.4rem 0 1rem"><input type="checkbox" [ngModel]="f.activo" (ngModelChange)="poner('activo', $event)" /><span>Activo (se ofrece al iniciar flujos)</span></label>
@@ -138,11 +139,10 @@ const ANCHO = 184, SEP = 52, ALTO = 112, ARRIBA = 70;
                     @for (a of asignaciones; track a[0]) { <option [value]="a[0]">{{ a[1] }}</option> }</select></label>
                 @if (p.asignacion === 'Usuario' || p.asignacion === 'Rol' || p.asignacion === 'Unidad') {
                   <label class="campo"><span>{{ p.asignacion === 'Usuario' ? 'Persona' : p.asignacion === 'Rol' ? 'Rol' : 'Unidad' }}</span>
-                    <select [ngModel]="p.valor ?? ''" (ngModelChange)="paso('valor', $event || null)"><option value="">Elija…</option>
-                      @if (p.asignacion === 'Usuario') { @for (u of opciones()?.usuarios ?? []; track u.id) { <option [value]="u.id">{{ u.nombre }}@if (u.cargo) { — {{ u.cargo }} }</option> } }
-                      @if (p.asignacion === 'Rol') { @for (r of opciones()?.roles ?? []; track r.id) { <option [value]="r.id">{{ r.nombre }}</option> } }
-                      @if (p.asignacion === 'Unidad') { @for (u of opciones()?.unidades ?? []; track u.id) { <option [value]="u.id">{{ u.nombre }}</option> } }
-                    </select></label>
+                    <app-selector [etiqueta]="p.asignacion === 'Usuario' ? 'Persona' : p.asignacion === 'Rol' ? 'Rol' : 'Unidad'"
+                      [opciones]="p.asignacion === 'Usuario' ? optUsuarios() : p.asignacion === 'Rol' ? optRoles() : optUnidades()"
+                      [placeholder]="p.asignacion === 'Usuario' ? 'Busque la persona' : p.asignacion === 'Rol' ? 'Busque el rol' : 'Busque la unidad'"
+                      [ngModel]="p.valor ?? ''" (ngModelChange)="paso('valor', $event || null)" /></label>
                 }
                 <label class="campo"><span>Plazo (días, 0 = sin plazo)</span><input type="number" min="0" max="365" [ngModel]="p.plazoDias" (ngModelChange)="paso('plazoDias', +$event)" /></label>
                 <label class="campo"><span>Si se rechaza</span>
@@ -174,6 +174,10 @@ export class Flujos {
   protected readonly opciones = signal<Opciones | null>(null);
   protected readonly tipos = signal<ElementoCatalogo[]>([]);
   protected readonly series = signal<OpcionSerie[]>([]);
+  protected readonly optSeries = computed(() => this.series().map(opcionDe.serie));
+  protected readonly optUsuarios = computed(() => (this.opciones()?.usuarios ?? []).map((u) => ({ id: u.id, etiqueta: u.nombre, detalle: u.cargo ?? null, icono: 'circle-user' })));
+  protected readonly optRoles = computed(() => (this.opciones()?.roles ?? []).map((r) => ({ id: r.id, etiqueta: r.nombre, icono: 'shield-check' })));
+  protected readonly optUnidades = computed(() => (this.opciones()?.unidades ?? []).map((u) => ({ id: u.id, etiqueta: u.nombre, icono: 'building-2' })));
   protected readonly error = signal('');
   protected readonly guardando = signal(false);
 

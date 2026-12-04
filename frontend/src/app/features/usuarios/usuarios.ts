@@ -9,6 +9,8 @@ import { NotificacionesService } from '@core/notificaciones.service';
 import { SesionService } from '@core/sesion.service';
 import { Cajon, FechaPipe, HacePipe, Paginador, Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
+import { Selector } from '@shared/selector';
+import { opcionDe } from '@core/fuentes';
 
 interface Formulario {
   id: string | null;
@@ -23,7 +25,7 @@ interface Formulario {
 
 @Component({
   selector: 'app-usuarios',
-  imports: [FormsModule, Icono, Paginador, Cajon, Vacio, FechaPipe, HacePipe],
+  imports: [FormsModule, Icono, Paginador, Cajon, Vacio, FechaPipe, HacePipe, Selector],
   templateUrl: './usuarios.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -43,6 +45,7 @@ export class Usuarios {
   protected readonly cargando = signal(false);
   protected readonly roles = signal<Rol[]>([]);
   protected readonly unidades = signal<Unidad[]>([]);
+  protected readonly optUnidades = computed(() => this.unidades().filter((u) => u.activa).map(opcionDe.unidad));
 
   protected readonly detalle = signal<UsuarioDetalle | null>(null);
   protected readonly sesionesUsuario = signal<Sesion[]>([]);

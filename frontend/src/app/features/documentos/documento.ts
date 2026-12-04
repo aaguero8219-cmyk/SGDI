@@ -34,13 +34,16 @@ interface Edicion {
 
 import { Productor } from '@shared/productor';
 import { OpcionProductor } from '@core/estructura';
+import { Selector } from '@shared/selector';
+import { FuentesService, opcionDe } from '@core/fuentes';
 @Component({
   selector: 'app-documento',
-  imports: [FormsModule, RouterLink, Icono, FechaPipe, HacePipe, Nivel, Distribuir, Reautenticar, Compartir, Visor, AgenteFirma, ResultadoFirmas, Productor, Declaratoria],
+  imports: [FormsModule, RouterLink, Icono, FechaPipe, HacePipe, Nivel, Distribuir, Reautenticar, Compartir, Visor, AgenteFirma, ResultadoFirmas, Productor, Declaratoria, Selector],
   templateUrl: './documento.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class Documento {
+  protected readonly expDestino = inject(FuentesService).expedientes({ estado: 'Abierto', excluir: () => [this.doc()?.expedienteId ?? ''] });
   /** Id desde la ruta (/documentos/:id). */
   readonly id = input.required<string>();
   private readonly http = inject(HttpClient);
@@ -129,6 +132,8 @@ export class Documento {
   protected readonly listaCanales = signal<ElementoCatalogo[]>([]);
   protected readonly unidades = signal<Unidad[]>([]);
   protected readonly series = signal<OpcionSerie[]>([]);
+  protected readonly optSeries = computed(() => this.series().map(opcionDe.serie));
+  protected readonly optUnidades = computed(() => this.unidades().map(opcionDe.unidad));
   protected readonly reclasifica = computed(() => {
     const e = this.ed(), d = this.doc();
     return !!e && !!d && (e.nivelAcceso !== d.nivelAcceso || (e.unidadId || null) !== d.unidadId);
@@ -403,8 +408,6 @@ export class Documento {
     this.destino.set('');
     this.motivoMover.set('');
     this.dlgMover()?.nativeElement.showModal();
-    void firstValueFrom(this.http.get<OpcionExpediente[]>('/api/expedientes/abiertos'))
-      .then((l) => this.expedientes.set(l.filter((x) => x.id !== this.doc()?.expedienteId)));
   }
 
   protected async mover(): Promise<void> {

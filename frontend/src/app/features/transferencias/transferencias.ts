@@ -1,6 +1,6 @@
 import { Pestanas } from '@shared/pestanas';
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, inject, signal, viewChild, computed } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { ActaDetalle, ActaLista } from '@core/archivo';
@@ -10,6 +10,8 @@ import { erroresCampo, mensajeError } from '@core/interceptor';
 import { NotificacionesService } from '@core/notificaciones.service';
 import { FechaPipe, Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
+import { OpcionSel, Selector } from '@shared/selector';
+import { opcionDe } from '@core/fuentes';
 
 interface FilaCronograma {
   id: string; anio: number; areaId: string; area: string | null; codigo: string | null; fechaProgramada: string; observaciones: string | null; actaId: string | null;
@@ -21,7 +23,7 @@ const CLASE: Record<string, string> = { Programada: '', Atrasada: 'error', 'En c
 /** Cronograma anual de transferencias, lista de remisión, recepción con cotejo en el archivo central e inventarios. */
 @Component({
   selector: 'app-transferencias',
-  imports: [Pestanas, FormsModule, Icono, Vacio, FechaPipe],
+  imports: [Pestanas, FormsModule, Icono, Vacio, FechaPipe, Selector],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
@@ -39,11 +41,10 @@ const CLASE: Record<string, string> = { Programada: '', Atrasada: 'error', 'En c
       <section class="tarjeta">
         <div class="fila-form" style="align-items:end;margin-bottom:1rem">
           <label class="campo"><span>Año</span><input type="number" min="2000" max="2100" [ngModel]="anio()" (ngModelChange)="anio.set(+$event); cargar()" style="max-width:7rem" /></label>
-          <label class="campo"><span>Área</span>
-            <select [ngModel]="nArea()" (ngModelChange)="nArea.set($event)"><option value="">Elija…</option>
-              @for (a of productor.opciones()?.areas ?? []; track a.id) { <option [value]="a.id">{{ a.ruta }}</option> }</select></label>
+          <label class="campo" style="flex:2;min-width:16rem"><span>Áreas</span>
+            <app-selector multiple [opciones]="optAreas()" placeholder="Busque y elija una o varias áreas" [ngModel]="nArea()" (ngModelChange)="nArea.set($event)" /></label>
           <label class="campo"><span>Fecha</span><input type="date" [ngModel]="nFecha()" (ngModelChange)="nFecha.set($event)" /></label>
-          <button class="btn" type="button" (click)="programar()" [disabled]="!nArea() || !nFecha()"><app-icono nombre="plus" [tam]="16" />Programar</button>
+          <button class="btn" type="button" (click)="programar()" [disabled]="!nArea().length || !nFecha()"><app-icono nombre="plus" [tam]="16" />Programar{{ nArea().length > 1 ? ' ' + nArea().length : '' }}</button>
         </div>
         <div class="tabla-envoltura"><table class="tabla">
           <thead><tr><th>Área</th><th>Fecha</th><th>Listos</th><th>Acta</th><th>Estado</th><th><span class="sr">Acciones</span></th></tr></thead>
@@ -55,8 +56,13 @@ const CLASE: Record<string, string> = { Programada: '', Atrasada: 'error', 'En c
                 <td class="mono" style="white-space:nowrap">{{ c.acta ?? '—' }}</td>
                 <td><span [class]="'pastilla ' + clase(c.estado)">{{ c.estado }}</span></td>
                 <td class="fila-btn">
-                  @if (!c.actaId) {
-                    <button class="btn sec chico" type="button" (click)="vincular(c)">Vincular acta</button>
+                  @if (!c.actaId && vinculando() === c.id) {
+                    <app-selector style="min-width:16rem" etiqueta="Acta de transferencia" [opciones]="optActas()" placeholder="Busque el acta por código"
+                      vacio="No hay actas de transferencia." [ngModel]="actaElegida()" (ngModelChange)="actaElegida.set($event)" />
+                    <button class="btn chico" type="button" (click)="vincular(c)" [disabled]="!actaElegida()">Vincular</button>
+                    <button class="btn fantasma chico" type="button" (click)="vinculando.set(null)">Cancelar</button>
+                  } @else if (!c.actaId) {
+                    <button class="btn sec chico" type="button" (click)="abrirVincular(c)">Vincular acta</button>
                     <button class="btn fantasma chico" type="button" (click)="quitar(c)" [attr.aria-label]="'Quitar la transferencia de ' + c.area"><app-icono nombre="trash-2" [tam]="14" /></button>
                   } @else { <button class="btn sec chico" type="button" (click)="remision(c.actaId, c.acta!, 'pdf')"><app-icono nombre="file-down" [tam]="14" />Remisión</button> }
                 </td></tr>
@@ -139,7 +145,8 @@ export class Transferencias {
   protected readonly pestana = signal<'cronograma' | 'recepcion' | 'inventarios'>('cronograma');
   protected readonly anio = signal(new Date().getFullYear());
   protected readonly cronograma = signal<FilaCronograma[]>([]);
-  protected readonly nArea = signal('');
+  protected readonly nArea = signal<string[]>([]);
+  protected readonly optAreas = computed(() => (this.productor.opciones()?.areas ?? []).map(opcionDe.nodo));
   protected readonly nFecha = signal('');
   protected readonly actas = signal<(ActaLista & { ejecutadoEn?: string | null })[]>([]);
   protected readonly recepcion = signal<ActaDetalle | null>(null);
@@ -179,24 +186,44 @@ export class Transferencias {
   }
 
   protected async programar(): Promise<void> {
-    try {
-      await firstValueFrom(this.http.post('/api/transferencias/cronograma', { anio: this.anio(), areaId: this.nArea(), fechaProgramada: this.nFecha(), observaciones: null }));
-      this.nArea.set(''); this.nFecha.set('');
-      this.avisos.ok('Transferencia programada.');
-      await this.cargar();
-    } catch (e) {
-      this.avisos.error(Object.values(erroresCampo(e))[0] ?? mensajeError(e));
+    const areas = this.nArea();
+    const fallidas: string[] = [];
+    for (const areaId of areas) {
+      try {
+        await firstValueFrom(this.http.post('/api/transferencias/cronograma', { anio: this.anio(), areaId, fechaProgramada: this.nFecha(), observaciones: null }));
+      } catch (e) {
+        fallidas.push(areaId);
+        this.avisos.error(Object.values(erroresCampo(e))[0] ?? mensajeError(e));
+      }
+    }
+    this.nArea.set(fallidas);
+    if (!fallidas.length) this.nFecha.set('');
+    const hechas = areas.length - fallidas.length;
+    if (hechas) this.avisos.ok(hechas === 1 ? 'Transferencia programada.' : `${hechas} transferencias programadas.`);
+    await this.cargar();
+  }
+
+  protected readonly vinculando = signal<string | null>(null);
+  protected readonly actaElegida = signal('');
+  private readonly actasTransf = signal<ActaLista[]>([]);
+  /** Actas de transferencia, las más recientes primero; las rechazadas no se ofrecen. */
+  protected readonly optActas = computed(() => this.actasTransf().filter((a) => a.tipo === 'Transferencia' && a.estado !== 'Rechazada')
+    .map((a): OpcionSel => ({ id: a.id, codigo: a.codigo, etiqueta: a.justificacion || 'Acta de transferencia', icono: 'scroll-text',
+      detalle: `${a.expedientes} expediente(s) · ${a.estado === 'PorAprobar' ? 'por aprobar' : a.estado.toLowerCase()}` })));
+
+  protected async abrirVincular(c: FilaCronograma): Promise<void> {
+    this.actaElegida.set('');
+    this.vinculando.set(c.id);
+    if (!this.actasTransf().length) {
+      try { this.actasTransf.set(await firstValueFrom(this.http.get<ActaLista[]>('/api/disposicion/actas'))); } catch (e) { this.avisos.error(mensajeError(e)); }
     }
   }
 
   protected async vincular(c: FilaCronograma): Promise<void> {
-    const codigo = prompt('Código del acta de transferencia (por ejemplo ACD-2026-0012):');
-    if (!codigo) return;
+    if (!this.actaElegida()) return;
     try {
-      const l = await firstValueFrom(this.http.get<ActaLista[]>('/api/disposicion/actas'));
-      const a = l.find((x) => x.codigo.toUpperCase() === codigo.trim().toUpperCase());
-      if (!a) { this.avisos.error('No hay un acta con ese código.'); return; }
-      await firstValueFrom(this.http.post(`/api/transferencias/cronograma/${c.id}/acta`, { actaId: a.id }));
+      await firstValueFrom(this.http.post(`/api/transferencias/cronograma/${c.id}/acta`, { actaId: this.actaElegida() }));
+      this.vinculando.set(null);
       this.avisos.ok('Acta vinculada.');
       await this.cargar();
     } catch (e) {

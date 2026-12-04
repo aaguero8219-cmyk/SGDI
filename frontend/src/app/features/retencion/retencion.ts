@@ -16,6 +16,8 @@ import { SesionService } from '@core/sesion.service';
 import { Cajon, FechaPipe, Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { Nivel } from '@shared/nivel';
+import { Selector } from '@shared/selector';
+import { FuentesService } from '@core/fuentes';
 
 type Vista = 'pendientes' | 'proximos' | 'bloqueados' | 'actas';
 type Dialogo =
@@ -26,7 +28,7 @@ type Dialogo =
 
 @Component({
   selector: 'app-retencion',
-  imports: [Pestanas, FormsModule, RouterLink, Icono, Vacio, Cajon, FechaPipe, Nivel],
+  imports: [Pestanas, FormsModule, RouterLink, Icono, Vacio, Cajon, FechaPipe, Nivel, Selector],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
@@ -167,7 +169,7 @@ type Dialogo =
               <label class="campo"><span>Entidad <em>*</em></span><input name="avalEntidad" maxlength="200" [ngModel]="aval().entidad" (ngModelChange)="campoAval('entidad', $event)" /></label>
               <label class="campo"><span>Número de resolución <em>*</em></span><input name="avalNumero" maxlength="80" [ngModel]="aval().numero" (ngModelChange)="campoAval('numero', $event)" /></label>
               <label class="campo"><span>Fecha <em>*</em></span><input name="avalFecha" type="date" [ngModel]="aval().fecha" (ngModelChange)="campoAval('fecha', $event)" /></label>
-              <label class="campo"><span>Código del documento en SGDI</span><input name="avalDocumento" maxlength="30" class="mono" placeholder="DOC-2026-000123" [ngModel]="aval().documento" (ngModelChange)="campoAval('documento', $event)" />
+              <label class="campo"><span>Documento en SGDI</span><app-selector name="avalDocumento" [fuente]="docsPorCodigo" placeholder="Busque por código o título" [ngModel]="aval().documento" (ngModelChange)="campoAval('documento', $event)" />
                 <small class="ayuda">Opcional: la resolución registrada como documento.</small></label>
             </div>
             @if (errorAval()) { <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ errorAval() }}</div></div> }
@@ -236,6 +238,7 @@ type Dialogo =
   `,
 })
 export class Retencion {
+  protected readonly docsPorCodigo = inject(FuentesService).documentos({ valor: 'codigo' });
   private readonly http = inject(HttpClient);
   private readonly avisos = inject(NotificacionesService);
   protected readonly sesion = inject(SesionService);

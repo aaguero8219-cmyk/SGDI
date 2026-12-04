@@ -13,6 +13,10 @@ namespace Sgdi.Api.Funciones;
 public sealed class FiltroExpedientes
 {
     public string? Texto { get; set; }
+    /// <summary>Solo estos (ids separados por coma): para mostrar lo ya elegido en un selector.</summary>
+    public string? Ids { get; set; }
+    /// <summary>Solo estos códigos (separados por coma).</summary>
+    public string? Codigos { get; set; }
     public EstadoExpediente? Estado { get; set; }
     public string? Serie { get; set; }
     /// <summary>Con la serie, incluye sus subseries.</summary>
@@ -40,6 +44,10 @@ public sealed class FiltroExpedientes
 public sealed class FiltroDocumentos
 {
     public string? Texto { get; set; }
+    /// <summary>Solo estos (ids separados por coma): para mostrar lo ya elegido en un selector.</summary>
+    public string? Ids { get; set; }
+    /// <summary>Solo estos códigos (separados por coma).</summary>
+    public string? Codigos { get; set; }
     public string? Tipo { get; set; }
     public string? Nivel { get; set; }
     public Guid? ExpedienteId { get; set; }
@@ -93,6 +101,12 @@ public static class ExploracionArchivo
         return r;
     }
 
+    /// <summary>Lista separada por comas (máximo 200 elementos).</summary>
+    internal static string[] Lista(string? texto) =>
+        string.IsNullOrWhiteSpace(texto) ? [] : texto.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct().Take(200).ToArray();
+
+    internal static Guid[] ListaIds(string? texto) => Lista(texto).Select(x => Guid.TryParse(x, out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty).ToArray();
+
     private static DateTimeOffset Inicio(DateOnly d) => new(d.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
 
     internal static async Task<IQueryable<Expediente>> FiltrarAsync(IQueryable<Expediente> q, FiltroExpedientes f, Guid yo, SgdiDbContext db, ServicioProductor productor,
@@ -106,6 +120,8 @@ public static class ExploracionArchivo
                 ? q.Where(e => EF.Functions.ILike(e.Titulo, t) || EF.Functions.ILike(e.Codigo, t) || EF.Functions.ILike(e.Descripcion!, t))
                 : q.Where(e => e.Titulo.Contains(texto) || e.Codigo.Contains(texto));
         }
+        if (f.Ids is not null) { var ids = ListaIds(f.Ids); q = q.Where(e => ids.Contains(e.Id)); }
+        if (f.Codigos is not null) { var cods = Lista(f.Codigos); q = q.Where(e => cods.Contains(e.Codigo)); }
         if (f.Estado is { } est) q = q.Where(e => e.Estado == est);
         if (f.Fase is { } fase) q = q.Where(e => e.Fase == fase);
         if (!string.IsNullOrWhiteSpace(f.Nivel)) q = q.Where(e => e.NivelAcceso == f.Nivel);
@@ -156,6 +172,8 @@ public static class ExploracionArchivo
                     || EF.Functions.ILike(d.Remitente!, t) || EF.Functions.ILike(d.Destinatario!, t) || EF.Functions.ILike(d.PalabrasClave!, t))
                 : q.Where(d => d.Titulo.Contains(texto) || d.Codigo.Contains(texto) || (d.Asunto != null && d.Asunto.Contains(texto)));
         }
+        if (f.Ids is not null) { var ids = ListaIds(f.Ids); q = q.Where(d => ids.Contains(d.Id)); }
+        if (f.Codigos is not null) { var cods = Lista(f.Codigos); q = q.Where(d => cods.Contains(d.Codigo)); }
         if (!string.IsNullOrWhiteSpace(f.Tipo)) q = q.Where(d => d.TipoDocumental == f.Tipo);
         if (!string.IsNullOrWhiteSpace(f.Nivel)) q = q.Where(d => d.NivelAcceso == f.Nivel);
         if (f.ExpedienteId is { } eid) q = q.Where(d => d.ExpedienteId == eid);

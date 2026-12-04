@@ -10,6 +10,8 @@ import { NotificacionesService } from '@core/notificaciones.service';
 import { SesionService } from '@core/sesion.service';
 import { FechaPipe } from '@shared/comunes';
 import { Icono, NOMBRES_ICONOS } from '@shared/icono';
+import { Selector } from '@shared/selector';
+import { opcionDe } from '@core/fuentes';
 
 type Pestana = 'parametros' | 'catalogos' | 'menu' | 'unidades';
 
@@ -19,7 +21,7 @@ const NOMBRES_CATALOGO: Record<string, string> = {
 
 @Component({
   selector: 'app-parametros',
-  imports: [Pestanas, FormsModule, Icono, FechaPipe],
+  imports: [Pestanas, FormsModule, Icono, FechaPipe, Selector],
   templateUrl: './parametros.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -66,6 +68,7 @@ export class Parametros {
 
   // ── Unidades
   protected readonly unidades = signal<Unidad[]>([]);
+  protected readonly optPadres = computed(() => this.unidades().filter((x) => x.id !== this.unidad()?.id).map(opcionDe.unidad));
   protected readonly unidad = signal<Partial<Unidad> | null>(null);
   protected readonly erroresUni = signal<Record<string, string>>({});
   protected readonly puedeUnidades = computed(() => this.sesion.tiene('unidades.gestionar'));

@@ -1,6 +1,6 @@
 import { Pestanas } from '@shared/pestanas';
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, inject, signal, viewChild, computed } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { descargarProtegido } from '@core/documentos';
@@ -9,6 +9,7 @@ import { NotificacionesService } from '@core/notificaciones.service';
 import { SesionService } from '@core/sesion.service';
 import { FechaPipe, Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
+import { Selector } from '@shared/selector';
 
 type Estado = 'Convocada' | 'Abierta' | 'Cerrada' | 'Anulada';
 type Sentido = 'AFavor' | 'EnContra' | 'Abstencion';
@@ -31,7 +32,7 @@ const CLASE_ESTADO: Record<Estado, string> = { Convocada: '', Abierta: 'aviso', 
 /** Comité de selección y eliminación: integrantes, sesiones, asistencia y quórum, votos y acuerdos con minuta. */
 @Component({
   selector: 'app-comite',
-  imports: [Pestanas, FormsModule, Icono, Vacio, FechaPipe],
+  imports: [Pestanas, FormsModule, Icono, Vacio, FechaPipe, Selector],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
@@ -109,12 +110,12 @@ const CLASE_ESTADO: Record<Estado, string> = { Convocada: '', Abierta: 'aviso', 
       <section class="tarjeta">
         @if (secretaria) {
           <div class="fila-form" style="align-items:end;margin-bottom:1rem">
-            <label class="campo"><span>Persona</span>
-              <select [ngModel]="nuevoUsuario()" (ngModelChange)="nuevoUsuario.set($event)"><option value="">Elija…</option>
-                @for (c of candidatos(); track c.id) { <option [value]="c.id">{{ c.nombre }}@if (c.cargo) { — {{ c.cargo }} }</option> }</select>
+            <label class="campo" style="flex:2"><span>Personas</span>
+              <app-selector multiple [opciones]="optCandidatos()" placeholder="Busque y elija una o varias personas" vacio="No hay más personas con ese permiso."
+                [ngModel]="nuevoUsuario()" (ngModelChange)="nuevoUsuario.set($event)" />
               <small class="ayuda">Personas con el permiso «Aprobar disposición».</small></label>
             <label class="campo"><span>Cargo en el comité</span><input maxlength="80" [ngModel]="nuevoCargo()" (ngModelChange)="nuevoCargo.set($event)" placeholder="Presidencia, Integrante…" /></label>
-            <button class="btn" type="button" (click)="agregarMiembro()" [disabled]="!nuevoUsuario() || !nuevoCargo().trim()"><app-icono nombre="user-plus" [tam]="16" />Agregar</button>
+            <button class="btn" type="button" (click)="agregarMiembro()" [disabled]="!nuevoUsuario().length || !nuevoCargo().trim()"><app-icono nombre="user-plus" [tam]="16" />Agregar{{ nuevoUsuario().length > 1 ? ' ' + nuevoUsuario().length : '' }}</button>
           </div>
         }
         <div class="tabla-envoltura"><table class="tabla">
@@ -176,7 +177,8 @@ export class Comite {
   protected readonly marcados = signal(new Set<string>());
   protected readonly miembros = signal<Miembro[]>([]);
   protected readonly candidatos = signal<Candidato[]>([]);
-  protected readonly nuevoUsuario = signal('');
+  protected readonly nuevoUsuario = signal<string[]>([]);
+  protected readonly optCandidatos = computed(() => this.candidatos().filter((c) => !this.miembros().some((m) => m.activo && m.usuarioId === c.id)).map((c) => ({ id: c.id, etiqueta: c.nombre, detalle: c.cargo, icono: 'circle-user' })));
   protected readonly nuevoCargo = signal('Integrante');
   protected readonly pend = signal<Pendientes | null>(null);
   protected readonly agenda = signal(new Set<string>());
@@ -297,14 +299,19 @@ export class Comite {
   }
 
   protected async agregarMiembro(): Promise<void> {
-    try {
-      await firstValueFrom(this.http.post('/api/comite/miembros', { usuarioId: this.nuevoUsuario(), cargo: this.nuevoCargo().trim(), secretaria: false }));
-      this.nuevoUsuario.set('');
-      this.avisos.ok('Integrante agregado.');
-      await this.cargarMiembros();
-    } catch (e) {
-      this.avisos.error(Object.values(erroresCampo(e))[0] ?? mensajeError(e));
+    const ids = this.nuevoUsuario();
+    const fallidos: string[] = [];
+    for (const usuarioId of ids) {
+      try {
+        await firstValueFrom(this.http.post('/api/comite/miembros', { usuarioId, cargo: this.nuevoCargo().trim(), secretaria: false }));
+      } catch (e) {
+        fallidos.push(usuarioId);
+        this.avisos.error(Object.values(erroresCampo(e))[0] ?? mensajeError(e));
+      }
     }
+    this.nuevoUsuario.set(fallidos);
+    if (ids.length > fallidos.length) this.avisos.ok(ids.length - fallidos.length === 1 ? 'Integrante agregado.' : `${ids.length - fallidos.length} integrantes agregados.`);
+    await this.cargarMiembros();
   }
 
   protected async alternarMiembro(m: Miembro): Promise<void> {
