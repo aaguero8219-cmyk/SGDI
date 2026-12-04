@@ -7,7 +7,7 @@
       "runtimeArgs": [
         "-NoProfile",
         "-Command",
-        "$env:DOTNET_ROOT='C:/proyectos/herramientas/dotnet'; $env:DOTNET_CLI_TELEMETRY_OPTOUT='1'; $env:ASPNETCORE_ENVIRONMENT='Development'; $env:ASPNETCORE_URLS='http://localhost:5450'; Set-Location 'C:/PROYECTO/SGDI/backend'; & 'C:/proyectos/herramientas/dotnet/dotnet.exe' run --project src/Sgdi.Api --no-launch-profile"
+        "$env:DOTNET_ROOT='C:/proyectos/herramientas/dotnet'; $env:DOTNET_CLI_TELEMETRY_OPTOUT='1'; $env:ASPNETCORE_ENVIRONMENT='Development'; $env:ASPNETCORE_URLS='http://localhost:5450'; $env:Oficina__UrlPublica='http://localhost:8100'; $env:Oficina__UrlInterna='http://localhost:8100'; $env:Oficina__UrlSgdi='http://host.docker.internal:5450'; $env:Oficina__Secreto='solo-desarrollo-oficina-sgdi-0123456789abcdef'; Set-Location 'C:/PROYECTO/SGDI/backend'; & 'C:/proyectos/herramientas/dotnet/dotnet.exe' run --project src/Sgdi.Api --no-launch-profile"
       ],
       "port": 5450
     },

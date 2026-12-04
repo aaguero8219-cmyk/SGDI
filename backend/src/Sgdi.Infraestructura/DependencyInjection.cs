@@ -88,6 +88,10 @@ public static class DependencyInjection
         s.AddScoped<Edicion.IProveedorEdicion, Edicion.EdicionMicrosoft365>();
         s.AddScoped<Edicion.ServicioEdicion>();
 
+        // Editor de oficina autoalojado (ONLYOFFICE Docs) para redactar borradores y plantillas en Word.
+        s.AddHttpClient(Oficina.ServicioOficina.ClienteHttp, c => c.Timeout = TimeSpan.FromSeconds(config.GetValue("Oficina:SegundosEspera", 120)));
+        s.AddSingleton<Oficina.ServicioOficina>();
+
         // Inteligencia artificial (Azure OpenAI): cliente e indexador de incrustaciones (solo público y uso interno).
         s.AddHttpClient<Ia.ClienteIa>(c => c.Timeout = TimeSpan.FromSeconds(90));
         s.AddSingleton<Ia.IndexadorSemantico>();

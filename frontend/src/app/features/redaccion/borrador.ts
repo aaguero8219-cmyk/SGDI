@@ -16,6 +16,8 @@ import { Icono } from '@shared/icono';
 import { CredencialFirma, Reautenticar } from '@shared/reautenticar';
 import { Selector } from '@shared/selector';
 import { FuentesService, opcionDe } from '@core/fuentes';
+import { OficinaService } from '@core/oficina';
+import { EditorOficinaComponente } from '@shared/editor-oficina';
 
 interface Form {
   titulo: string; tipoDocumental: string; nivelAcceso: string; destinatario: string; asunto: string; cuerpo: string; expedienteId: string; firmanteId: string;
@@ -24,7 +26,7 @@ interface Form {
 
 @Component({
   selector: 'app-borrador',
-  imports: [FormsModule, RouterLink, Icono, FechaPipe, Reautenticar, Productor, Selector],
+  imports: [FormsModule, RouterLink, Icono, FechaPipe, Reautenticar, Productor, Selector, EditorOficinaComponente],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(document:keydown.control.s)': 'atajoGuardar($event)' },
   template: `
@@ -52,7 +54,7 @@ interface Form {
         <div class="aviso-banda ok" style="margin-bottom:1rem"><app-icono nombre="circle-check" />
           <div><b>Emitido como <span class="mono">{{ b.codigoDocumento }}</span>.</b> <a [routerLink]="['/documentos', b.documentoId]">Ver el documento firmado</a></div></div> }
 
-      <div class="rejilla r-principal">
+      <div class="rejilla r-principal" [class.r-word]="b.word">
         <section class="tarjeta pila">
           <div class="rejilla-campos">
             <label class="campo" style="grid-column:1/-1"><span>Título <em>*</em></span>
@@ -69,6 +71,26 @@ interface Form {
             <label class="campo"><span>Asunto</span>
               <input name="asunto" maxlength="500" [ngModel]="f().asunto" (ngModelChange)="campo('asunto', $event)" [disabled]="!editable()" /></label>
           </div>
+          @if (b.word) {
+            <app-editor-oficina [url]="'/api/borradores/' + b.id + '/editor'" [recarga]="recargaEditor()" (cambio)="editando.set($event)" aria-label="Contenido del documento">
+              @if (editando()) { <small class="tenue">Guardando cambios…</small> }
+              <button class="btn fantasma chico" type="button" (click)="descargarWord()"><app-icono nombre="download" [tam]="14" />Descargar .docx</button>
+              @if (editable()) {
+                <label class="btn fantasma chico" title="Reemplaza el contenido con un .docx trabajado en Word de escritorio">
+                  <app-icono nombre="upload" [tam]="14" />Subir desde Word
+                  <input type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden (change)="subirWord($any($event.target))" /></label>
+              }
+            </app-editor-oficina>
+            <small class="ayuda">Las variables como <span class="mono">{{ llave('destinatario') }}</span> se completan con los datos de arriba al emitir; el consecutivo, la fecha y la firma se agregan solos.</small>
+            @if (b.variablesPendientes.length) {
+              <small class="error-campo">Variables por completar: @for (v of b.variablesPendientes; track v) { <span class="mono">{{ llave(v) }}</span> }</small> }
+            @if (errores()['cuerpo']) { <small class="error-campo">{{ errores()['cuerpo'] }}</small> }
+          } @else {
+          @if (oficina.disponible() && editable()) {
+            <div class="aviso-banda info pequeno"><app-icono nombre="file-text" /><div>
+              <b>¿Necesita formato?</b> Pase este borrador al editor de Word: tablas, imágenes, estilos, encabezados, control de cambios y comentarios.
+              <button class="btn sec chico" type="button" (click)="pasarAWord()" [disabled]="ocupado()">Pasar al editor de Word</button></div></div>
+          }
           <div class="campo">
             <div class="fila-btn" style="justify-content:space-between;align-items:end">
               <label for="cuerpo-borrador" style="font-size:.8rem;font-weight:600">Contenido</label>
@@ -89,6 +111,7 @@ interface Form {
               <small class="error-campo">Variables por completar: @for (v of b.variablesPendientes; track v) { <span class="mono">{{ llave(v) }}</span> }</small> }
             @if (errores()['cuerpo']) { <small class="error-campo">{{ errores()['cuerpo'] }}</small> }
           </div>
+          }
         </section>
 
         <div class="pila">
@@ -155,6 +178,11 @@ export class Borrador {
   private readonly catalogos = inject(CatalogosService);
   protected readonly sesion = inject(SesionService);
   private readonly area = viewChild<ElementRef<HTMLTextAreaElement>>('area');
+  protected readonly oficina = inject(OficinaService);
+  /** El editor se vuelve a abrir al cambiar de estado o de archivo (otra sesión de edición). */
+  private readonly sesionEditor = signal(0);
+  protected readonly recargaEditor = computed(() => `${this.b()?.estado}|${this.sesionEditor()}`);
+  protected readonly editando = signal(false);
   private readonly reaut = viewChild(Reautenticar);
 
   protected readonly b = signal<ModeloBorrador | null>(null);
@@ -204,6 +232,7 @@ export class Borrador {
 
   ngOnInit(): void {
     void this.cargar();
+    void this.oficina.estado();
   }
 
   private async cargar(): Promise<void> {
@@ -299,6 +328,30 @@ export class Borrador {
     } finally {
       this.ocupado.set(false);
     }
+  }
+
+  protected async pasarAWord(): Promise<void> {
+    if (!(await this.guardar())) return;
+    await this.accion(() => firstValueFrom(this.http.post(`/api/borradores/${this.id()}/word`, {})), 'Listo: ahora puede redactarlo en el editor de Word.');
+  }
+
+  protected async descargarWord(): Promise<void> {
+    try {
+      await descargarProtegido(this.http, `/api/borradores/${this.id()}/word`, `${this.f().titulo || 'borrador'}.docx`);
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    }
+  }
+
+  protected async subirWord(entrada: HTMLInputElement): Promise<void> {
+    const archivo = entrada.files?.[0];
+    entrada.value = '';
+    if (!archivo) return;
+    if (!confirm(`¿Reemplazar el contenido del borrador con «${archivo.name}»? Lo que haya en el editor se sustituye por ese archivo.`)) return;
+    const datos = new FormData();
+    datos.append('archivo', archivo);
+    await this.accion(() => firstValueFrom(this.http.put(`/api/borradores/${this.id()}/word`, datos)), 'Documento de Word cargado.');
+    this.sesionEditor.update((n) => n + 1);
   }
 
   protected async enviar(): Promise<void> {

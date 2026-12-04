@@ -16,11 +16,12 @@ using Sgdi.Infraestructura.Notificaciones;
 using Sgdi.Infraestructura.Parametrizacion;
 using Sgdi.Infraestructura.Produccion;
 using Sgdi.Infraestructura.Seguridad;
+using Sgdi.Infraestructura.Oficina;
 
 namespace Sgdi.Api.Funciones;
 
 public sealed record PlantillaDto(Guid Id, string Codigo, string Nombre, string? Descripcion, string TipoDocumental, string NivelAccesoSugerido, string? AsuntoSugerido,
-    string Cuerpo, bool Activa, DateTimeOffset? ModificadoEn);
+    string Cuerpo, bool Activa, DateTimeOffset? ModificadoEn, bool Word = false);
 public sealed record SolicitudPlantilla([Required, MaxLength(40), RegularExpression(@"^[A-Za-z0-9_-]+$")] string Codigo, [Required, MaxLength(160)] string Nombre,
     [MaxLength(500)] string? Descripcion, [Required, MaxLength(60)] string TipoDocumental, [Required, MaxLength(10)] string NivelAccesoSugerido,
     [MaxLength(500)] string? AsuntoSugerido, [Required, MaxLength(50000)] string Cuerpo, bool Activa);
@@ -30,7 +31,7 @@ public sealed record BorradorDto(Guid Id, Guid? PlantillaId, string? Plantilla, 
     string Cuerpo, Guid? ExpedienteId, string? Expediente, Guid AutorId, string? Autor, Guid? RevisorId, string? Revisor, Guid? FirmanteId, string? Firmante,
     EstadoBorrador Estado, string? ObservacionRevision, DateTimeOffset? EnviadoEn, DateTimeOffset? RevisadoEn, Guid? DocumentoId, string? CodigoDocumento,
     int Revision, DateTimeOffset CreadoEn, DateTimeOffset? ModificadoEn, IReadOnlyList<string> VariablesPendientes,
-    Guid? AreaProductoraId = null, Guid? ProcesoProductorId = null);
+    Guid? AreaProductoraId = null, Guid? ProcesoProductorId = null, bool Word = false);
 public sealed record SolicitudNuevoBorrador(Guid? PlantillaId, [MaxLength(300)] string? Titulo, Guid? ExpedienteId);
 public sealed record SolicitudBorrador([Required, MaxLength(300)] string Titulo, [Required, MaxLength(60)] string TipoDocumental, [Required, MaxLength(10)] string NivelAcceso,
     [MaxLength(500)] string? Destinatario, [MaxLength(500)] string? Asunto, [MaxLength(100000)] string Cuerpo, Guid? ExpedienteId, Guid? FirmanteId, int Revision,
@@ -63,9 +64,9 @@ public static class Redaccion
         b.MapPut("/{id:guid}", Guardar).RequierePermiso(Permisos.DocumentosCrear);
         b.MapPost("/{id:guid}/enviar", Enviar).RequierePermiso(Permisos.DocumentosCrear);
         b.MapPost("/{id:guid}/aprobar", (Guid id, SolicitudObservacionRevision s, HttpContext h, SgdiDbContext db, IRegistroBitacora bit, TimeProvider r, CancellationToken ct)
-            => Revisar(id, true, s, h, db, bit, r, h.RequestServices.GetRequiredService<ServicioNotificaciones>(), ct)).RequierePermiso(Permisos.DocumentosRevisar);
+            => Revisar(id, true, s, h, db, bit, r, h.RequestServices.GetRequiredService<ServicioNotificaciones>(), h.RequestServices.GetRequiredService<ServicioOficina>(), ct)).RequierePermiso(Permisos.DocumentosRevisar);
         b.MapPost("/{id:guid}/devolver", (Guid id, SolicitudObservacionRevision s, HttpContext h, SgdiDbContext db, IRegistroBitacora bit, TimeProvider r, CancellationToken ct)
-            => Revisar(id, false, s, h, db, bit, r, h.RequestServices.GetRequiredService<ServicioNotificaciones>(), ct)).RequierePermiso(Permisos.DocumentosRevisar);
+            => Revisar(id, false, s, h, db, bit, r, h.RequestServices.GetRequiredService<ServicioNotificaciones>(), h.RequestServices.GetRequiredService<ServicioOficina>(), ct)).RequierePermiso(Permisos.DocumentosRevisar);
         b.MapPost("/{id:guid}/descartar", Descartar).RequierePermiso(Permisos.DocumentosCrear);
         b.MapPost("/{id:guid}/emitir", Emitir).RequierePermiso(Permisos.DocumentosFirmar);
     }
@@ -77,7 +78,7 @@ public static class Redaccion
         var q = db.Plantillas.AsNoTracking();
         if (soloActivas) q = q.Where(x => x.Activa);
         return Results.Ok(await q.OrderBy(x => x.Nombre).Select(x => new PlantillaDto(x.Id, x.Codigo, x.Nombre, x.Descripcion, x.TipoDocumental, x.NivelAccesoSugerido,
-            x.AsuntoSugerido, x.Cuerpo, x.Activa, x.ModificadoEn)).ToListAsync(ct));
+            x.AsuntoSugerido, x.Cuerpo, x.Activa, x.ModificadoEn, x.Docx != null)).ToListAsync(ct));
     }
 
     private static async Task<IResult?> ValidarPlantillaAsync(SolicitudPlantilla s, Guid? id, SgdiDbContext db, CancellationToken ct)
@@ -161,11 +162,39 @@ public static class Redaccion
         }).FirstOrDefaultAsync(ct);
         if (x is null) return null;
         var b = x.b;
-        var pendientes = VariablesPlantilla.Pendientes(b.Cuerpo).Where(v => !Reservadas.Contains(v.ToLowerInvariant())).ToList();
+        var pendientes = PendientesDe(b);
         return new BorradorDto(b.Id, b.PlantillaId, x.Plantilla, b.Titulo, b.TipoDocumental, b.NivelAcceso, b.Destinatario, b.Asunto, b.Cuerpo, b.ExpedienteId, x.Expediente,
             b.AutorId, x.Autor, b.RevisorId, x.Revisor, b.FirmanteId, x.Firmante, b.Estado, b.ObservacionRevision, b.EnviadoEn, b.RevisadoEn, b.DocumentoId, x.Codigo,
-            b.Revision, b.CreadoEn, b.ModificadoEn, pendientes, b.AreaProductoraId, b.ProcesoProductorId);
+            b.Revision, b.CreadoEn, b.ModificadoEn, pendientes, b.AreaProductoraId, b.ProcesoProductorId, b.Docx != null);
     }
+
+    /// <summary>El .docx del borrador con sus datos actuales; las líneas «Para:» o «Asunto:» sin dato se quitan.</summary>
+    private static async Task<byte[]> WordConDatosAsync(Borrador b, SgdiDbContext db, IServicioParametros parametros, ServicioAlmacenamiento almacenamiento,
+        TimeProvider reloj, CancellationToken ct)
+    {
+        var vacias = new List<string>();
+        if (string.IsNullOrWhiteSpace(b.Destinatario)) vacias.Add("destinatario");
+        if (string.IsNullOrWhiteSpace(b.Asunto)) vacias.Add("asunto");
+        var docx = DocumentoWord.QuitarLineasVacias(await almacenamiento.LeerArchivoAsync(b.Docx!, ct), vacias);
+        return DocumentoWord.Aplicar(docx, await VariablesAsync(db, parametros, b.AutorId, b.Destinatario, b.Asunto, reloj, ct));
+    }
+
+    /// <summary>
+    /// Variables sin completar. En Word, destinatario y asunto salen de los datos del borrador al emitir y el bloque de
+    /// firma lo pone la emisión; solo quedan pendientes si esos datos están vacíos.
+    /// </summary>
+    private static List<string> PendientesDe(Borrador b) => VariablesPlantilla.Pendientes(b.Cuerpo).Where(v =>
+    {
+        var n = v.ToLowerInvariant();
+        if (Reservadas.Contains(n)) return false;
+        if (b.Docx is null) return true;
+        return n switch
+        {
+            DocumentoWord.VariableFirma => false,
+            "destinatario" or "asunto" => false,
+            _ => true,
+        };
+    }).Distinct().ToList();
 
     private static async Task<IResult> Obtener(Guid id, HttpContext http, SgdiDbContext db, CancellationToken ct)
         => await DtoAsync(db, id, http.User.IdObligatorio(), ct) is { } d ? Results.Ok(d) : Respuestas.NoEncontrado("El borrador");
@@ -199,7 +228,7 @@ public static class Redaccion
     }
 
     private static async Task<IResult> Crear(SolicitudNuevoBorrador s, HttpContext http, SgdiDbContext db, IServicioParametros parametros, TimeProvider reloj,
-        ControlAccesoDocumentos acceso, CancellationToken ct)
+        ControlAccesoDocumentos acceso, ServicioOficina oficina, ServicioAlmacenamiento almacenamiento, CancellationToken ct)
     {
         var yo = http.User.IdObligatorio();
         // Solo un expediente abierto en el que la persona puede agregar documentos (si no, el borrador revelaría su título).
@@ -217,6 +246,10 @@ public static class Redaccion
             Cuerpo = p is null ? "" : VariablesPlantilla.Aplicar(p.Cuerpo, vars), ExpedienteId = s.ExpedienteId, AutorId = yo,
             UnidadId = await db.Usuarios.Where(u => u.Id == yo).Select(u => u.UnidadId).FirstAsync(ct),
         };
+        // Con el editor de oficina disponible, el borrador nace en Word (de la plantilla de Word o con membrete).
+        if (oficina.Configurado)
+            await OficinaApi.GuardarDocxAsync(b, await OficinaApi.DocxInicialAsync(p, p?.Cuerpo ?? "", b.TipoDocumental, vars, db, parametros, almacenamiento, ct),
+                almacenamiento, reloj, nuevaClave: true, ct);
         db.Borradores.Add(b);
         await db.SaveChangesAsync(ct);
         return Results.Created($"/api/borradores/{b.Id}", new { b.Id });
@@ -245,7 +278,8 @@ public static class Redaccion
         // Lo que se escriba como destinatario o asunto completa esas variables si siguen en el cuerpo.
         var vars = await VariablesAsync(db, parametros, b.AutorId, s.Destinatario, s.Asunto, reloj, ct);
         b.Titulo = s.Titulo.Trim(); b.TipoDocumental = s.TipoDocumental; b.NivelAcceso = s.NivelAcceso; b.Destinatario = s.Destinatario?.Trim(); b.Asunto = s.Asunto?.Trim();
-        b.Cuerpo = VariablesPlantilla.Aplicar(s.Cuerpo ?? "", vars.Where(v => v.Key is "destinatario" or "asunto").ToDictionary());
+        // En Word el contenido lo guarda el editor; aquí solo cambian los datos generales.
+        if (b.Docx is null) b.Cuerpo = VariablesPlantilla.Aplicar(s.Cuerpo ?? "", vars.Where(v => v.Key is "destinatario" or "asunto").ToDictionary());
         b.ExpedienteId = s.ExpedienteId; b.FirmanteId = s.FirmanteId; b.Revision++;
         b.AreaProductoraId = s.ExpedienteId is null ? s.AreaProductoraId : null; b.ProcesoProductorId = s.ExpedienteId is null ? s.ProcesoProductorId : null;
         await db.SaveChangesAsync(ct);
@@ -253,7 +287,7 @@ public static class Redaccion
     }
 
     private static async Task<IResult> Enviar(Guid id, SolicitudEnviar s, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora, TimeProvider reloj,
-        ServicioNotificaciones avisos, CancellationToken ct)
+        ServicioNotificaciones avisos, ServicioOficina oficina, CancellationToken ct)
     {
         var yo = http.User.IdObligatorio();
         var b = await db.Borradores.FirstOrDefaultAsync(x => x.Id == id && x.AutorId == yo, ct);
@@ -261,7 +295,9 @@ public static class Redaccion
         if (b.Estado is not (EstadoBorrador.Borrador or EstadoBorrador.Devuelto)) return Respuestas.Error("Solo se envían borradores en redacción.", 409);
         if (s.RevisorId == yo) return Respuestas.Validacion("revisorId", "La revisión la hace otra persona.");
         if ((await ConPermisoAsync(db, Permisos.DocumentosRevisar, ct)).All(r => r.Id != s.RevisorId)) return Respuestas.Validacion("revisorId", "Esa persona no puede revisar documentos.");
+        if (await OficinaApi.AsegurarGuardadoAsync(b, db, oficina, reloj, ct) is { } pendiente) return Respuestas.Error(pendiente, 409);
         if (string.IsNullOrWhiteSpace(b.Cuerpo)) return Respuestas.Validacion("cuerpo", "El documento está vacío.");
+        if (b.Docx is not null) b.VersionDocx++;
         b.RevisorId = s.RevisorId; b.Estado = EstadoBorrador.EnRevision; b.EnviadoEn = reloj.GetUtcNow(); b.ObservacionRevision = null; b.Revision++;
         await db.SaveChangesAsync(ct);
         var autor = await db.Usuarios.Where(u => u.Id == yo).Select(u => u.NombreCompleto).FirstAsync(ct);
@@ -272,13 +308,16 @@ public static class Redaccion
     }
 
     private static async Task<IResult> Revisar(Guid id, bool aprobar, SolicitudObservacionRevision s, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora,
-        TimeProvider reloj, ServicioNotificaciones avisos, CancellationToken ct)
+        TimeProvider reloj, ServicioNotificaciones avisos, ServicioOficina oficina, CancellationToken ct)
     {
         var yo = http.User.IdObligatorio();
         var b = await db.Borradores.FirstOrDefaultAsync(x => x.Id == id && x.RevisorId == yo, ct);
         if (b is null) return Respuestas.NoEncontrado("El borrador");
         if (b.Estado != EstadoBorrador.EnRevision) return Respuestas.Error("El borrador no está pendiente de su revisión.", 409);
         if (!aprobar && string.IsNullOrWhiteSpace(s.Observacion)) return Respuestas.Validacion("observacion", "Indique qué debe corregirse.");
+        // Los cambios propuestos en el editor (control de cambios) se entregan antes de devolver o aprobar.
+        if (await OficinaApi.AsegurarGuardadoAsync(b, db, oficina, reloj, ct) is { } pendiente) return Respuestas.Error(pendiente, 409);
+        if (b.Docx is not null) b.VersionDocx++;
         b.Estado = aprobar ? EstadoBorrador.Aprobado : EstadoBorrador.Devuelto;
         b.ObservacionRevision = s.Observacion?.Trim(); b.RevisadoEn = reloj.GetUtcNow(); b.Revision++;
         await db.SaveChangesAsync(ct);
@@ -310,10 +349,19 @@ public static class Redaccion
     private static async Task<string> NombreTipoAsync(SgdiDbContext db, string codigo, CancellationToken ct)
         => await db.Catalogos.Where(c => c.Catalogo == "tipo_documental" && c.Codigo == codigo).Select(c => c.Nombre).FirstOrDefaultAsync(ct) ?? codigo;
 
-    private static async Task<IResult> VistaPrevia(Guid id, HttpContext http, SgdiDbContext db, IServicioParametros parametros, TimeProvider reloj, CancellationToken ct)
+    private static async Task<IResult> VistaPrevia(Guid id, HttpContext http, SgdiDbContext db, IServicioParametros parametros, TimeProvider reloj,
+        ServicioOficina oficina, ServicioAlmacenamiento almacenamiento, CancellationToken ct)
     {
         var b = await Accesibles(db, http.User.IdObligatorio()).AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
         if (b is null) return Respuestas.NoEncontrado("El borrador");
+        if (b.Docx is not null)
+        {
+            if (!oficina.Configurado) return Respuestas.Error("El editor de oficina no está disponible.", 503);
+            var word = await WordConDatosAsync(b, db, parametros, almacenamiento, reloj, ct);
+            var vista = await OficinaApi.PdfDesdeWordAsync(word, b.Titulo, oficina, ct);
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.File(MarcaAgua.Aplicar(vista, "BORRADOR", "Vista previa sin validez: el consecutivo y la firma se agregan al emitir") ?? vista, "application/pdf", "vista-previa.pdf");
+        }
         var pdf = GeneradorPdf.Generar(await DatosPdfAsync(b, await NombreTipoAsync(db, b.TipoDocumental, ct), null, b.Cuerpo, reloj.GetUtcNow(), true, [], null, parametros, ct));
         http.Response.Headers.CacheControl = "no-store";
         return Results.File(pdf, "application/pdf", "vista-previa.pdf");
@@ -360,7 +408,8 @@ public static class Redaccion
     /// </summary>
     private static async Task<IResult> Emitir(Guid id, SolicitudReautenticar s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso,
         ServicioConsecutivos consecutivos, ServicioAlmacenamiento almacenamiento, ServicioFirma firmas, ServicioMfa mfa, ServicioContrasenas contrasenas,
-        IServicioParametros parametros, IRegistroBitacora bitacora, FirmaPades pades, ServicioNotificaciones avisos, ServicioProductor productor, ILogger<Borrador> log, CancellationToken ct)
+        IServicioParametros parametros, IRegistroBitacora bitacora, FirmaPades pades, ServicioNotificaciones avisos, ServicioProductor productor, ILogger<Borrador> log,
+        ServicioOficina oficina, TimeProvider reloj, CancellationToken ct)
     {
         var yo = http.User.IdObligatorio();
         var b = await db.Borradores.FirstOrDefaultAsync(x => x.Id == id, ct);
@@ -369,7 +418,16 @@ public static class Redaccion
         var exigeRevision = await parametros.BooleanoAsync(ClavesParametro.ExigirRevision, true, ct);
         var listo = b.Estado == EstadoBorrador.Aprobado || (!exigeRevision && b.Estado is EstadoBorrador.Borrador or EstadoBorrador.Devuelto);
         if (!listo) return Respuestas.Error(exigeRevision ? "El borrador debe estar aprobado por un revisor antes de emitirse." : "Este borrador no se puede emitir.", 409);
-        var pendientes = VariablesPlantilla.Pendientes(b.Cuerpo).Where(v => !Reservadas.Contains(v.ToLowerInvariant())).ToList();
+        // En Word: el editor entrega sus cambios y se completan las variables con los datos actuales del borrador.
+        byte[]? word = null;
+        if (b.Docx is not null)
+        {
+            if (!oficina.Configurado) return Respuestas.Error("El editor de oficina no está disponible para generar el PDF.", 503);
+            if (await OficinaApi.AsegurarGuardadoAsync(b, db, oficina, reloj, ct) is { } pendiente) return Respuestas.Error(pendiente, 409);
+            word = await WordConDatosAsync(b, db, parametros, almacenamiento, reloj, ct);
+        }
+        var pendientes = (word is null ? VariablesPlantilla.Pendientes(b.Cuerpo) : DocumentoWord.Variables(word))
+            .Where(v => !Reservadas.Contains(v.ToLowerInvariant()) && v.ToLowerInvariant() != DocumentoWord.VariableFirma).ToList();
         if (pendientes.Count > 0) return Respuestas.Validacion("cuerpo", $"Complete las variables: {string.Join(", ", pendientes.Select(v => "{{" + v + "}}"))}.");
         // Quien emite también debe poder agregar documentos al expediente (el autor pudo elegirlo con su propio acceso).
         if (b.ExpedienteId is { } eidA && await acceso.NivelExpedienteAsync((await acceso.SolicitanteAsync(yo, ct)).SinPrestamos(), eidA, ct) < NivelPermiso.Editar)
@@ -393,10 +451,23 @@ public static class Redaccion
             var codigoVerif = await firmas.NuevoCodigoAsync(ct);
             var fecha = firmas.Ahora();
             var zona = await parametros.TextoAsync(ClavesParametro.ZonaHoraria, ct) ?? "UTC";
-            var cuerpo = VariablesPlantilla.Aplicar(b.Cuerpo, new Dictionary<string, string?> { ["consecutivo"] = codigo, ["fecha_emision"] = FechaLarga(fecha, zona) });
+            var alEmitir = new Dictionary<string, string?> { ["consecutivo"] = codigo, ["fecha_emision"] = FechaLarga(fecha, zona) };
+            var cuerpo = VariablesPlantilla.Aplicar(b.Cuerpo, alEmitir);
             var url = await UrlVerificacionAsync(http, parametros, ct);
-            var pdf = GeneradorPdf.Generar(await DatosPdfAsync(b, await NombreTipoAsync(db, b.TipoDocumental, ct), codigo, cuerpo, fecha, false,
-                [new FirmaEnPdf(firmante.NombreCompleto, firmante.Cargo, "Firma", fecha, codigoVerif)], url, parametros, ct));
+            byte[] pdf;
+            if (word is not null)
+            {
+                // Word: consecutivo, fecha y bloque de firma en el documento; el servidor de documentos lo convierte a PDF.
+                var lineas = new[] { firmante.NombreCompleto, firmante.Cargo, $"Firmado electrónicamente el {FechaLarga(fecha, zona)}", $"Código de verificación: {codigoVerif}", $"Verifique en {url}" }
+                    .Where(l => !string.IsNullOrWhiteSpace(l)).Select(l => l!).ToList();
+                var final = DocumentoWord.ConFirma(DocumentoWord.Aplicar(word, alEmitir), lineas);
+                pdf = await OficinaApi.PdfDesdeWordAsync(final, $"{codigo} {b.Titulo}", oficina, ct);
+                cuerpo = DocumentoWord.Texto(final);
+                if (cuerpo.Length > 100000) cuerpo = cuerpo[..100000];
+            }
+            else
+                pdf = GeneradorPdf.Generar(await DatosPdfAsync(b, await NombreTipoAsync(db, b.TipoDocumental, ct), codigo, cuerpo, fecha, false,
+                    [new FirmaEnPdf(firmante.NombreCompleto, firmante.Cargo, "Firma", fecha, codigoVerif)], url, parametros, ct));
             // Firma digital PAdES incrustada con el certificado de la organización (si está configurado).
             ResultadoPades? conPades = null;
             if (pades.Configurado)

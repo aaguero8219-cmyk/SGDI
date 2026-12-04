@@ -45,6 +45,35 @@ public sealed class ServicioAlmacenamiento(IEnumerable<IProveedorAlmacenamiento>
         return new ArchivoGuardado(proveedor.Codigo, ubicacion, r);
     }
 
+    /// <summary>Cifra y guarda un archivo de trabajo (el .docx de un borrador o plantilla) y devuelve su referencia.</summary>
+    public async Task<Dominio.Produccion.ArchivoCifrado> GuardarArchivoAsync(byte[] contenido, string nivelAcceso, CancellationToken ct)
+    {
+        await using var flujo = new MemoryStream(contenido, writable: false);
+        var g = await GuardarAsync(flujo, nivelAcceso, ct);
+        return new Dominio.Produccion.ArchivoCifrado
+        {
+            Proveedor = g.Proveedor, Ubicacion = g.Ubicacion, DekEnvuelta = g.Cifrado.DekEnvuelta, KekId = g.Cifrado.KekId,
+            HuellaSha256 = g.Cifrado.HuellaSha256, Tamano = g.Cifrado.Tamano,
+        };
+    }
+
+    /// <summary>Descifra un archivo de trabajo completo en memoria y comprueba su huella.</summary>
+    public async Task<byte[]> LeerArchivoAsync(Dominio.Produccion.ArchivoCifrado a, CancellationToken ct)
+    {
+        await using var origen = await Proveedor(a.Proveedor).AbrirAsync(a.Ubicacion, ct);
+        using var salida = new MemoryStream();
+        var huella = await cifrado.DescifrarAsync(origen, salida, a.DekEnvuelta, a.KekId, ct);
+        if (!string.Equals(huella, a.HuellaSha256, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("La huella del archivo de trabajo no coincide.");
+        return salida.ToArray();
+    }
+
+    /// <summary>Borra un archivo de trabajo reemplazado (si falla, el objeto cifrado queda huérfano y sin uso).</summary>
+    public async Task EliminarArchivoAsync(Dominio.Produccion.ArchivoCifrado a, CancellationToken ct)
+    {
+        try { await Proveedor(a.Proveedor).EliminarAsync(a.Ubicacion, ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { }
+    }
+
     /// <summary>Descifra una versión hacia la salida y devuelve la huella calculada (para comparar con la registrada).</summary>
     public async Task<string> LeerAsync(VersionDocumento v, Stream salida, CancellationToken ct)
     {

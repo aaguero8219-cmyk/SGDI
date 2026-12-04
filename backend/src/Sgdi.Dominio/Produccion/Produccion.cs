@@ -18,8 +18,23 @@ public sealed class Plantilla : Entidad, IAuditable, IConFechas
     public string? AsuntoSugerido { get; set; }
     public required string Cuerpo { get; set; }
     public bool Activa { get; set; } = true;
+    /// <summary>Plantilla de Word (.docx) con membrete, estilos y variables {{...}}; vacía = se usa el cuerpo de texto.</summary>
+    public ArchivoCifrado? Docx { get; set; }
+    /// <summary>Sube cada vez que cambia el .docx (forma parte de la clave de edición del editor de oficina).</summary>
+    public int VersionDocx { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }
+}
+
+/// <summary>Archivo cifrado fuera de las versiones de documento (el .docx de un borrador o de una plantilla).</summary>
+public sealed class ArchivoCifrado
+{
+    public required string Proveedor { get; set; }
+    public required string Ubicacion { get; set; }
+    public required string DekEnvuelta { get; set; }
+    public required string KekId { get; set; }
+    public required string HuellaSha256 { get; set; }
+    public long Tamano { get; set; }
 }
 
 public enum EstadoBorrador { Borrador, EnRevision, Devuelto, Aprobado, Emitido, Descartado }
@@ -55,6 +70,12 @@ public sealed class Borrador : Entidad, IAuditable, IConFechas
     public Documento? Documento { get; set; }
     /// <summary>Control de concurrencia optimista: dos personas no se pisan los cambios.</summary>
     public int Revision { get; set; } = 1;
+    /// <summary>Documento de Word en redacción (editor de oficina); vacío = el cuerpo es texto simple.</summary>
+    public ArchivoCifrado? Docx { get; set; }
+    /// <summary>Sube cuando el .docx se reemplaza o se cierra una sesión de edición: forma la clave del editor.</summary>
+    public int VersionDocx { get; set; }
+    /// <summary>Último guardado del .docx (lo usa el guardado forzado para saber que el editor ya entregó los cambios).</summary>
+    public DateTimeOffset? DocxGuardadoEn { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }
 }

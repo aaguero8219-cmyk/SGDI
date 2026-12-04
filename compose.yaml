@@ -126,7 +126,30 @@ services:
     ports:
       - "127.0.0.1:8097:8095"
 
+  # Editor de oficina (ONLYOFFICE Docs) para redactar en Word desde el navegador:  docker compose --profile oficina up -d oficina
+  # El navegador lo abre en http://localhost:8100; llama a la API que corre en el equipo por host.docker.internal.
+  # Configure la API con Oficina__UrlPublica=http://localhost:8100, Oficina__UrlInterna=http://localhost:8100,
+  # Oficina__UrlSgdi=http://host.docker.internal:5450 y Oficina__Secreto igual a SGDI_OFICINA_SECRETO.
+  oficina:
+    profiles: [oficina]
+    image: onlyoffice/documentserver:9.4
+    restart: unless-stopped
+    environment:
+      JWT_ENABLED: "true"
+      JWT_SECRET: ${SGDI_OFICINA_SECRETO:-solo-desarrollo-oficina-sgdi-0123456789abcdef}
+      JWT_HEADER: Authorization
+      JWT_IN_BODY: "true"
+      # Permite descargar y devolver archivos a la API en la red interna (por defecto ONLYOFFICE lo bloquea).
+      ALLOW_PRIVATE_IP_ADDRESS: "true"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:8100:80"
+    volumes:
+      - sgdi-oficina:/var/lib/onlyoffice
+
 volumes:
+  sgdi-oficina:
   sgdi-datos:
   sgdi-objetos:
   sgdi-archivos:

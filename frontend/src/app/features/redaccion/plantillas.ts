@@ -10,12 +10,15 @@ import { Plantilla, VariablePlantilla } from '@core/produccion';
 import { FechaPipe, Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { Nivel } from '@shared/nivel';
+import { descargarProtegido } from '@core/documentos';
+import { OficinaService } from '@core/oficina';
+import { EditorOficinaComponente } from '@shared/editor-oficina';
 
 interface Form { id: string | null; codigo: string; nombre: string; descripcion: string; tipoDocumental: string; nivelAccesoSugerido: string; asuntoSugerido: string; cuerpo: string; activa: boolean; }
 
 @Component({
   selector: 'app-plantillas',
-  imports: [FormsModule, Icono, Vacio, FechaPipe, Nivel],
+  imports: [FormsModule, Icono, Vacio, FechaPipe, Nivel, EditorOficinaComponente],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
@@ -26,17 +29,18 @@ interface Form { id: string | null; codigo: string; nombre: string; descripcion:
     <section class="tarjeta">
       <div class="tabla-envoltura">
         <table class="tabla">
-          <thead><tr><th>Plantilla</th><th>Tipo</th><th>Nivel sugerido</th><th>Estado</th><th class="ocultar-movil">Modificada</th></tr></thead>
+          <thead><tr><th>Plantilla</th><th>Tipo</th><th>Formato</th><th>Nivel sugerido</th><th>Estado</th><th class="ocultar-movil">Modificada</th></tr></thead>
           <tbody>
             @for (p of lista(); track p.id) {
               <tr class="fila-click" (click)="editar(p)">
                 <td><div class="doc"><b><button type="button" class="enlace-fila" (click)="editar(p); $event.stopPropagation()">{{ p.nombre }}</button></b><small><span class="mono">{{ p.codigo }}</span>@if (p.descripcion) { · {{ p.descripcion }} }</small></div></td>
                 <td>{{ tipo(p.tipoDocumental) }}</td>
+                <td>@if (p.word) { <span class="pastilla info">Word</span> } @else { <span class="pastilla">Texto</span> }</td>
                 <td><app-nivel [codigo]="p.nivelAccesoSugerido" /></td>
                 <td>@if (p.activa) { <span class="pastilla ok">Activa</span> } @else { <span class="pastilla">Inactiva</span> }</td>
                 <td class="ocultar-movil pequeno">{{ p.modificadoEn | fecha }}</td>
               </tr>
-            } @empty { <tr><td colspan="5"><app-vacio icono="file-text" titulo="Sin plantillas" /></td></tr> }
+            } @empty { <tr><td colspan="6"><app-vacio icono="file-text" titulo="Sin plantillas" /></td></tr> }
           </tbody>
         </table>
       </div>
@@ -68,6 +72,30 @@ interface Form { id: string | null; codigo: string; nombre: string; descripcion:
               @for (v of variables(); track v.nombre) {
                 <button type="button" class="chip" [title]="v.descripcion" (click)="campo('cuerpo', f.cuerpo + llave(v.nombre))">{{ llave(v.nombre) }}</button> }
             </div>
+            @if (f.id) {
+              <fieldset class="pila" style="gap:8px;margin-top:1rem;border:1px solid var(--borde);border-radius:var(--r-md);padding:.8rem 1rem">
+                <legend style="font-weight:600;font-size:.85rem;padding:0 .3rem">Documento de Word</legend>
+                @if (esWord(f.id)) {
+                  <p class="pequeno" style="margin:0">Los borradores nuevos de esta plantilla parten de su documento de Word (membrete, estilos y variables). El cuerpo de texto de arriba queda como respaldo.</p>
+                  <div class="fila-btn">
+                    @if (oficina.disponible()) { <button class="btn chico" type="button" (click)="abrirEditor(f.id)"><app-icono nombre="pen-line" [tam]="14" />Editar en el navegador</button> }
+                    <button class="btn sec chico" type="button" (click)="descargar(f.id, f.nombre)"><app-icono nombre="download" [tam]="14" />Descargar .docx</button>
+                    <label class="btn sec chico"><app-icono nombre="upload" [tam]="14" />Reemplazar .docx
+                      <input type="file" accept=".docx" hidden (change)="subir(f.id, $any($event.target))" /></label>
+                    <button class="btn fantasma chico" type="button" (click)="quitarWord(f.id)">Volver a texto</button>
+                  </div>
+                } @else {
+                  <p class="pequeno" style="margin:0">Diseñe la plantilla en Word, con logotipo, encabezado, pie, tablas y estilos. Escriba las variables entre llaves dobles,
+                    por ejemplo <span class="mono">{{ llave('destinatario') }}</span>, y <span class="mono">{{ llave('bloque_firma') }}</span> donde debe ir la firma.</p>
+                  <div class="fila-btn">
+                    @if (oficina.disponible()) { <button class="btn chico" type="button" (click)="disenar(f.id)"><app-icono nombre="pen-line" [tam]="14" />Diseñar en el navegador</button> }
+                    <label class="btn sec chico"><app-icono nombre="upload" [tam]="14" />Subir .docx desde Word
+                      <input type="file" accept=".docx" hidden (change)="subir(f.id, $any($event.target))" /></label>
+                  </div>
+                }
+                @if (errores()['archivo']) { <small class="error-campo">{{ errores()['archivo'] }}</small> }
+              </fieldset>
+            }
             <label class="interruptor" style="justify-content:flex-start;flex-direction:row-reverse;gap:10px;margin-top:.8rem">
               <span>Activa (se ofrece al redactar)</span><input type="checkbox" name="activa" [ngModel]="f.activa" (ngModelChange)="campo('activa', $event)" /></label>
             @if (errores()['general']) { <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ errores()['general'] }}</div></div> }
@@ -77,6 +105,14 @@ interface Form { id: string | null; codigo: string; nombre: string; descripcion:
         </form>
       }
     </dialog>
+
+    <dialog #dlgWord aria-label="Editor de la plantilla" class="dlg-editor" (close)="editorPlantilla.set(null)">
+      @if (editorPlantilla(); as id) {
+        <app-editor-oficina [url]="'/api/plantillas/' + id + '/word/editor'">
+          <button class="btn chico" type="button" (click)="dlgWord.close()"><app-icono nombre="check" [tam]="14" />Listo</button>
+        </app-editor-oficina>
+      }
+    </dialog>
   `,
 })
 export class Plantillas {
@@ -84,6 +120,9 @@ export class Plantillas {
   private readonly avisos = inject(NotificacionesService);
   private readonly catalogos = inject(CatalogosService);
   protected readonly dlg = viewChild.required<ElementRef<HTMLDialogElement>>('dlg');
+  protected readonly dlgWord = viewChild.required<ElementRef<HTMLDialogElement>>('dlgWord');
+  protected readonly oficina = inject(OficinaService);
+  protected readonly editorPlantilla = signal<string | null>(null);
   protected readonly lista = signal<Plantilla[]>([]);
   protected readonly form = signal<Form | null>(null);
   protected readonly errores = signal<Record<string, string>>({});
@@ -96,6 +135,55 @@ export class Plantillas {
     void this.catalogos.lista('nivel_acceso').then((l) => this.niveles.set(l));
     void firstValueFrom(this.http.get<VariablePlantilla[]>('/api/plantillas/variables')).then((l) => this.variables.set(l));
     void this.cargar();
+    void this.oficina.estado();
+  }
+
+  protected esWord = (id: string) => !!this.lista().find((p) => p.id === id)?.word;
+
+  protected abrirEditor(id: string): void {
+    this.editorPlantilla.set(id);
+    this.dlgWord().nativeElement.showModal();
+  }
+
+  protected async disenar(id: string): Promise<void> {
+    try {
+      await firstValueFrom(this.http.post(`/api/plantillas/${id}/word`, {}));
+      await this.cargar();
+      this.abrirEditor(id);
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    }
+  }
+
+  protected async subir(id: string, entrada: HTMLInputElement): Promise<void> {
+    const archivo = entrada.files?.[0];
+    entrada.value = '';
+    if (!archivo) return;
+    const datos = new FormData();
+    datos.append('archivo', archivo);
+    try {
+      await firstValueFrom(this.http.put(`/api/plantillas/${id}/word`, datos));
+      this.errores.update((e) => ({ ...e, archivo: '' }));
+      this.avisos.ok('Documento de Word de la plantilla cargado.');
+      await this.cargar();
+    } catch (e) {
+      const c = erroresCampo(e);
+      this.errores.update((x) => ({ ...x, archivo: c['archivo'] ?? mensajeError(e) }));
+    }
+  }
+
+  protected async descargar(id: string, nombre: string): Promise<void> {
+    try { await descargarProtegido(this.http, `/api/plantillas/${id}/word`, `${nombre}.docx`); } catch (e) { this.avisos.error(mensajeError(e)); }
+  }
+
+  protected async quitarWord(id: string): Promise<void> {
+    if (!confirm('¿Quitar el documento de Word? Los borradores nuevos usarán el cuerpo de texto.')) return;
+    try {
+      await firstValueFrom(this.http.delete(`/api/plantillas/${id}/word`));
+      await this.cargar();
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    }
   }
 
   private async cargar(): Promise<void> {

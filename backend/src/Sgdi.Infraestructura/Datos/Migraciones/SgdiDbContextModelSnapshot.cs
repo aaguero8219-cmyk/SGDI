@@ -17,7 +17,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261203012416_FlujosDeTrabajo";
+    public override string LastMigrationId => "20261204132030_RedaccionWord";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -4520,6 +4520,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("documento_id");
 
+                b.Property<DateTimeOffset?>("DocxGuardadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("docx_guardado_en");
+
                 b.Property<DateTimeOffset?>("EnviadoEn")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("enviado_en");
@@ -4589,6 +4593,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("UnidadId")
                     .HasColumnType("uuid")
                     .HasColumnName("unidad_id");
+
+                b.Property<int>("VersionDocx")
+                    .HasColumnType("integer")
+                    .HasColumnName("version_docx");
 
                 b.HasKey("Id")
                     .HasName("pk_borradores");
@@ -4780,6 +4788,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(60)
                     .HasColumnType("character varying(60)")
                     .HasColumnName("tipo_documental");
+
+                b.Property<int>("VersionDocx")
+                    .HasColumnType("integer")
+                    .HasColumnName("version_docx");
 
                 b.HasKey("Id")
                     .HasName("pk_plantillas");
@@ -6095,9 +6107,60 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Restrict)
                     .HasConstraintName("fk_borradores_usuarios_revisor_id");
 
+                b.OwnsOne("Sgdi.Dominio.Produccion.ArchivoCifrado", "Docx", b1 =>
+                    {
+                        b1.Property<Guid>("BorradorId")
+                            .HasColumnType("uuid")
+                            .HasColumnName("id");
+
+                        b1.Property<string>("DekEnvuelta")
+                            .IsRequired()
+                            .HasMaxLength(200)
+                            .HasColumnType("character varying(200)")
+                            .HasColumnName("docx_dek");
+
+                        b1.Property<string>("HuellaSha256")
+                            .IsRequired()
+                            .HasMaxLength(64)
+                            .HasColumnType("character varying(64)")
+                            .HasColumnName("docx_sha256");
+
+                        b1.Property<string>("KekId")
+                            .IsRequired()
+                            .HasMaxLength(60)
+                            .HasColumnType("character varying(60)")
+                            .HasColumnName("docx_kek");
+
+                        b1.Property<string>("Proveedor")
+                            .IsRequired()
+                            .HasMaxLength(30)
+                            .HasColumnType("character varying(30)")
+                            .HasColumnName("docx_proveedor");
+
+                        b1.Property<long>("Tamano")
+                            .HasColumnType("bigint")
+                            .HasColumnName("docx_tamano");
+
+                        b1.Property<string>("Ubicacion")
+                            .IsRequired()
+                            .HasMaxLength(400)
+                            .HasColumnType("character varying(400)")
+                            .HasColumnName("docx_ubicacion");
+
+                        b1.HasKey("BorradorId");
+
+                        b1.ToTable("borradores");
+
+                        b1.WithOwner()
+                            .HasForeignKey("BorradorId")
+                            .HasConstraintName("fk_borradores_borradores_id");
+                    });
+
                 b.Navigation("Autor");
 
                 b.Navigation("Documento");
+
+                b.Navigation("Docx");
 
                 b.Navigation("Expediente");
 
@@ -6118,6 +6181,60 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasConstraintName("fk_firmas_documentos_documento_id");
 
                 b.Navigation("Documento");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Produccion.Plantilla", b =>
+            {
+                b.OwnsOne("Sgdi.Dominio.Produccion.ArchivoCifrado", "Docx", b1 =>
+                    {
+                        b1.Property<Guid>("PlantillaId")
+                            .HasColumnType("uuid")
+                            .HasColumnName("id");
+
+                        b1.Property<string>("DekEnvuelta")
+                            .IsRequired()
+                            .HasMaxLength(200)
+                            .HasColumnType("character varying(200)")
+                            .HasColumnName("docx_dek");
+
+                        b1.Property<string>("HuellaSha256")
+                            .IsRequired()
+                            .HasMaxLength(64)
+                            .HasColumnType("character varying(64)")
+                            .HasColumnName("docx_sha256");
+
+                        b1.Property<string>("KekId")
+                            .IsRequired()
+                            .HasMaxLength(60)
+                            .HasColumnType("character varying(60)")
+                            .HasColumnName("docx_kek");
+
+                        b1.Property<string>("Proveedor")
+                            .IsRequired()
+                            .HasMaxLength(30)
+                            .HasColumnType("character varying(30)")
+                            .HasColumnName("docx_proveedor");
+
+                        b1.Property<long>("Tamano")
+                            .HasColumnType("bigint")
+                            .HasColumnName("docx_tamano");
+
+                        b1.Property<string>("Ubicacion")
+                            .IsRequired()
+                            .HasMaxLength(400)
+                            .HasColumnType("character varying(400)")
+                            .HasColumnName("docx_ubicacion");
+
+                        b1.HasKey("PlantillaId");
+
+                        b1.ToTable("plantillas");
+
+                        b1.WithOwner()
+                            .HasForeignKey("PlantillaId")
+                            .HasConstraintName("fk_plantillas_plantillas_id");
+                    });
+
+                b.Navigation("Docx");
             });
 
         modelBuilder.Entity("Sgdi.Dominio.Seguridad.RolPermiso", b =>

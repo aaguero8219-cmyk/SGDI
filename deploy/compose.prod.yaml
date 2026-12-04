@@ -69,6 +69,11 @@ services:
       Correo__Smtp__Remitente: ${SGDI_SMTP_REMITENTE:-}
       FirmaDigital__Servicio: http://firma:8095
       FirmaDigital__Clave: ${SGDI_FIRMA_SERVICIO_CLAVE:?Defina SGDI_FIRMA_SERVICIO_CLAVE}
+      # Editor de documentos (servicio «oficina», opcional). Sin SGDI_OFICINA_SECRETO la redacción sigue en texto.
+      Oficina__UrlPublica: /oficina
+      Oficina__UrlInterna: http://oficina
+      Oficina__UrlSgdi: http://api:8080
+      Oficina__Secreto: ${SGDI_OFICINA_SECRETO:-}
       # El contenedor de respaldos deja aquí el resultado del último respaldo (lo lee Preparación para producción).
       Respaldos__Marca: /respaldos/ultimo.json
     volumes:
@@ -101,6 +106,25 @@ services:
       - ${SGDI_ANCLAS_DIR:-../firma-servicio/anclas}:/datos/anclas:ro
     logging: *registro
 
+  # Editor de documentos tipo Word en el navegador (ONLYOFFICE Docs, AGPL-3.0). Opcional: se activa con el perfil
+  # «oficina» (COMPOSE_PROFILES=oficina en .env.prod) y SGDI_OFICINA_SECRETO. Pide unos 4 GB de RAM.
+  # Solo lo usa la red interna: el navegador llega por https://<dominio>/oficina/ a través de la web.
+  oficina:
+    image: onlyoffice/documentserver:${SGDI_OFICINA_VERSION:-9.4}
+    profiles: [oficina]
+    restart: unless-stopped
+    environment:
+      JWT_ENABLED: "true"
+      JWT_SECRET: ${SGDI_OFICINA_SECRETO:-}
+      JWT_HEADER: Authorization
+      JWT_IN_BODY: "true"
+      # Descarga y devuelve los archivos por la red interna (http://api:8080), con enlaces firmados de un solo uso.
+      ALLOW_PRIVATE_IP_ADDRESS: "true"
+    volumes:
+      - sgdi-oficina:/var/www/onlyoffice/Data
+      - sgdi-oficina-registro:/var/log/onlyoffice
+    logging: *registro
+
   # Respaldo diario: base de datos (pg_dump) y archivos cifrados, con retención y cifrado opcional del paquete.
   respaldo:
     build: { context: ./respaldo }
@@ -129,3 +153,5 @@ volumes:
   sgdi-caddy:
   sgdi-respaldos:
   sgdi-marca:
+  sgdi-oficina:
+  sgdi-oficina-registro:

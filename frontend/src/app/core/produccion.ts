@@ -2,7 +2,7 @@ export type EstadoBorrador = 'Borrador' | 'EnRevision' | 'Devuelto' | 'Aprobado'
 
 export interface Plantilla {
   id: string; codigo: string; nombre: string; descripcion: string | null; tipoDocumental: string; nivelAccesoSugerido: string;
-  asuntoSugerido: string | null; cuerpo: string; activa: boolean; modificadoEn: string | null;
+  asuntoSugerido: string | null; cuerpo: string; activa: boolean; modificadoEn: string | null; word?: boolean;
 }
 export interface VariablePlantilla { nombre: string; descripcion: string; }
 export interface BorradorLista {
@@ -15,6 +15,8 @@ export interface Borrador {
   revisor: string | null; firmanteId: string | null; firmante: string | null; estado: EstadoBorrador; observacionRevision: string | null; enviadoEn: string | null;
   revisadoEn: string | null; documentoId: string | null; codigoDocumento: string | null; revision: number; creadoEn: string; modificadoEn: string | null;
   variablesPendientes: string[]; areaProductoraId?: string | null; procesoProductorId?: string | null;
+  /** El contenido es un documento de Word que se edita con el editor de oficina. */
+  word?: boolean;
 }
 export interface PersonaOpcion { id: string; nombre: string; cargo: string | null; unidad: string | null; }
 export interface Firma {

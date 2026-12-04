@@ -235,6 +235,7 @@ PreservacionApi.Mapear(app);
 CapturaCorreoApi.Mapear(app);
 IaApi.Mapear(app);
 EdicionApi.Mapear(app);
+OficinaApi.Mapear(app);
 FlujosApi.Mapear(app);
 CmisApi.Mapear(app);
 DescripcionApi.Mapear(app);

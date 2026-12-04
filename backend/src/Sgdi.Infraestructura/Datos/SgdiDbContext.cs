@@ -84,6 +84,27 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     /// <summary>Configuración de búsqueda: español con raíces y sin distinguir tildes (ver migración BusquedaSinTildes).</summary>
     public const string ConfiguracionTexto = "sgdi_es";
 
+    /// <summary>Columnas docx_* del archivo de Word cifrado (borradores y plantillas).</summary>
+
+    private static void ArchivoDocx<T>(Microsoft.EntityFrameworkCore.Metadata.Builders.OwnedNavigationBuilder<T, ArchivoCifrado> a) where T : class
+
+    {
+
+        a.Property(x => x.Proveedor).HasColumnName("docx_proveedor").HasMaxLength(30);
+
+        a.Property(x => x.Ubicacion).HasColumnName("docx_ubicacion").HasMaxLength(400);
+
+        a.Property(x => x.DekEnvuelta).HasColumnName("docx_dek").HasMaxLength(200);
+
+        a.Property(x => x.KekId).HasColumnName("docx_kek").HasMaxLength(60);
+
+        a.Property(x => x.HuellaSha256).HasColumnName("docx_sha256").HasMaxLength(64);
+
+        a.Property(x => x.Tamano).HasColumnName("docx_tamano");
+
+    }
+
+
     protected override void OnModelCreating(ModelBuilder m)
     {
         m.Entity<Usuario>(e =>
@@ -471,6 +492,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.AsuntoSugerido).HasMaxLength(500);
             e.Property(x => x.Cuerpo).HasMaxLength(50000);
             e.HasIndex(x => x.Codigo).IsUnique();
+            e.OwnsOne(x => x.Docx, ArchivoDocx);
         });
 
         m.Entity<Borrador>(e =>
@@ -483,6 +505,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.Asunto).HasMaxLength(500);
             e.Property(x => x.Cuerpo).HasMaxLength(100000);
             e.Property(x => x.ObservacionRevision).HasMaxLength(1000);
+            e.OwnsOne(x => x.Docx, ArchivoDocx);
             e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(12);
             e.Property(x => x.Revision).IsConcurrencyToken();
             e.HasIndex(x => new { x.AutorId, x.Estado });

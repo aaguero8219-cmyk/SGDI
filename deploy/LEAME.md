@@ -68,6 +68,31 @@ cambiarla al ingresar. Después:
   instalados se actualizan solos y verifican la firma, la huella y la versión del instalador.
 - **Firma remota.** Configure el proveedor CSC real en **Integraciones › Firma remota**.
 
+## 4b. Editor de documentos tipo Word (opcional)
+
+«Redactar documento» puede usar un editor tipo Word dentro del navegador: estilos, tablas, imágenes, encabezado y pie
+de página, control de cambios, comentarios y revisión ortográfica. Es **ONLYOFFICE Docs** (licencia AGPL-3.0)
+autoalojado. Los documentos no salen del servidor.
+
+- **Activar.** En `.env.prod`, ponga `COMPOSE_PROFILES=oficina` y un secreto propio en `SGDI_OFICINA_SECRETO`
+  (`openssl rand -hex 32`). Luego ejecute `docker compose ... up -d`. El contenedor necesita unos **4 GB de RAM** y
+  tarda uno o dos minutos en arrancar la primera vez.
+- **Cómo se conecta.** El navegador abre el editor en `https://<dominio>/oficina/`; nginx de la web lo pasa al servicio.
+  ONLYOFFICE descarga y devuelve los archivos por la red interna (`http://api:8080`). Para eso usa enlaces firmados
+  que solo sirven para un borrador, una versión y un uso, y que vencen. Cada configuración y cada aviso de guardado van
+  firmados con el secreto (JWT).
+- **Plantillas.** En **Plantillas › Documento de Word**, diseñe la plantilla en el navegador o suba un `.docx` hecho en
+  Word, con logotipo, encabezado, pie y estilos. Las variables se escriben entre llaves dobles, por ejemplo
+  `{{destinatario}}`, `{{asunto}}` o `{{consecutivo}}`. La firma se marca con `{{bloque_firma}}`; si la plantilla no la
+  trae, va al final.
+- **Flujo.** Quien redacta edita en el navegador o descarga el `.docx`, lo trabaja en Word de escritorio y lo vuelve a
+  subir. En revisión, el editor se abre con control de cambios. Al emitir, SGDI completa las variables, agrega el bloque
+  de firma y el código de verificación, convierte a PDF con el mismo motor y lo sella con PAdES, como siempre.
+- **Sin el servicio.** Si `SGDI_OFICINA_SECRETO` está vacío, la redacción sigue en texto con formato simple. Los
+  borradores que ya estaban en Word muestran un aviso hasta que el servicio vuelva.
+- **Respaldos.** Los `.docx` de borradores y plantillas se guardan cifrados con el resto de los archivos. El volumen
+  `sgdi-oficina` solo guarda caché y no necesita respaldo.
+
 ## 5. Respaldos
 
 El contenedor `respaldo` corre todos los días a `SGDI_RESPALDO_HORA`:
