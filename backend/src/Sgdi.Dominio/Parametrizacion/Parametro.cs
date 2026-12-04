@@ -57,3 +57,28 @@ public sealed class OpcionMenu : Entidad, IAuditable, IConFechas
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }
 }
+
+/// <summary>
+/// Ente externo (institución, empresa o persona fuera de la organización) que envía o recibe correspondencia.
+/// Alimenta el remitente y los destinatarios al registrar o redactar documentos, junto con las personas internas.
+/// </summary>
+public sealed class EnteExterno : Entidad, IAuditable, IConFechas
+{
+    /// <summary>Nombre de la institución, empresa u organización (o de la persona, si es un particular).</summary>
+    public required string Nombre { get; set; }
+    public string? Siglas { get; set; }
+    /// <summary>Cédula jurídica o física.</summary>
+    public string? Identificacion { get; set; }
+    /// <summary>Persona de contacto o titular a quien se dirige la correspondencia.</summary>
+    public string? Contacto { get; set; }
+    public string? Cargo { get; set; }
+    public string? Correo { get; set; }
+    public string? Telefono { get; set; }
+    public string? Direccion { get; set; }
+    public bool Activo { get; set; } = true;
+    public DateTimeOffset CreadoEn { get; set; }
+    public DateTimeOffset? ModificadoEn { get; set; }
+
+    /// <summary>Cómo se escribe como remitente o destinatario: «Contacto, Cargo, Organización».</summary>
+    public string Texto() => string.Join(", ", new[] { Contacto, Cargo, Nombre }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim()));
+}

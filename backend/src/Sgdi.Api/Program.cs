@@ -202,6 +202,7 @@ Perfil.Mapear(app);
 Usuarios.Mapear(app);
 Roles.Mapear(app);
 Parametrizacion.Mapear(app);
+EntesExternosApi.Mapear(app);
 BitacoraApi.Mapear(app);
 Expedientes.Mapear(app);
 Documentos.Mapear(app);

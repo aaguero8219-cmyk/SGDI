@@ -35,13 +35,13 @@ public sealed record ValoracionDto(bool DeclaratoriaValor, string? DeclaratoriaN
 public sealed record DatosDocumento(
     [Required, MaxLength(300)] string Titulo, [MaxLength(2000)] string? Asunto, [Required, MaxLength(60)] string TipoDocumental,
     [Required, MaxLength(10)] string NivelAcceso, [MaxLength(10)] string? Soporte, [MaxLength(60)] string? CanalRecepcion,
-    [MaxLength(250)] string? Remitente, [MaxLength(250)] string? Destinatario, DateOnly? FechaDocumento, [MaxLength(500)] string? PalabrasClave,
+    [MaxLength(250)] string? Remitente, [MaxLength(1000)] string? Destinatario, DateOnly? FechaDocumento, [MaxLength(500)] string? PalabrasClave,
     Guid? ExpedienteId, Guid? UnidadId, [MaxLength(60)] string? Serie = null, Guid? AreaProductoraId = null, Guid? ProcesoProductorId = null);
 public sealed record SolicitudAnular([Required, MinLength(10), MaxLength(500)] string Motivo);
 public sealed record SolicitudEditarDocumento(
     [Required, MaxLength(300)] string Titulo, [MaxLength(2000)] string? Asunto, [Required, MaxLength(60)] string TipoDocumental,
     [Required, MaxLength(10)] string NivelAcceso, [MaxLength(10)] string? Soporte, [MaxLength(60)] string? CanalRecepcion,
-    [MaxLength(250)] string? Remitente, [MaxLength(250)] string? Destinatario, DateOnly? FechaDocumento, [MaxLength(500)] string? PalabrasClave,
+    [MaxLength(250)] string? Remitente, [MaxLength(1000)] string? Destinatario, DateOnly? FechaDocumento, [MaxLength(500)] string? PalabrasClave,
     Guid? UnidadId, [MaxLength(60)] string? Serie, [MaxLength(500)] string? Motivo, Guid? AreaProductoraId = null, Guid? ProcesoProductorId = null);
 public sealed record SolicitudMover(Guid? ExpedienteId, [Required, MinLength(10), MaxLength(500)] string Motivo);
 public sealed record LadoComparacion(int Numero, string NombreArchivo, string TipoContenido, long Tamano, string HuellaSha256, int? Paginas, string? CreadoPor,

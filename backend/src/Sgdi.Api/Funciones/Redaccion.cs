@@ -34,7 +34,7 @@ public sealed record BorradorDto(Guid Id, Guid? PlantillaId, string? Plantilla, 
     Guid? AreaProductoraId = null, Guid? ProcesoProductorId = null, bool Word = false);
 public sealed record SolicitudNuevoBorrador(Guid? PlantillaId, [MaxLength(300)] string? Titulo, Guid? ExpedienteId);
 public sealed record SolicitudBorrador([Required, MaxLength(300)] string Titulo, [Required, MaxLength(60)] string TipoDocumental, [Required, MaxLength(10)] string NivelAcceso,
-    [MaxLength(500)] string? Destinatario, [MaxLength(500)] string? Asunto, [MaxLength(100000)] string Cuerpo, Guid? ExpedienteId, Guid? FirmanteId, int Revision,
+    [MaxLength(1000)] string? Destinatario, [MaxLength(500)] string? Asunto, [MaxLength(100000)] string Cuerpo, Guid? ExpedienteId, Guid? FirmanteId, int Revision,
     Guid? AreaProductoraId = null, Guid? ProcesoProductorId = null);
 public sealed record SolicitudEnviar(Guid RevisorId);
 public sealed record SolicitudObservacionRevision([MaxLength(1000)] string? Observacion);

@@ -35,10 +35,11 @@ interface Edicion {
 import { Productor } from '@shared/productor';
 import { OpcionProductor } from '@core/estructura';
 import { Selector } from '@shared/selector';
+import { Corresponsales } from '@shared/corresponsales';
 import { FuentesService, opcionDe } from '@core/fuentes';
 @Component({
   selector: 'app-documento',
-  imports: [FormsModule, RouterLink, Icono, FechaPipe, HacePipe, Nivel, Distribuir, Reautenticar, Compartir, Visor, AgenteFirma, ResultadoFirmas, Productor, Declaratoria, Selector],
+  imports: [FormsModule, RouterLink, Icono, FechaPipe, HacePipe, Nivel, Distribuir, Reautenticar, Compartir, Visor, AgenteFirma, ResultadoFirmas, Productor, Declaratoria, Selector, Corresponsales],
   templateUrl: './documento.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

@@ -13,7 +13,15 @@ import { Icono, NOMBRES_ICONOS } from '@shared/icono';
 import { Selector } from '@shared/selector';
 import { opcionDe } from '@core/fuentes';
 
-type Pestana = 'parametros' | 'catalogos' | 'menu' | 'unidades';
+type Pestana = 'parametros' | 'catalogos' | 'menu' | 'unidades' | 'entes';
+
+/** Institución, empresa o persona externa que envía o recibe correspondencia. */
+interface EnteExterno {
+  id: string; nombre: string; siglas: string | null; identificacion: string | null; contacto: string | null; cargo: string | null;
+  correo: string | null; telefono: string | null; direccion: string | null; activo: boolean; texto: string; modificadoEn: string | null;
+}
+
+const sinTildes = (t: string | null | undefined) => (t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
 const NOMBRES_CATALOGO: Record<string, string> = {
   nivel_acceso: 'Niveles de acceso', tipo_documental: 'Tipos documentales', soporte: 'Soportes', canal_recepcion: 'Canales de recepción',
@@ -38,6 +46,7 @@ export class Parametros {
     { id: 'catalogos' as Pestana, titulo: 'Catálogos', visible: true },
     { id: 'menu' as Pestana, titulo: 'Menú', visible: this.sesion.tiene('menu.gestionar') },
     { id: 'unidades' as Pestana, titulo: 'Unidades', visible: true },
+    { id: 'entes' as Pestana, titulo: 'Entes externos', visible: true },
   ].filter((p) => p.visible));
   protected readonly pestana = signal<Pestana>('parametros');
 
@@ -74,6 +83,20 @@ export class Parametros {
   protected readonly puedeUnidades = computed(() => this.sesion.tiene('unidades.gestionar'));
   private readonly dlgUnidad = viewChild<ElementRef<HTMLDialogElement>>('dlgUnidad');
 
+  // ── Entes externos
+  protected readonly entes = signal<EnteExterno[]>([]);
+  protected readonly textoEntes = signal('');
+  protected readonly verInactivos = signal(false);
+  protected readonly entesVisibles = computed(() => {
+    const t = sinTildes(this.textoEntes());
+    return this.entes().filter((e) => (this.verInactivos() || e.activo)
+      && (!t || sinTildes([e.nombre, e.siglas, e.contacto, e.cargo, e.correo, e.identificacion].join(' ')).includes(t)));
+  });
+  protected readonly ente = signal<Partial<EnteExterno> | null>(null);
+  protected readonly erroresEnte = signal<Record<string, string>>({});
+  protected readonly puedeEntes = computed(() => this.sesion.tiene('catalogos.gestionar'));
+  private readonly dlgEnte = viewChild<ElementRef<HTMLDialogElement>>('dlgEnte');
+
   constructor() {
     const primera = this.pestanas()[0]?.id ?? 'catalogos';
     void this.ir(primera);
@@ -85,6 +108,7 @@ export class Parametros {
     if (p === 'catalogos') await this.cargarCatalogos();
     if (p === 'menu') await this.cargarMenu();
     if (p === 'unidades') this.unidades.set(await firstValueFrom(this.http.get<Unidad[]>('/api/unidades')));
+    if (p === 'entes') this.entes.set(await firstValueFrom(this.http.get<EnteExterno[]>('/api/entes-externos')));
   }
 
   // Parámetros ────────────────────────────────────────────
@@ -232,6 +256,43 @@ export class Parametros {
     } catch (e) {
       const c = erroresCampo(e);
       this.erroresUni.set(Object.keys(c).length ? c : { general: mensajeError(e) });
+    }
+  }
+
+  // Entes externos ────────────────────────────────────────
+  nuevoEnte(): void {
+    this.erroresEnte.set({});
+    this.ente.set({ nombre: '', siglas: '', identificacion: '', contacto: '', cargo: '', correo: '', telefono: '', direccion: '', activo: true });
+    this.dlgEnte()?.nativeElement.showModal();
+  }
+
+  editarEnte(e: EnteExterno): void {
+    this.erroresEnte.set({});
+    this.ente.set({ ...e });
+    this.dlgEnte()?.nativeElement.showModal();
+  }
+
+  campoEnte(k: string, v: unknown): void {
+    this.ente.update((e) => (e ? { ...e, [k]: v } : e));
+    this.erroresEnte.update((x) => ({ ...x, [k]: '' }));
+  }
+
+  async guardarEnte(): Promise<void> {
+    const e = this.ente();
+    if (!e) return;
+    const v = (x: string | null | undefined) => (x ?? '').trim() || null;
+    const cuerpo = { nombre: (e.nombre ?? '').trim(), siglas: v(e.siglas), identificacion: v(e.identificacion), contacto: v(e.contacto), cargo: v(e.cargo),
+      correo: v(e.correo), telefono: v(e.telefono), direccion: v(e.direccion), activo: e.activo ?? true };
+    if (!cuerpo.nombre) { this.erroresEnte.set({ nombre: 'Indique el nombre de la institución, empresa o persona.' }); return; }
+    try {
+      if (e.id) await firstValueFrom(this.http.put(`/api/entes-externos/${e.id}`, cuerpo));
+      else await firstValueFrom(this.http.post('/api/entes-externos', cuerpo));
+      this.dlgEnte()?.nativeElement.close();
+      this.avisos.ok('Ente externo guardado.');
+      await this.ir('entes');
+    } catch (err) {
+      const c = erroresCampo(err);
+      this.erroresEnte.set(Object.keys(c).length ? c : { general: mensajeError(err) });
     }
   }
 

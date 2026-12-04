@@ -17,7 +17,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261204132030_RedaccionWord";
+    public override string LastMigrationId => "20261204175503_EntesExternos";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2572,8 +2572,8 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("declaratoria_valor");
 
                 b.Property<string>("Destinatario")
-                    .HasMaxLength(250)
-                    .HasColumnType("character varying(250)")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
                     .HasColumnName("destinatario");
 
                 b.Property<Guid?>("DocumentoOrigenId")
@@ -4332,6 +4332,75 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("catalogos");
             });
 
+        modelBuilder.Entity("Sgdi.Dominio.Parametrizacion.EnteExterno", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<bool>("Activo")
+                    .HasColumnType("boolean")
+                    .HasColumnName("activo");
+
+                b.Property<string>("Cargo")
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)")
+                    .HasColumnName("cargo");
+
+                b.Property<string>("Contacto")
+                    .HasMaxLength(160)
+                    .HasColumnType("character varying(160)")
+                    .HasColumnName("contacto");
+
+                b.Property<string>("Correo")
+                    .HasMaxLength(254)
+                    .HasColumnType("character varying(254)")
+                    .HasColumnName("correo");
+
+                b.Property<DateTimeOffset>("CreadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("creado_en");
+
+                b.Property<string>("Direccion")
+                    .HasMaxLength(400)
+                    .HasColumnType("character varying(400)")
+                    .HasColumnName("direccion");
+
+                b.Property<string>("Identificacion")
+                    .HasMaxLength(30)
+                    .HasColumnType("character varying(30)")
+                    .HasColumnName("identificacion");
+
+                b.Property<DateTimeOffset?>("ModificadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("modificado_en");
+
+                b.Property<string>("Nombre")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("nombre");
+
+                b.Property<string>("Siglas")
+                    .HasMaxLength(30)
+                    .HasColumnType("character varying(30)")
+                    .HasColumnName("siglas");
+
+                b.Property<string>("Telefono")
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("telefono");
+
+                b.HasKey("Id")
+                    .HasName("pk_entes_externos");
+
+                b.HasIndex("Nombre")
+                    .HasDatabaseName("ix_entes_externos_nombre");
+
+                b.ToTable("entes_externos");
+            });
+
         modelBuilder.Entity("Sgdi.Dominio.Parametrizacion.OpcionMenu", b =>
             {
                 b.Property<Guid>("Id")
@@ -4512,8 +4581,8 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("cuerpo");
 
                 b.Property<string>("Destinatario")
-                    .HasMaxLength(500)
-                    .HasColumnType("character varying(500)")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
                     .HasColumnName("destinatario");
 
                 b.Property<Guid?>("DocumentoId")

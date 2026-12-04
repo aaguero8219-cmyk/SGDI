@@ -303,8 +303,8 @@
           <label class="campo"><span>Fecha del documento</span><input type="date" name="fecha" [ngModel]="e.fechaDocumento" (ngModelChange)="campoEd('fechaDocumento', $event)" /></label>
         </div>
         <div class="fila-form">
-          <label class="campo"><span>Remitente</span><input name="rem" maxlength="250" [ngModel]="e.remitente" (ngModelChange)="campoEd('remitente', $event)" /></label>
-          <label class="campo"><span>Destinatario</span><input name="dest" maxlength="250" [ngModel]="e.destinatario" (ngModelChange)="campoEd('destinatario', $event)" /></label>
+          <div class="campo"><span id="et-ed-rem">Remitente</span><app-corresponsales name="rem" aria-labelledby="et-ed-rem" [ngModel]="e.remitente" (ngModelChange)="campoEd('remitente', $event)" /></div>
+          <div class="campo"><span id="et-ed-dest">Destinatarios</span><app-corresponsales name="dest" multiple aria-labelledby="et-ed-dest" [ngModel]="e.destinatario" (ngModelChange)="campoEd('destinatario', $event)" /></div>
         </div>
         <div class="fila-form">
           <label class="campo"><span>Canal</span>

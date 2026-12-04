@@ -16,6 +16,7 @@ import { Destinos } from '../recepcion/distribuir';
 import { OpcionSerie, SeriesService } from '@core/archivo';
 import { IaService, SugerenciaIa } from '@core/ia.service';
 import { Selector } from '@shared/selector';
+import { Corresponsales } from '@shared/corresponsales';
 import { FuentesService, opcionDe, opcionesSeries } from '@core/fuentes';
 
 interface Datos {
@@ -26,7 +27,7 @@ interface Datos {
 
 @Component({
   selector: 'app-captura',
-  imports: [FormsModule, Icono, Destinos, Productor, Selector],
+  imports: [FormsModule, Icono, Destinos, Productor, Selector, Corresponsales],
   templateUrl: './captura.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

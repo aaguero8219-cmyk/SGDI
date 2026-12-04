@@ -32,13 +32,13 @@
         @if (errores()['nivelAcceso']) { <small class="error-campo">{{ errores()['nivelAcceso'] }}</small> }
         @else { <small class="ayuda">Define quién podrá verlo y dónde se almacena.</small> }
       </label>
-      <label class="campo"><span>Remitente @if (recepcion) { <em>*</em> }</span>
-        <input name="remitente" maxlength="250" [ngModel]="datos().remitente" (ngModelChange)="campo('remitente', $event)" [attr.aria-invalid]="!!errores()['remitente']" />
+      <div class="campo"><span id="et-remitente">Remitente @if (recepcion) { <em>*</em> }</span>
+        <app-corresponsales name="remitente" aria-labelledby="et-remitente" [ngModel]="datos().remitente" (ngModelChange)="campo('remitente', $event)" [invalido]="!!errores()['remitente']" />
         @if (errores()['remitente']) { <small class="error-campo">{{ errores()['remitente'] }}</small> }
-      </label>
-      <label class="campo"><span>Destinatario</span>
-        <input name="destinatario" maxlength="250" [ngModel]="datos().destinatario" (ngModelChange)="campo('destinatario', $event)" />
-      </label>
+      </div>
+      <div class="campo"><span id="et-destinatario">Destinatarios</span>
+        <app-corresponsales name="destinatario" multiple aria-labelledby="et-destinatario" [ngModel]="datos().destinatario" (ngModelChange)="campo('destinatario', $event)" />
+      </div>
       <label class="campo"><span>Fecha del documento</span>
         <input name="fecha" type="date" [ngModel]="datos().fechaDocumento" (ngModelChange)="campo('fechaDocumento', $event)" />
       </label>

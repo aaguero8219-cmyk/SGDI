@@ -157,6 +157,41 @@
     </section>
   }
 
+  @case ('entes') {
+    <section class="tarjeta">
+      <div class="tarjeta-cab">
+        <div><h2>Entes externos</h2><p>Instituciones, empresas y personas fuera de la organización que envían o reciben correspondencia.
+          Se eligen como remitente o destinatarios marcando «Ente externo» al registrar o redactar.</p></div>
+        @if (puedeEntes()) { <button class="btn chico" type="button" (click)="nuevoEnte()"><app-icono nombre="plus" [tam]="14" />Nuevo ente externo</button> }
+      </div>
+      <div class="fila-btn" style="margin-bottom:.8rem;align-items:center">
+        <label class="campo" style="flex:1;max-width:420px;margin:0"><span class="sr">Buscar entes externos</span>
+          <input type="search" name="buscarEntes" placeholder="Buscar por nombre, siglas, contacto, cargo o correo" [ngModel]="textoEntes()" (ngModelChange)="textoEntes.set($event)" /></label>
+        <label class="interruptor" style="flex-direction:row-reverse;gap:8px">Ver inactivos<input type="checkbox" name="verInactivos" [ngModel]="verInactivos()" (ngModelChange)="verInactivos.set($event)" /></label>
+      </div>
+      <div class="tabla-envoltura">
+        <table class="tabla densa">
+          <thead><tr><th>Nombre</th><th class="ocultar-movil">Contacto</th><th class="ocultar-movil">Correo y teléfono</th><th>Estado</th>@if (puedeEntes()) { <th><span class="sr">Acciones</span></th> }</tr></thead>
+          <tbody>
+            @for (e of entesVisibles(); track e.id) {
+              <tr>
+                <td><b>{{ e.nombre }}</b>@if (e.siglas) { <span class="tenue"> ({{ e.siglas }})</span> }
+                  @if (e.identificacion) { <br /><small class="tenue mono">{{ e.identificacion }}</small> }</td>
+                <td class="ocultar-movil">{{ e.contacto || '—' }}@if (e.cargo) { <br /><small class="tenue">{{ e.cargo }}</small> }</td>
+                <td class="ocultar-movil">{{ e.correo || '—' }}@if (e.telefono) { <br /><small class="tenue">{{ e.telefono }}</small> }</td>
+                <td>@if (e.activo) { <span class="pastilla ok">Activo</span> } @else { <span class="pastilla">Inactivo</span> }</td>
+                @if (puedeEntes()) { <td><button class="btn fantasma chico" type="button" (click)="editarEnte(e)" [attr.aria-label]="'Editar ' + e.nombre"><app-icono nombre="pen-line" [tam]="14" /></button></td> }
+              </tr>
+            } @empty {
+              <tr><td [attr.colspan]="puedeEntes() ? 5 : 4" class="tenue" style="text-align:center;padding:1.5rem">
+                {{ entes().length ? 'Ningún ente coincide con la búsqueda.' : 'Todavía no hay entes externos registrados.' }}</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  }
+
   @case ('unidades') {
     <section class="tarjeta">
       <div class="tarjeta-cab">
@@ -215,6 +250,35 @@
         @if (erroresEl()['general']) { <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ erroresEl()['general'] }}</div></div> }
       </div>
       <div class="dlg-pie"><button class="btn sec" type="button" (click)="dlgElemento.close()">Cancelar</button><button class="btn" type="submit"><app-icono nombre="save" [tam]="16" />Guardar</button></div>
+    </form>
+  }
+</dialog>
+
+<dialog #dlgEnte aria-labelledby="tit-ente">
+  @if (ente(); as e) {
+    <form (ngSubmit)="guardarEnte()" novalidate>
+      <div class="dlg-cab"><div><h2 id="tit-ente">{{ e.id ? 'Editar ente externo' : 'Nuevo ente externo' }}</h2>
+        <p>Como remitente o destinatario se escribe «Contacto, Cargo, Institución».</p></div>
+        <button class="cerrar" type="button" (click)="dlgEnte.close()" aria-label="Cerrar"><app-icono nombre="x" /></button></div>
+      <div class="dlg-cuerpo">
+        <div class="rejilla-campos">
+          <label class="campo"><span>Institución, empresa o persona <em>*</em></span>
+            <input name="nombre" maxlength="200" [ngModel]="e.nombre" (ngModelChange)="campoEnte('nombre', $event)" [attr.aria-invalid]="!!erroresEnte()['nombre']" />
+            @if (erroresEnte()['nombre']) { <small class="error-campo">{{ erroresEnte()['nombre'] }}</small> }</label>
+          <label class="campo"><span>Siglas</span><input name="siglas" maxlength="30" [ngModel]="e.siglas" (ngModelChange)="campoEnte('siglas', $event)" /></label>
+          <label class="campo"><span>Cédula jurídica o física</span><input name="identificacion" class="mono" maxlength="30" [ngModel]="e.identificacion" (ngModelChange)="campoEnte('identificacion', $event)" /></label>
+          <label class="campo"><span>Persona de contacto</span><input name="contacto" maxlength="160" [ngModel]="e.contacto" (ngModelChange)="campoEnte('contacto', $event)" /></label>
+          <label class="campo"><span>Cargo</span><input name="cargo" maxlength="120" [ngModel]="e.cargo" (ngModelChange)="campoEnte('cargo', $event)" /></label>
+          <label class="campo"><span>Correo</span>
+            <input name="correo" type="email" maxlength="254" [ngModel]="e.correo" (ngModelChange)="campoEnte('correo', $event)" [attr.aria-invalid]="!!erroresEnte()['correo']" />
+            @if (erroresEnte()['correo']) { <small class="error-campo">{{ erroresEnte()['correo'] }}</small> }</label>
+          <label class="campo"><span>Teléfono</span><input name="telefono" maxlength="40" [ngModel]="e.telefono" (ngModelChange)="campoEnte('telefono', $event)" /></label>
+        </div>
+        <label class="campo"><span>Dirección</span><textarea name="direccion" rows="2" maxlength="400" [ngModel]="e.direccion" (ngModelChange)="campoEnte('direccion', $event)"></textarea></label>
+        <label class="interruptor">Activo (se ofrece al registrar y redactar)<input type="checkbox" name="activo" [ngModel]="e.activo" (ngModelChange)="campoEnte('activo', $event)" /></label>
+        @if (erroresEnte()['general']) { <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ erroresEnte()['general'] }}</div></div> }
+      </div>
+      <div class="dlg-pie"><button class="btn sec" type="button" (click)="dlgEnte.close()">Cancelar</button><button class="btn" type="submit"><app-icono nombre="save" [tam]="16" />Guardar</button></div>
     </form>
   }
 </dialog>

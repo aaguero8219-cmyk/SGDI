@@ -18,6 +18,7 @@ import { Selector } from '@shared/selector';
 import { FuentesService, opcionDe } from '@core/fuentes';
 import { OficinaService } from '@core/oficina';
 import { EditorOficinaComponente } from '@shared/editor-oficina';
+import { Corresponsales } from '@shared/corresponsales';
 
 interface Form {
   titulo: string; tipoDocumental: string; nivelAcceso: string; destinatario: string; asunto: string; cuerpo: string; expedienteId: string; firmanteId: string;
@@ -26,7 +27,7 @@ interface Form {
 
 @Component({
   selector: 'app-borrador',
-  imports: [FormsModule, RouterLink, Icono, FechaPipe, Reautenticar, Productor, Selector, EditorOficinaComponente],
+  imports: [FormsModule, RouterLink, Icono, FechaPipe, Reautenticar, Productor, Selector, EditorOficinaComponente, Corresponsales],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(document:keydown.control.s)': 'atajoGuardar($event)' },
   template: `
@@ -66,8 +67,8 @@ interface Form {
               <select name="nivel" [ngModel]="f().nivelAcceso" (ngModelChange)="campo('nivelAcceso', $event)" [disabled]="!editable()">
                 @for (n of niveles(); track n.codigo) { <option [value]="n.codigo">{{ n.nombre }}</option> }</select>
               @if (errores()['nivelAcceso']) { <small class="error-campo">{{ errores()['nivelAcceso'] }}</small> }</label>
-            <label class="campo"><span>Destinatario</span>
-              <input name="dest" maxlength="500" placeholder="Nombre, cargo y organización" [ngModel]="f().destinatario" (ngModelChange)="campo('destinatario', $event)" [disabled]="!editable()" /></label>
+            <div class="campo"><span id="et-dest">Destinatarios</span>
+              <app-corresponsales name="dest" multiple aria-labelledby="et-dest" [ngModel]="f().destinatario" (ngModelChange)="campo('destinatario', $event)" [disabled]="!editable()" /></div>
             <label class="campo"><span>Asunto</span>
               <input name="asunto" maxlength="500" [ngModel]="f().asunto" (ngModelChange)="campo('asunto', $event)" [disabled]="!editable()" /></label>
           </div>
