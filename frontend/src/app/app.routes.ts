@@ -26,6 +26,7 @@ export const routes: Routes = [
       { path: 'bitacora', title: 'Bitácora', canActivate: [conPermiso], data: { permiso: 'bitacora.ver' }, loadComponent: () => import('./features/bitacora/bitacora').then((m) => m.Bitacora) },
       { path: 'parametros', title: 'Parametrización', canActivate: [conPermiso], data: { permiso: 'parametros.ver' }, loadComponent: () => import('./features/parametros/parametros').then((m) => m.Parametros) },
       { path: 'captura', title: 'Registrar documento', canActivate: [conPermiso], data: { permiso: 'documentos.crear' }, loadComponent: () => import('./features/documentos/captura').then((m) => m.Captura) },
+      { path: 'captura/varios', title: 'Registrar varios documentos', canActivate: [conPermiso], data: { permiso: 'documentos.crear' }, loadComponent: () => import('./features/documentos/captura-varios').then((m) => m.CapturaVarios) },
       { path: 'busqueda-inteligente', title: 'Búsqueda inteligente', canActivate: [conPermiso], data: { permiso: 'documentos.ver' }, loadComponent: () => import('./features/busqueda-ia/busqueda-ia').then((m) => m.BusquedaIa) },
       { path: 'buscar', title: 'Documentos', canActivate: [conPermiso], data: { permiso: 'documentos.ver' }, loadComponent: () => import('./features/documentos/documentos').then((m) => m.Documentos) },
       { path: 'documentos/:id/version-publica', title: 'Versión pública', canActivate: [conPermiso], data: { permiso: 'documentos.version_publica' }, loadComponent: () => import('./features/documentos/version-publica').then((m) => m.VersionPublica) },

@@ -5,6 +5,9 @@
     <p>@if (recepcion) { Registre lo recibido (escaneado o electrónico) y distribúyalo en el mismo paso; cada destino lo verá en su bandeja. }
       @else { El archivo se cifra con una clave propia antes de guardarse; el sistema le asigna un consecutivo y deja constancia en la bitácora. }</p>
   </div>
+  @if (!recepcion) {
+    <a class="btn sec" routerLink="/captura/varios" [queryParams]="datos().expedienteId ? { expediente: datos().expedienteId } : {}"><app-icono nombre="files" [tam]="16" />Registrar varios</a>
+  }
 </div>
 
 <form class="rejilla r-lateral-der captura" (ngSubmit)="registrar()" novalidate>

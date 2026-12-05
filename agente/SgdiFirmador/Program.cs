@@ -15,10 +15,16 @@ internal static class Program
         {
             if (args.Length == 1 && args[0] == "--registrar") { Registrar(); return Mensaje("Listo: los enlaces de firma de SGDI se abrirán con este agente."); }
             if (args.Length == 1 && args[0] == "--quitar") { Quitar(); return Mensaje("Se quitó el registro del agente."); }
-            if (args.Length != 1) return Mensaje($"Agente de firma de SGDI {Protocolo.Version}.\n\nSe abre desde el sistema al firmar o ingresar con firma digital.\nPara instalarlo en este usuario: SgdiFirmador.exe --registrar");
+            if (args.Length != 1) return Mensaje($"Agente de firma y escaneo de SGDI {Protocolo.Version}.\n\nSe abre desde el sistema al firmar, al ingresar con firma digital o al escanear hacia un lote de digitalización.\nPara instalarlo en este usuario: SgdiFirmador.exe --registrar");
             var (servidores, huellaCodigo) = Configuracion();
             var solicitud = Protocolo.Interpretar(args[0], servidores);
             Actualizacion.RevisarAsync(solicitud.Servidor, huellaCodigo).GetAwaiter().GetResult();
+            if (solicitud.Accion == "escanear")
+            {
+                using var escaneo = new VentanaEscaneo(solicitud);
+                Application.Run(escaneo);
+                return escaneo.DialogResult == DialogResult.OK ? 0 : 1;
+            }
             using var ventana = new VentanaFirma(solicitud);
             Application.Run(ventana);
             return ventana.DialogResult == DialogResult.OK ? 0 : 1;

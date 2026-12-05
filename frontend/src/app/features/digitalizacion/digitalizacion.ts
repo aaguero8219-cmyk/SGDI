@@ -1,5 +1,5 @@
-import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, input, signal, viewChild } from '@angular/core';
+import { HttpClient, HttpEventType } from '@angular/common/http';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, inject, input, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -27,7 +27,17 @@ export interface LoteLista {
 export interface ItemLote {
   id: string; orden: number; titulo: string; fechaDocumento: string | null; nombreArchivo: string; tipoContenido: string; tamano: number; paginas: number | null;
   alertas: string | null; estado: EstadoItem; observacion: string | null; documentoId: string | null; huellaSha256: string;
+  tipoDocumental?: string | null; asunto?: string | null; remitente?: string | null; palabrasClave?: string | null; sugeridoIa?: boolean;
+  confianzaIa?: number | null; notaIa?: string | null; capturaId?: string | null; paginaDesde?: number | null; paginaHasta?: number | null;
 }
+type ModoSeparacion = 'Ia' | 'Unico' | 'HojaSeparadora' | 'CadaN';
+type EstadoCaptura = 'Recibida' | 'Procesando' | 'Lista' | 'Error';
+export interface Captura {
+  id: string; origen: 'escaner' | 'pdf'; modo: ModoSeparacion; cadaN: number | null; estado: EstadoCaptura; paginas: number; paginasEnBlanco: number; documentos: number;
+  usoIa: boolean; ocr: boolean; dispositivo: string | null; detalle: string | null; persona: string | null; creadoEn: string; terminadaEn: string | null;
+}
+export interface CapturasLote { capturas: Captura[]; esperandoEscaneo: boolean; ia: boolean; ocr: boolean; }
+const NOMBRE_MODO: Record<ModoSeparacion, string> = { Ia: 'separación con IA', Unico: 'un solo documento', HojaSeparadora: 'hojas separadoras', CadaN: 'cada N páginas' };
 export interface Lote {
   id: string; codigo: string; descripcion: string; estado: EstadoLote; expedienteId: string | null; expediente: string | null; tipoDocumental: string;
   nivelAcceso: string; serie: string | null; creadoPor: string; creador: string | null; controlador: string | null; creadoEn: string; cerradoEn: string | null;
@@ -185,11 +195,13 @@ export class Digitalizacion {
         </div>
         <div class="fila-btn">
           @if (l.estado === 'Abierto' && gestiona) {
+            <button class="btn" type="button" (click)="escanear()" [disabled]="pidiendoEscaneo()"><app-icono nombre="printer" [tam]="16" />Escanear</button>
+            <button class="btn sec" type="button" (click)="abrirPdf()"><app-icono nombre="split" [tam]="16" />Separar PDF</button>
             <label class="btn sec" [class.deshabilitado]="subiendo()">
               <input type="file" multiple class="sr" [disabled]="subiendo()" accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.bmp,.gif"
                 (change)="cargar($any($event.target).files); $any($event.target).value = ''" />
               <app-icono [nombre]="subiendo() ? 'refresh-cw' : 'file-plus-2'" [tam]="16" [class.giro]="subiendo()" />{{ subiendo() ? 'Cifrando…' : 'Cargar escaneos' }}</label>
-            <button class="btn" type="button" (click)="enviar()" [disabled]="!l.items.length"><app-icono nombre="send" [tam]="16" />Enviar a control</button>
+            <button class="btn sec" type="button" (click)="enviar()" [disabled]="!l.items.length || enCurso().length > 0"><app-icono nombre="send" [tam]="16" />Enviar a control</button>
           }
           @if (l.estado === 'EnControl' && controla) {
             @if (cuenta().rechazados) { <button class="btn sec" type="button" (click)="devolver()"><app-icono nombre="undo-2" [tam]="16" />Devolver para corregir</button> }
@@ -199,8 +211,49 @@ export class Digitalizacion {
       </div>
       @if (l.estado === 'Abierto') {
         <div class="aviso-banda info pequeno" style="margin-bottom:1rem"><app-icono nombre="info" />
-          <div>Revise el título y la fecha de cada escaneo (se toman del nombre del archivo). Corrija o reemplace los marcados con alerta antes de enviarlo a control.
+          <div>Escanee directamente desde el escáner, separe un PDF con varios documentos o cargue archivos sueltos. Revise el título, tipo y fecha de cada documento
+            (los sugiere la IA o se toman del nombre del archivo) y corrija o reemplace los marcados con alerta antes de enviarlo a control.
             @if (rechazadosPrevios()) { <b>Hay {{ rechazadosPrevios() }} ítem(s) rechazados en el control: reemplácelos o quítelos.</b> }</div></div>
+      }
+      @if (escaneo(); as e) {
+        <section class="tarjeta banda-escaneo" style="margin-bottom:1rem" aria-live="polite">
+          <div class="tarjeta-cab"><div><h2><app-icono nombre="printer" [tam]="18" /> Escaneo en el agente de SGDI</h2>
+            <p>Se abrió el agente en su equipo. Digite este código en el agente, coloque las hojas en el escáner y pulse «Escanear»; al terminar, «Enviar al lote».</p></div>
+            <button class="cerrar" type="button" (click)="escaneo.set(null)" aria-label="Ocultar"><app-icono nombre="x" /></button></div>
+          <div class="codigo-agente" [attr.aria-label]="'Código ' + e.codigo.split('').join(' ')">{{ e.codigo }}</div>
+          <p class="pequeno tenue" style="text-align:center"><app-icono nombre="refresh-cw" [tam]="12" class="giro" /> Esperando las páginas… El enlace vence {{ e.venceEn | fecha }}.
+            ¿No se abrió? <button class="enlace-btn" type="button" (click)="abrirAgente()">Abrirlo de nuevo</button> o instale el agente de firma y escaneo (versión 1.1 o superior).</p>
+        </section>
+      }
+      @if (enCurso().length || ultimas().length) {
+        <section class="tarjeta" style="margin-bottom:1rem">
+          <div class="tarjeta-cab"><div><h2>Capturas</h2><p>Escaneos y PDF que el sistema separa en documentos@if (capturas()?.ocr) { y convierte en PDF con texto buscable (OCR) }.</p></div></div>
+          <div class="lote-items">
+            @for (c of [...enCurso(), ...ultimas()]; track c.id) {
+              <div [class]="'item-lote captura ' + c.estado">
+                <div style="min-width:0">
+                  <b><app-icono [nombre]="c.origen === 'escaner' ? 'printer' : 'file-text'" [tam]="14" />
+                    {{ c.origen === 'escaner' ? 'Escaneo' : 'PDF' }}@if (c.dispositivo) { · {{ c.dispositivo }} }</b>
+                  <small class="tenue" style="display:block">{{ c.persona }} · {{ c.creadoEn | fecha }} · {{ modo(c) }}</small>
+                  <div class="alertas-qc">
+                    @switch (c.estado) {
+                      @case ('Recibida') { <span class="pastilla"><app-icono nombre="hourglass" [tam]="12" />En cola</span> }
+                      @case ('Procesando') { <span class="pastilla info"><app-icono nombre="refresh-cw" [tam]="12" class="giro" />Procesando {{ c.paginas }} página(s)@if (c.ocr) { con OCR }…</span> }
+                      @case ('Lista') {
+                        <span class="pastilla ok"><app-icono nombre="circle-check" [tam]="12" />{{ c.documentos }} documento(s) de {{ c.paginas }} página(s)</span>
+                        @if (c.paginasEnBlanco) { <span class="pastilla">{{ c.paginasEnBlanco }} en blanco descartadas</span> }
+                        @if (c.usoIa) { <span class="pastilla ia"><app-icono nombre="sparkles" [tam]="12" />Separado y descrito por IA</span> }
+                        @if (c.ocr) { <span class="pastilla"><app-icono nombre="scan-text" [tam]="12" />Texto buscable</span> }
+                      }
+                      @case ('Error') { <span class="pastilla error"><app-icono nombre="circle-x" [tam]="12" />{{ c.detalle ?? 'No se pudo procesar.' }}</span> }
+                    }
+                    @if (c.estado !== 'Error' && c.detalle) { <span class="pastilla aviso"><app-icono nombre="info" [tam]="12" />{{ c.detalle }}</span> }
+                  </div>
+                </div>
+              </div>
+            }
+          </div>
+        </section>
       }
       @if (l.estado === 'EnControl' && controla) {
         <div class="aviso-banda aviso pequeno" style="margin-bottom:1rem"><app-icono nombre="eye" />
@@ -220,16 +273,32 @@ export class Digitalizacion {
                 <div style="min-width:0">
                   @if (l.estado === 'Abierto' && gestiona && i.estado !== 'Registrado') {
                     <div class="fila-form">
-                      <label class="campo" style="flex:2"><span>#{{ i.orden }} · Título</span>
-                        <input maxlength="300" [ngModel]="i.titulo" (change)="editar(i, $any($event.target).value, i.fechaDocumento)" /></label>
+                      <label class="campo" style="flex:2 1 260px"><span>#{{ i.orden }} · Título</span>
+                        <input maxlength="300" [ngModel]="i.titulo" (change)="editar(i, { titulo: $any($event.target).value })" /></label>
+                      <label class="campo"><span>Tipo</span>
+                        <select [ngModel]="i.tipoDocumental ?? ''" (change)="editar(i, { tipoDocumental: $any($event.target).value || null })">
+                          <option value="">Del lote ({{ nombreTipo(l.tipoDocumental) }})</option>
+                          @for (t of tipos(); track t.codigo) { <option [value]="t.codigo">{{ t.nombre }}</option> }
+                        </select></label>
                       <label class="campo"><span>Fecha</span>
-                        <input type="date" [ngModel]="i.fechaDocumento ?? ''" (change)="editar(i, i.titulo, $any($event.target).value || null)" /></label>
+                        <input type="date" [ngModel]="i.fechaDocumento ?? ''" (change)="editar(i, { fechaDocumento: $any($event.target).value || null })" /></label>
+                    </div>
+                    <div class="fila-form">
+                      <label class="campo" style="flex:2 1 260px"><span>Asunto</span>
+                        <input maxlength="2000" [ngModel]="i.asunto ?? ''" (change)="editar(i, { asunto: $any($event.target).value.trim() || null })" /></label>
+                      <label class="campo"><span>Remitente</span>
+                        <input maxlength="300" [ngModel]="i.remitente ?? ''" (change)="editar(i, { remitente: $any($event.target).value.trim() || null })" /></label>
                     </div>
                   } @else {
                     <b>#{{ i.orden }} · {{ i.titulo }}</b>@if (i.fechaDocumento) { <small class="tenue"> · {{ i.fechaDocumento | fecha: false }}</small> }
+                    <small class="tenue" style="display:block">{{ nombreTipo(i.tipoDocumental ?? l.tipoDocumental) }}@if (i.remitente) { · {{ i.remitente }} }@if (i.asunto) { · {{ i.asunto }} }</small>
                   }
-                  <small class="tenue" style="display:block">{{ i.nombreArchivo }} · {{ tamano(i.tamano) }}@if (i.paginas) { · {{ i.paginas }} pág. }</small>
+                  <small class="tenue" style="display:block">{{ i.nombreArchivo }} · {{ tamano(i.tamano) }}@if (i.paginas) { · {{ i.paginas }} pág. }@if (i.paginaDesde) { · <span title="Numeración de la captura sin las hojas en blanco descartadas">págs. {{ i.paginaDesde }}–{{ i.paginaHasta }} de la captura</span> }</small>
                   <div class="alertas-qc">
+                    @if (i.sugeridoIa) {
+                      <span [class]="'pastilla ' + ((i.confianzaIa ?? 1) < 0.6 ? 'aviso' : 'ia')" [attr.title]="i.notaIa">
+                        <app-icono nombre="sparkles" [tam]="12" />IA @if (i.confianzaIa !== null && i.confianzaIa !== undefined) { {{ (i.confianzaIa * 100).toFixed(0) }} % }@if (i.notaIa) { · {{ i.notaIa }} }</span>
+                    }
                     @if (i.alertas) { @for (a of i.alertas.split(' · '); track a) { <span class="pastilla aviso"><app-icono nombre="triangle-alert" [tam]="12" />{{ a }}</span> } }
                     @if (i.estado === 'Aprobado') { <span class="pastilla ok"><app-icono nombre="circle-check" [tam]="12" />Aprobado</span> }
                     @if (i.estado === 'Rechazado') { <span class="pastilla error"><app-icono nombre="circle-x" [tam]="12" />Rechazado@if (i.observacion) { : {{ i.observacion }} }</span> }
@@ -270,6 +339,40 @@ export class Digitalizacion {
           }
         </section>
       </div>
+
+      <dialog #dlgPdf aria-labelledby="tit-pdf">
+        <form (ngSubmit)="subirPdf()" novalidate>
+          <div class="dlg-cab"><div><h2 id="tit-pdf">Separar un PDF en documentos</h2>
+            <p>Para un PDF escaneado en otro equipo o recibido con varios documentos juntos. El sistema lo divide y crea un ítem por documento.</p></div>
+            <button class="cerrar" type="button" (click)="dlgPdf.close()" aria-label="Cerrar"><app-icono nombre="x" /></button></div>
+          <div class="dlg-cuerpo">
+            <label class="zona-carga">
+              <input type="file" class="sr" accept=".pdf,application/pdf" (change)="archivoPdf.set($any($event.target).files?.[0] ?? null)" />
+              <span class="ico-c"><app-icono [nombre]="archivoPdf() ? 'file-text' : 'file-plus-2'" [tam]="26" /></span>
+              @if (archivoPdf(); as f) { <b>{{ f.name }}</b><small class="tenue">{{ tamano(f.size) }} · haga clic para cambiarlo</small> }
+              @else { <b>Elija el PDF</b><small class="tenue">Hasta 500 páginas</small> }
+            </label>
+            <fieldset class="opciones-modo">
+              <legend>¿Cómo se separan los documentos?</legend>
+              @if (capturas()?.ia) {
+                <label class="radio"><input type="radio" name="modo" value="Ia" [ngModel]="modoPdf()" (ngModelChange)="modoPdf.set($event)" />
+                  <span><b>Con IA</b> <small class="tenue">— reconoce dónde empieza cada documento y sugiere título, tipo, fecha y remitente.</small></span></label>
+              }
+              <label class="radio"><input type="radio" name="modo" value="CadaN" [ngModel]="modoPdf()" (ngModelChange)="modoPdf.set($event)" />
+                <span><b>Cada</b> <input class="numero-corto" type="number" name="cadaN" min="1" max="500" [ngModel]="cadaN()" (ngModelChange)="cadaN.set($event)" aria-label="Páginas por documento" />
+                  <b>página(s)</b> <small class="tenue">— todos los documentos tienen la misma cantidad de páginas.</small></span></label>
+              <label class="radio"><input type="radio" name="modo" value="Unico" [ngModel]="modoPdf()" (ngModelChange)="modoPdf.set($event)" />
+                <span><b>Un solo documento</b> <small class="tenue">— solo se quitan las hojas en blanco.</small></span></label>
+            </fieldset>
+            @if (!capturas()?.ia) { <small class="tenue">La separación con IA no está disponible para el nivel de acceso de este lote o la IA no está configurada.</small> }
+            @if (progresoPdf() !== null) {
+              <div class="barra" role="progressbar" aria-label="Progreso de la carga" [attr.aria-valuenow]="progresoPdf()" aria-valuemin="0" aria-valuemax="100"><span [style.width.%]="progresoPdf()"></span></div>
+            }
+          </div>
+          <div class="dlg-pie"><button class="btn sec" type="button" (click)="dlgPdf.close()">Cancelar</button>
+            <button class="btn" type="submit" [disabled]="!archivoPdf() || progresoPdf() !== null || (modoPdf() === 'CadaN' && !(cadaN() >= 1))"><app-icono nombre="split" [tam]="16" />Separar</button></div>
+        </form>
+      </dialog>
     }
   `,
 })
@@ -296,9 +399,122 @@ export class LoteDigitalizacion {
     };
   });
   protected readonly rechazadosPrevios = computed(() => (this.lote()?.estado === 'Abierto' ? this.cuenta().rechazados : 0));
+  private readonly catalogos = inject(CatalogosService);
+  protected readonly tipos = signal<ElementoCatalogo[]>([]);
+  protected readonly capturas = signal<CapturasLote | null>(null);
+  protected readonly escaneo = signal<{ enlace: string; codigo: string; venceEn: string } | null>(null);
+  protected readonly pidiendoEscaneo = signal(false);
+  protected readonly enCurso = computed(() => (this.capturas()?.capturas ?? []).filter((c) => c.estado === 'Recibida' || c.estado === 'Procesando'));
+  /** Las capturas terminadas en la última hora (las anteriores ya se ven como ítems). */
+  protected readonly ultimas = computed(() => (this.capturas()?.capturas ?? [])
+    .filter((c) => (c.estado === 'Lista' || c.estado === 'Error') && Date.now() - new Date(c.terminadaEn ?? c.creadoEn).getTime() < 3600_000).slice(0, 5));
+  protected readonly modoPdf = signal<ModoSeparacion>('Ia');
+  protected readonly cadaN = signal(1);
+  protected readonly archivoPdf = signal<File | null>(null);
+  protected readonly progresoPdf = signal<number | null>(null);
+  private readonly dlgPdf = viewChild<ElementRef<HTMLDialogElement>>('dlgPdf');
+  private consultando = false;
+
+  constructor() {
+    const t = setInterval(() => void this.vigilar(), 4000);
+    inject(DestroyRef).onDestroy(() => clearInterval(t));
+  }
 
   ngOnInit(): void {
     void this.recargar();
+    void this.cargarCapturas();
+    void this.catalogos.lista('tipo_documental').then((l) => this.tipos.set(l)).catch(() => null);
+  }
+
+  protected nombreTipo(codigo: string | null | undefined): string {
+    return this.tipos().find((t) => t.codigo === codigo)?.nombre ?? codigo ?? '';
+  }
+
+  protected modo(c: Captura): string {
+    return c.modo === 'CadaN' ? `cada ${c.cadaN} página(s)` : NOMBRE_MODO[c.modo];
+  }
+
+  private async cargarCapturas(): Promise<CapturasLote | null> {
+    try {
+      const c = await firstValueFrom(this.http.get<CapturasLote>(`/api/lotes/${this.id()}/capturas`));
+      this.capturas.set(c);
+      return c;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Mientras haya un escaneo abierto o una captura en proceso, consulta su avance y trae los documentos al terminar. */
+  private async vigilar(): Promise<void> {
+    if (this.consultando || (!this.escaneo() && !this.enCurso().length && !this.capturas()?.esperandoEscaneo)) return;
+    this.consultando = true;
+    try {
+      const antes = new Map((this.capturas()?.capturas ?? []).map((c) => [c.id, c.estado]));
+      const c = await this.cargarCapturas();
+      if (!c) return;
+      if (this.escaneo() && !c.esperandoEscaneo) this.escaneo.set(null);
+      const terminadas = c.capturas.filter((x) => (x.estado === 'Lista' || x.estado === 'Error') && antes.get(x.id) !== x.estado && antes.has(x.id) || (!antes.has(x.id) && x.estado === 'Lista'));
+      for (const x of terminadas) {
+        if (x.estado === 'Lista') this.avisos.ok(`Captura lista: ${x.documentos} documento(s) agregados al lote.`);
+        else this.avisos.error(`La captura no se pudo procesar: ${x.detalle ?? 'error desconocido'}.`);
+      }
+      if (terminadas.length) await this.recargar();
+    } finally {
+      this.consultando = false;
+    }
+  }
+
+  /** Abre el agente de escaneo de este equipo para el lote; el código se digita en el agente (así nadie puede reenviar el enlace). */
+  protected async escanear(): Promise<void> {
+    this.pidiendoEscaneo.set(true);
+    try {
+      const s = await firstValueFrom(this.http.post<{ enlace: string; codigo: string; venceEn: string }>(`/api/lotes/${this.id()}/escaneo`, {}));
+      this.escaneo.set(s);
+      this.capturas.update((c) => (c ? { ...c, esperandoEscaneo: true } : c));
+      this.abrirAgente();
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    } finally {
+      this.pidiendoEscaneo.set(false);
+    }
+  }
+
+  protected abrirAgente(): void {
+    const e = this.escaneo();
+    // Enlace de protocolo propio: lo atiende el agente instalado; la página no cambia.
+    if (e) window.location.assign(e.enlace);
+  }
+
+  protected abrirPdf(): void {
+    this.archivoPdf.set(null);
+    this.progresoPdf.set(null);
+    this.modoPdf.set(this.capturas()?.ia ? 'Ia' : 'CadaN');
+    this.dlgPdf()?.nativeElement.showModal();
+  }
+
+  protected subirPdf(): void {
+    const f = this.archivoPdf();
+    if (!f) return;
+    const form = new FormData();
+    form.append('archivo', f, f.name);
+    form.append('modo', this.modoPdf());
+    if (this.modoPdf() === 'CadaN') form.append('cadaN', String(this.cadaN()));
+    this.progresoPdf.set(0);
+    this.http.post(`/api/lotes/${this.id()}/capturas`, form, { reportProgress: true, observe: 'events' }).subscribe({
+      next: (ev) => {
+        if (ev.type === HttpEventType.UploadProgress && ev.total) this.progresoPdf.set(Math.round((ev.loaded / ev.total) * 100));
+        if (ev.type === HttpEventType.Response) {
+          this.dlgPdf()?.nativeElement.close();
+          this.progresoPdf.set(null);
+          this.avisos.ok('PDF recibido: se está separando en documentos. Aparecerán en el lote al terminar.');
+          void this.cargarCapturas();
+        }
+      },
+      error: (e: unknown) => {
+        this.progresoPdf.set(null);
+        this.avisos.error(mensajeError(e));
+      },
+    });
   }
 
   private async recargar(): Promise<void> {
@@ -335,9 +551,12 @@ export class LoteDigitalizacion {
     this.subiendo.set(false);
   }
 
-  protected editar(i: ItemLote, titulo: string, fecha: string | null): void {
-    if (!titulo.trim()) { this.avisos.error('El título no puede quedar vacío.'); return; }
-    void this.accion(() => firstValueFrom(this.http.put(`/api/lotes/${this.id()}/items/${i.id}`, { titulo: titulo.trim(), fechaDocumento: fecha })));
+  protected editar(i: ItemLote, cambios: Partial<Pick<ItemLote, 'titulo' | 'fechaDocumento' | 'tipoDocumental' | 'asunto' | 'remitente'>>): void {
+    const d = { titulo: i.titulo, fechaDocumento: i.fechaDocumento, tipoDocumental: i.tipoDocumental ?? null, asunto: i.asunto ?? null, remitente: i.remitente ?? null, ...cambios };
+    if (!d.titulo.trim()) { this.avisos.error('El título no puede quedar vacío.'); void this.recargar(); return; }
+    void this.accion(() => firstValueFrom(this.http.put(`/api/lotes/${this.id()}/items/${i.id}`, {
+      ...d, titulo: d.titulo.trim(), palabrasClave: i.palabrasClave ?? null, datosCompletos: true,
+    })));
   }
 
   protected reemplazar(i: ItemLote, archivo: File | undefined): void {

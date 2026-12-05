@@ -5,7 +5,7 @@ import {
   HardDrive, Hash, Hourglass, House, Inbox, Info, KeyRound, LayoutDashboard, ListChecks, Lock, LockKeyhole, LogIn, LogOut, Mail,
   Menu, Monitor, Moon, Network, PenLine, Plus, RefreshCw, RotateCcw, Save, ScrollText, Search, Settings, ShieldAlert, ShieldCheck,
   ShieldOff, SlidersHorizontal, Smartphone, Sun, Tags, Trash2, TriangleAlert, Unlock, UserCheck, UserPlus, UserX, Users, X,
-  ScanLine, MapPin, GitCompare, Pencil, Boxes, ListOrdered, FolderInput, Maximize2, Minimize2, Upload, Workflow, ListTree, ChevronUp, MessageSquareText, Eraser, BadgeCheck, CircleHelp, Compass, Play, Pause, Sparkles, Bot, Captions, SquarePlay, Volume2, Cloud, CloudUpload,
+  ScanLine, MapPin, GitCompare, Pencil, Boxes, ListOrdered, FolderInput, Maximize2, Minimize2, Upload, Workflow, ListTree, ChevronUp, MessageSquareText, Eraser, BadgeCheck, CircleHelp, Compass, Play, Pause, Sparkles, Bot, Captions, SquarePlay, Volume2, Cloud, CloudUpload, Files, Printer, Split, ScanText,
   createElement, type IconNode,
 } from 'lucide';
 
@@ -31,6 +31,7 @@ export const ICONOS: Record<string, IconNode> = {
   'scan-line': ScanLine, 'map-pin': MapPin, 'git-compare': GitCompare, pencil: Pencil, boxes: Boxes, 'list-ordered': ListOrdered,
   'folder-input': FolderInput, 'maximize-2': Maximize2, 'minimize-2': Minimize2, upload: Upload, 'message-square-text': MessageSquareText, eraser: Eraser, 'badge-check': BadgeCheck, 'circle-help': CircleHelp, compass: Compass,
   play: Play, pause: Pause, sparkles: Sparkles, bot: Bot, captions: Captions, 'square-play': SquarePlay, 'volume-2': Volume2,
+  files: Files, printer: Printer, split: Split, 'scan-text': ScanText,
 };
 
 export const NOMBRES_ICONOS = Object.keys(ICONOS).sort();

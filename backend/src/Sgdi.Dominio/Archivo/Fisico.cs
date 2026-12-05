@@ -108,4 +108,61 @@ public sealed class ItemLote : Entidad, IAuditable, IConCreacion
     public string? Observacion { get; set; }
     public Guid? DocumentoId { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
+
+    // Datos propios del ítem (si faltan, rigen los del lote). La IA los propone al separar una captura.
+    public string? TipoDocumental { get; set; }
+    public string? Asunto { get; set; }
+    public string? Remitente { get; set; }
+    public string? PalabrasClave { get; set; }
+    /// <summary>Los datos los propuso la IA (quien digitaliza los revisa; el control de calidad lo ve).</summary>
+    public bool SugeridoIa { get; set; }
+    public double? ConfianzaIa { get; set; }
+    public string? NotaIa { get; set; }
+    /// <summary>Captura (escaneo o PDF de varios documentos) de la que salió, con sus páginas.</summary>
+    public Guid? CapturaId { get; set; }
+    public int? PaginaDesde { get; set; }
+    public int? PaginaHasta { get; set; }
+}
+
+public enum ModoSeparacion { Ia, Unico, HojaSeparadora, CadaN }
+public enum EstadoCaptura { Recibida, Procesando, Lista, Error }
+
+/// <summary>
+/// Una pasada de escaneo (desde el agente) o un PDF con varios documentos: el servidor reconoce el texto, quita las hojas en
+/// blanco, separa los documentos (con IA o por regla) y deja cada uno como ítem del lote.
+/// </summary>
+public sealed class CapturaDigitalizacion : Entidad, IConCreacion
+{
+    public Guid LoteId { get; set; }
+    public LoteDigitalizacion? Lote { get; set; }
+    public Guid UsuarioId { get; set; }
+    /// <summary>«escaner» (agente) o «pdf» (archivo subido).</summary>
+    public required string Origen { get; set; }
+    public ModoSeparacion Modo { get; set; } = ModoSeparacion.Ia;
+    public int? CadaN { get; set; }
+    public bool QuitarEnBlanco { get; set; } = true;
+    public EstadoCaptura Estado { get; set; } = EstadoCaptura.Recibida;
+    public int Paginas { get; set; }
+    public int PaginasEnBlanco { get; set; }
+    public int Documentos { get; set; }
+    public bool UsoIa { get; set; }
+    public bool Ocr { get; set; }
+    public string? Dispositivo { get; set; }
+    public string? Detalle { get; set; }
+    public DateTimeOffset CreadoEn { get; set; }
+    public DateTimeOffset? TerminadaEn { get; set; }
+}
+
+/// <summary>Autorización de un solo uso para que el agente del equipo envíe páginas escaneadas a un lote.</summary>
+public sealed class SesionEscaneo : Entidad, IConCreacion
+{
+    public required string HuellaToken { get; set; }
+    public required string Codigo { get; set; }
+    public Guid LoteId { get; set; }
+    public Guid UsuarioId { get; set; }
+    public DateTimeOffset VenceEn { get; set; }
+    public DateTimeOffset? UsadaEn { get; set; }
+    public Guid? CapturaId { get; set; }
+    public int PaginasRecibidas { get; set; }
+    public DateTimeOffset CreadoEn { get; set; }
 }

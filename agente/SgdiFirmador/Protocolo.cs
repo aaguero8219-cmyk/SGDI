@@ -38,7 +38,7 @@ public static class Protocolo
     {
         if (!Uri.TryCreate(enlace, UriKind.Absolute, out var u) || u.Scheme != "sgdi-firma") throw new ErrorAgente("El enlace no es una solicitud de firma de SGDI.");
         var accion = u.Host.ToLowerInvariant();
-        if (accion is not ("firmar" or "ingresar" or "confirmar")) throw new ErrorAgente("Acción desconocida.");
+        if (accion is not ("firmar" or "ingresar" or "confirmar" or "escanear")) throw new ErrorAgente("Acción desconocida.");
         var q = System.Web.HttpUtility.ParseQueryString(u.Query);
         var token = q["token"];
         if (string.IsNullOrWhiteSpace(token) || token.Length > 100) throw new ErrorAgente("Falta el token de la solicitud.");

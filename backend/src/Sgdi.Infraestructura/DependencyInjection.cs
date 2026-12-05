@@ -60,6 +60,9 @@ public static class DependencyInjection
         s.AddHttpClient<FirmaDigital.ClienteRubrica>(FirmaDigital.ClienteRubrica.NombreCliente, c => c.Timeout = TimeSpan.FromMinutes(2));
         // Copias nocturnas a los repositorios fuera de línea (secundario y terciario).
         s.AddSingleton<SincronizadorReplicas>();
+        // Capturas de digitalización (escáner o PDF de varios documentos): OCR, separación con IA y alta en el lote.
+        s.AddSingleton<Digitalizacion.ProcesadorCapturas>();
+        if (config.GetValue("Digitalizacion:Procesar", true)) s.AddHostedService(sp => sp.GetRequiredService<Digitalizacion.ProcesadorCapturas>());
         if (config.GetValue("Almacenamiento:Sincronizar", true)) s.AddHostedService(sp => sp.GetRequiredService<SincronizadorReplicas>());
         s.AddSingleton<Produccion.RenderizadorPdf>();
         s.AddScoped<ServicioConsecutivos>();

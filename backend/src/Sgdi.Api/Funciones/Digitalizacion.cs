@@ -12,6 +12,7 @@ using Sgdi.Infraestructura.Bitacora;
 using Sgdi.Infraestructura.Busqueda;
 using Sgdi.Infraestructura.Archivo;
 using Sgdi.Infraestructura.Datos;
+using Sgdi.Infraestructura.Digitalizacion;
 using Sgdi.Infraestructura.Documentos;
 using Sgdi.Infraestructura.Parametrizacion;
 
@@ -20,13 +21,16 @@ namespace Sgdi.Api.Funciones;
 public sealed record LoteListaDto(Guid Id, string Codigo, string Descripcion, EstadoLote Estado, string? Expediente, string TipoDocumental, string NivelAcceso,
     string? Creador, DateTimeOffset CreadoEn, int Items, int Pendientes, int Aprobados, int Rechazados);
 public sealed record ItemLoteDto(Guid Id, int Orden, string Titulo, DateOnly? FechaDocumento, string NombreArchivo, string TipoContenido, long Tamano, int? Paginas,
-    string? Alertas, EstadoItemLote Estado, string? Observacion, Guid? DocumentoId, string HuellaSha256);
+    string? Alertas, EstadoItemLote Estado, string? Observacion, Guid? DocumentoId, string HuellaSha256,
+    string? TipoDocumental = null, string? Asunto = null, string? Remitente = null, string? PalabrasClave = null, bool SugeridoIa = false, double? ConfianzaIa = null,
+    string? NotaIa = null, Guid? CapturaId = null, int? PaginaDesde = null, int? PaginaHasta = null);
 public sealed record LoteDto(Guid Id, string Codigo, string Descripcion, EstadoLote Estado, Guid? ExpedienteId, string? Expediente, string TipoDocumental, string NivelAcceso,
     string? Serie, Guid CreadoPor, string? Creador, string? Controlador, DateTimeOffset CreadoEn, DateTimeOffset? CerradoEn, IReadOnlyList<ItemLoteDto> Items,
     string? AreaProductora = null, string? ProcesoProductor = null);
 public sealed record SolicitudLote([Required, MaxLength(500)] string Descripcion, Guid? ExpedienteId, [Required, MaxLength(60)] string TipoDocumental,
     [Required, MaxLength(10)] string NivelAcceso, [MaxLength(60)] string? Serie, Guid? UnidadId, Guid? AreaProductoraId = null, Guid? ProcesoProductorId = null);
-public sealed record SolicitudItem([Required, MaxLength(300)] string Titulo, DateOnly? FechaDocumento);
+public sealed record SolicitudItem([Required, MaxLength(300)] string Titulo, DateOnly? FechaDocumento, [MaxLength(60)] string? TipoDocumental = null,
+    [MaxLength(2000)] string? Asunto = null, [MaxLength(300)] string? Remitente = null, [MaxLength(500)] string? PalabrasClave = null, bool DatosCompletos = false);
 public sealed record SolicitudControl(bool Aprobado, [MaxLength(500)] string? Observacion);
 
 /// <summary>
@@ -37,8 +41,6 @@ public sealed record SolicitudControl(bool Aprobado, [MaxLength(500)] string? Ob
 /// </summary>
 public static class Digitalizacion
 {
-    private static readonly string[] Imagenes = ["png", "jpg", "jpeg", "tif", "tiff", "bmp", "gif"];
-
     public static void Mapear(IEndpointRouteBuilder app)
     {
         var g = app.MapGroup("/api/lotes").WithTags("Digitalización");
@@ -57,11 +59,11 @@ public static class Digitalizacion
     }
 
     /// <summary>Un lote se ve solo si la persona puede ver documentos de su nivel de acceso (confidencial o restringido).</summary>
-    private static async Task<bool> VeAsync(HttpContext http, ControlAccesoDocumentos acceso, string nivel, CancellationToken ct)
+    internal static async Task<bool> VeAsync(HttpContext http, ControlAccesoDocumentos acceso, string nivel, CancellationToken ct)
         => ControlAccesoDocumentos.PuedeClasificar(nivel, await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct));
 
     /// <summary>Cargar, corregir o quitar escaneos: quien abrió el lote o quien puede agregar documentos al expediente destino.</summary>
-    private static async Task<IResult?> EscribeAsync(HttpContext http, ControlAccesoDocumentos acceso, LoteDigitalizacion lote, CancellationToken ct)
+    internal static async Task<IResult?> EscribeAsync(HttpContext http, ControlAccesoDocumentos acceso, LoteDigitalizacion lote, CancellationToken ct)
     {
         var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
         if (!ControlAccesoDocumentos.PuedeClasificar(lote.NivelAcceso, sol)) return Respuestas.NoEncontrado("El lote");
@@ -89,7 +91,8 @@ public static class Digitalizacion
             l.Creador != null ? l.Creador.NombreCompleto : null, db.Usuarios.Where(u => u.Id == l.ControladoPor).Select(u => u.NombreCompleto).FirstOrDefault(),
             l.CreadoEn, l.CerradoEn,
             l.Items.OrderBy(i => i.Orden).Select(i => new ItemLoteDto(i.Id, i.Orden, i.Titulo, i.FechaDocumento, i.NombreArchivo, i.TipoContenido, i.Tamano, i.Paginas,
-                i.Alertas, i.Estado, i.Observacion, i.DocumentoId, i.HuellaSha256)).ToList(),
+                i.Alertas, i.Estado, i.Observacion, i.DocumentoId, i.HuellaSha256, i.TipoDocumental, i.Asunto, i.Remitente, i.PalabrasClave, i.SugeridoIa,
+                i.ConfianzaIa, i.NotaIa, i.CapturaId, i.PaginaDesde, i.PaginaHasta)).ToList(),
             db.NodosProductores.Where(n => n.Id == (l.Expediente != null ? l.Expediente.AreaProductoraId : l.AreaProductoraId)).Select(n => n.Nombre).FirstOrDefault(),
             db.NodosProductores.Where(n => n.Id == (l.Expediente != null ? l.Expediente.ProcesoProductorId : l.ProcesoProductorId)).Select(n => n.Nombre).FirstOrDefault())).FirstOrDefaultAsync(ct);
 
@@ -131,43 +134,10 @@ public static class Digitalizacion
         IServicioParametros parametros, IReadOnlyCollection<(string Huella, int Orden)> existentes, CancellationToken ct)
     {
         var maxMb = await parametros.EnteroAsync(ClavesParametro.TamanoMaximoMb, 50, ct);
-        if (archivo.Length == 0) return (null, $"{archivo.FileName}: está vacío.");
         if (archivo.Length > maxMb * 1024L * 1024L) return (null, $"{archivo.FileName}: supera el máximo de {maxMb} MB.");
-        var ext = Path.GetExtension(archivo.FileName).TrimStart('.').ToLowerInvariant();
-        if (ext != "pdf" && !Imagenes.Contains(ext)) return (null, $"{archivo.FileName}: solo se digitalizan PDF o imágenes.");
         using var ms = new MemoryStream();
         await archivo.CopyToAsync(ms, ct);
-        var bytes = ms.ToArray();
-        var huella = Convert.ToHexStringLower(SHA256.HashData(bytes));
-        var alertas = new List<string>();
-        int? paginas = null;
-        if (ext == "pdf")
-        {
-            paginas = Extraccion.PaginasPdf(bytes);
-            if (paginas is null) alertas.Add("PDF dañado o ilegible");
-            else
-            {
-                var r = await Extraccion.ExtraerAsync(bytes, archivo.FileName, new HerramientasOcr(null, null, 0), false, ct);
-                if (string.IsNullOrWhiteSpace(r.Texto)) alertas.Add("PDF sin capa de texto: se reconocerá con OCR");
-                if (bytes.Length / Math.Max(1, paginas.Value) < 15_000) alertas.Add("Muy liviano por página: revise la resolución");
-            }
-        }
-        else
-        {
-            paginas = 1;
-            if (bytes.Length < 30_000) alertas.Add("Imagen muy liviana: posible baja resolución");
-        }
-        if (existentes.FirstOrDefault(x => x.Huella == huella) is { Orden: > 0 } dup) alertas.Add($"Duplicado del ítem {dup.Orden}");
-        ArchivoGuardado g;
-        await using (var flujo = new MemoryStream(bytes, writable: false)) g = await almacenamiento.GuardarAsync(flujo, lote.NivelAcceso, ct);
-        var nombre = Path.GetFileName(archivo.FileName.Replace('\\', '/'));
-        return (new ItemLote
-        {
-            LoteId = lote.Id, Titulo = Path.GetFileNameWithoutExtension(nombre).Replace('_', ' ').Replace('-', ' ').Trim(), NombreArchivo = nombre.Length > 200 ? nombre[^200..] : nombre,
-            TipoContenido = string.IsNullOrWhiteSpace(archivo.ContentType) ? "application/octet-stream" : archivo.ContentType, Tamano = g.Cifrado.Tamano,
-            HuellaSha256 = g.Cifrado.HuellaSha256, Proveedor = g.Proveedor, Ubicacion = g.Ubicacion, DekEnvuelta = g.Cifrado.DekEnvuelta, KekId = g.Cifrado.KekId,
-            Paginas = paginas, Alertas = alertas.Count == 0 ? null : string.Join(" · ", alertas),
-        }, null);
+        return await ItemsLote.PrepararAsync(ms.ToArray(), archivo.FileName, archivo.ContentType, lote, almacenamiento, maxMb, existentes, ct);
     }
 
     private static async Task<IResult> Cargar(Guid id, HttpRequest req, SgdiDbContext db, ServicioAlmacenamiento almacenamiento, IServicioParametros parametros,
@@ -207,6 +177,16 @@ public static class Digitalizacion
         if (await EscribeAsync(http, acceso, item.Lote!, ct) is { } negado) return negado;
         if (item.Lote!.Estado != EstadoLote.Abierto) return Respuestas.Error("El lote no está abierto.", 409);
         item.Titulo = s.Titulo.Trim(); item.FechaDocumento = s.FechaDocumento;
+        if (s.DatosCompletos)
+        {
+            var tipo = string.IsNullOrWhiteSpace(s.TipoDocumental) ? null : s.TipoDocumental.Trim();
+            if (tipo is not null && !await db.Catalogos.AnyAsync(c => c.Catalogo == "tipo_documental" && c.Codigo == tipo && c.Activo, ct))
+                return Respuestas.Validacion("tipoDocumental", "Tipo documental no válido.");
+            item.TipoDocumental = tipo;
+            item.Asunto = string.IsNullOrWhiteSpace(s.Asunto) ? null : s.Asunto.Trim();
+            item.Remitente = string.IsNullOrWhiteSpace(s.Remitente) ? null : s.Remitente.Trim();
+            item.PalabrasClave = string.IsNullOrWhiteSpace(s.PalabrasClave) ? null : s.PalabrasClave.Trim();
+        }
         await db.SaveChangesAsync(ct);
         return Results.NoContent();
     }
@@ -348,9 +328,10 @@ public static class Digitalizacion
         {
             var doc = new Documento
             {
-                Codigo = await consecutivos.SiguienteAsync("documento", ct), Titulo = item.Titulo, TipoDocumental = lote.TipoDocumental, NivelAcceso = lote.NivelAcceso,
-                Soporte = "HIB", FechaDocumento = item.FechaDocumento, ExpedienteId = lote.ExpedienteId, UnidadId = lote.UnidadId, CreadoPor = lote.CreadoPor,
-                Serie = lote.ExpedienteId is null ? lote.Serie : null, Asunto = $"Digitalizado en el lote {lote.Codigo}.",
+                Codigo = await consecutivos.SiguienteAsync("documento", ct), Titulo = item.Titulo, TipoDocumental = item.TipoDocumental ?? lote.TipoDocumental,
+                NivelAcceso = lote.NivelAcceso, Soporte = "HIB", FechaDocumento = item.FechaDocumento, ExpedienteId = lote.ExpedienteId, UnidadId = lote.UnidadId,
+                CreadoPor = lote.CreadoPor, Serie = lote.ExpedienteId is null ? lote.Serie : null,
+                Asunto = item.Asunto is { Length: > 0 } a ? a : $"Digitalizado en el lote {lote.Codigo}.", Remitente = item.Remitente, PalabrasClave = item.PalabrasClave,
                 AreaProductoraId = productorExp.AreaProductoraId, ProcesoProductorId = productorExp.ProcesoProductorId,
                 Folio = lote.ExpedienteId is { } ef ? await consecutivos.SiguienteFolioAsync(ef, ct) : null,
             };

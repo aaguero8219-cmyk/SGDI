@@ -277,6 +277,22 @@ pre.diff-texto > span { display: block; padding: 0 .8rem; }
 /* Firma digital certificada */
 .pasos-agente { margin: 0 0 .4rem 1.1rem; display: grid; gap: 4px; font-size: .9rem; }
 .codigo-agente { font-family: var(--mono); font-size: 2.4rem; letter-spacing: .45em; text-align: center; font-weight: 700; padding: .6rem 0 .6rem .45em; margin: .4rem auto; border: 2px dashed var(--borde); border-radius: var(--r-lg); max-width: 340px; color: var(--texto); background: var(--niebla); }
+/* Digitalización: escaneo, separación de PDF y registro de varios documentos */
+.opciones-modo { border: 1px solid var(--borde-suave); border-radius: var(--r-md); padding: .6rem .9rem .8rem; margin: 1rem 0 .4rem; display: grid; gap: .55rem; }
+.opciones-modo legend { font-weight: 700; font-size: .85rem; padding: 0 6px; }
+.opciones-modo .radio { display: flex; gap: .6rem; align-items: flex-start; cursor: pointer; line-height: 1.45; }
+.opciones-modo .radio > input[type="radio"] { width: 16px; height: 16px; min-height: 0; padding: 0; margin: .25rem 0 0; flex: none; accent-color: var(--azul); }
+.opciones-modo .radio > span { flex: 1; min-width: 0; }
+.opciones-modo input.numero-corto { width: 4.5rem; min-height: 0; display: inline-block; padding: .15rem .4rem; margin: 0 .2rem; }
+.enlace-btn { font: inherit; color: var(--azul); background: none; border: 0; padding: 0; text-decoration: underline; cursor: pointer; }
+.banda-escaneo { border-left: 4px solid var(--azul); }
+.banda-escaneo h2 { display: flex; align-items: center; gap: 8px; }
+.item-lote.captura.Procesando, .item-lote.captura.Recibida { border-left: 4px solid var(--azul); }
+.item-lote.captura.Lista { border-left: 4px solid var(--ok); }
+.item-lote.captura.Error, .item-lote.fila-varios.error { border-left: 4px solid var(--error); }
+.item-lote.fila-varios.registrado { border-left: 4px solid var(--ok); opacity: .8; }
+.item-lote.fila-varios.analizando, .item-lote.fila-varios.subiendo { border-left: 4px solid var(--azul); }
+.fila-varios .barra { margin-top: 6px; }
 .firma-verificada { border: 1px solid var(--borde-suave); border-left: 4px solid var(--borde); border-radius: var(--r-md); padding: .7rem .9rem; margin-top: .7rem; display: grid; gap: 6px; }
 .firma-verificada header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .firma-verificada header .pastilla { margin-left: auto; }

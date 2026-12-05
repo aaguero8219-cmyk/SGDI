@@ -1,7 +1,7 @@
 import { HttpClient, HttpEventType } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { ConfiguracionService } from '@core/configuracion.service';
 import { CatalogosService, OpcionExpediente, tamanoLegible } from '@core/documentos';
@@ -27,7 +27,7 @@ interface Datos {
 
 @Component({
   selector: 'app-captura',
-  imports: [FormsModule, Icono, Destinos, Productor, Selector, Corresponsales],
+  imports: [FormsModule, RouterLink, Icono, Destinos, Productor, Selector, Corresponsales],
   templateUrl: './captura.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

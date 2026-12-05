@@ -46,6 +46,8 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<ActaDocumento> ActasDocumentos => Set<ActaDocumento>();
     public DbSet<LoteDigitalizacion> Lotes => Set<LoteDigitalizacion>();
     public DbSet<ItemLote> ItemsLote => Set<ItemLote>();
+    public DbSet<CapturaDigitalizacion> Capturas => Set<CapturaDigitalizacion>();
+    public DbSet<SesionEscaneo> SesionesEscaneo => Set<SesionEscaneo>();
     public DbSet<VinculoExterno> VinculosExternos => Set<VinculoExterno>();
     public DbSet<TareaProgramada> Tareas => Set<TareaProgramada>();
     public DbSet<Dominio.FirmaDigital.SesionFirmaDigital> SesionesFirma => Set<Dominio.FirmaDigital.SesionFirmaDigital>();
@@ -666,8 +668,34 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.Alertas).HasMaxLength(500);
             e.Property(x => x.Observacion).HasMaxLength(500);
             e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(12);
+            e.Property(x => x.TipoDocumental).HasMaxLength(60);
+            e.Property(x => x.Asunto).HasMaxLength(2000);
+            e.Property(x => x.Remitente).HasMaxLength(300);
+            e.Property(x => x.PalabrasClave).HasMaxLength(500);
+            e.Property(x => x.NotaIa).HasMaxLength(500);
             e.HasIndex(x => new { x.LoteId, x.Orden });
             e.HasOne(x => x.Lote).WithMany(l => l.Items).HasForeignKey(x => x.LoteId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        m.Entity<CapturaDigitalizacion>(e =>
+        {
+            e.ToTable("capturas_digitalizacion");
+            e.Property(x => x.Origen).HasMaxLength(20);
+            e.Property(x => x.Modo).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(12);
+            e.Property(x => x.Dispositivo).HasMaxLength(200);
+            e.Property(x => x.Detalle).HasMaxLength(1000);
+            e.HasIndex(x => new { x.LoteId, x.CreadoEn });
+            e.HasOne(x => x.Lote).WithMany().HasForeignKey(x => x.LoteId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        m.Entity<SesionEscaneo>(e =>
+        {
+            e.ToTable("sesiones_escaneo");
+            e.Property(x => x.HuellaToken).HasMaxLength(64);
+            e.Property(x => x.Codigo).HasMaxLength(10);
+            e.HasIndex(x => x.HuellaToken).IsUnique();
+            e.HasOne<LoteDigitalizacion>().WithMany().HasForeignKey(x => x.LoteId).OnDelete(DeleteBehavior.Cascade);
         });
 
         m.Entity<PermisoRecurso>(e =>

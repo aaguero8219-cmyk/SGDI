@@ -223,6 +223,7 @@ Accesos.Mapear(app);
 IndiceExpediente.Mapear(app);
 ArchivoFisico.Mapear(app);
 Digitalizacion.Mapear(app);
+DigitalizacionCaptura.Mapear(app);
 FirmaDigitalApi.Mapear(app);
 FirmaRubricaApi.Mapear(app);
 IntegracionesApi.Mapear(app);
