@@ -1454,6 +1454,60 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
             db.Plantillas.Add(nueva);
             plantillas[nueva.Codigo] = nueva;
         }
+        // Plantillas «de formulario»: quien redacta elige el tipo documental, llena los datos y escribe solo el cuerpo.
+        static string Campos(params CampoPlantilla[] c) => JsonSerializer.Serialize(c, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Plantilla[] formularios =
+        [
+            new()
+            {
+                Codigo = "OFICIO_FORM", Nombre = "Oficio con formulario", TipoDocumental = "OFI", SoloCuerpo = true, Predeterminada = true, RequiereFirma = true,
+                Descripcion = "Llene los datos y escriba el cuerpo; se firma con firma digital y se envía con el PDF.",
+                Campos = Campos(
+                    new CampoPlantilla("referencia", "Referencia", "Texto", false, "Oficio o expediente al que responde."),
+                    new CampoPlantilla("plazo_respuesta", "Plazo de respuesta", "Fecha", false)),
+                Cuerpo = """
+                    {{lugar}}, {{fecha}}
+
+                    {{destinatario}}
+
+                    **Asunto:** {{asunto}}
+
+                    **Referencia:** {{referencia}}
+
+                    Estimado(a) señor(a):
+
+                    {{cuerpo}}
+
+                    **Plazo de respuesta:** {{plazo_respuesta}}
+
+                    Atentamente,
+                    """,
+            },
+            new()
+            {
+                Codigo = "MEMORANDO_FORM", Nombre = "Memorando con formulario", TipoDocumental = "MEM", SoloCuerpo = true, Predeterminada = true, RequiereFirma = false,
+                Descripcion = "Comunicación interna: datos, cuerpo y envío a las unidades.",
+                Campos = Campos(
+                    new CampoPlantilla("prioridad", "Prioridad", "Lista", true, Opciones: ["Normal", "Alta", "Urgente"]),
+                    new CampoPlantilla("fecha_limite", "Atender a más tardar", "Fecha", false)),
+                Cuerpo = """
+                    PARA: {{destinatario}}
+                    DE: {{autor}}, {{unidad}}
+                    FECHA: {{fecha}}
+                    ASUNTO: {{asunto}}
+                    PRIORIDAD: {{prioridad}}
+
+                    {{cuerpo}}
+
+                    **Atender a más tardar:** {{fecha_limite}}
+                    """,
+            },
+        ];
+        foreach (var f in formularios.Where(f => !plantillas.ContainsKey(f.Codigo)))
+        {
+            db.Plantillas.Add(f);
+            plantillas[f.Codigo] = f;
+        }
         await db.SaveChangesAsync(ct);
         Guid? Pl(string codigo) => plantillas.TryGetValue(codigo, out var p) ? p.Id : null;
 
