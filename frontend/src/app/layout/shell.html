@@ -20,6 +20,9 @@
       <span>Sesión</span><b>{{ reloj() }}</b>
     </div>
     <app-campana />
+    <a class="btn-icono" routerLink="/manual" aria-label="Manual interactivo y asistente" title="Manual interactivo">
+      <app-icono nombre="book-open" />
+    </a>
     <button class="btn-icono" type="button" (click)="recorrido.iniciar()" aria-label="Recorrido guiado del sistema" title="Recorrido guiado">
       <app-icono nombre="circle-help" />
     </button>

@@ -116,6 +116,10 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy("agente", http => RateLimitPartition.GetFixedWindowLimiter(
         http.Connection.RemoteIpAddress?.ToString() ?? "anonimo",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = config.GetValue("Seguridad:LimiteAgentePorMinuto", 120), Window = TimeSpan.FromMinutes(1) }));
+    // Asistente del manual: cupo de preguntas por dirección IP (cada una puede llamar a la IA).
+    o.AddPolicy("manual", http => RateLimitPartition.GetFixedWindowLimiter(
+        (http.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier) ?? http.User.FindFirst("sub"))?.Value ?? http.Connection.RemoteIpAddress?.ToString() ?? "anonimo",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = config.GetValue("Seguridad:LimitePreguntasManualPorMinuto", 15), Window = TimeSpan.FromMinutes(1) }));
 });
 
 var origenes = config.GetSection("Cors:Origenes").Get<string[]>() ?? [];
@@ -246,6 +250,7 @@ Transferencias.Mapear(app);
 FirmaRemotaApi.Mapear(app);
 Publico.Mapear(app);
 DemoApi.Mapear(app);
+Sgdi.Api.Manual.ManualApi.Mapear(app);
 
 app.Run();
 

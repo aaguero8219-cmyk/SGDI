@@ -1,0 +1,217 @@
+{
+  "version": 1,
+  "capitulos": [
+    {
+      "clave": "primeros-pasos", "titulo": "Primeros pasos", "icono": "compass", "permiso": null,
+      "resumen": "Cómo entrar, moverse por el sistema y proteger su cuenta.",
+      "secciones": [
+        { "clave": "ingresar", "titulo": "Ingresar al sistema", "pregunta": "¿Cómo ingreso a SGDI?",
+          "resumen": "Hay hasta tres formas de ingreso: usuario y contraseña, el proveedor de la organización o la firma digital. La organización decide cuáles habilita.",
+          "pasos": ["Abra la dirección de SGDI de su organización.", "Con usuario y contraseña: escriba su usuario o correo y su contraseña. La primera vez el sistema le pide cambiar la contraseña temporal.", "Con el proveedor de la organización (por ejemplo, Microsoft Entra ID): use el botón «Ingresar con…»; el ingreso se hace en la página del proveedor y vuelve a SGDI.", "Con firma digital: conecte su tarjeta, el navegador muestra un código de 6 caracteres y se abre el agente de firma; digite ese código y su PIN en el agente, nunca en el navegador. Use el certificado de autenticación.", "Si tiene la verificación en dos pasos, digite el código de seis dígitos de su aplicación autenticadora."],
+          "notas": ["Después de varios intentos fallidos la cuenta se bloquea temporalmente.", "La sesión se cierra sola tras un tiempo sin actividad; antes aparece un aviso para seguir conectado.", "Después de cada ingreso con firma digital recibe un aviso de seguridad. Si no fue usted, retire la tarjeta, cambie su PIN y avise a la persona administradora."],
+          "ruta": "/inicio", "etiquetas": "entrar login iniciar sesion contraseña usuario acceso firma digital tarjeta entra id microsoft bloqueo" },
+        { "clave": "pantalla", "titulo": "La pantalla principal", "pregunta": "¿Cómo está organizada la pantalla?",
+          "resumen": "Un menú lateral agrupado por temas, la campana de avisos, las opciones de apariencia y la página de inicio con su trabajo pendiente.",
+          "pasos": ["El menú lateral se agrupa en Trabajo, Archivo, Seguridad y auditoría, Administración y Mi cuenta. En el teléfono se abre con el botón de menú.", "La campana muestra los avisos: documentos por revisar o firmar, préstamos, actas y sesiones del comité. Un clic en el aviso lleva a la pantalla.", "El botón de apariencia cambia el tema claro u oscuro, el alto contraste, el tamaño del texto y reduce el movimiento.", "Inicio resume su trabajo pendiente: borradores, bandeja y préstamos.", "El botón de ayuda abre el recorrido guiado y este manual."],
+          "notas": ["Cada persona ve solo las opciones que sus roles le permiten. Si una opción no aparece, pídala a quien administra el sistema."],
+          "ruta": "/inicio", "etiquetas": "menu inicio avisos campana notificaciones tema oscuro contraste accesibilidad ayuda" },
+        { "clave": "perfil", "titulo": "Mi perfil y la seguridad de la cuenta", "pregunta": "¿Cómo cambio mi contraseña o activo la verificación en dos pasos?",
+          "resumen": "En Mi perfil se cambia la contraseña, se configura la verificación en dos pasos, se revisan las sesiones abiertas y se eligen los avisos por correo.",
+          "pasos": ["Abra Mi cuenta › Mi perfil (o su nombre, arriba a la derecha).", "Contraseña: escriba la actual y la nueva; el medidor indica su fortaleza.", "Verificación en dos pasos: actívela, escanee el código con Microsoft Authenticator, Google Authenticator u otra aplicación y confirme con el código de seis dígitos.", "Sesiones: vea dónde tiene la sesión abierta y cierre las que no reconozca.", "Avisos por correo: indique si los quiere recibir."],
+          "notas": ["Si pierde el teléfono de la verificación en dos pasos, pida a la persona administradora que la restablezca."],
+          "ruta": "/perfil", "etiquetas": "perfil contraseña clave cambiar 2fa mfa dos pasos autenticador sesiones correo avisos" }
+      ]
+    },
+    {
+      "clave": "documentos", "titulo": "Documentos y expedientes", "icono": "file-text", "permiso": "documentos.ver|documentos.crear",
+      "resumen": "Registrar, buscar, consultar y organizar documentos en expedientes.",
+      "secciones": [
+        { "clave": "registrar", "titulo": "Registrar un documento", "pregunta": "¿Cómo registro un documento?",
+          "resumen": "Se adjunta el archivo, se describen sus datos y se registra: el archivo se cifra y el documento recibe un código consecutivo.",
+          "pasos": ["Abra Trabajo › Registrar documento.", "Arrastre el archivo a la zona de carga o haga clic para elegirlo. Debajo se indican los tipos y el tamaño permitidos.", "Escriba el título (obligatorio), el asunto y la fecha del documento.", "Elija el remitente y los destinatarios: por defecto se buscan personas internas; marque «Ente externo» para buscar instituciones o empresas del catálogo, o agréguelas con «Nuevo».", "Elija el tipo documental y el nivel de acceso: Público, Interno, Confidencial o Restringido.", "Si pertenece a un trámite, elija el expediente: recibe el folio siguiente y hereda el productor y la serie. Si es suelto, elija el área o el proceso productor y la serie documental.", "Pulse Registrar documento."],
+          "notas": ["Los campos con asterisco son obligatorios. Si falta algo, el sistema lo indica junto al campo y lleva el cursor al primero.", "El código tiene la forma DOC-2026-000123.", "La IA puede sugerir el título, el tipo y la serie a partir del archivo, si la organización la activó."],
+          "ruta": "/captura", "etiquetas": "registrar subir cargar archivo nuevo documento captura remitente destinatario ente externo nivel acceso serie expediente folio" },
+        { "clave": "buscar", "titulo": "Buscar y consultar documentos", "pregunta": "¿Cómo busco un documento?",
+          "resumen": "Se busca por los datos del documento o dentro del contenido de los archivos, con filtros, orden y vista agrupada.",
+          "pasos": ["Abra Trabajo › Documentos.", "En «Datos del documento», busque por título, código, asunto, remitente o palabras clave.", "En «Dentro del archivo», busque en el contenido de PDF, Word, Excel, texto e imágenes escaneadas. Use comillas para una frase exacta.", "Abra Filtros para elegir estado, nivel, serie, área, proceso o fechas. Los filtros activos aparecen como etiquetas que se quitan con la ✕.", "Con el botón Agrupada, un árbol a la izquierda agrupa por área productora, proceso o serie, con cuántos hay en cada grupo."],
+          "notas": ["Solo aparecen los documentos que su nivel de acceso y su unidad le permiten ver.", "Los filtros quedan en la dirección de la página: puede guardarla como favorito o compartirla."],
+          "ruta": "/buscar", "etiquetas": "buscar encontrar filtrar contenido texto ocr frase agrupada arbol favoritos" },
+        { "clave": "ficha", "titulo": "La ficha del documento", "pregunta": "¿Qué puedo hacer con un documento?",
+          "resumen": "La ficha reúne los datos, las versiones con su huella, el visor, el historial y las acciones: nueva versión, compartir, distribuir, mover, firmar o anular.",
+          "pasos": ["Abra el documento desde la lista.", "Revise los datos, el productor, el expediente y el folio.", "En Versiones, Verificar integridad comprueba que el archivo no se alteró (huella SHA-256). Puede comparar versiones.", "Nueva versión: suba el archivo corregido; las anteriores se conservan.", "Compartir: otorgue acceso Ver, Descargar, Editar o Administrar a una persona, unidad o rol, con vencimiento opcional, o niegue el acceso.", "Historial: todo lo que se hizo con el documento, según la bitácora.", "Anular: con motivo; el documento queda anulado pero no se borra."],
+          "notas": ["Cambiar el nivel de acceso o la unidad es una reclasificación: exige nivel Administrar y un motivo.", "Mover a otro expediente pide un motivo; el folio anterior no se reutiliza."],
+          "ruta": "/buscar", "etiquetas": "ficha version integridad huella compartir permisos acceso historial anular reclasificar mover visor comparar" },
+        { "clave": "expedientes", "titulo": "Expedientes", "pregunta": "¿Cómo abro y cierro un expediente?",
+          "resumen": "Un expediente agrupa los documentos de un mismo trámite, con foliado automático. Al cerrarlo se genera su índice electrónico sellado.",
+          "pasos": ["Abra Trabajo › Expedientes y pulse Abrir expediente.", "Indique el título, la serie documental (define la retención), el nivel de acceso, la unidad y el productor. El código se asigna solo.", "Agregue documentos al registrarlos o moviéndolos desde su ficha: se folian en orden.", "Al terminar el trámite, cierre el expediente: se genera un PDF sellado con cada documento, su fecha, páginas, folios y huella.", "Exportar inventario descarga en CSV la lista filtrada."],
+          "notas": ["Un expediente cerrado no admite documentos nuevos; se puede reabrir mientras esté en el archivo de gestión.", "Cambiar el nivel, la unidad o el responsable exige nivel Administrar y un motivo."],
+          "ruta": "/expedientes", "etiquetas": "expediente abrir cerrar indice foliado folio tramite inventario reabrir" }
+      ]
+    },
+    {
+      "clave": "correspondencia", "titulo": "Correspondencia y bandeja", "icono": "inbox", "permiso": "documentos.ver",
+      "resumen": "Recibir correspondencia, distribuirla y atender lo que llega a su bandeja.",
+      "secciones": [
+        { "clave": "recepcion", "titulo": "Recepción y distribución", "pregunta": "¿Cómo registro y distribuyo la correspondencia que llega?",
+          "resumen": "Quien recibe la correspondencia la registra con su canal y su remitente y la distribuye a unidades o personas, para trámite o copia.",
+          "pasos": ["Abra Trabajo › Recepción y distribución y pulse Registrar correspondencia.", "Adjunte el archivo e indique el canal (ventanilla, correo, mensajería…), el remitente y la fecha. El remitente puede ser una persona interna o un ente externo.", "En «Distribuir a», agregue unidades o personas, elija Para trámite o Copia, y escriba la instrucción y la fecha límite si corresponde.", "Registre: cada destino lo verá en su bandeja y recibe un aviso."],
+          "notas": ["También puede distribuir después desde la ficha del documento.", "Los avisos de documentos confidenciales o restringidos muestran solo el código, no el título."],
+          "ruta": "/recepcion", "etiquetas": "recepcion correspondencia ventanilla distribuir distribucion tramite copia instruccion fecha limite canal" },
+        { "clave": "bandeja", "titulo": "Mi bandeja", "pregunta": "¿Cómo atiendo lo que me distribuyen?",
+          "resumen": "Mi bandeja muestra lo distribuido a usted o a su unidad. Se marca recibido y, al resolverlo, atendido con la respuesta.",
+          "pasos": ["Abra Trabajo › Mi bandeja.", "Abra el documento y márquelo como Recibido.", "Cuando lo resuelva, márquelo como Atendido y escriba su respuesta.", "Si no le corresponde, devuélvalo con el motivo."],
+          "notas": ["Lo vencido se resalta. Las fechas límite se ven en la lista."],
+          "ruta": "/bandeja", "etiquetas": "bandeja recibido atendido responder devolver pendientes vencidos" },
+        { "clave": "entes-externos", "titulo": "Remitentes y destinatarios externos", "pregunta": "¿Cómo agrego una institución o empresa externa como remitente o destinatario?",
+          "resumen": "Las instituciones, empresas y personas externas viven en el catálogo de Entes externos y se eligen marcando la casilla «Ente externo».",
+          "pasos": ["En el campo de remitente o destinatarios, marque «Ente externo».", "Busque por nombre, siglas o contacto.", "Si no aparece, pulse «Nuevo», complete la institución, el contacto y su cargo, y agréguelo: queda en el catálogo para la próxima vez.", "El documento guarda «Contacto, Cargo, Institución»; las personas internas quedan como «Nombre, Cargo, Unidad»."],
+          "notas": ["Varios destinatarios se guardan separados por punto y coma.", "El catálogo completo se mantiene en Administración › Parametrización › Entes externos."],
+          "ruta": "/captura", "etiquetas": "ente externo institucion empresa remitente destinatario catalogo contacto nuevo" }
+      ]
+    },
+    {
+      "clave": "produccion", "titulo": "Redactar y firmar", "icono": "pen-line", "permiso": "documentos.crear|documentos.revisar|documentos.firmar",
+      "resumen": "Producir documentos desde plantillas, revisarlos, emitirlos y firmarlos.",
+      "secciones": [
+        { "clave": "redactar", "titulo": "Redactar, revisar y emitir", "pregunta": "¿Cómo redacto un documento y lo envío a firma?",
+          "resumen": "Se crea un borrador desde una plantilla, se envía a revisión y quien firma lo emite: el sistema le da consecutivo, genera el PDF con la firma y un código de verificación.",
+          "pasos": ["Abra Trabajo › Redactar documento y pulse Nuevo borrador, desde una plantilla o en blanco.", "Complete las variables (destinatario, asunto, fecha…). El borrador se guarda solo.", "Elija el firmante y, si corresponde, el expediente y el productor.", "Envíe a revisión: la persona revisora lo aprueba o lo devuelve con observaciones.", "Quien firma lo emite: confirma su identidad, y el sistema asigna el consecutivo, genera el PDF y lo registra."],
+          "notas": ["Cualquier persona puede comprobar un documento emitido en la página pública de verificación, con el código impreso o subiendo el archivo."],
+          "ruta": "/redactar", "etiquetas": "redactar borrador plantilla revision aprobar devolver emitir firmar consecutivo verificacion" },
+        { "clave": "editor-word", "titulo": "El editor tipo Word", "pregunta": "¿Puedo redactar como en Word?",
+          "resumen": "Si la organización lo activó, el borrador se edita en el navegador con un editor tipo Word: estilos, tablas, imágenes, encabezado y pie, control de cambios y comentarios.",
+          "pasos": ["Abra el borrador: el editor aparece en la página.", "Trabaje como en Word. Los cambios se guardan en SGDI.", "Si prefiere Word de escritorio, descargue el .docx, edítelo y vuelva a subirlo.", "En revisión, el editor se abre con control de cambios para que se vean las correcciones.", "Al emitir, SGDI completa las variables, agrega el bloque de firma y lo convierte a PDF."],
+          "notas": ["Las variables de la plantilla van entre llaves dobles, por ejemplo {{destinatario}}."],
+          "ruta": "/redactar", "etiquetas": "word docx editor onlyoffice tablas estilos control cambios comentarios plantilla" },
+        { "clave": "firma-digital", "titulo": "Firma digital certificada", "pregunta": "¿Cómo firmo con mi tarjeta de firma digital?",
+          "resumen": "Con la tarjeta y el agente de firma: el navegador muestra un código, el agente pide ese código y el PIN, y el documento recibe una versión firmada.",
+          "pasos": ["En la ficha del documento, pulse Firmar con firma digital y elija si firma o da visto bueno.", "El navegador muestra un código de 6 caracteres y abre el agente de firma.", "En el agente revise qué va a firmar, digite el código y luego el PIN de su tarjeta. Use el certificado de firma.", "El documento recibe una nueva versión firmada y la ficha muestra la validación."],
+          "notas": ["Se puede firmar por lote desde la lista de documentos.", "Si el código no coincide, cancele: alguien podría intentar suplantarle.", "«Indeterminada» al validar significa que no se pudo confirmar la vigencia del certificado; vuelva a validar más tarde."],
+          "ruta": "/buscar", "etiquetas": "firma digital tarjeta pin agente pades xades cades lote validar certificado firma remota" }
+      ]
+    },
+    {
+      "clave": "archivo", "titulo": "Gestión de archivo", "icono": "archive", "permiso": "clasificacion.gestionar|disposicion.gestionar|disposicion.aprobar|prestamos.solicitar|prestamos.gestionar|estructura.gestionar|comite.secretaria",
+      "resumen": "Clasificación, plazos, comité, transferencias, archivo físico y préstamos.",
+      "secciones": [
+        { "clave": "clasificacion", "titulo": "Estructura y cuadro de clasificación", "pregunta": "¿Cómo se organiza el archivo?",
+          "resumen": "La estructura archivística define las áreas y procesos productores; el cuadro de clasificación, las series con sus plazos y disposición final.",
+          "pasos": ["En Archivo › Estructura archivística, defina los niveles y cree las áreas y procesos con su vigencia y responsable. Se puede cargar todo por CSV.", "Elija el modelo de trabajo: área, proceso, ambos o cualquiera. La pestaña Pendientes muestra lo que no cumple el modelo.", "En Archivo › Cuadro de clasificación, cree secciones, series y subseries con sus plazos en gestión y en central, la disposición final y si contienen datos personales.", "Asocie qué series produce cada área o proceso."],
+          "notas": ["Con tablas de plazos con aprobación, los plazos solo cambian por una propuesta que aprueba el comité."],
+          "ruta": "/clasificacion", "etiquetas": "clasificacion cuadro serie subserie seccion estructura area proceso productor plazos retencion" },
+        { "clave": "retencion", "titulo": "Retención, comité y disposición", "pregunta": "¿Cómo se elimina o conserva un expediente vencido?",
+          "resumen": "Lo que vence se propone en un acta de transferencia, conservación o eliminación. El comité la aprueba y el archivo la ejecuta.",
+          "pasos": ["En Archivo › Retención y disposición vea lo vencido en gestión o en el archivo central.", "Proponga el acta. Quien la propone no puede aprobarla.", "El comité la aprueba en sesión (con agenda, quórum, votos y minuta) o por una persona, según la organización.", "Se ejecuta: en una eliminación, las versiones se destruyen de forma criptográfica y se conservan el acta y los metadatos como evidencia."],
+          "notas": ["Si la organización lo exige, antes de eliminar se registra el aval externo: entidad, número y fecha de la resolución.", "Un bloqueo legal impide eliminar mientras esté vigente."],
+          "ruta": "/retencion", "etiquetas": "retencion disposicion acta eliminar conservar comite sesion quorum votos minuta bloqueo legal aval" },
+        { "clave": "transferencias", "titulo": "Transferencias y archivo físico", "pregunta": "¿Cómo se hace una transferencia al archivo central?",
+          "resumen": "La transferencia se programa en el cronograma, se aprueba en un acta y el archivo central coteja la lista de remisión y registra la recepción.",
+          "pasos": ["Programe la transferencia en el cronograma anual por área.", "Proponga el acta y obtenga la aprobación.", "Ejecútela: los expedientes pasan al archivo central.", "El archivo central coteja la lista de remisión y registra la recepción.", "En Archivo físico, registre edificios, depósitos, estantes y cajas, y la ubicación de cada carpeta."],
+          "notas": [],
+          "ruta": "/transferencias", "etiquetas": "transferencia archivo central cronograma remision recepcion archivo fisico deposito estante caja" },
+        { "clave": "prestamos", "titulo": "Préstamos", "pregunta": "¿Cómo pido un expediente en préstamo?",
+          "resumen": "Se solicita un expediente que no puede ver o una carpeta física, con motivo y plazo. El préstamo digital da lectura mientras esté vigente.",
+          "pasos": ["Abra Archivo › Préstamos y pulse Solicitar.", "Elija el expediente o la carpeta física, el motivo y el plazo.", "Cuando lo aprueben, el préstamo digital le da acceso de lectura; el físico registra la entrega.", "Devuélvalo al terminar."],
+          "notas": [],
+          "ruta": "/prestamos", "etiquetas": "prestamo solicitar devolver expediente carpeta fisica lectura plazo" },
+        { "clave": "solicitudes", "titulo": "Solicitudes de información y versiones públicas", "pregunta": "¿Cómo respondo una solicitud de información?",
+          "resumen": "Las solicitudes tienen plazo en días hábiles. Se entregan documentos públicos o versiones públicas con los datos tachados.",
+          "pasos": ["Abra Trabajo › Solicitudes de información y elija la solicitud (el semáforo indica el plazo).", "Agregue los documentos que se entregan: solo públicos o versiones públicas.", "Si necesita más tiempo, pida la prórroga antes del vencimiento, una sola vez y con motivo.", "Registre la respuesta; si no se concede todo, indique el fundamento legal.", "Para una versión pública, en la ficha de un PDF pulse Versión pública, marque lo que no se entrega (o use Buscar y marcar) y genere la copia."],
+          "notas": ["Lo marcado se pinta de negro en la imagen de la página y no se puede recuperar de la copia."],
+          "ruta": "/solicitudes", "etiquetas": "solicitud informacion publica transparencia plazo prorroga version publica tachar datos personales" }
+      ]
+    },
+    {
+      "clave": "administracion", "titulo": "Administración", "icono": "settings", "permiso": "parametros.ver|usuarios.ver|roles.ver|integraciones.gestionar|bitacora.ver",
+      "resumen": "Puesta en marcha, cuentas y permisos, parametrización, integraciones y auditoría.",
+      "secciones": [
+        { "clave": "puesta-marcha", "titulo": "Puesta en marcha", "pregunta": "¿Qué hago al instalar SGDI?",
+          "resumen": "Cambie la contraseña de admin, defina la identidad de la empresa, cargue unidades y cuentas, y resuelva todo lo pendiente en Preparación para producción.",
+          "pasos": ["Ingrese con la cuenta admin, cambie la contraseña y active la verificación en dos pasos.", "En Parametrización (General y Apariencia), defina el nombre de la empresa, sus colores y la zona horaria.", "Cargue las unidades administrativas y cree las cuentas nominales de quienes administrarán.", "Desactive admin o resérvela como cuenta de emergencia.", "Revise Administración › Preparación para producción hasta que no quede nada pendiente."],
+          "notas": [],
+          "ruta": "/preparacion", "etiquetas": "instalar admin puesta en marcha preparacion produccion unidades empresa colores" },
+        { "clave": "usuarios", "titulo": "Usuarios, roles y permisos", "pregunta": "¿Cómo doy permisos a una persona?",
+          "resumen": "Los roles agrupan permisos; cada persona puede tener varios roles con vencimiento. Los niveles de acceso y los accesos explícitos deciden qué documentos ve.",
+          "pasos": ["En Seguridad y auditoría › Usuarios, cree la cuenta o ábrala.", "Asígnele uno o varios roles, con vencimiento si es temporal.", "En Roles y permisos, ajuste los roles base o cree roles propios.", "Desde la ficha de la persona puede restablecer la contraseña, quitar el MFA o cerrar sus sesiones."],
+          "notas": ["Nadie modifica sus propios roles, y quien propone un acta no la aprueba.", "Roles base: Administrador, Oficial de seguridad, Auditor, Gestor documental, Jefatura, Colaborador, Archivista y Comité de disposición."],
+          "ruta": "/usuarios", "etiquetas": "usuario cuenta rol permiso asignar restablecer contraseña mfa sesiones segregacion nivel acceso confidencial restringido" },
+        { "clave": "parametrizacion", "titulo": "Parametrización y catálogos", "pregunta": "¿Dónde configuro las reglas de la organización?",
+          "resumen": "En Parametrización se definen la seguridad, los documentos, el archivo, la firma, la transparencia y los avisos; también los catálogos, el menú, las unidades y los entes externos.",
+          "pasos": ["Abra Administración › Parametrización.", "En Parámetros, elija el grupo (Seguridad, Documentos, Archivo, Firma digital, Transparencia, Notificaciones…) y ajuste los valores.", "En Catálogos, mantenga los tipos documentales, los niveles, los soportes y los canales.", "En Entes externos, mantenga las instituciones, empresas y personas que envían o reciben correspondencia.", "Registre los días no hábiles para que los plazos de las solicitudes se calculen bien."],
+          "notas": ["Cada cambio queda en la bitácora con el valor anterior y el nuevo."],
+          "ruta": "/parametros", "etiquetas": "parametros parametrizacion configuracion catalogos tipos documentales entes externos unidades menu dias no habiles" },
+        { "clave": "integraciones", "titulo": "Integraciones y sistemas conectados", "pregunta": "¿Cómo conecto otro sistema a SGDI?",
+          "resumen": "Integraciones configura el correo, el almacenamiento, la firma, el ingreso y la IA. Sistemas conectados da claves de API, webhooks y aprovisionamiento SCIM.",
+          "pasos": ["En Administración › Integraciones, configure y pruebe cada servicio: correo, almacenamiento, firma, ingreso OIDC e inteligencia artificial.", "En Administración › Sistemas conectados, pulse Conectar sistema, elija los roles de la cuenta de servicio y copie la clave: se muestra una sola vez.", "Otra aplicación registra documentos con la API de registro externo (/api/registro-externo), con los mismos pasos que la pantalla.", "Suscriba webhooks para que el sistema reciba avisos firmados de los eventos."],
+          "notas": ["Los secretos se guardan cifrados y nunca se muestran.", "La documentación técnica de la API está en docs/API-REGISTRO-EXTERNO.md."],
+          "ruta": "/sistemas", "etiquetas": "integracion sistema conectado api clave webhook scim correo smtp almacenamiento ia inteligencia artificial registro externo" },
+        { "clave": "auditoria", "titulo": "Bitácora, cifrado y respaldos", "pregunta": "¿Cómo audito lo que pasa en el sistema?",
+          "resumen": "La bitácora registra todo en una cadena de huellas verificable. Los archivos se guardan cifrados y los respaldos se hacen cada día.",
+          "pasos": ["En Seguridad y auditoría › Bitácora, filtre por persona, acción o fecha.", "Pulse Verificar la cadena para detectar cualquier alteración o borrado.", "Exporte en CSV si lo necesita; la exportación también queda registrada.", "En Preparación para producción revise que el último respaldo esté correcto."],
+          "notas": ["Guarde la clave maestra (KEK) en la bóveda de la organización: sin ella no se pueden leer los archivos.", "Pruebe una restauración completa al menos cada tres meses."],
+          "ruta": "/bitacora", "etiquetas": "bitacora auditoria cadena huella verificar exportar cifrado kek respaldo restauracion" }
+      ]
+    }
+  ],
+  "recorridos": [
+    {
+      "clave": "inicio", "titulo": "Primeros pasos en SGDI", "para": "Todas las personas que usan el sistema.", "icono": "compass", "permiso": null,
+      "lecciones": [
+        { "clave": "bienvenida", "titulo": "Bienvenida a SGDI", "resumen": "Qué es el sistema y cómo ingresar.", "ruta": "/inicio", "secciones": ["ingresar"],
+          "guion": "¡Hola! Le doy la bienvenida a SGDI, el sistema de gestión documental de su organización. Aquí se registran, se organizan, se firman y se conservan los documentos, con la seguridad de que cada acción queda registrada. Para ingresar, la organización puede habilitar tres formas: su usuario y contraseña, el botón de su proveedor institucional, o su tarjeta de firma digital con el agente de firma. Si ingresa con la tarjeta, recuerde que el PIN se digita siempre en el agente, nunca en la página. La primera vez el sistema le pide cambiar la contraseña temporal y, si la organización lo exige, configurar la verificación en dos pasos. En las próximas lecciones le muestro cómo moverse por la pantalla y cómo proteger su cuenta." },
+        { "clave": "pantalla", "titulo": "Su pantalla de trabajo", "resumen": "El menú, los avisos, la apariencia y el inicio.", "ruta": "/inicio", "secciones": ["pantalla"],
+          "guion": "Esta es su pantalla de trabajo. A la izquierda está el menú, agrupado en Trabajo, Archivo, Seguridad y auditoría, y Administración. Cada persona ve solo lo que sus roles le permiten, así que si una opción no aparece, no es un error: pídala a quien administra el sistema. Arriba está la campana de avisos. Ahí le llegan los documentos por revisar o por firmar, los préstamos y lo que le distribuyen. Un clic en el aviso lo lleva directo a la pantalla. El botón de apariencia le permite usar el tema oscuro, el alto contraste o un texto más grande. Y en Inicio ve de un vistazo su trabajo pendiente. Además, en cualquier momento puede abrir este manual y preguntarle a la asistente." },
+        { "clave": "cuenta", "titulo": "Proteja su cuenta", "resumen": "Contraseña, verificación en dos pasos y sesiones.", "ruta": "/perfil", "secciones": ["perfil"],
+          "guion": "Su cuenta da acceso a información de la organización, por eso conviene protegerla. Abra Mi perfil desde su nombre, arriba a la derecha. Ahí puede cambiar la contraseña: el medidor le indica si es fuerte. Le recomiendo activar la verificación en dos pasos. Escanee el código con una aplicación autenticadora, como Microsoft Authenticator o Google Authenticator, y confirme con el código de seis dígitos. Así, aunque alguien conozca su contraseña, no podrá usar su cuenta. En Sesiones ve en qué equipos tiene la sesión abierta y puede cerrar las que no reconozca. Si un día pierde el teléfono, pida a la persona administradora que restablezca la verificación. Con esto termina el recorrido de primeros pasos." }
+      ]
+    },
+    {
+      "clave": "documentos", "titulo": "Trabajar con documentos", "para": "Quienes registran, consultan y organizan documentos.", "icono": "file-text", "permiso": "documentos.ver|documentos.crear",
+      "lecciones": [
+        { "clave": "registrar", "titulo": "Registrar un documento", "resumen": "Adjuntar, describir y registrar.", "ruta": "/captura", "secciones": ["registrar", "entes-externos"],
+          "guion": "Registrar un documento toma menos de un minuto. Abra Registrar documento y arrastre el archivo a la zona de carga. Escriba el título y el asunto. Para el remitente y los destinatarios, busque a la persona interna por su nombre; si se trata de una institución o una empresa, marque la casilla Ente externo, y si todavía no está en el catálogo, agréguela con el botón Nuevo. Después elija el tipo documental y el nivel de acceso, que decide quién lo puede ver. Si el documento es parte de un trámite, elija el expediente y recibirá su folio. Si es suelto, indique el área productora y la serie, que define cuánto tiempo se conserva. Al registrar, el archivo se guarda cifrado y el documento recibe su código consecutivo." },
+        { "clave": "buscar", "titulo": "Buscar y consultar", "resumen": "Por datos o dentro del contenido.", "ruta": "/buscar", "secciones": ["buscar", "ficha"],
+          "guion": "Para encontrar un documento, abra Documentos. Puede buscar por los datos, como el título, el código o el remitente, o buscar dentro del contenido de los archivos, incluso de los escaneados. Ponga una frase entre comillas para buscarla exacta. Con Filtros elige el estado, el nivel, la serie o las fechas, y con la vista Agrupada ve un árbol por área, proceso o serie. Al abrir un documento llega a su ficha. Ahí están sus datos, las versiones y el historial. El botón Verificar integridad comprueba con su huella digital que el archivo no se alteró. Desde la ficha también puede subir una versión nueva, compartirlo con una persona o una unidad, o distribuirlo. Recuerde que solo ve lo que su nivel de acceso le permite." },
+        { "clave": "expedientes", "titulo": "Expedientes", "resumen": "Agrupar los documentos de un trámite.", "ruta": "/expedientes", "secciones": ["expedientes"],
+          "guion": "Un expediente reúne todos los documentos de un mismo trámite. Para abrir uno, vaya a Expedientes y pulse Abrir expediente. Indique el título, la serie documental, el nivel de acceso y la unidad; el código se asigna solo. Cada documento que se agrega recibe su folio, en orden. Cuando el trámite termina, cierre el expediente. En ese momento el sistema genera el índice electrónico, un PDF sellado con cada documento, sus páginas, sus folios y la huella de su versión vigente. Un expediente cerrado ya no admite documentos nuevos, aunque se puede reabrir mientras esté en el archivo de gestión. Y con Exportar inventario descarga la lista en una hoja de cálculo." },
+        { "clave": "correspondencia", "titulo": "Correspondencia y bandeja", "resumen": "Recibir, distribuir y atender.", "ruta": "/bandeja", "secciones": ["recepcion", "bandeja"],
+          "guion": "La correspondencia que llega a la organización se registra en Recepción y distribución. Ahí se indica el canal por el que llegó, el remitente y la fecha, y se distribuye a una o varias unidades o personas, para trámite o como copia, con una instrucción y una fecha límite. Lo que le distribuyen a usted o a su unidad aparece en Mi bandeja. Abra el documento y márquelo como recibido. Cuando lo resuelva, márquelo como atendido y escriba su respuesta: quien lo envió puede ver el resultado. Si no le corresponde, devuélvalo indicando el motivo. Lo vencido se resalta en la lista, así que conviene revisar la bandeja todos los días." }
+      ]
+    },
+    {
+      "clave": "produccion", "titulo": "Redactar y firmar", "para": "Quienes redactan, revisan y firman documentos.", "icono": "pen-line", "permiso": "documentos.crear|documentos.revisar|documentos.firmar",
+      "lecciones": [
+        { "clave": "redactar", "titulo": "Del borrador a la emisión", "resumen": "Plantilla, revisión y emisión.", "ruta": "/redactar", "secciones": ["redactar", "editor-word"],
+          "guion": "Para producir un documento, abra Redactar documento y cree un borrador a partir de una plantilla. Las variables, como el destinatario, el asunto o la fecha, se completan solas o las escribe usted. Si la organización activó el editor tipo Word, trabaja como en Word, con estilos, tablas, imágenes y comentarios, directamente en el navegador; también puede descargar el archivo, editarlo en su computadora y volver a subirlo. Cuando esté listo, elija quién firma y envíelo a revisión. La persona revisora lo aprueba o lo devuelve con observaciones, y en la revisión se ven los cambios marcados. Finalmente, quien firma lo emite: el sistema le asigna el consecutivo, genera el PDF con la firma y un código de verificación, y lo registra." },
+        { "clave": "firma", "titulo": "Firma digital certificada", "resumen": "Firmar con la tarjeta y el agente.", "ruta": "/buscar", "secciones": ["firma-digital"],
+          "guion": "Si la organización habilitó la firma digital certificada, en la ficha del documento aparece el botón Firmar con firma digital. Elija si firma o si da su visto bueno. El navegador le muestra un código de seis caracteres y se abre el agente de firma en su computadora. En el agente, revise con atención qué va a firmar, digite el código que ve en su navegador y luego el PIN de su tarjeta. El PIN nunca se escribe en la página web. Al terminar, el documento recibe una nueva versión firmada y la ficha muestra la validación de la firma. Si el código no coincide con el de su pantalla, cancele: alguien podría estar intentando suplantarle. También puede firmar varios documentos a la vez, por lote." }
+      ]
+    },
+    {
+      "clave": "archivo", "titulo": "Gestión de archivo", "para": "Archivistas, comité y gestión documental.", "icono": "archive", "permiso": "clasificacion.gestionar|disposicion.gestionar|disposicion.aprobar|estructura.gestionar|comite.secretaria",
+      "lecciones": [
+        { "clave": "clasificacion", "titulo": "Organizar el archivo", "resumen": "Estructura y cuadro de clasificación.", "ruta": "/clasificacion", "secciones": ["clasificacion"],
+          "guion": "La organización del archivo empieza por la estructura archivística. Ahí se definen las áreas y los procesos que producen documentos, con su vigencia y su responsable, y se elige el modelo de trabajo: por área, por proceso o ambos. Se puede cargar todo de una vez con un archivo CSV. Después viene el cuadro de clasificación, con las secciones, las series y las subseries. Cada serie tiene su plazo en el archivo de gestión y en el central, su disposición final, y la marca si contiene datos personales. Al asociar las series con las áreas que las producen, el sistema las sugiere al registrar. Si la organización trabaja con tablas de plazos aprobadas, los plazos solo cambian mediante una propuesta que aprueba el comité." },
+        { "clave": "disposicion", "titulo": "Retención, comité y transferencias", "resumen": "Actas, aprobación y ejecución.", "ruta": "/retencion", "secciones": ["retencion", "transferencias"],
+          "guion": "Cuando un expediente cumple su plazo, aparece en Retención y disposición. El archivo propone un acta de transferencia, de conservación o de eliminación, y la persona que la propone no puede aprobarla. El comité de selección la aprueba en una sesión, con agenda, asistencia, votos y una minuta en PDF, o por una persona, según lo que defina la organización. Al ejecutar una transferencia, los expedientes pasan al archivo central, que coteja la lista de remisión y registra la recepción. En una eliminación, las versiones se destruyen de forma criptográfica y se conservan el acta y los metadatos como evidencia. Si un expediente tiene bloqueo legal, no se puede eliminar mientras siga vigente." },
+        { "clave": "servicios", "titulo": "Préstamos y transparencia", "resumen": "Préstamos y solicitudes de información.", "ruta": "/prestamos", "secciones": ["prestamos", "solicitudes"],
+          "guion": "El archivo también presta servicio. En Préstamos, una persona solicita un expediente que no puede ver, o una carpeta física, con su motivo y su plazo. Al aprobarlo, el préstamo digital le da acceso de lectura mientras esté vigente. Las solicitudes de información se atienden en su propia pantalla, con un semáforo de plazo en días hábiles. Solo se entregan documentos públicos o versiones públicas. Para preparar una, abra el PDF y pulse Versión pública: marque los nombres, las identificaciones o los datos sensibles, o deje que el sistema los proponga, y revíselos página por página. Lo marcado se pinta de negro y no se puede recuperar de la copia. Si necesita más tiempo, pida la prórroga antes del vencimiento." }
+      ]
+    },
+    {
+      "clave": "administracion", "titulo": "Administrar SGDI", "para": "Quienes configuran y operan el sistema.", "icono": "settings", "permiso": "parametros.ver|usuarios.ver|integraciones.gestionar",
+      "lecciones": [
+        { "clave": "puesta", "titulo": "Puesta en marcha", "resumen": "Lo primero al instalar.", "ruta": "/preparacion", "secciones": ["puesta-marcha"],
+          "guion": "Le doy la bienvenida al recorrido de administración. Al instalar SGDI, ingrese con la cuenta admin, cambie la contraseña y active la verificación en dos pasos. Luego, en Parametrización, defina el nombre de la empresa, sus colores y la zona horaria. Cargue las unidades administrativas y cree cuentas nominales para quienes van a administrar; después desactive la cuenta admin o resérvela para emergencias. La pantalla Preparación para producción es su lista de control: le muestra lo que falta configurar, como el correo, los respaldos o las claves del servidor. Trabaje en ella hasta que no quede nada pendiente antes de abrir el sistema al resto de la organización." },
+        { "clave": "accesos", "titulo": "Personas, roles y accesos", "resumen": "Quién puede hacer qué y ver qué.", "ruta": "/usuarios", "secciones": ["usuarios"],
+          "guion": "En Usuarios crea las cuentas y les asigna roles. Un rol agrupa permisos, y una persona puede tener varios, incluso con fecha de vencimiento para cubrir una suplencia. El sistema trae roles base, como Colaborador, Jefatura, Archivista, Auditor o Administrador, que puede ajustar, y también puede crear roles propios. Hay reglas de segregación: nadie modifica sus propios roles, y quien propone un acta no la aprueba. Lo que cada persona ve depende además del nivel de acceso de cada documento: público, interno, confidencial o restringido, y de los accesos explícitos que se otorgan por persona, unidad o rol. Desde la ficha de una persona también puede restablecer su contraseña, quitar la verificación en dos pasos o cerrar sus sesiones." },
+        { "clave": "parametros", "titulo": "Parametrización y catálogos", "resumen": "Las reglas de la organización.", "ruta": "/parametros", "secciones": ["parametrizacion"],
+          "guion": "SGDI se adapta a su organización desde Parametrización, sin tocar el servidor. Por grupos, define la seguridad, como la verificación en dos pasos obligatoria o el tiempo de inactividad; las reglas de los documentos, como el tamaño máximo y las extensiones permitidas; y las del archivo, la firma, la transparencia y los avisos. En Catálogos mantiene los tipos documentales, los niveles, los soportes y los canales. En Entes externos mantiene las instituciones y empresas que envían o reciben correspondencia, para que todos las escriban igual. Registre también los días no hábiles, para que los plazos de las solicitudes se calculen correctamente. Cada cambio queda en la bitácora con el valor anterior y el nuevo." },
+        { "clave": "integraciones", "titulo": "Integraciones y otros sistemas", "resumen": "Servicios externos, API y webhooks.", "ruta": "/sistemas", "secciones": ["integraciones"],
+          "guion": "En Integraciones configura los servicios que usa SGDI: el correo, el almacenamiento, la firma, el ingreso con el proveedor de la organización y la inteligencia artificial. Cada uno tiene un botón de prueba, y los secretos se guardan cifrados. En Sistemas conectados autoriza a otras aplicaciones. Pulse Conectar sistema, elija los roles de su cuenta de servicio y copie la clave, que se muestra una sola vez. Con ella, otra aplicación, por ejemplo un portal de trámites, registra documentos con los mismos pasos y validaciones que la pantalla, incluida la distribución. También puede suscribir webhooks para que esa aplicación reciba avisos firmados de lo que ocurre. La documentación técnica completa está en el panel de ayuda de esa pantalla." },
+        { "clave": "control", "titulo": "Auditoría y continuidad", "resumen": "Bitácora, cifrado y respaldos.", "ruta": "/bitacora", "secciones": ["auditoria"],
+          "guion": "Por último, el control. La bitácora registra los ingresos, las consultas, las descargas, los cambios y las firmas, en una cadena de huellas. Con Verificar la cadena se detecta cualquier alteración o borrado del historial. El rol Auditor puede consultarla sin modificar nada. Cada archivo se guarda cifrado con su propia clave, protegida por la clave maestra del servidor: guárdela en la bóveda de la organización, porque sin ella no se pueden leer los archivos. Los respaldos se hacen cada día; revise en Preparación para producción que el último esté correcto, y pruebe una restauración completa al menos cada tres meses. Con esto termina el recorrido de administración. Su SGDI está listo para trabajar." }
+      ]
+    }
+  ]
+}

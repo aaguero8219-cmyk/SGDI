@@ -16,6 +16,9 @@
     <ProjectReference Include="..\Sgdi.Dominio\Sgdi.Dominio.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Manual\manual.json" LogicalName="Sgdi.Api.Manual.manual.json" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="Sgdi.Pruebas" />
   </ItemGroup>
 </Project>

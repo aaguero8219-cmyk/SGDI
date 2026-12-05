@@ -141,6 +141,6 @@ export class Shell {
 
   private tituloActual(): string {
     const url = this.router.url.split('?')[0];
-    return this.sesion.menu().find((o) => url.startsWith(o.ruta))?.titulo ?? (url.startsWith('/perfil') ? 'Mi perfil' : '');
+    return this.sesion.menu().find((o) => url.startsWith(o.ruta))?.titulo ?? (url.startsWith('/perfil') ? 'Mi perfil' : url.startsWith('/manual') ? 'Manual interactivo' : '');
   }
 }

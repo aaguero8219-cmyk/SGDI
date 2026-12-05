@@ -19,6 +19,7 @@ export const routes: Routes = [
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'inicio' },
       { path: 'inicio', title: 'Inicio', loadComponent: () => import('./features/inicio/inicio').then((m) => m.Inicio) },
+      { path: 'manual', title: 'Manual interactivo', loadComponent: () => import('./features/manual/manual').then((m) => m.ManualPagina) },
       { path: 'perfil', title: 'Mi perfil', loadComponent: () => import('./features/perfil/perfil').then((m) => m.Perfil) },
       { path: 'usuarios', title: 'Usuarios', canActivate: [conPermiso], data: { permiso: 'usuarios.ver' }, loadComponent: () => import('./features/usuarios/usuarios').then((m) => m.Usuarios) },
       { path: 'roles', title: 'Roles y permisos', canActivate: [conPermiso], data: { permiso: 'roles.ver' }, loadComponent: () => import('./features/roles/roles').then((m) => m.Roles) },
