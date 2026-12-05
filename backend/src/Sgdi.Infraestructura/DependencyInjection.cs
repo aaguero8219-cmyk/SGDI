@@ -54,8 +54,13 @@ public static class DependencyInjection
         s.AddSingleton<CifradoEnvolvente>();
         s.AddSingleton<IProveedorAlmacenamiento, ProveedorSistemaArchivos>();
         s.AddSingleton<IProveedorAlmacenamiento, ProveedorS3>();
+        s.AddSingleton<IProveedorAlmacenamiento, ProveedorAzureBlob>();
         s.AddSingleton<IProveedorAlmacenamiento, ProveedorSharePoint>();
         s.AddSingleton<ServicioAlmacenamiento>();
+        s.AddHttpClient<FirmaDigital.ClienteRubrica>(FirmaDigital.ClienteRubrica.NombreCliente, c => c.Timeout = TimeSpan.FromMinutes(2));
+        // Copias nocturnas a los repositorios fuera de línea (secundario y terciario).
+        s.AddSingleton<SincronizadorReplicas>();
+        if (config.GetValue("Almacenamiento:Sincronizar", true)) s.AddHostedService(sp => sp.GetRequiredService<SincronizadorReplicas>());
         s.AddSingleton<Produccion.RenderizadorPdf>();
         s.AddScoped<ServicioConsecutivos>();
         s.AddScoped<ControlAccesoDocumentos>();
@@ -94,6 +99,7 @@ public static class DependencyInjection
 
         // Inteligencia artificial (Azure OpenAI): cliente e indexador de incrustaciones (solo público y uso interno).
         s.AddHttpClient<Ia.ClienteIa>(c => c.Timeout = TimeSpan.FromSeconds(90));
+        s.AddSingleton<Ia.IndiceVectorial>();
         s.AddSingleton<Ia.IndexadorSemantico>();
         if (config.GetValue("Ia:Indexar", true)) s.AddHostedService(sp => sp.GetRequiredService<Ia.IndexadorSemantico>());
 

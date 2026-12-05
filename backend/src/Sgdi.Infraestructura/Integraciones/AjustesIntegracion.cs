@@ -24,8 +24,10 @@ public static partial class CatalogoAjustes
     public const string GrupoNas = "Almacenamiento:SistemaArchivos";
     public const string GrupoS3 = "Almacenamiento:S3";
     public const string GrupoSharePoint = "Almacenamiento:SharePoint";
+    public const string GrupoAzureBlob = "Almacenamiento:AzureBlob";
     public const string GrupoFirma = "FirmaDigital";
     public const string GrupoFirmaRemota = "FirmaRemota";
+    public const string GrupoRubrica = "Rubrica";
     public const string GrupoAgente = "Agente";
     public const string GrupoIa = "Ia:AzureOpenAI";
     public const string GrupoOffice = "Office:Microsoft365";
@@ -49,6 +51,20 @@ public static partial class CatalogoAjustes
         new(GrupoS3, "Prefijo", "Prefijo de las claves", TipoAjuste.Texto, PorDefecto: "sgdi/"),
         new(GrupoS3, "ClaveAcceso", "Clave de acceso", TipoAjuste.Texto, "Vacío = credenciales del entorno (rol de la instancia)."),
         new(GrupoS3, "ClaveSecreta", "Clave secreta", TipoAjuste.Secreto),
+
+        new(GrupoRubrica, "Url", "Dirección de RÚBRICA", TipoAjuste.Url, "Dominio del servicio de firma digital. El emisor del ingreso es esta dirección con la barra final.", Destino: true, PorDefecto: "https://firma.crinnovasoft.com"),
+        new(GrupoRubrica, "ClienteId", "Identificador de la aplicación (ingreso)", TipoAjuste.Texto, "El client_id que registró RÚBRICA para el SGDI. Dirección de retorno a registrar: https://<sgdi>/api/auth/oidc/rubrica/retorno."),
+        new(GrupoRubrica, "ClienteSecreto", "Secreto de la aplicación (ingreso)", TipoAjuste.Secreto, "Solo si la aplicación se registró como confidencial."),
+        new(GrupoRubrica, "ClaveApi", "Clave de API (firma de documentos)", TipoAjuste.Secreto, "La entrega RÚBRICA al dar de alta el sistema en «Sistemas integrados»."),
+        new(GrupoRubrica, "SecretoAvisos", "Secreto de avisos", TipoAjuste.Secreto, "Comprueba el HMAC de cada entrega. URL de entrega a registrar: https://<sgdi>/api/integracion/rubrica/entrega."),
+        new(GrupoRubrica, "UrlRetorno", "URL de retorno permitida", TipoAjuste.Url, "La que devuelve el ping de RÚBRICA (por ejemplo https://<sgdi>/documentos). Vacío = la persona vuelve sola a la pestaña del SGDI."),
+
+        new(GrupoAzureBlob, "Cuenta", "Cuenta de almacenamiento", TipoAjuste.Texto, "Nombre de la cuenta (por ejemplo, «sgdiarchivo»).", Destino: true),
+        new(GrupoAzureBlob, "Contenedor", "Contenedor", TipoAjuste.Texto, "Se recomienda con inmutabilidad (WORM) y eliminación temporal activas.", Destino: true),
+        new(GrupoAzureBlob, "Url", "URL del servicio", TipoAjuste.Url, "Vacío = https://<cuenta>.blob.core.windows.net. Para nubes soberanas o Azurite.", Destino: true),
+        new(GrupoAzureBlob, "Prefijo", "Prefijo de los objetos", TipoAjuste.Texto, PorDefecto: "sgdi/"),
+        new(GrupoAzureBlob, "Clave", "Clave de la cuenta", TipoAjuste.Secreto, "Vacío = identidad administrada o Entra ID del servidor (recomendado)."),
+        new(GrupoAzureBlob, "CadenaConexion", "Cadena de conexión", TipoAjuste.Secreto, "Opcional: si se indica, reemplaza la cuenta, la URL y la clave."),
 
         new(GrupoSharePoint, "InquilinoId", "Inquilino (tenant) de Entra ID", TipoAjuste.Texto, Destino: true),
         new(GrupoSharePoint, "ClienteId", "Id de la aplicación", TipoAjuste.Texto, Destino: true),

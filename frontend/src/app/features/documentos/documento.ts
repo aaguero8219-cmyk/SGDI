@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, input, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, inject, input, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -20,7 +20,7 @@ import { Compartir, NOMBRE_NIVEL, alcanza } from '@shared/compartir';
 import { Visor, claseVista } from '@shared/visor';
 import { AgenteFirma } from '@shared/agente-firma';
 import { ResultadoFirmas } from '@shared/resultado-firmas';
-import { EstadoSesionFirma, FirmaCertificada, SesionFirmaCreada, VerificacionPdf } from '@core/firma-digital';
+import { EstadoSesionFirma, FirmaCertificada, FirmaRubrica, SesionFirmaCreada, VerificacionPdf } from '@core/firma-digital';
 import { ConfiguracionService } from '@core/configuracion.service';
 import { IaService, ResumenIa } from '@core/ia.service';
 import { LineaDiff, diferencias } from '@shared/diferencias';
@@ -248,7 +248,8 @@ export class Documento {
     void this.catalogos.mapa('tipo_documental').then((m) => this.tipos.set(m));
     void this.catalogos.mapa('canal_recepcion').then((m) => this.canales.set(m));
     void this.catalogos.mapa('soporte').then((m) => this.soportes.set(m));
-    void this.cargar();
+    inject(DestroyRef).onDestroy(() => this.detenerSondeo());
+    void this.cargar().then(() => this.retomarRubrica());
   }
 
   async cargar(): Promise<void> {
@@ -484,6 +485,87 @@ export class Documento {
         void this.cargar();
       },
     }, 'La firma se incrustó en el PDF (PAdES B-LTA) y se validó. El documento firmado quedó como versión nueva.');
+  }
+
+  // ───────────── Firma con RÚBRICA ─────────────
+
+  protected readonly rubrica = signal<FirmaRubrica | null>(null);
+  protected readonly iniciandoRubrica = signal(false);
+  private sondeoRubrica: ReturnType<typeof setInterval> | null = null;
+
+  /**
+   * Crea el trámite en RÚBRICA y abre la firma en otra pestaña (la ventana se abre dentro del clic para que el navegador no
+   * la bloquee). El resultado se consulta al servidor: lo que diga la pestaña de RÚBRICA no cuenta.
+   */
+  protected async firmarRubrica(v: VersionDocumento): Promise<void> {
+    const ventana = window.open('', '_blank');
+    this.iniciandoRubrica.set(true);
+    try {
+      const r = await firstValueFrom(this.http.post<FirmaRubrica>(`/api/documentos/${this.id()}/versiones/${v.numero}/firma-rubrica`, { calidad: 'Firma' }));
+      this.rubrica.set(r);
+      if (ventana && r.urlFirma) { ventana.opener = null; ventana.location.href = r.urlFirma; }
+      else ventana?.close();
+      this.sondear();
+    } catch (e) {
+      ventana?.close();
+      this.avisos.error(mensajeError(e));
+    } finally {
+      this.iniciandoRubrica.set(false);
+    }
+  }
+
+  private sondear(): void {
+    this.detenerSondeo();
+    const inicio = Date.now();
+    this.sondeoRubrica = setInterval(() => {
+      if (Date.now() - inicio > 30 * 60_000) { this.detenerSondeo(); return; }
+      void this.consultarRubrica(true);
+    }, 6000);
+  }
+
+  private detenerSondeo(): void {
+    if (this.sondeoRubrica) clearInterval(this.sondeoRubrica);
+    this.sondeoRubrica = null;
+  }
+
+  protected async consultarRubrica(silencioso = false): Promise<void> {
+    const actual = this.rubrica();
+    if (!actual) return;
+    try {
+      const r = await firstValueFrom(this.http.get<FirmaRubrica>(`/api/firma-rubrica/${actual.id}`));
+      this.rubrica.set({ ...r, urlFirma: actual.urlFirma });
+      if (r.estado === 'Pendiente') { if (!silencioso) this.avisos.ok('RÚBRICA todavía no registra la firma. Termine en su pestaña y vuelva a comprobar.'); return; }
+      this.detenerSondeo();
+      if (r.estado === 'Completada') {
+        this.avisos.ok(`Documento firmado con RÚBRICA: versión ${r.versionResultado}.`);
+        this.rubrica.set(null);
+        await this.cargar();
+      }
+    } catch (e) {
+      if (!silencioso) this.avisos.error(mensajeError(e));
+    }
+  }
+
+  protected async cancelarRubrica(): Promise<void> {
+    const actual = this.rubrica();
+    if (!actual || !confirm('¿Cancelar el trámite de firma en RÚBRICA?')) return;
+    try {
+      this.rubrica.set(await firstValueFrom(this.http.post<FirmaRubrica>(`/api/firma-rubrica/${actual.id}/cancelar`, {})));
+      this.detenerSondeo();
+      this.rubrica.set(null);
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    }
+  }
+
+  /** Al abrir la ficha, retoma un trámite pendiente de esta persona (por ejemplo, al volver de RÚBRICA). */
+  private async retomarRubrica(): Promise<void> {
+    if (!this.config.firmaRubrica()) return;
+    try {
+      const l = await firstValueFrom(this.http.get<FirmaRubrica[]>(`/api/documentos/${this.id()}/firma-rubrica`));
+      const pendiente = l.find((x) => x.estado === 'Pendiente');
+      if (pendiente) { this.rubrica.set(pendiente); await this.consultarRubrica(true); if (this.rubrica()?.estado === 'Pendiente') this.sondear(); }
+    } catch { /* sin trámites */ }
   }
 
   /** Firma remota: el navegador va a la página del proveedor (que pide su PIN u OTP) y vuelve a la ficha. */

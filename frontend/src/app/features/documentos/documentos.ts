@@ -46,6 +46,7 @@ import { opcionDe } from '@core/fuentes';
         <button type="button" [attr.aria-pressed]="modo() === 'datos'" (click)="filtrar(() => modo.set('datos'))"><app-icono nombre="tags" [tam]="14" />Datos del documento</button>
         <button type="button" [attr.aria-pressed]="modo() === 'contenido'" (click)="buscarEnContenido()"><app-icono nombre="file-text" [tam]="14" />Dentro del archivo</button>
       </div>
+      <a class="btn fantasma chico" routerLink="/busqueda-inteligente" title="Pregunte en lenguaje natural; busca en documentos y expedientes con IA"><app-icono nombre="sparkles" [tam]="14" />Búsqueda inteligente</a>
       @if (modo() === 'contenido' && ia.estado()?.busquedaSemantica) {
         <label class="interruptor" title="Busca documentos parecidos aunque no usen las mismas palabras (Azure OpenAI; solo públicos y de uso interno)">
           <input type="checkbox" [ngModel]="semantica()" (ngModelChange)="usarSemantica($event)" /><span>Por significado (IA)</span></label>

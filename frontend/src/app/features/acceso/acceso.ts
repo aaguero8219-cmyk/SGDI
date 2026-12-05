@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -41,13 +41,17 @@ export class Acceso {
   private desafio = '';
   private readonly campoCodigo = viewChild<ElementRef<HTMLInputElement>>('campoCodigo');
   /** Proveedores de identidad externos (OpenID Connect) configurados en el servidor. */
-  protected readonly proveedores = signal<{ id: string; nombre: string }[]>([]);
+  protected readonly proveedores = signal<{ id: string; nombre: string; firmaDigital?: boolean }[]>([]);
+  /** Proveedores de firma digital (RÚBRICA). */
+  protected readonly firma = computed(() => this.proveedores().filter((p) => p.firmaDigital));
+  /** Con «ingreso solo con firma digital», el formulario de contraseña queda para el acceso de emergencia de administración. */
+  protected readonly emergencia = signal(false);
   /** Instancia de demostración: cuentas por rol con una contraseña común (solo existe con Demo:Activo en el servidor). */
   protected readonly demo = signal<InfoDemo | null>(null);
   protected readonly anio = new Date().getFullYear();
 
   constructor() {
-    void firstValueFrom(inject(HttpClient).get<{ id: string; nombre: string }[]>('/api/publico/oidc')).then((p) => this.proveedores.set(p)).catch(() => undefined);
+    void firstValueFrom(inject(HttpClient).get<{ id: string; nombre: string; firmaDigital?: boolean }[]>('/api/publico/oidc')).then((p) => this.proveedores.set(p)).catch(() => undefined);
     void firstValueFrom(this.http.get<InfoDemo>('/api/demo')).then((d) => this.demo.set(d?.activo ? d : null)).catch(() => undefined);
     // Resultado del ingreso externo: llega en el fragmento (#) para que no quede en registros de servidores ni en el Referer.
     const fragmento = new URLSearchParams(location.hash.slice(1));

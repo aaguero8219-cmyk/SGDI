@@ -19,10 +19,12 @@ const TITULOS: Record<string, [string, string, string]> = {
   'Correo:Smtp': ['Correo saliente (SMTP)', 'Avisos por correo y resumen diario.', 'mail'],
   'Almacenamiento:SistemaArchivos': ['Sistema de archivos / NAS', 'Carpeta local o recurso compartido donde se guardan los archivos cifrados.', 'hard-drive'],
   'Almacenamiento:S3': ['Amazon S3 o compatible', 'Almacenamiento de objetos para los archivos cifrados.', 'archive'],
+  'Almacenamiento:AzureBlob': ['Azure Blob Storage', 'Contenedor de Azure para los archivos cifrados: repositorio principal o copia fuera de línea.', 'cloud'],
   'Almacenamiento:SharePoint': ['SharePoint Online', 'Biblioteca de SharePoint por Microsoft Graph (permiso Sites.Selected).', 'building-2'],
   'Office:Microsoft365': ['Edición en línea (Microsoft 365)', 'Word, Excel y PowerPoint para la web: la copia de trabajo vive en una biblioteca de SharePoint mientras se edita.', 'pen-line'],
   'Ia:AzureOpenAI': ['Inteligencia artificial (Azure OpenAI)', 'Resúmenes, sugerencias de clasificación y búsqueda por significado. Solo se envían documentos públicos o de uso interno.', 'compass'],
   FirmaDigital: ['Servicio de firma digital', 'Servicio interno que arma y valida las firmas PAdES.', 'shield-check'],
+  Rubrica: ['RÚBRICA (firma digital)', 'Ingreso y firma de documentos con la tarjeta de firma digital en RÚBRICA. El dominio es parametrizable (por omisión firma.crinnovasoft.com).', 'fingerprint'],
 };
 
 /**

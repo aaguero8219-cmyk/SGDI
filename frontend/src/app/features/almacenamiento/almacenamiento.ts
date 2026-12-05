@@ -23,7 +23,7 @@ interface EstadoBusqueda { estados: { estado: string; cantidad: number }[]; pend
   template: `
     <div class="pagina-cab">
       <div><div class="ceja">Seguridad y auditoría</div><h1>Almacenamiento y cifrado</h1>
-        <p>Los archivos se cifran en el servidor antes de enviarse al proveedor. Las credenciales de cada proveedor y las claves maestras se configuran fuera del sistema (variables de entorno o bóveda de secretos); aquí se ve su estado.</p></div>
+        <p>Los archivos se cifran en el servidor antes de enviarse al proveedor. Las credenciales de cada proveedor se configuran en Integraciones y las claves maestras fuera del sistema (variables de entorno o bóveda de secretos); aquí se ve su estado.</p></div>
       <button class="btn sec" type="button" (click)="probar()" [disabled]="probando()">
         <app-icono [nombre]="probando() ? 'refresh-cw' : 'refresh-cw'" [tam]="16" [class.giro]="probando()" />Probar conexiones</button>
     </div>
@@ -52,7 +52,45 @@ interface EstadoBusqueda { estados: { estado: string; cantidad: number }[]; pend
       </section>
 
       <section class="tarjeta">
-        <div class="tarjeta-cab"><div><h2>Reglas por nivel de acceso</h2><p>Dónde se guarda cada nivel. Se cambian en Parametrización → Almacenamiento.</p></div>
+        <div class="tarjeta-cab fila-entre"><div><h2>Repositorios</h2>
+          <p>El principal guarda los archivos en línea. El secundario y el terciario son copias fuera de línea: cada noche, de {{ hora(e.sincronizacion.horaInicio) }} a {{ hora(e.sincronizacion.horaFin) }}, reciben lo que aún no tienen. Si el principal falla, los archivos se leen de una copia.</p></div>
+          <span class="fila-btn">
+            @if (sesion.tiene('parametros.ver')) { <a class="btn sec chico" routerLink="/parametros"><app-icono nombre="sliders-horizontal" [tam]="14" />Elegir repositorios</a> }
+            @if (sesion.tiene('integraciones.gestionar') && e.respaldos.length) {
+              <button class="btn chico" type="button" (click)="sincronizar()" [disabled]="sincronizando() || e.sincronizacion.enCurso">
+                <app-icono nombre="cloud-upload" [tam]="14" [class.giro]="e.sincronizacion.enCurso" />{{ e.sincronizacion.enCurso ? 'Sincronizando…' : 'Sincronizar ahora' }}</button>
+            }
+          </span></div>
+        <table class="tabla densa">
+          <thead><tr><th>Rol</th><th>Repositorio</th><th>Contenido</th><th>Estado</th></tr></thead>
+          <tbody>
+            <tr><td><b>Principal</b> <span class="tenue pequeno">en línea</span></td><td>{{ nombre(e.principal) }}</td>
+              <td>{{ uso(e.principal).versiones }} versiones · {{ tamano(uso(e.principal).bytes) }}</td>
+              <td>@if (disponible(e.principal)) { <span class="pastilla ok">Disponible</span> } @else { <span class="pastilla error">No disponible</span> }</td></tr>
+            @for (r of e.respaldos; track r.rol) {
+              <tr><td><b>{{ r.rol === 'secundario' ? 'Secundario' : 'Terciario' }}</b> <span class="tenue pequeno">fuera de línea</span></td><td>{{ r.nombre }}</td>
+                <td>{{ r.copias }} copias · {{ tamano(r.bytes) }}</td>
+                <td>@if (!r.configurado) { <span class="pastilla error">No configurado</span> }
+                  @else if (r.pendientes) { <span class="pastilla aviso">{{ r.pendientes }} por sincronizar</span> }
+                  @else { <span class="pastilla ok">Al día</span> }</td></tr>
+            } @empty {
+              <tr><td colspan="4" class="tenue pequeno">Sin copias fuera de línea. Elija el repositorio secundario y el terciario en Parametrización → Almacenamiento.</td></tr>
+            }
+          </tbody>
+        </table>
+        @if (e.respaldos.length) {
+          <p class="pequeno tenue" style="margin-top:.6rem">
+            @if (!e.sincronizacion.activa) { <b>La sincronización nocturna está apagada.</b> }
+            Última sincronización: {{ e.sincronizacion.ultimaEjecucion ? (e.sincronizacion.ultimaEjecucion | fecha) : 'nunca' }}.
+            @if (e.sincronizacion.ultima; as u) {
+              @for (x of u.repositorios; track x.rol) { {{ x.nombre }}: {{ x.copiadas }} copiada(s){{ x.fallidas ? ', ' + x.fallidas + ' con error' : '' }}. }
+            }
+          </p>
+        }
+      </section>
+
+      <section class="tarjeta">
+        <div class="tarjeta-cab"><div><h2>Reglas por nivel de acceso</h2><p>Repositorio principal de cada nivel. Se cambian en Parametrización → Almacenamiento.</p></div>
           @if (sesion.tiene('parametros.ver')) { <a class="btn sec chico" routerLink="/parametros"><app-icono nombre="sliders-horizontal" [tam]="14" />Parametrizar</a> }</div>
         <table class="tabla densa">
           <thead><tr><th>Nivel</th><th>Proveedor</th><th>Estado</th></tr></thead>
@@ -156,6 +194,22 @@ export class Almacenamiento {
     }
   }
 
+  protected readonly sincronizando = signal(false);
+  protected readonly hora = (h: number) => `${String(h).padStart(2, '0')}:00`;
+
+  async sincronizar(): Promise<void> {
+    this.sincronizando.set(true);
+    try {
+      const r = await firstValueFrom(this.http.post<{ iniciada: boolean }>('/api/almacenamiento/sincronizar', {}));
+      this.avisos.ok(r.iniciada ? 'Sincronización iniciada. El resultado queda en la bitácora; actualice para ver el avance.' : 'Ya hay una sincronización en curso.');
+      await this.probar();
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    } finally {
+      this.sincronizando.set(false);
+    }
+  }
+
   protected readonly busqueda = signal<EstadoBusqueda | null>(null);
   protected readonly reindexando = signal(false);
   protected readonly nombreEstado = (e: string) => ({ Extraido: 'Texto extraído', SinTexto: 'Sin texto reconocible', Omitido: 'Omitido por nivel de acceso', Error: 'Error al extraer' })[e] ?? e;
@@ -216,10 +270,10 @@ export class Almacenamiento {
   }
 
   protected icono(c: string): string {
-    return c === 's3' ? 'hard-drive' : c === 'sharepoint' ? 'building-2' : 'network';
+    return ({ s3: 'hard-drive', azure_blob: 'cloud', sharepoint: 'building-2' } as Record<string, string>)[c] ?? 'network';
   }
 
   protected color(c: string): string {
-    return c === 's3' ? '#c7511f' : c === 'sharepoint' ? '#036c70' : '#334155';
+    return ({ s3: '#c7511f', azure_blob: '#0078d4', sharepoint: '#036c70' } as Record<string, string>)[c] ?? '#334155';
   }
 }

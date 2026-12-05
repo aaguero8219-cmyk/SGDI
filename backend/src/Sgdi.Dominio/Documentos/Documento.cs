@@ -182,3 +182,15 @@ public sealed class DocumentoMetadato
     public required string Clave { get; set; }
     public required string Valor { get; set; }
 }
+
+/// <summary>
+/// Copia de una versión en un repositorio fuera de línea (secundario o terciario). El objeto es el mismo archivo cifrado
+/// del repositorio principal, copiado byte a byte en la misma ubicación: sin la clave de la versión no sirve de nada.
+/// </summary>
+public sealed class ReplicaVersion
+{
+    public Guid VersionId { get; set; }
+    public required string Proveedor { get; set; }
+    public DateTimeOffset CopiadaEn { get; set; }
+    public long Tamano { get; set; }
+}

@@ -53,9 +53,18 @@ export interface EstadoProveedor { codigo: string; nombre: string; configurado: 
 export interface EstadoAlmacenamiento {
   proveedores: EstadoProveedor[]; kekActiva: string; kekConfigurada: boolean; reglas: { nivel: string; proveedor: string }[];
   uso: { proveedor: string; versiones: number; bytes: number }[]; algoritmo: string;
+  principal: string; respaldos: RepositorioRespaldo[]; sincronizacion: EstadoSincronizacion;
+}
+export interface RepositorioRespaldo { rol: 'secundario' | 'terciario'; proveedor: string; nombre: string; configurado: boolean; copias: number; bytes: number; pendientes: number; }
+export interface PasadaRepositorio { rol: string; proveedor: string; nombre: string; copiadas: number; fallidas: number; bytes: number; pendientes: number; detalle: string | null; }
+export interface EstadoSincronizacion {
+  activa: boolean; horaInicio: number; horaFin: number; ultimaEjecucion: string | null; enCurso: boolean;
+  ultima: { iniciadaEn: string; terminadaEn: string; completa: boolean; repositorios: PasadaRepositorio[] } | null;
 }
 
-export const NOMBRES_PROVEEDOR: Record<string, string> = { sistema_archivos: 'Sistema de archivos / NAS', s3: 'Amazon S3', sharepoint: 'SharePoint Online' };
+export const NOMBRES_PROVEEDOR: Record<string, string> = {
+  sistema_archivos: 'Sistema de archivos / NAS', s3: 'Amazon S3', azure_blob: 'Azure Blob Storage', sharepoint: 'SharePoint Online',
+};
 
 /** Listas de valores parametrizadas, con caché por sesión de página. */
 @Injectable({ providedIn: 'root' })

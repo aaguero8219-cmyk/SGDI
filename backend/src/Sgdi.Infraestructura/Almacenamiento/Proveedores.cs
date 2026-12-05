@@ -5,7 +5,11 @@ using Amazon.Runtime;
 using Amazon.S3;
 using Amazon.S3.Model;
 using Azure.Core;
+using Azure;
 using Azure.Identity;
+using Azure.Storage;
+using Azure.Storage.Blobs;
+using Azure.Storage.Blobs.Models;
 using Microsoft.Extensions.Configuration;
 
 namespace Sgdi.Infraestructura.Almacenamiento;
@@ -30,6 +34,7 @@ public static class CodigosProveedor
     public const string SistemaArchivos = "sistema_archivos";
     public const string S3 = "s3";
     public const string SharePoint = "sharepoint";
+    public const string AzureBlob = "azure_blob";
 }
 
 /// <summary>Carpeta local o recurso compartido de un NAS (ruta UNC <c>\\nas\sgdi</c> o montaje SMB/NFS).</summary>
@@ -175,6 +180,84 @@ public sealed class ProveedorS3(IConfiguration config) : IProveedorAlmacenamient
     }
 
     public void Dispose() => _actual.Cliente?.Dispose();
+}
+
+/// <summary>
+/// Azure Blob Storage. Acepta cadena de conexión, cuenta y clave, o solo la cuenta (identidad administrada / Entra ID).
+/// Con inmutabilidad (WORM) en el contenedor, los objetos no se pueden alterar ni borrar antes de su plazo.
+/// </summary>
+public sealed class ProveedorAzureBlob(IConfiguration config) : IProveedorAlmacenamiento
+{
+    private readonly Lock _bloqueo = new();
+    private (string Firma, BlobContainerClient? Contenedor, string Prefijo) _actual = ("", null, "sgdi/");
+    public string Codigo => CodigosProveedor.AzureBlob;
+    public string Nombre => "Azure Blob Storage";
+    public bool Configurado => Actual().Contenedor is not null;
+
+    /// <summary>El cliente se vuelve a crear si cambió la configuración (por ejemplo, desde la pantalla de integraciones).</summary>
+    private (string Firma, BlobContainerClient? Contenedor, string Prefijo) Actual()
+    {
+        var s = config.GetSection("Almacenamiento:AzureBlob");
+        var firma = string.Join("|", s["CadenaConexion"], s["Cuenta"], s["Clave"], s["Url"], s["Contenedor"], s["Prefijo"]);
+        lock (_bloqueo)
+        {
+            if (firma == _actual.Firma) return _actual;
+            _actual = (firma, Crear(s), (s["Prefijo"] ?? "sgdi/").TrimStart('/'));
+            return _actual;
+        }
+    }
+
+    private static BlobContainerClient? Crear(IConfigurationSection s)
+    {
+        var contenedor = s["Contenedor"];
+        if (string.IsNullOrWhiteSpace(contenedor)) return null;
+        if (!string.IsNullOrWhiteSpace(s["CadenaConexion"])) return new BlobContainerClient(s["CadenaConexion"], contenedor);
+        var cuenta = s["Cuenta"];
+        var url = !string.IsNullOrWhiteSpace(s["Url"]) ? s["Url"]!.TrimEnd('/') : string.IsNullOrWhiteSpace(cuenta) ? null : $"https://{cuenta}.blob.core.windows.net";
+        if (url is null) return null;
+        var uri = new Uri($"{url}/{contenedor}");
+        // Con clave de la cuenta, clave compartida; sin ella, la identidad del entorno (identidad administrada, az login).
+        return string.IsNullOrWhiteSpace(s["Clave"])
+            ? new BlobContainerClient(uri, new DefaultAzureCredential())
+            : new BlobContainerClient(uri, new StorageSharedKeyCredential(cuenta, s["Clave"]));
+    }
+
+    private BlobClient Blob(string ubicacion)
+    {
+        var (_, c, prefijo) = Actual();
+        return c!.GetBlobClient(prefijo + ubicacion.Replace('\\', '/'));
+    }
+
+    public async Task GuardarAsync(string ubicacion, Stream contenido, long largo, CancellationToken ct)
+        // Sin sobrescribir: una ubicación se escribe una sola vez (como en el NAS).
+        => await Blob(ubicacion).UploadAsync(contenido, new BlobUploadOptions
+        {
+            Conditions = new BlobRequestConditions { IfNoneMatch = ETag.All },
+            HttpHeaders = new BlobHttpHeaders { ContentType = "application/octet-stream" },
+        }, ct);
+
+    public async Task<Stream> AbrirAsync(string ubicacion, CancellationToken ct)
+        => (await Blob(ubicacion).DownloadStreamingAsync(cancellationToken: ct)).Value.Content;
+
+    public async Task EliminarAsync(string ubicacion, CancellationToken ct)
+        => await Blob(ubicacion).DeleteIfExistsAsync(DeleteSnapshotsOption.IncludeSnapshots, cancellationToken: ct);
+
+    public async Task<EstadoProveedor> ProbarAsync(CancellationToken ct)
+    {
+        if (!Configurado) return new(Codigo, Nombre, false, false, "Sin contenedor configurado (Almacenamiento:AzureBlob:Contenedor y la cuenta o la cadena de conexión).", null);
+        var reloj = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            var b = Blob($".prueba-{Guid.NewGuid():N}");
+            await b.UploadAsync(BinaryData.FromString("ok"), ct);
+            await b.DeleteIfExistsAsync(cancellationToken: ct);
+            return new(Codigo, Nombre, true, true, $"Escritura correcta en el contenedor «{Actual().Contenedor!.Name}».", reloj.ElapsedMilliseconds);
+        }
+        catch (Exception ex) when (ex is RequestFailedException or AuthenticationFailedException or HttpRequestException)
+        {
+            return new(Codigo, Nombre, true, false, ex.Message, reloj.ElapsedMilliseconds);
+        }
+    }
 }
 
 /// <summary>

@@ -39,6 +39,11 @@ public static class ClavesParametro
     public const string ProveedorRestringido = "almacenamiento.proveedor_restringido";
     public const string TamanoMaximoMb = "almacenamiento.tamano_maximo_mb";
     public const string ExtensionesPermitidas = "almacenamiento.extensiones_permitidas";
+    public const string RepositorioSecundario = "almacenamiento.repositorio_secundario";
+    public const string RepositorioTerciario = "almacenamiento.repositorio_terciario";
+    public const string SincronizacionActiva = "almacenamiento.sincronizacion_activa";
+    public const string SincronizacionHoraInicio = "almacenamiento.sincronizacion_hora_inicio";
+    public const string SincronizacionHoraFin = "almacenamiento.sincronizacion_hora_fin";
     public const string PrefijoDocumento = "documentos.prefijo";
     public const string DigitosDocumento = "documentos.digitos";
     public const string PrefijoExpediente = "expedientes.prefijo";
@@ -99,6 +104,9 @@ public static class ClavesParametro
     public const string FirmaDigitalDiasResellado = "firma_digital.dias_resellado";
     public const string FirmaDigitalMostrarIdentificacion = "firma_digital.mostrar_identificacion";
     public const string FirmaDigitalVersionAgente = "firma_digital.version_agente";
+    public const string RubricaIngreso = "firma_digital.rubrica_ingreso";
+    public const string RubricaFirma = "firma_digital.rubrica_firma";
+    public const string IngresoSoloFirmaDigital = "seguridad.ingreso_solo_firma_digital";
     public const string FilasPorPagina = "interfaz.filas_por_pagina";
     public const string FormatoFecha = "interfaz.formato_fecha";
 }

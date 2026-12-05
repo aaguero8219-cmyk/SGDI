@@ -29,6 +29,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<Expediente> Expedientes => Set<Expediente>();
     public DbSet<Documento> Documentos => Set<Documento>();
     public DbSet<VersionDocumento> Versiones => Set<VersionDocumento>();
+    public DbSet<ReplicaVersion> Replicas => Set<ReplicaVersion>();
     public DbSet<NodoClasificacion> Clasificacion => Set<NodoClasificacion>();
     public DbSet<ActaDisposicion> Actas => Set<ActaDisposicion>();
     public DbSet<ActaExpediente> ActasExpedientes => Set<ActaExpediente>();
@@ -50,6 +51,8 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<Dominio.FirmaDigital.SesionFirmaDigital> SesionesFirma => Set<Dominio.FirmaDigital.SesionFirmaDigital>();
     public DbSet<Dominio.FirmaDigital.FirmaCertificada> FirmasCertificadas => Set<Dominio.FirmaDigital.FirmaCertificada>();
     public DbSet<Dominio.FirmaDigital.SelloArchivo> SellosArchivo => Set<Dominio.FirmaDigital.SelloArchivo>();
+    public DbSet<Dominio.FirmaDigital.SolicitudFirmaRubrica> FirmasRubrica => Set<Dominio.FirmaDigital.SolicitudFirmaRubrica>();
+    public DbSet<Dominio.FirmaDigital.AvisoRubrica> AvisosRubrica => Set<Dominio.FirmaDigital.AvisoRubrica>();
     public DbSet<AjusteIntegracion> Ajustes => Set<AjusteIntegracion>();
     public DbSet<ImportacionMigracion> Importaciones => Set<ImportacionMigracion>();
     public DbSet<NivelEstructura> NivelesEstructura => Set<NivelEstructura>();
@@ -67,7 +70,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<DocumentoMetadato> DocumentosMetadatos => Set<DocumentoMetadato>();
     public DbSet<VerificacionIntegridad> Verificaciones => Set<VerificacionIntegridad>();
     public DbSet<DescripcionArchivistica> Descripciones => Set<DescripcionArchivistica>();
-    public DbSet<Ia.IncrustacionDocumento> Incrustaciones => Set<Ia.IncrustacionDocumento>();
+    public DbSet<Ia.FragmentoSemantico> FragmentosSemanticos => Set<Ia.FragmentoSemantico>();
     public DbSet<Edicion.SesionEdicion> SesionesEdicion => Set<Edicion.SesionEdicion>();
     public DbSet<FlujoDefinicion> FlujosDefiniciones => Set<FlujoDefinicion>();
     public DbSet<FlujoInstancia> FlujosInstancias => Set<FlujoInstancia>();
@@ -312,6 +315,39 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.HasOne(x => x.Expediente).WithMany(x => x.Documentos).HasForeignKey(x => x.ExpedienteId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Unidad).WithMany().HasForeignKey(x => x.UnidadId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne(x => x.Creador).WithMany().HasForeignKey(x => x.CreadoPor).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        m.Entity<Dominio.FirmaDigital.SolicitudFirmaRubrica>(e =>
+        {
+            e.ToTable("firmas_rubrica");
+            e.Property(x => x.Identificacion).HasMaxLength(30);
+            e.Property(x => x.Codigo).HasMaxLength(40);
+            e.Property(x => x.ReferenciaExterna).HasMaxLength(100);
+            e.Property(x => x.Calidad).HasMaxLength(20);
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(12);
+            e.Property(x => x.HuellaOriginal).HasMaxLength(64);
+            e.Property(x => x.Detalle).HasMaxLength(500);
+            e.HasIndex(x => x.Codigo);
+            e.HasIndex(x => x.ReferenciaExterna).IsUnique();
+            e.HasIndex(x => new { x.DocumentoId, x.Estado });
+        });
+
+        m.Entity<Dominio.FirmaDigital.AvisoRubrica>(e =>
+        {
+            e.ToTable("avisos_rubrica");
+            e.HasKey(x => x.EventoId);
+            e.Property(x => x.EventoId).HasMaxLength(60);
+            e.Property(x => x.Codigo).HasMaxLength(40);
+            e.Property(x => x.Estado).HasMaxLength(20);
+        });
+
+        m.Entity<ReplicaVersion>(e =>
+        {
+            e.ToTable("replicas_version");
+            e.HasKey(x => new { x.VersionId, x.Proveedor });
+            e.Property(x => x.Proveedor).HasMaxLength(30);
+            e.HasIndex(x => x.Proveedor);
+            e.HasOne<VersionDocumento>().WithMany().HasForeignKey(x => x.VersionId).OnDelete(DeleteBehavior.Cascade);
         });
 
         m.Entity<VersionDocumento>(e =>
@@ -898,12 +934,14 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(12);
             e.HasIndex(x => new { x.DocumentoId, x.Estado });
         });
-        m.Entity<Ia.IncrustacionDocumento>(e =>
+        m.Entity<Ia.FragmentoSemantico>(e =>
         {
-            e.ToTable("incrustaciones_documento");
-            e.HasKey(x => x.DocumentoId);
+            e.ToTable("fragmentos_semanticos");
+            e.Property(x => x.EntidadTipo).HasMaxLength(12);
             e.Property(x => x.Modelo).HasMaxLength(160);
-            e.HasOne<Documento>().WithOne().HasForeignKey<Ia.IncrustacionDocumento>(x => x.DocumentoId).OnDelete(DeleteBehavior.Cascade);
+            e.Property(x => x.Texto).HasMaxLength(2000);
+            e.HasIndex(x => new { x.EntidadTipo, x.EntidadId });
+            e.HasIndex(x => x.Modelo);
         });
         m.Entity<DescripcionArchivistica>(e =>
         {

@@ -140,3 +140,38 @@ public static class Identificaciones
     public static string Enmascarar(string? normalizada)
         => string.IsNullOrEmpty(normalizada) || normalizada.Length < 4 ? "—" : new string('•', normalizada.Length - 3) + normalizada[^3..];
 }
+
+public enum EstadoFirmaRubrica { Pendiente, Completada, Rechazada, Cancelada, Vencida, Error }
+
+/// <summary>
+/// Firma de una versión con RÚBRICA (la persona firma con su tarjeta en el portal de RÚBRICA). El PDF firmado vuelve por la
+/// entrega (aviso con HMAC) o por la consulta, se comprueba su huella y se guarda como versión nueva.
+/// </summary>
+public sealed class SolicitudFirmaRubrica : Entidad, IConCreacion
+{
+    public Guid DocumentoId { get; set; }
+    public int VersionNumero { get; set; }
+    public Guid UsuarioId { get; set; }
+    /// <summary>Cédula normalizada de quien firma (la que RÚBRICA exige).</summary>
+    public required string Identificacion { get; set; }
+    /// <summary>Código del trámite en RÚBRICA (RUB-AAAA-NNNNNN).</summary>
+    public string? Codigo { get; set; }
+    /// <summary>Llave idempotente del trámite del lado del SGDI.</summary>
+    public required string ReferenciaExterna { get; set; }
+    public required string Calidad { get; set; }
+    public EstadoFirmaRubrica Estado { get; set; } = EstadoFirmaRubrica.Pendiente;
+    public string? HuellaOriginal { get; set; }
+    public int? VersionResultado { get; set; }
+    public string? Detalle { get; set; }
+    public DateTimeOffset CreadoEn { get; set; }
+    public DateTimeOffset? ResueltaEn { get; set; }
+}
+
+/// <summary>Entregas de RÚBRICA ya procesadas (para descartar repeticiones: el HMAC no tiene marca de tiempo).</summary>
+public sealed class AvisoRubrica
+{
+    public required string EventoId { get; set; }
+    public required string Codigo { get; set; }
+    public required string Estado { get; set; }
+    public DateTimeOffset RecibidoEn { get; set; }
+}

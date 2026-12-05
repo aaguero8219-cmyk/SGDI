@@ -72,6 +72,7 @@ public static class Documentos
         app.MapPost("/api/busqueda/reindexar", Reindexar).WithTags("Búsqueda").RequierePermiso(Permisos.BusquedaAdministrar);
 
         app.MapGet("/api/almacenamiento/estado", Estado).WithTags("Almacenamiento").RequierePermiso(Permisos.AlmacenamientoVer);
+        app.MapPost("/api/almacenamiento/sincronizar", Sincronizar).WithTags("Almacenamiento").RequierePermiso(Permisos.IntegracionesGestionar);
     }
 
     internal static IQueryable<DocumentoListaDto> ProyectarLista(IQueryable<Documento> q) => q.Select(d => new DocumentoListaDto(
@@ -599,11 +600,13 @@ public static class Documentos
     }
     public sealed record ReglaProveedor(string Nivel, string Proveedor);
     public sealed record EstadoAlmacenamiento(IReadOnlyList<EstadoProveedor> Proveedores, string KekActiva, bool KekConfigurada, IReadOnlyList<ReglaProveedor> Reglas,
-        IReadOnlyList<UsoProveedor> Uso, string Algoritmo);
+        IReadOnlyList<UsoProveedor> Uso, string Algoritmo, string Principal, IReadOnlyList<RepositorioRespaldo> Respaldos, SincronizacionEstado Sincronizacion);
+    public sealed record RepositorioRespaldo(string Rol, string Proveedor, string Nombre, bool Configurado, int Copias, long Bytes, int Pendientes);
+    public sealed record SincronizacionEstado(bool Activa, int HoraInicio, int HoraFin, DateTimeOffset? UltimaEjecucion, bool EnCurso, PasadaSincronizacion? Ultima);
     public sealed record UsoProveedor(string Proveedor, int Versiones, long Bytes);
 
     private static async Task<IResult> Estado(SgdiDbContext db, ServicioAlmacenamiento almacenamiento, KekConfigurada kek, IServicioParametros parametros,
-        IRegistroBitacora bitacora, CancellationToken ct)
+        IRegistroBitacora bitacora, SincronizadorReplicas sincronizador, CancellationToken ct)
     {
         var estados = await Task.WhenAll(almacenamiento.Proveedores.Select(p => p.ProbarAsync(ct)));
         var predeterminado = await parametros.TextoAsync(ClavesParametro.ProveedorPredeterminado, ct) ?? CodigosProveedor.SistemaArchivos;
@@ -618,6 +621,33 @@ public static class Documentos
             .Select(g => new UsoProveedor(g.Key, g.Count(), g.Sum(v => v.Tamano))).ToListAsync(ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Auditoria, "almacenamiento.prueba", Descripcion: "Prueba de conexión de los proveedores de almacenamiento.",
             Detalle: estados.Select(e => new { e.Codigo, e.Configurado, e.Disponible })), ct);
-        return Results.Ok(new EstadoAlmacenamiento(estados, kek.Activa, kek.Configurada, reglas, uso, "AES-256-GCM por segmentos de 1 MiB · clave por versión envuelta con KEK"));
+        var respaldos = new List<RepositorioRespaldo>();
+        foreach (var (rol, p) in await almacenamiento.RespaldosAsync(ct))
+        {
+            var copias = await db.Replicas.AsNoTracking().Where(r => r.Proveedor == p.Codigo).GroupBy(r => 1)
+                .Select(g => new { n = g.Count(), b = g.Sum(r => r.Tamano) }).FirstOrDefaultAsync(ct);
+            respaldos.Add(new(rol, p.Codigo, p.Nombre, p.Configurado, copias?.n ?? 0, copias?.b ?? 0, await SincronizadorReplicas.PendientesAsync(db, p.Codigo, ct)));
+        }
+        var tarea = await db.Tareas.AsNoTracking().FirstOrDefaultAsync(t => t.Codigo == SincronizadorReplicas.Codigo, ct);
+        var sinc = new SincronizacionEstado(await parametros.BooleanoAsync(ClavesParametro.SincronizacionActiva, true, ct),
+            await parametros.EnteroAsync(ClavesParametro.SincronizacionHoraInicio, 1, ct), await parametros.EnteroAsync(ClavesParametro.SincronizacionHoraFin, 5, ct),
+            tarea?.UltimaEjecucion, sincronizador.EnCurso, sincronizador.Ultima);
+        return Results.Ok(new EstadoAlmacenamiento(estados, kek.Activa, kek.Configurada, reglas, uso, "AES-256-GCM por segmentos de 1 MiB · clave por versión envuelta con KEK",
+            predeterminado, respaldos, sinc));
+    }
+
+    /// <summary>
+    /// Sincroniza ya los repositorios fuera de línea, sin esperar la ventana nocturna. Corre en segundo plano (puede tardar):
+    /// el resultado queda en la bitácora y en la pantalla de almacenamiento.
+    /// </summary>
+    private static async Task<IResult> Sincronizar(HttpContext http, ServicioAlmacenamiento almacenamiento, SincronizadorReplicas sincronizador,
+        Microsoft.Extensions.Hosting.IHostApplicationLifetime vida, CancellationToken ct)
+    {
+        if ((await almacenamiento.RespaldosAsync(ct)).Count == 0)
+            return Results.Problem("No hay repositorio secundario ni terciario elegido en Parametrización › Almacenamiento.", statusCode: 409);
+        if (sincronizador.EnCurso) return Results.Accepted(value: new { enCurso = true, iniciada = false });
+        var usuario = http.User.IdObligatorio();
+        _ = Task.Run(() => sincronizador.SincronizarAsync(true, usuario, vida.ApplicationStopping), CancellationToken.None);
+        return Results.Accepted(value: new { enCurso = true, iniciada = true });
     }
 }

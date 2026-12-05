@@ -169,11 +169,16 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         P(ClavesParametro.DigitosExpediente, "Documentos", 4, "Dígitos del consecutivo de expedientes", TipoParametro.Entero, "4", min: 3, max: 10),
         P(ClavesParametro.ExigirExpediente, "Documentos", 5, "Exigir expediente al registrar", TipoParametro.Booleano, "false", "Si está activo, todo documento debe pertenecer a un expediente abierto.", publico: true),
 
-        P(ClavesParametro.ProveedorPredeterminado, "Almacenamiento", 1, "Proveedor predeterminado", TipoParametro.Lista, "sistema_archivos", "Dónde se guardan los archivos cifrados de nivel público e interno.", opciones: "sistema_archivos|s3|sharepoint"),
-        P(ClavesParametro.ProveedorConfidencial, "Almacenamiento", 2, "Proveedor para confidenciales", TipoParametro.Lista, "", "Vacío = el predeterminado.", opciones: "|sistema_archivos|s3|sharepoint"),
-        P(ClavesParametro.ProveedorRestringido, "Almacenamiento", 3, "Proveedor para restringidos", TipoParametro.Lista, "sistema_archivos", "Recomendado: NAS propio, fuera de la nube.", opciones: "|sistema_archivos|s3|sharepoint"),
+        P(ClavesParametro.ProveedorPredeterminado, "Almacenamiento", 1, "Repositorio principal", TipoParametro.Lista, "sistema_archivos", "Donde se guardan en línea los archivos cifrados (públicos e internos, y los demás si no tienen regla propia).", opciones: "sistema_archivos|s3|azure_blob|sharepoint"),
+        P(ClavesParametro.ProveedorConfidencial, "Almacenamiento", 2, "Repositorio principal para confidenciales", TipoParametro.Lista, "", "Vacío = el repositorio principal.", opciones: "|sistema_archivos|s3|azure_blob|sharepoint"),
+        P(ClavesParametro.ProveedorRestringido, "Almacenamiento", 3, "Repositorio principal para restringidos", TipoParametro.Lista, "sistema_archivos", "Recomendado: NAS propio, fuera de la nube.", opciones: "|sistema_archivos|s3|azure_blob|sharepoint"),
         P(ClavesParametro.TamanoMaximoMb, "Almacenamiento", 4, "Tamaño máximo por archivo (MB)", TipoParametro.Entero, "50", min: 1, max: 2048, publico: true),
         P(ClavesParametro.ExtensionesPermitidas, "Almacenamiento", 5, "Extensiones permitidas", TipoParametro.Texto, "pdf,docx,doc,xlsx,xls,pptx,odt,ods,txt,csv,png,jpg,jpeg,tif,tiff,xml,zip,msg,eml", "Separadas por coma, sin punto.", max: 1000, publico: true),
+        P(ClavesParametro.RepositorioSecundario, "Almacenamiento", 6, "Repositorio secundario (fuera de línea)", TipoParametro.Lista, "", "Copia de respaldo que se sincroniza de noche. Vacío = sin copia secundaria.", opciones: "|sistema_archivos|s3|azure_blob|sharepoint"),
+        P(ClavesParametro.RepositorioTerciario, "Almacenamiento", 7, "Repositorio terciario (fuera de línea)", TipoParametro.Lista, "", "Segunda copia de respaldo, sincronizada de noche. Vacío = sin copia terciaria.", opciones: "|sistema_archivos|s3|azure_blob|sharepoint"),
+        P(ClavesParametro.SincronizacionActiva, "Almacenamiento", 8, "Sincronizar las copias de noche", TipoParametro.Booleano, "true", "Sube a los repositorios secundario y terciario lo que aún no tienen."),
+        P(ClavesParametro.SincronizacionHoraInicio, "Almacenamiento", 9, "Hora de inicio de la sincronización", TipoParametro.Entero, "1", "Hora local (0 a 23), según la zona horaria del sistema.", min: 0, max: 23),
+        P(ClavesParametro.SincronizacionHoraFin, "Almacenamiento", 10, "Hora de fin de la sincronización", TipoParametro.Entero, "5", "Lo que falte al llegar esta hora se sube la noche siguiente.", min: 0, max: 23),
 
         P(ClavesParametro.PrefijoActa, "Archivo", 1, "Prefijo de las actas de disposición", TipoParametro.Texto, "ACD", "Ejemplo: ACD-2026-0001.", max: 10),
         P(ClavesParametro.PrefijoPrestamo, "Archivo", 2, "Prefijo de los préstamos", TipoParametro.Texto, "PRE", max: 10),
@@ -235,6 +240,9 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         P(ClavesParametro.PreservacionInstitucion, "Preservación digital", 4, "Institución receptora", TipoParametro.Texto, "Archivo Nacional", "A quién se entregan los expedientes de conservación permanente."),
         P(ClavesParametro.FirmaDigitalDiasResellado, "Firma digital", 4, "Margen para volver a sellar (días)", TipoParametro.Entero, "180", "Se vuelve a sellar (B-LTA) cuando el último sello vence dentro de este margen.", min: 7, max: 1825),
         P(ClavesParametro.FirmaDigitalMostrarIdentificacion, "Firma digital", 5, "Mostrar la identificación completa en la verificación pública", TipoParametro.Booleano, "false", "Por omisión solo se muestran los tres últimos dígitos (datos personales)."),
+        P(ClavesParametro.RubricaIngreso, "Firma digital", 10, "Ingresar con firma digital (RÚBRICA)", TipoParametro.Booleano, "false", "Muestra «Ingresar con firma digital» en el acceso: la persona se identifica con su tarjeta en RÚBRICA y entra a la cuenta cuya identificación coincide con su cédula. Se configura en Integraciones › RÚBRICA.", publico: true),
+        P(ClavesParametro.RubricaFirma, "Firma digital", 11, "Firmar documentos con RÚBRICA", TipoParametro.Booleano, "false", "Permite firmar versiones PDF con la tarjeta de firma digital en RÚBRICA. El PDF firmado vuelve solo y se guarda como versión nueva.", publico: true),
+        P(ClavesParametro.IngresoSoloFirmaDigital, "Firma digital", 12, "Ingreso solo con firma digital", TipoParametro.Booleano, "false", "Desactiva el ingreso con contraseña y con otros proveedores de identidad: solo se entra con firma digital. Las cuentas con el rol Administrador conservan la contraseña como acceso de emergencia (queda en la bitácora con severidad alta).", publico: true),
         P(ClavesParametro.FirmaDigitalVersionAgente, "Firma digital", 6, "Versión mínima del agente", TipoParametro.Texto, "1.0.0", "El agente informa su versión; las anteriores deben actualizarse.", max: 20),
         P(ClavesParametro.BusquedaOcr, "Búsqueda", 3, "Reconocer texto en imágenes (OCR)", TipoParametro.Booleano, "true", "Requiere Tesseract en el servidor (incluido en la imagen Docker)."),
 
@@ -244,8 +252,19 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
 
     private async Task ParametrosAsync(CancellationToken ct)
     {
-        var existentes = await db.Parametros.Select(p => p.Clave).ToListAsync(ct);
-        db.Parametros.AddRange(ParametrosBase().Where(p => !existentes.Contains(p.Clave)));
+        // Los nuevos se agregan; en los existentes se actualiza la descripción (nombre, ayuda, opciones, límites), nunca el valor.
+        var existentes = await db.Parametros.ToDictionaryAsync(p => p.Clave, ct);
+        foreach (var b in ParametrosBase())
+        {
+            if (!existentes.TryGetValue(b.Clave, out var e)) { db.Parametros.Add(b); continue; }
+            if (e.Nombre != b.Nombre) e.Nombre = b.Nombre;
+            if (e.Grupo != b.Grupo) e.Grupo = b.Grupo;
+            if (e.Orden != b.Orden) e.Orden = b.Orden;
+            if (e.Descripcion != b.Descripcion) e.Descripcion = b.Descripcion;
+            if (e.Opciones != b.Opciones) e.Opciones = b.Opciones;
+            if (e.Minimo != b.Minimo) e.Minimo = b.Minimo;
+            if (e.Maximo != b.Maximo) e.Maximo = b.Maximo;
+        }
         await db.SaveChangesAsync(ct);
     }
 
@@ -405,6 +424,7 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         ("recepcion", "Recepción y distribución", "Trabajo", "/recepcion", "mail-plus", Permisos.RecepcionGestionar, false),
         ("expedientes", "Expedientes", "Trabajo", "/expedientes", "folder-open", Permisos.ExpedientesVer, false),
         ("buscar", "Documentos", "Trabajo", "/buscar", "search", Permisos.DocumentosVer, false),
+        ("busqueda_ia", "Búsqueda inteligente", "Trabajo", "/busqueda-inteligente", "sparkles", Permisos.DocumentosVer, false),
         ("tareas", "Tareas de flujo", "Trabajo", "/tareas", "list-checks", Permisos.DocumentosVer, false),
         ("solicitudes", "Solicitudes de información", "Trabajo", "/solicitudes", "message-square-text", Permisos.SolicitudesGestionar + "|" + Permisos.SolicitudesAtender, false),
         ("estructura", "Estructura archivística", "Archivo", "/estructura", "folder-tree", Permisos.ExpedientesVer, false),

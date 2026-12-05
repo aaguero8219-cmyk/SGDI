@@ -91,7 +91,7 @@ public sealed class VerificadorIntegridad(IServiceScopeFactory fabrica, TimeProv
             var v = await db.Versiones.Include(x => x.Documento).FirstAsync(x => x.Id == id, ct);
             using var muestra = new MuestraStream();
             string? huella = null, error = null;
-            try { huella = await almacenamiento.LeerAsync(v, muestra, ct); }
+            try { huella = await almacenamiento.LeerAsync(v, muestra, ct, usarReplicas: false); }
             catch (Exception ex) when (ex is not OperationCanceledException) { error = Causa(ex); }
             var integra = error is null && string.Equals(huella, v.HuellaSha256, StringComparison.OrdinalIgnoreCase);
             pasada.Revisadas++;

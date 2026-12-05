@@ -37,6 +37,8 @@ public static class ProbadorIntegraciones
                 CatalogoAjustes.GrupoCorreo => await SmtpAsync(v, ct),
                 CatalogoAjustes.GrupoNas => Nas(v),
                 CatalogoAjustes.GrupoS3 => await S3Async(v, ct),
+                CatalogoAjustes.GrupoAzureBlob => await AzureBlobAsync(v, ct),
+                CatalogoAjustes.GrupoRubrica => await RubricaAsync(v, ct),
                 CatalogoAjustes.GrupoSharePoint => await SharePointAsync(v, ct),
                 CatalogoAjustes.GrupoFirma => await FirmaAsync(v, ct),
                 CatalogoAjustes.GrupoFirmaRemota => await CscAsync(v, ct),
@@ -96,6 +98,55 @@ public static class ProbadorIntegraciones
         using var c = string.IsNullOrEmpty(v["ClaveAcceso"]) ? new AmazonS3Client(cfg) : new AmazonS3Client(new BasicAWSCredentials(v["ClaveAcceso"], v["ClaveSecreta"] ?? ""), cfg);
         await c.ListObjectsV2Async(new ListObjectsV2Request { BucketName = v["Bucket"], MaxKeys = 1, Prefix = v["Prefijo"] }, ct);
         return $"Se pudo listar el bucket «{v["Bucket"]}».";
+    }
+
+    private static async Task<string> RubricaAsync(IReadOnlyDictionary<string, string?> v, CancellationToken ct)
+    {
+        var url = (string.IsNullOrWhiteSpace(v.GetValueOrDefault("Url")) ? FirmaDigital.ClienteRubrica.UrlPorDefecto : v["Url"]!).TrimEnd('/');
+        var partes = new List<string>();
+        using var http = Cliente();
+        using (var m = await http.GetAsync(url + "/.well-known/openid-configuration", ct))
+        {
+            if (!m.IsSuccessStatusCode) throw new InvalidOperationException($"{url} no publica la configuración de OpenID Connect ({(int)m.StatusCode}).");
+            var emisor = System.Text.Json.Nodes.JsonNode.Parse(await m.Content.ReadAsStringAsync(ct))?["issuer"]?.ToString();
+            if (emisor != url + "/") throw new InvalidOperationException($"El emisor publicado ({emisor}) no coincide con {url}/.");
+            partes.Add("Ingreso: el emisor responde.");
+        }
+        if (!string.IsNullOrWhiteSpace(v.GetValueOrDefault("ClaveApi")))
+        {
+            using var pedido = new HttpRequestMessage(HttpMethod.Get, url + "/api/integracion/ping");
+            pedido.Headers.Add("X-Api-Key", v["ClaveApi"]);
+            using var r = await http.SendAsync(pedido, ct);
+            if (!r.IsSuccessStatusCode) throw new InvalidOperationException(r.StatusCode == System.Net.HttpStatusCode.Unauthorized
+                ? "RÚBRICA rechazó la clave de API." : $"La API de integración respondió {(int)r.StatusCode}.");
+            var j = System.Text.Json.Nodes.JsonNode.Parse(await r.Content.ReadAsStringAsync(ct));
+            partes.Add($"Firma: clave válida para «{j?["nombre"] ?? j?["sistema"]}»; URL de retorno permitida {j?["urlRetornoPermitida"] ?? "(ninguna)"}.");
+        }
+        else partes.Add("Firma: sin clave de API (no se pueden firmar documentos).");
+        return string.Join(" ", partes);
+    }
+
+    private static async Task<string> AzureBlobAsync(IReadOnlyDictionary<string, string?> v, CancellationToken ct)
+    {
+        var contenedor = v.GetValueOrDefault("Contenedor");
+        if (string.IsNullOrWhiteSpace(contenedor)) throw new InvalidOperationException("Falta el contenedor.");
+        var opciones = new Azure.Storage.Blobs.BlobClientOptions { Retry = { MaxRetries = 0, NetworkTimeout = Limite } };
+        Azure.Storage.Blobs.BlobContainerClient c;
+        if (!string.IsNullOrWhiteSpace(v.GetValueOrDefault("CadenaConexion")))
+            c = new Azure.Storage.Blobs.BlobContainerClient(v["CadenaConexion"], contenedor, opciones);
+        else
+        {
+            var cuenta = v.GetValueOrDefault("Cuenta");
+            var url = !string.IsNullOrWhiteSpace(v.GetValueOrDefault("Url")) ? v["Url"]!.TrimEnd('/')
+                : string.IsNullOrWhiteSpace(cuenta) ? throw new InvalidOperationException("Falta la cuenta de almacenamiento.") : $"https://{cuenta}.blob.core.windows.net";
+            var uri = new Uri($"{url}/{contenedor}");
+            c = string.IsNullOrWhiteSpace(v.GetValueOrDefault("Clave"))
+                ? new Azure.Storage.Blobs.BlobContainerClient(uri, new Azure.Identity.DefaultAzureCredential(), opciones)
+                : new Azure.Storage.Blobs.BlobContainerClient(uri, new Azure.Storage.StorageSharedKeyCredential(cuenta, v["Clave"]), opciones);
+        }
+        if (!(await c.ExistsAsync(ct)).Value) throw new InvalidOperationException($"El contenedor «{contenedor}» no existe en la cuenta.");
+        await foreach (var _ in c.GetBlobsAsync(prefix: v.GetValueOrDefault("Prefijo"), cancellationToken: ct).AsPages(pageSizeHint: 1)) break;
+        return $"Se pudo listar el contenedor «{contenedor}».";
     }
 
     private static async Task<string> SharePointAsync(IReadOnlyDictionary<string, string?> v, CancellationToken ct)

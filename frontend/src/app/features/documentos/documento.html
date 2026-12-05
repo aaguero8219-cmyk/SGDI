@@ -45,6 +45,22 @@
   @if (d.estado === 'Anulado') {
     <div class="aviso-banda error" style="margin-bottom:1.2rem"><app-icono nombre="circle-alert" /><div><b>Documento anulado.</b> {{ d.motivoAnulacion }}</div></div>
   }
+  @if (rubrica(); as r) {
+    @if (r.estado === 'Pendiente') {
+      <div class="aviso-banda info" style="margin-bottom:1.2rem" role="status"><app-icono nombre="fingerprint" />
+        <div><b>Esperando la firma en RÚBRICA</b> ({{ r.codigo }}, versión {{ r.versionNumero }}). Firme con su tarjeta en la pestaña de RÚBRICA; el PDF firmado se agrega aquí solo.
+          @if (r.detalle) { <span class="tenue">{{ r.detalle }}</span> }
+          <span class="fila-btn" style="margin-top:.5rem">
+            @if (r.urlFirma) { <a class="btn chico" [href]="r.urlFirma" target="_blank" rel="noopener noreferrer"><app-icono nombre="fingerprint" [tam]="14" />Abrir RÚBRICA</a> }
+            <button class="btn sec chico" type="button" (click)="consultarRubrica()"><app-icono nombre="refresh-cw" [tam]="14" />Ya firmé: comprobar</button>
+            <button class="btn fantasma chico" type="button" (click)="cancelarRubrica()"><app-icono nombre="x" [tam]="14" />Cancelar</button>
+          </span></div></div>
+    } @else if (r.estado !== 'Completada' && r.resueltaEn) {
+      <div class="aviso-banda aviso" style="margin-bottom:1.2rem"><app-icono nombre="triangle-alert" />
+        <div><b>La firma en RÚBRICA no se completó ({{ r.estado.toLowerCase() }}).</b> {{ r.detalle }}
+          <button class="btn fantasma chico" type="button" (click)="rubrica.set(null)">Cerrar</button></div></div>
+    }
+  }
   @if (d.bloqueoLegal) {
     <div class="aviso-banda aviso" style="margin-bottom:1.2rem"><app-icono nombre="gavel" /><div><b>Bloqueo legal.</b> {{ d.motivoBloqueo }} No se puede eliminar mientras esté vigente.</div></div>
   }
@@ -220,6 +236,11 @@
                     <button class="btn sec chico" type="button" (click)="firmarRemota(v)" title="Con un certificado custodiado por su proveedor de firma remota">
                       <app-icono nombre="smartphone" [tam]="14" />Firma remota</button>
                   }
+                }
+                @if (config.firmaRubrica() && editable() && v.numero === vigentes()[0]?.numero && sesion.tiene('documentos.firmar') && esPdf(v)) {
+                  <button class="btn chico" type="button" (click)="firmarRubrica(v)" [disabled]="rubrica()?.estado === 'Pendiente' || iniciandoRubrica()"
+                    title="Firma digital con su tarjeta en RÚBRICA; el PDF firmado vuelve solo como versión nueva">
+                    <app-icono [nombre]="iniciandoRubrica() ? 'refresh-cw' : 'fingerprint'" [tam]="14" [class.giro]="iniciandoRubrica()" />Firmar con RÚBRICA</button>
                 }
                 @if (editable() && sesion.tiene('documentos.firmar') && !yaFirme(v.numero)) {
                   <button class="btn sec chico" type="button" (click)="firmar(v, firmasDe(v.numero).length ? 'VistoBueno' : 'Firma')"><app-icono nombre="pen-line" [tam]="14" />{{ firmasDe(v.numero).length ? 'Visto bueno' : 'Firmar' }}</button>

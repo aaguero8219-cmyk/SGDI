@@ -2,7 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
-export interface EstadoIa { configurado: boolean; busquedaSemantica: boolean; niveles: string[]; indexados: number; }
+export interface EstadoIa { configurado: boolean; busquedaSemantica: boolean; niveles: string[]; indexados: number; expedientesIndexados?: number; pasajes?: number; }
 export interface SugerenciaIa {
   titulo: string | null; asunto: string | null; tipoDocumental: string | null; serie: string | null; palabrasClave: string | null; remitente: string | null;
   destinatario: string | null; fechaDocumento: string | null; justificacion: string | null;

@@ -29,6 +29,9 @@ export class ConfiguracionService {
   readonly firmaDigital = computed(() => this.parametros()['firma_digital.habilitada'] === 'true');
   readonly ingresoFirmaDigital = computed(() => this.parametros()['firma_digital.ingreso'] === 'true');
   readonly firmaRemota = computed(() => this.parametros()['firma_digital.remota'] === 'true');
+  readonly firmaRubrica = computed(() => this.parametros()['firma_digital.rubrica_firma'] === 'true');
+  readonly ingresoRubrica = computed(() => this.parametros()['firma_digital.rubrica_ingreso'] === 'true');
+  readonly soloFirmaDigital = computed(() => this.parametros()['seguridad.ingreso_solo_firma_digital'] === 'true');
 
   readonly tema = signal<Tema>('sistema');
 

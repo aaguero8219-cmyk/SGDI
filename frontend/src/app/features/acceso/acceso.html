@@ -47,7 +47,28 @@
 
 <main class="ing-panel">
   <div class="ing-tarjeta">
-    @if (paso() === 'credenciales') {
+    @if (paso() === 'credenciales' && config.soloFirmaDigital() && !emergencia()) {
+      <div class="ing-form">
+        <div class="ing-cab">
+          <span class="pastilla info"><app-icono nombre="fingerprint" [tam]="13" />Ingreso con firma digital</span>
+          <h1>Bienvenido</h1>
+          <p class="tenue">Ingrese a {{ config.nombreSistema() }} con su tarjeta de firma digital y su PIN.</p>
+        </div>
+        @if (error()) {
+          <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ error() }}</div></div>
+        }
+        @for (p of firma(); track p.id) {
+          <a class="btn ing-principal" [href]="urlExterna(p.id)"><app-icono nombre="fingerprint" [tam]="17" />Ingresar con firma digital</a>
+        }
+        @if (config.ingresoFirmaDigital()) {
+          <button class="btn sec" type="button" (click)="ingresarConFirma()"><app-icono nombre="shield-check" [tam]="16" />Firma digital con el agente de escritorio</button>
+        }
+        @if (!firma().length && !config.ingresoFirmaDigital()) {
+          <div class="aviso-banda aviso pequeno"><app-icono nombre="triangle-alert" /><div>El ingreso con firma digital aún no está configurado. Contacte a la administración.</div></div>
+        }
+        <button class="btn fantasma chico" type="button" (click)="emergencia.set(true)" style="margin-top:1rem">Acceso de emergencia (administración)</button>
+      </div>
+    } @else if (paso() === 'credenciales') {
       <form (ngSubmit)="ingresar()" class="ing-form" novalidate>
         <div class="ing-cab">
           <span class="pastilla info"><app-icono nombre="lock-keyhole" [tam]="13" />{{ demo() ? 'Demostración · datos ficticios' : 'Acceso seguro · personal autorizado' }}</span>
@@ -92,7 +113,7 @@
               <button class="btn sec" type="button" (click)="ingresarConFirma()"><app-icono nombre="shield-check" [tam]="16" />Firma digital</button>
             }
             @for (p of proveedores(); track p.id) {
-              <a class="btn sec" [href]="urlExterna(p.id)"><app-icono nombre="building-2" [tam]="16" />{{ p.nombre }}</a>
+              <a class="btn sec" [href]="urlExterna(p.id)"><app-icono [nombre]="p.firmaDigital ? 'fingerprint' : 'building-2'" [tam]="16" />{{ p.nombre }}</a>
             }
           </div>
         }

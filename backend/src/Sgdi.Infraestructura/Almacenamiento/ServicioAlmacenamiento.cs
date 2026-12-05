@@ -74,12 +74,52 @@ public sealed class ServicioAlmacenamiento(IEnumerable<IProveedorAlmacenamiento>
         catch (Exception ex) when (ex is not OperationCanceledException) { }
     }
 
-    /// <summary>Descifra una versión hacia la salida y devuelve la huella calculada (para comparar con la registrada).</summary>
-    public async Task<string> LeerAsync(VersionDocumento v, Stream salida, CancellationToken ct)
+    /// <summary>
+    /// Repositorios de respaldo fuera de línea (secundario y terciario) que están elegidos, sin repetir.
+    /// Un repositorio que no está configurado se devuelve igual, para que la pantalla de estado lo muestre.
+    /// </summary>
+    public async Task<IReadOnlyList<(string Rol, IProveedorAlmacenamiento Proveedor)>> RespaldosAsync(CancellationToken ct)
+    {
+        var l = new List<(string, IProveedorAlmacenamiento)>();
+        foreach (var (rol, clave) in new[] { ("secundario", ClavesParametro.RepositorioSecundario), ("terciario", ClavesParametro.RepositorioTerciario) })
+        {
+            var codigo = await parametros.TextoAsync(clave, ct);
+            if (string.IsNullOrWhiteSpace(codigo) || l.Any(x => x.Item2.Codigo == codigo)) continue;
+            var p = Proveedores.FirstOrDefault(x => x.Codigo == codigo);
+            if (p is not null) l.Add((rol, p));
+        }
+        return l;
+    }
+
+    /// <summary>
+    /// Descifra una versión hacia la salida y devuelve la huella calculada (para comparar con la registrada).
+    /// Si el repositorio principal no se puede abrir (caído o sin el objeto) y se permiten las réplicas, lee la copia del
+    /// repositorio secundario o terciario: es el mismo archivo cifrado y la huella se comprueba igual.
+    /// </summary>
+    public async Task<string> LeerAsync(VersionDocumento v, Stream salida, CancellationToken ct, bool usarReplicas = true)
     {
         if (v.DestruidaEn is not null) throw new InvalidOperationException("La versión fue destruida por disposición documental.");
-        await using var origen = await Proveedor(v.Proveedor).AbrirAsync(v.Ubicacion, ct);
-        return await cifrado.DescifrarAsync(origen, salida, v.DekEnvuelta, v.KekId, ct);
+        Stream origen;
+        try { origen = await Proveedor(v.Proveedor).AbrirAsync(v.Ubicacion, ct); }
+        catch (Exception ex) when (usarReplicas && ex is not OperationCanceledException)
+        {
+            var replica = await AbrirReplicaAsync(v, ct);
+            if (replica is null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(ex);
+            origen = replica;
+        }
+        await using (origen)
+            return await cifrado.DescifrarAsync(origen, salida, v.DekEnvuelta, v.KekId, ct);
+    }
+
+    private async Task<Stream?> AbrirReplicaAsync(VersionDocumento v, CancellationToken ct)
+    {
+        foreach (var (_, p) in await RespaldosAsync(ct))
+        {
+            if (p.Codigo == v.Proveedor || !p.Configurado) continue;
+            try { return await p.AbrirAsync(v.Ubicacion, ct); }
+            catch (Exception ex) when (ex is not OperationCanceledException) { }
+        }
+        return null;
     }
 
     /// <summary>
@@ -99,6 +139,13 @@ public sealed class ServicioAlmacenamiento(IEnumerable<IProveedorAlmacenamiento>
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             aviso = $"No se pudo borrar el objeto cifrado ({ex.GetType().Name}); queda inservible al descartar su clave.";
+        }
+        // Las copias de los repositorios fuera de línea también se borran (sin la DEK ya no sirven, pero no deben quedar).
+        foreach (var (_, p) in await RespaldosAsync(ct))
+        {
+            if (p.Codigo == v.Proveedor || !p.Configurado) continue;
+            try { await p.EliminarAsync(v.Ubicacion, ct); }
+            catch (Exception ex) when (ex is not OperationCanceledException) { }
         }
         v.DekEnvuelta = "destruida";
         v.DestruidaEn = reloj.GetUtcNow();

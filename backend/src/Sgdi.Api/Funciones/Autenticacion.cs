@@ -89,6 +89,19 @@ public static class Autenticacion
             return Respuestas.Error(MensajeGenerico, 401);
         }
 
+        if (await parametros.BooleanoAsync(ClavesParametro.IngresoSoloFirmaDigital, false, ct))
+        {
+            var administrador = await db.Set<UsuarioRol>().AnyAsync(r => r.UsuarioId == u.Id && r.Rol!.Codigo == "administrador" && r.Rol.Activo, ct);
+            if (!administrador)
+            {
+                await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Autenticacion, "ingreso.solo_firma", ResultadoEvento.Denegado, SeveridadEvento.Media,
+                    "Ingreso con contraseña rechazado: solo se permite el ingreso con firma digital.", "Usuario", u.Id.ToString()), ct);
+                return Respuestas.Error("El ingreso es solo con firma digital. Use «Ingresar con firma digital».", 403);
+            }
+            await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Seguridad, "ingreso.emergencia", ResultadoEvento.Exito, SeveridadEvento.Alta,
+                "Ingreso con contraseña de una cuenta administradora mientras el ingreso es solo con firma digital (acceso de emergencia).", "Usuario", u.Id.ToString()), ct);
+        }
+
         if (rehash) u.HashContrasena = contrasenas.Hash(u, s.Contrasena);
         u.IntentosFallidos = 0;
         await db.SaveChangesAsync(ct);

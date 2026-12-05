@@ -15,6 +15,7 @@ using Sgdi.Dominio.Notificaciones;
 using Sgdi.Dominio.Seguridad;
 using Sgdi.Infraestructura.Bitacora;
 using Sgdi.Infraestructura.Datos;
+using Sgdi.Infraestructura.FirmaDigital;
 using Sgdi.Infraestructura.Parametrizacion;
 using Sgdi.Infraestructura.Seguridad;
 
@@ -37,6 +38,10 @@ public sealed class ProveedorOidc
     public bool ExigirCorreoVerificado { get; set; } = true;
     /// <summary>Solo para desarrollo: permite una autoridad http.</summary>
     public bool PermitirHttp { get; set; }
+    /// <summary>La cuenta se busca por la identificación (cédula normalizada del claim «cedula» o «sub»), no por el correo.</summary>
+    public bool VincularPorCedula { get; set; }
+    /// <summary>Ingreso con la tarjeta de firma digital (RÚBRICA): vale como ingreso fuerte y es el único permitido si así se parametriza.</summary>
+    public bool FirmaDigital { get; set; }
 }
 
 /// <summary>
@@ -51,22 +56,51 @@ public static class Oidc
 
     public static void Mapear(IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/publico/oidc", (IConfiguration config) => Results.Ok(Proveedores(config).Select(p => new { p.Id, p.Nombre })))
+        app.MapGet("/api/publico/oidc", async (IConfiguration config, IServicioParametros parametros, CancellationToken ct)
+                => Results.Ok((await DisponiblesAsync(config, parametros, ct)).Select(p => new { p.Id, p.Nombre, p.FirmaDigital })))
             .WithTags("Público").AllowAnonymous();
         var g = app.MapGroup("/api/auth/oidc").WithTags("Autenticación").AllowAnonymous().RequireRateLimiting("auth");
         g.MapGet("/{id}/iniciar", Iniciar);
         g.MapGet("/{id}/retorno", Retorno);
     }
 
+    public const string IdRubrica = "rubrica";
+
+    /// <summary>
+    /// Los proveedores configurados en <c>Autenticacion:Oidc:Proveedores</c> y, si tiene aplicación registrada, RÚBRICA
+    /// (sección <c>Rubrica</c> de Integraciones: el dominio parametrizado es la autoridad).
+    /// </summary>
     public static IReadOnlyList<ProveedorOidc> Proveedores(IConfiguration config)
-        => config.GetSection("Autenticacion:Oidc:Proveedores").GetChildren().Select(s =>
+    {
+        var l = config.GetSection("Autenticacion:Oidc:Proveedores").GetChildren().Select(s =>
         {
             var p = new ProveedorOidc { Id = s.Key };
             s.Bind(p);
             p.Id = s.Key;
             if (string.IsNullOrWhiteSpace(p.Nombre)) p.Nombre = s.Key;
             return p;
-        }).Where(p => !string.IsNullOrWhiteSpace(p.Autoridad) && !string.IsNullOrWhiteSpace(p.ClienteId)).ToList();
+        }).Where(p => p.Id != IdRubrica && !string.IsNullOrWhiteSpace(p.Autoridad) && !string.IsNullOrWhiteSpace(p.ClienteId)).ToList();
+        var r = config.GetSection("Rubrica");
+        if (!string.IsNullOrWhiteSpace(r["ClienteId"]))
+            l.Add(new ProveedorOidc
+            {
+                Id = IdRubrica, Nombre = "Firma digital (RÚBRICA)",
+                Autoridad = (string.IsNullOrWhiteSpace(r["Url"]) ? ClienteRubrica.UrlPorDefecto : r["Url"]!).Trim().TrimEnd('/') + "/",
+                ClienteId = r["ClienteId"]!, ClienteSecreto = r["ClienteSecreto"], Alcances = "openid profile firma_digital",
+                VincularPorCedula = true, FirmaDigital = true, ExigirCorreoVerificado = true,
+            });
+        return l;
+    }
+
+    /// <summary>
+    /// Los que se ofrecen ahora: RÚBRICA solo si su ingreso está activo; con «ingreso solo con firma digital», solo los de firma.
+    /// </summary>
+    public static async Task<IReadOnlyList<ProveedorOidc>> DisponiblesAsync(IConfiguration config, IServicioParametros parametros, CancellationToken ct)
+    {
+        var rubrica = await parametros.BooleanoAsync(ClavesParametro.RubricaIngreso, false, ct);
+        var soloFirma = await parametros.BooleanoAsync(ClavesParametro.IngresoSoloFirmaDigital, false, ct);
+        return Proveedores(config).Where(p => p.FirmaDigital ? rubrica : !soloFirma).ToList();
+    }
 
     private static ConfigurationManager<OpenIdConnectConfiguration> Metadatos(ProveedorOidc p, IHttpClientFactory http)
         => Configuraciones.GetOrAdd(p.Id + "|" + p.Autoridad, _ => new ConfigurationManager<OpenIdConnectConfiguration>(
@@ -80,9 +114,9 @@ public static class Oidc
     private sealed record Estado(string Proveedor, string State, string Nonce, string Verificador, string Volver);
 
     private static async Task<IResult> Iniciar(string id, HttpContext http, IConfiguration config, IHttpClientFactory fabrica, IDataProtectionProvider proteccion,
-        CancellationToken ct, string? volver = null)
+        IServicioParametros parametros, CancellationToken ct, string? volver = null)
     {
-        var p = Proveedores(config).FirstOrDefault(x => x.Id == id);
+        var p = (await DisponiblesAsync(config, parametros, ct)).FirstOrDefault(x => x.Id == id);
         if (p is null) return Respuestas.NoEncontrado("El proveedor de identidad");
         OpenIdConnectConfiguration meta;
         try { meta = await Metadatos(p, fabrica).GetConfigurationAsync(ct); }
@@ -112,8 +146,8 @@ public static class Oidc
         SgdiDbContext db, ServicioTokens tokens, ServicioPermisos permisos, IServicioParametros parametros, IRegistroBitacora bitacora, IContextoUsuario ctxUsuario,
         TimeProvider reloj, ILogger<ProveedorOidc> log, CancellationToken ct, string? code = null, string? state = null, string? error = null, string? error_description = null)
     {
-        var p = Proveedores(config).FirstOrDefault(x => x.Id == id);
-        if (p is null) return Fallo("Proveedor de identidad desconocido.");
+        var p = (await DisponiblesAsync(config, parametros, ct)).FirstOrDefault(x => x.Id == id);
+        if (p is null) return Fallo("Ese medio de ingreso no está disponible.");
         Estado? estado = null;
         if (http.Request.Cookies.TryGetValue(CookieEstado, out var cookie))
         {
@@ -173,7 +207,28 @@ public static class Oidc
         var ahora = reloj.GetUtcNow();
         var vinculo = await db.VinculosExternos.Include(v => v.Usuario!).ThenInclude(u => u.Unidad).FirstOrDefaultAsync(v => v.Proveedor == p.Id && v.Sujeto == sujeto, ct);
         var u = vinculo?.Usuario;
-        if (u is null && correo is not null && (verificado || !p.ExigirCorreoVerificado))
+        var cedula = p.VincularPorCedula ? Dominio.FirmaDigital.Identificaciones.Normalizar(C("cedula") ?? sujeto) : null;
+        // Firma digital: la cuenta es la que tiene esa identificación (y si el vínculo apunta a otra, manda la identificación).
+        if (p.VincularPorCedula)
+        {
+            if (cedula is null) return await Rechazar("identidad sin cédula", "La identidad recibida no trae la cédula.");
+            if (u is not null && u.Identificacion != cedula) u = null;
+            u ??= await db.Usuarios.Include(x => x.Unidad).FirstOrDefaultAsync(x => x.Identificacion == cedula, ct);
+            if (u is null)
+                return await Rechazar($"ninguna cuenta tiene la identificación {Dominio.FirmaDigital.Identificaciones.Enmascarar(cedula)}",
+                    "Su firma digital es válida, pero ninguna cuenta del sistema tiene su número de identificación. Solicite que lo registren en su cuenta.");
+            if (vinculo is null)
+            {
+                db.VinculosExternos.Add(new VinculoExterno { UsuarioId = u.Id, Proveedor = p.Id, Sujeto = sujeto, Correo = null });
+                await db.SaveChangesAsync(ct);
+            }
+            else if (vinculo.UsuarioId != u.Id)
+            {
+                vinculo.UsuarioId = u.Id;
+                await db.SaveChangesAsync(ct);
+            }
+        }
+        else if (u is null && correo is not null && (verificado || !p.ExigirCorreoVerificado))
         {
             u = await db.Usuarios.Include(x => x.Unidad).FirstOrDefaultAsync(x => x.Correo == correo, ct);
             if (u is null && p.CrearUsuarios)
@@ -210,8 +265,8 @@ public static class Oidc
         v2.UltimoIngreso = ahora;
         await db.SaveChangesAsync(ct);
 
-        // Segundo factor local si la empresa no confía en el del proveedor.
-        if (u.MfaActivo && !await parametros.BooleanoAsync(ClavesParametro.OidcOmitirMfaLocal, true, ct))
+        // Segundo factor local si la empresa no confía en el del proveedor. La tarjeta de firma digital con PIN ya es un ingreso fuerte.
+        if (u.MfaActivo && !p.FirmaDigital && !await parametros.BooleanoAsync(ClavesParametro.OidcOmitirMfaLocal, true, ct))
         {
             await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Autenticacion, "ingreso.oidc_valido", Descripcion: $"Identidad validada por {p.Nombre}; se pide el segundo factor.",
                 EntidadTipo: "Usuario", EntidadId: u.Id.ToString()), ct);
@@ -222,8 +277,10 @@ public static class Oidc
         var agente = http.Request.Headers.UserAgent.ToString();
         var emitido = await tokens.AbrirSesionAsync(u, http.Connection.RemoteIpAddress?.ToString(), agente.Length > 400 ? agente[..400] : agente, ct);
         ServicioTokens.EscribirCookie(http, emitido.Renovacion, ahora.AddHours(await parametros.EnteroAsync(ClavesParametro.HorasRenovacion, 12, ct)));
-        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Autenticacion, "ingreso.exitoso", Descripcion: $"Ingreso con {p.Nombre} (OpenID Connect).",
-            EntidadTipo: "Sesion", EntidadId: emitido.SesionId.ToString(), Detalle: new { metodo = "oidc", proveedor = p.Id, sesion = emitido.SesionId }), ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Autenticacion, "ingreso.exitoso",
+            Descripcion: p.FirmaDigital ? $"Ingreso con firma digital por {p.Nombre} (certificado {C("certificado_serie") ?? "?"})." : $"Ingreso con {p.Nombre} (OpenID Connect).",
+            EntidadTipo: "Sesion", EntidadId: emitido.SesionId.ToString(),
+            Detalle: new { metodo = p.FirmaDigital ? "firma_digital" : "oidc", proveedor = p.Id, sesion = emitido.SesionId, certificado = C("certificado_serie"), emisor = C("certificado_emisor") }), ct);
         log.LogInformation("Ingreso OIDC de {Usuario} con {Proveedor}.", u.NombreUsuario, p.Id);
         // La interfaz obtiene el token de acceso con la cookie de renovación.
         return Results.Redirect("/acceso#oidc-ok=" + Uri.EscapeDataString(estado.Volver));

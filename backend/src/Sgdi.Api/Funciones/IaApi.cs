@@ -41,7 +41,9 @@ public static class IaApi
         => Results.Ok(new
         {
             configurado = ia.Configurado, busquedaSemantica = ia.BusquedaSemantica, niveles = PoliticaIa.Niveles,
-            indexados = ia.BusquedaSemantica ? await db.Incrustaciones.CountAsync(ct) : 0,
+            indexados = ia.BusquedaSemantica ? await db.FragmentosSemanticos.Where(f => f.EntidadTipo == FragmentoSemantico.Documento).Select(f => f.EntidadId).Distinct().CountAsync(ct) : 0,
+            expedientesIndexados = ia.BusquedaSemantica ? await db.FragmentosSemanticos.CountAsync(f => f.EntidadTipo == FragmentoSemantico.Expediente, ct) : 0,
+            pasajes = ia.BusquedaSemantica ? await db.FragmentosSemanticos.CountAsync(ct) : 0,
         });
 
     // ───────────── Sugerir clasificación ─────────────
@@ -145,21 +147,25 @@ public static class IaApi
     /// Compara el vector de la consulta con los de los documentos que la persona puede ver (públicos o de uso interno, con
     /// texto extraído). Devuelve los más parecidos aunque no compartan palabras.
     /// </summary>
-    private static async Task<IResult> Buscar(string q, HttpContext http, ClienteIa ia, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora,
-        CancellationToken ct, int tamano = 20)
+    private static async Task<IResult> Buscar(string q, HttpContext http, ClienteIa ia, IndiceVectorial indice, SgdiDbContext db, ControlAccesoDocumentos acceso,
+        IRegistroBitacora bitacora, CancellationToken ct, int tamano = 20)
     {
         if (!ia.BusquedaSemantica) return Respuestas.Error("La búsqueda por significado no está configurada.", 409);
         if (string.IsNullOrWhiteSpace(q) || q.Trim().Length < 3) return Respuestas.Validacion("q", "Escriba al menos tres caracteres.");
         var consulta = (await ia.IncrustarAsync([q.Trim()], ct))[0];
+        var cercanos = (await indice.BuscarAsync(consulta, IndexadorSemantico.Modelo(ia), 400, ct)).Where(x => x.EntidadTipo == FragmentoSemantico.Documento)
+            .GroupBy(x => x.EntidadId).Select(g => g.First()).ToList();
+        var ids = cercanos.Select(x => x.EntidadId).ToList();
         var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
-        var candidatos = await ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), sol)
-            .Join(db.Incrustaciones.AsNoTracking(), d => d.Id, i => i.DocumentoId, (d, i) => new { d.Id, d.Codigo, d.Titulo, d.TipoDocumental, d.NivelAcceso, d.Estado, d.CreadoEn, i.VersionNumero, i.Vector })
-            .ToListAsync(ct);
-        var mejores = candidatos.Select(c => new { c, p = ClienteIa.Coseno(consulta, ClienteIa.DeBytes(c.Vector)) }).OrderByDescending(x => x.p).Take(Math.Clamp(tamano, 5, 50))
-            .Select(x => new { documentoId = x.c.Id, x.c.Codigo, x.c.Titulo, x.c.TipoDocumental, x.c.NivelAcceso, x.c.Estado, versionNumero = x.c.VersionNumero, x.c.CreadoEn,
-                puntaje = Math.Round(x.p, 3) }).ToList();
+        var visibles = await ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), sol).Where(d => ids.Contains(d.Id))
+            .Select(d => new { d.Id, d.Codigo, d.Titulo, d.TipoDocumental, d.NivelAcceso, d.Estado, d.CreadoEn }).ToDictionaryAsync(d => d.Id, ct);
+        var versiones = await db.FragmentosSemanticos.AsNoTracking().Where(f => f.EntidadTipo == FragmentoSemantico.Documento && ids.Contains(f.EntidadId))
+            .GroupBy(f => f.EntidadId).Select(g => new { g.Key, Version = g.Max(f => f.VersionNumero) }).ToDictionaryAsync(x => x.Key, x => x.Version, ct);
+        var mejores = cercanos.Where(x => visibles.ContainsKey(x.EntidadId)).Take(Math.Clamp(tamano, 5, 50))
+            .Select(x => visibles[x.EntidadId] is var d ? new { documentoId = d.Id, d.Codigo, d.Titulo, d.TipoDocumental, d.NivelAcceso, d.Estado,
+                versionNumero = versiones.GetValueOrDefault(d.Id), d.CreadoEn, puntaje = Math.Round(x.Puntaje, 3) } : null).ToList();
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "ia.busqueda", Descripcion: $"Búsqueda por significado «{(q.Length > 80 ? q[..80] : q)}»: {mejores.Count} resultado(s)."), ct);
-        return Results.Ok(new { elementos = mejores, total = mejores.Count, indexados = candidatos.Count });
+        return Results.Ok(new { elementos = mejores, total = mejores.Count, indexados = indice.Cantidad });
     }
 
     private static string Recortar(string t) => t.Length > MaxTexto ? t[..MaxTexto] : t;

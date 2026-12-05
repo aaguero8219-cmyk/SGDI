@@ -1,4 +1,11 @@
 /** Firma digital certificada (PAdES B-LTA con el agente de escritorio) e ingreso con firma digital. */
+/** Firma con RÚBRICA: el trámite en el portal de firma y el resultado en el SGDI. */
+export interface FirmaRubrica {
+  id: string; documentoId: string; versionNumero: number; codigo: string | null;
+  estado: 'Pendiente' | 'Completada' | 'Rechazada' | 'Cancelada' | 'Vencida' | 'Error'; calidad: string; versionResultado: number | null;
+  detalle: string | null; creadoEn: string; resueltaEn: string | null; urlFirma: string | null;
+}
+
 export interface SesionFirmaCreada { id: string; codigo: string; enlace: string; venceEn: string; }
 export interface EstadoSesionFirma { estado: 'Pendiente' | 'Preparada' | 'Completada' | 'Fallida' | 'Cancelada' | 'Consumida' | 'Vencida'; error: string | null; versionResultado?: number | null; venceEn?: string; }
 export interface FirmaCertificada {
