@@ -7,6 +7,7 @@ import { CatalogosService } from '@core/documentos';
 import { erroresCampo, mensajeError } from '@core/interceptor';
 import { ElementoCatalogo } from '@core/modelos';
 import { NotificacionesService } from '@core/notificaciones.service';
+import { EtiquetasService } from '@core/etiquetas.service';
 import { Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { Selector } from '@shared/selector';
@@ -133,7 +134,7 @@ const ANCHO = 184, SEP = 52, ALTO = 112, ARRIBA = 70;
               <div class="rejilla-campos">
                 <label class="campo"><span>Nombre del paso</span><input maxlength="120" [ngModel]="p.nombre" (ngModelChange)="paso('nombre', $event)" /></label>
                 <label class="campo"><span>Tipo</span>
-                  <select [ngModel]="p.tipo" (ngModelChange)="paso('tipo', $event)"><option value="Revisar">Revisar</option><option value="Aprobar">Aprobar</option><option value="VistoBueno">Visto bueno</option></select></label>
+                  <select [ngModel]="p.tipo" (ngModelChange)="paso('tipo', $event)">@for (t of etq.codigos('tipo_paso_flujo', tiposPaso, p.tipo); track t) { <option [value]="t">{{ tipo(t).nombre }}</option> }</select></label>
                 <label class="campo"><span>Se asigna a</span>
                   <select [ngModel]="p.asignacion" (ngModelChange)="paso('asignacion', $event); paso('valor', null)">
                     @for (a of asignaciones; track a[0]) { <option [value]="a[0]">{{ a[1] }}</option> }</select></label>
@@ -181,7 +182,9 @@ export class Flujos {
   protected readonly error = signal('');
   protected readonly guardando = signal(false);
 
-  protected tipo = (t: TipoPaso) => TIPOS[t];
+  protected readonly etq = inject(EtiquetasService).usar('tipo_paso_flujo');
+  protected readonly tiposPaso = Object.keys(TIPOS) as TipoPaso[];
+  protected tipo = (t: TipoPaso) => ({ ...TIPOS[t], nombre: this.etq.nombre('tipo_paso_flujo', t, TIPOS[t].nombre) });
   protected x = (i: number) => 74 + SEP / 2 + i * (ANCHO + SEP);
   protected readonly pasoSel = computed(() => { const i = this.sel(); return i === null ? null : this.actual()?.pasos[i] ?? null; });
   protected readonly anchoLienzo = computed(() => this.x(this.actual()?.pasos.length ?? 0) + 90);

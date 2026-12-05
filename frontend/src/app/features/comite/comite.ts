@@ -7,6 +7,7 @@ import { descargarProtegido } from '@core/documentos';
 import { erroresCampo, mensajeError } from '@core/interceptor';
 import { NotificacionesService } from '@core/notificaciones.service';
 import { SesionService } from '@core/sesion.service';
+import { EtiquetasService } from '@core/etiquetas.service';
 import { FechaPipe, Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { Selector } from '@shared/selector';
@@ -60,7 +61,7 @@ const CLASE_ESTADO: Record<Estado, string> = { Convocada: '', Abierta: 'aviso', 
         <section class="tarjeta">
           @if (sel(); as s) {
             <div class="tarjeta-cab">
-              <div><span class="etiqueta">Sesión {{ s.tipo.toLowerCase() }} · {{ s.estado }}</span><h2 style="margin-top:2px">{{ s.codigo }}</h2>
+              <div><span class="etiqueta">Sesión {{ etq.nombre('tipo_sesion_comite', s.tipo).toLowerCase() }} · {{ s.estado }}</span><h2 style="margin-top:2px">{{ s.codigo }}</h2>
                 <small class="tenue">{{ s.fecha | fecha }}@if (s.lugar) { · {{ s.lugar }} } · quórum {{ s.quorum }}</small></div>
               <div class="fila-btn">
                 <button class="btn sec chico" type="button" (click)="minuta(s)"><app-icono nombre="file-down" [tam]="14" />Minuta</button>
@@ -138,7 +139,7 @@ const CLASE_ESTADO: Record<Estado, string> = { Convocada: '', Abierta: 'aviso', 
           <button class="cerrar" type="button" (click)="dlgConvocar.close()" aria-label="Cerrar"><app-icono nombre="x" /></button></div>
         <div class="dlg-cuerpo">
           <div class="rejilla-campos">
-            <label class="campo"><span>Tipo</span><select name="tipo" [ngModel]="tipo()" (ngModelChange)="tipo.set($event)"><option value="Ordinaria">Ordinaria</option><option value="Extraordinaria">Extraordinaria</option></select></label>
+            <label class="campo"><span>Tipo</span><select name="tipo" [ngModel]="tipo()" (ngModelChange)="tipo.set($event)">@for (t of tiposSesion(); track t) { <option [value]="t">{{ etq.nombre('tipo_sesion_comite', t) }}</option> }</select></label>
             <label class="campo"><span>Fecha y hora</span><input name="fecha" type="datetime-local" [ngModel]="fecha()" (ngModelChange)="fecha.set($event)" /></label>
             <label class="campo"><span>Lugar</span><input name="lugar" maxlength="200" [ngModel]="lugar()" (ngModelChange)="lugar.set($event)" /></label>
           </div>
@@ -182,6 +183,8 @@ export class Comite {
   protected readonly nuevoCargo = signal('Integrante');
   protected readonly pend = signal<Pendientes | null>(null);
   protected readonly agenda = signal(new Set<string>());
+  protected readonly etq = inject(EtiquetasService).usar('tipo_sesion_comite');
+  protected readonly tiposSesion = computed(() => this.etq.codigos('tipo_sesion_comite', ['Ordinaria', 'Extraordinaria'], this.tipo()));
   protected readonly tipo = signal('Ordinaria');
   protected readonly fecha = signal('');
   protected readonly lugar = signal('');

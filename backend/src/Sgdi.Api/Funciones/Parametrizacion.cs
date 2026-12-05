@@ -11,7 +11,7 @@ namespace Sgdi.Api.Funciones;
 public sealed record ParametroDto(string Clave, string Grupo, string Nombre, string? Descripcion, TipoParametro Tipo, string? Valor, string? ValorPorDefecto,
     string[]? Opciones, int? Minimo, int? Maximo, bool Editable, bool Publico, DateTimeOffset? ModificadoEn);
 public sealed record SolicitudValor([MaxLength(4000)] string? Valor);
-public sealed record CatalogoResumen(string Catalogo, int Elementos, int Activos);
+public sealed record CatalogoResumen(string Catalogo, int Elementos, int Activos, string Titulo = "", bool Sistema = false);
 public sealed record ElementoDto(Guid Id, string Catalogo, string Codigo, string Nombre, string? Descripcion, string? Color, int Orden, bool Activo);
 public sealed record SolicitudElemento(
     [Required, MaxLength(60), RegularExpression("^[A-Za-z0-9_-]{1,60}$")] string Codigo,
@@ -84,8 +84,14 @@ public static class Parametrizacion
     }
 
     private static async Task<IResult> Catalogos(SgdiDbContext db, CancellationToken ct)
-        => Results.Ok(await db.Catalogos.AsNoTracking().GroupBy(c => c.Catalogo)
-            .Select(g => new CatalogoResumen(g.Key, g.Count(), g.Count(x => x.Activo))).OrderBy(c => c.Catalogo).ToListAsync(ct));
+    {
+        var lista = await db.Catalogos.AsNoTracking().GroupBy(c => c.Catalogo)
+            .Select(g => new CatalogoResumen(g.Key, g.Count(), g.Count(x => x.Activo), "", false)).ToListAsync(ct);
+        return Results.Ok(lista.Select(c => c with { Titulo = CatalogosSistema.Titulo(c.Catalogo), Sistema = CatalogosSistema.EsSistema(c.Catalogo) })
+            .OrderBy(c => c.Sistema).ThenBy(c => c.Titulo, StringComparer.CurrentCulture));
+    }
+
+    private const string MotivoSistema = "Este catálogo es del sistema: el sistema usa sus códigos para aplicar reglas. Puede cambiar el nombre, la descripción, el color, el orden y si está activo, pero no agregar ni eliminar valores.";
 
     private static async Task<IResult> Elementos(string catalogo, SgdiDbContext db, CancellationToken ct, bool soloActivos = false)
     {
@@ -98,6 +104,7 @@ public static class Parametrizacion
     private static async Task<IResult> CrearElemento(string catalogo, SolicitudElemento s, SgdiDbContext db, CancellationToken ct)
     {
         if (!System.Text.RegularExpressions.Regex.IsMatch(catalogo, "^[a-z0-9_]{2,60}$")) return Respuestas.Validacion("catalogo", "Nombre de catálogo no válido.");
+        if (CatalogosSistema.EsSistema(catalogo)) return Respuestas.Error(MotivoSistema, 409);
         if (await db.Catalogos.AnyAsync(c => c.Catalogo == catalogo && c.Codigo == s.Codigo, ct)) return Respuestas.Validacion("codigo", "Ya existe ese código en el catálogo.");
         var e = new ElementoCatalogo { Catalogo = catalogo, Codigo = s.Codigo, Nombre = s.Nombre.Trim(), Descripcion = s.Descripcion, Color = s.Color, Orden = s.Orden, Activo = s.Activo };
         db.Catalogos.Add(e);
@@ -109,6 +116,7 @@ public static class Parametrizacion
     {
         var e = await db.Catalogos.FirstOrDefaultAsync(c => c.Id == id && c.Catalogo == catalogo, ct);
         if (e is null) return Respuestas.NoEncontrado("El elemento");
+        if (CatalogosSistema.EsSistema(catalogo) && s.Codigo != e.Codigo) return Respuestas.Validacion("codigo", "El código de un catálogo del sistema no se puede cambiar.");
         if (await db.Catalogos.AnyAsync(c => c.Catalogo == catalogo && c.Codigo == s.Codigo && c.Id != id, ct)) return Respuestas.Validacion("codigo", "Ya existe ese código en el catálogo.");
         e.Codigo = s.Codigo; e.Nombre = s.Nombre.Trim(); e.Descripcion = s.Descripcion; e.Color = s.Color; e.Orden = s.Orden; e.Activo = s.Activo;
         await db.SaveChangesAsync(ct);
@@ -119,6 +127,7 @@ public static class Parametrizacion
     {
         var e = await db.Catalogos.FirstOrDefaultAsync(c => c.Id == id && c.Catalogo == catalogo, ct);
         if (e is null) return Respuestas.NoEncontrado("El elemento");
+        if (CatalogosSistema.EsSistema(catalogo)) return Respuestas.Error(MotivoSistema, 409);
         db.Catalogos.Remove(e);
         await db.SaveChangesAsync(ct);
         return Results.NoContent();

@@ -7,6 +7,7 @@ import { descargarProtegido } from '@core/documentos';
 import { OpcionesProductor, ProductorService } from '@core/estructura';
 import { erroresCampo, mensajeError } from '@core/interceptor';
 import { NotificacionesService } from '@core/notificaciones.service';
+import { EtiquetasService } from '@core/etiquetas.service';
 import { Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { Pestanas } from '@shared/pestanas';
@@ -178,7 +179,7 @@ const NOMBRE_NIVEL: Record<Nivel, string> = { Fondo: 'Fondo', Seccion: 'Sección
           <tbody>
             @for (a of autoridades(); track a.id) {
               <tr><td data-etiqueta="Forma autorizada"><b>{{ a.formaAutorizada }}</b><br /><small class="mono tenue">{{ a.codigo }}@if (a.fechasExistencia) { · {{ a.fechasExistencia }} }</small></td>
-                <td data-etiqueta="Tipo">{{ a.tipo === 'Institucion' ? 'Institución' : a.tipo }}</td><td data-etiqueta="Productor" class="pequeno">{{ a.nodo ?? '—' }}</td>
+                <td data-etiqueta="Tipo">{{ etq.nombre('tipo_autoridad', a.tipo, a.tipo === 'Institucion' ? 'Institución' : a.tipo) }}</td><td data-etiqueta="Productor" class="pequeno">{{ a.nodo ?? '—' }}</td>
                 <td data-etiqueta="Estado"><span class="pastilla" [class.ok]="a.estado === 'Revisada'">{{ a.estado }}</span>@if (a.publicada) { <span class="pastilla info">Publicado</span> }</td>
                 <td><div class="fila-btn" style="justify-content:flex-end">
                   <button class="btn sec chico" type="button" (click)="editarAutoridad(a.id)">Editar</button>
@@ -198,7 +199,7 @@ const NOMBRE_NIVEL: Record<Nivel, string> = { Fondo: 'Fondo', Seccion: 'Sección
           <div class="rejilla-campos">
             <label class="campo"><span>5.4.1 Identificador del registro</span><input class="mono" maxlength="60" [ngModel]="a.codigo" (ngModelChange)="ponerAut('codigo', $event)" /></label>
             <label class="campo"><span>5.1.1 Tipo de entidad</span>
-              <select [ngModel]="a.tipo" (ngModelChange)="ponerAut('tipo', $event)"><option value="Institucion">Institución</option><option value="Persona">Persona</option><option value="Familia">Familia</option></select></label>
+              <select [ngModel]="a.tipo" (ngModelChange)="ponerAut('tipo', $event)">@for (t of etq.codigos('tipo_autoridad', tiposAutoridad, a.tipo); track t) { <option [value]="t">{{ etq.nombre('tipo_autoridad', t) }}</option> }</select></label>
             <label class="campo" style="grid-column:1/-1"><span>5.1.2 Forma autorizada del nombre</span><input maxlength="300" [ngModel]="a.formaAutorizada" (ngModelChange)="ponerAut('formaAutorizada', $event)" /></label>
             <label class="campo"><span>5.2.1 Fechas de existencia</span><input maxlength="200" placeholder="1990-" [ngModel]="a.fechasExistencia ?? ''" (ngModelChange)="ponerAut('fechasExistencia', $event)" /></label>
             <label class="campo"><span>Productor en la estructura</span>
@@ -239,6 +240,8 @@ export class Descripcion {
   protected readonly expedientes = signal<ExpDesc[]>([]);
   protected readonly q = signal('');
   protected readonly soloHistorico = signal(true);
+  protected readonly etq = inject(EtiquetasService).usar('tipo_autoridad');
+  protected readonly tiposAutoridad = ['Institucion', 'Persona', 'Familia'] as const;
   protected readonly autoridades = signal<AutoridadFila[]>([]);
   protected readonly productores = signal<OpcionesProductor | null>(null);
   protected readonly optAutoridades = computed(() => this.autoridades().map((a) => ({ id: a.id, codigo: a.codigo, etiqueta: a.formaAutorizada, icono: 'landmark' })));

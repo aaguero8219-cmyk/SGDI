@@ -284,6 +284,17 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
             if (existentes.Contains(cat + "/" + cod)) continue;
             db.Catalogos.Add(new ElementoCatalogo { Catalogo = cat, Codigo = cod, Nombre = nom, Color = color, Orden = orden });
         }
+        // Listas que antes estaban fijas en la interfaz: se siembran una vez y luego se mantienen en Parametrización › Catálogos.
+        // Los del sistema siempre tienen todos sus códigos; los editables solo se siembran si el catálogo aún no existe,
+        // para no reponer valores que la organización eliminó.
+        var conValores = existentes.Select(x => x[..x.IndexOf('/')]).ToHashSet();
+        foreach (var d in CatalogosSistema.Todos.Where(d => d.Sistema || !conValores.Contains(d.Catalogo)))
+            for (var i = 0; i < d.Valores.Length; i++)
+            {
+                var v = d.Valores[i];
+                if (existentes.Contains(d.Catalogo + "/" + v.Codigo)) continue;
+                db.Catalogos.Add(new ElementoCatalogo { Catalogo = d.Catalogo, Codigo = v.Codigo, Nombre = v.Nombre, Color = v.Color, Orden = i + 1 });
+            }
         await db.SaveChangesAsync(ct);
     }
 

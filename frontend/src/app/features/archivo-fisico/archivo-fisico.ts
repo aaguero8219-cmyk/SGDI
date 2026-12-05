@@ -8,6 +8,7 @@ import { ExpedienteFisico, NOMBRE_TIPO_UBICACION, TipoUbicacion, UbicacionFisica
 import { erroresCampo, mensajeError } from '@core/interceptor';
 import { NotificacionesService } from '@core/notificaciones.service';
 import { SesionService } from '@core/sesion.service';
+import { EtiquetasService } from '@core/etiquetas.service';
 import { Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { Nivel } from '@shared/nivel';
@@ -113,7 +114,7 @@ interface FormUbicacion { id: string | null; codigo: string; nombre: string; tip
               @if (errores()['codigo']) { <small class="error-campo">{{ errores()['codigo'] }}</small> }</label>
             <label class="campo"><span>Tipo</span>
               <select name="tipo" [ngModel]="f.tipo" (ngModelChange)="campo('tipo', $event)">
-                @for (t of tipos; track t) { <option [value]="t">{{ nombreTipo(t) }}</option> }</select></label>
+                @for (t of etq.codigos('tipo_ubicacion', tipos, f.tipo); track t) { <option [value]="t">{{ nombreTipo(t) }}</option> }</select></label>
           </div>
           <label class="campo"><span>Nombre <em>*</em></span><input name="nombre" maxlength="160" [ngModel]="f.nombre" (ngModelChange)="campo('nombre', $event)" [attr.aria-invalid]="!!errores()['nombre']" />
             @if (errores()['nombre']) { <small class="error-campo">{{ errores()['nombre'] }}</small> }</label>
@@ -140,7 +141,8 @@ export class ArchivoFisico {
   private readonly avisos = inject(NotificacionesService);
   protected readonly gestiona = inject(SesionService).tiene('archivo_fisico.gestionar');
   protected readonly tipos: TipoUbicacion[] = ['Edificio', 'Deposito', 'Estante', 'Caja', 'Otro'];
-  protected readonly nombreTipo = (t: TipoUbicacion) => NOMBRE_TIPO_UBICACION[t];
+  protected readonly etq = inject(EtiquetasService).usar('tipo_ubicacion');
+  protected readonly nombreTipo = (t: TipoUbicacion) => this.etq.nombre('tipo_ubicacion', t, NOMBRE_TIPO_UBICACION[t]);
   protected readonly todas = signal<UbicacionFisica[]>([]);
   protected readonly verInactivas = signal(false);
   protected readonly sel = signal<UbicacionFisica | null>(null);

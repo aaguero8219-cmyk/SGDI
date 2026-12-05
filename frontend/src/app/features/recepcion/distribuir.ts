@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { Destinatario, TipoDistribucion } from '@core/archivo';
 import { ConfiguracionService } from '@core/configuracion.service';
+import { EtiquetasService } from '@core/etiquetas.service';
 import { mensajeError } from '@core/interceptor';
 import { Unidad } from '@core/modelos';
 import { Icono } from '@shared/icono';
@@ -43,7 +44,7 @@ export function fechaEnDias(dias: number): string {
               vacio="Nadie en esta unidad." [ngModel]="d.usuarioId" (ngModelChange)="cambiar(i, 'usuarioId', $event)" /></label>
           <label class="campo"><span>Para</span>
             <select [name]="'t' + i" [ngModel]="d.tipo" (ngModelChange)="cambiar(i, 'tipo', $event)">
-              <option value="Tramite">Trámite</option><option value="Copia">Copia informativa</option></select></label>
+              @for (t of etq.codigos('tipo_distribucion', tiposDistribucion, d.tipo); track t) { <option [value]="t">{{ etq.nombre('tipo_distribucion', t, t === 'Tramite' ? 'Trámite' : 'Copia informativa') }}</option> }</select></label>
           <label class="campo"><span>Fecha límite</span>
             <input [name]="'f' + i" type="date" [ngModel]="d.fechaLimite" (ngModelChange)="cambiar(i, 'fechaLimite', $event)" [disabled]="d.tipo === 'Copia'" /></label>
           <button class="btn fantasma chico" type="button" (click)="quitar(i)" [disabled]="filas().length === 1" [attr.aria-label]="'Quitar el destino ' + (i + 1)"><app-icono nombre="trash-2" [tam]="15" /></button>
@@ -58,6 +59,8 @@ export function fechaEnDias(dias: number): string {
 export class Destinos {
   private readonly http = inject(HttpClient);
   private readonly config = inject(ConfiguracionService);
+  protected readonly etq = inject(EtiquetasService).usar('tipo_distribucion');
+  protected readonly tiposDistribucion: TipoDistribucion[] = ['Tramite', 'Copia'];
   protected readonly unidades = signal<Unidad[]>([]);
   private readonly personas = signal<Destinatario[]>([]);
   readonly filas = signal<FilaDestino[]>([]);

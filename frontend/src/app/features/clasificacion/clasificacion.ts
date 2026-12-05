@@ -10,6 +10,7 @@ import { erroresCampo, mensajeError } from '@core/interceptor';
 import { ElementoCatalogo, Unidad } from '@core/modelos';
 import { NotificacionesService } from '@core/notificaciones.service';
 import { SesionService } from '@core/sesion.service';
+import { EtiquetasService } from '@core/etiquetas.service';
 import { FechaPipe, Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { Nivel } from '@shared/nivel';
@@ -190,7 +191,7 @@ const ICONO_TIPO: Record<TipoNodo, string> = { Seccion: 'folder-tree', Serie: 'f
                     @if (errores()['plazoCentralAnios']) { <small class="error-campo">{{ errores()['plazoCentralAnios'] }}</small> }</label>
                   <label class="campo"><span>Disposición final <em>*</em></span>
                     <select name="disposicion" [ngModel]="f.disposicion" (ngModelChange)="campo('disposicion', $event)" [disabled]="f.declarada">
-                      @for (d of disposiciones; track d) { <option [value]="d">{{ disposicion(d) }}</option> }</select>
+                      @for (d of etq.codigos('disposicion_final', disposiciones, f.disposicion); track d) { <option [value]="d">{{ disposicion(d) }}</option> }</select>
                     @if (f.declarada) { <small class="ayuda">Con declaratoria de valor científico-cultural, la disposición es conservación.</small> }
                     @if (errores()['disposicion']) { <small class="error-campo">{{ errores()['disposicion'] }}</small> }</label>
                   <label class="campo"><span>Nivel de acceso sugerido</span>
@@ -204,7 +205,7 @@ const ICONO_TIPO: Record<TipoNodo, string> = { Seccion: 'folder-tree', Serie: 'f
                   <small class="ayuda">Vacío: desde el cierre. Con un evento, el plazo corre desde la fecha que se registra en cada expediente (a mano o por un sistema conectado).</small></label>
                 <label class="campo"><span>Datos personales</span>
                   <select name="datosPersonales" [ngModel]="f.datosPersonales" (ngModelChange)="campo('datosPersonales', $event)">
-                    @for (d of tiposDatos; track d) { <option [value]="d">{{ datos(d) }}</option> }</select>
+                    @for (d of etq.codigos('datos_personales', tiposDatos, f.datosPersonales); track d) { <option [value]="d">{{ datos(d) }}</option> }</select>
                   <small class="ayuda">Alimenta el inventario de datos personales y advierte al preparar versiones públicas.</small></label>
                 <label class="campo"><span>Justificación (valor administrativo, legal, fiscal o histórico)</span>
                   <textarea name="justificacion" rows="2" maxlength="1000" [ngModel]="f.justificacion" (ngModelChange)="campo('justificacion', $event)"></textarea></label>
@@ -227,6 +228,7 @@ export class Clasificacion {
   private readonly series = inject(SeriesService);
   protected readonly sesion = inject(SesionService);
   protected readonly puedeGestionar = this.sesion.tiene('clasificacion.gestionar');
+  protected readonly etq = inject(EtiquetasService).usar('disposicion_final', 'datos_personales');
   protected readonly disposiciones: DisposicionFinal[] = ['Conservacion', 'Seleccion', 'Eliminacion'];
   protected readonly dlg = viewChild<ElementRef<HTMLDialogElement>>('dlg');
 
@@ -297,10 +299,10 @@ export class Clasificacion {
     return NOMBRE_TIPO_NODO[t];
   }
   protected disposicion(d: DisposicionFinal): string {
-    return NOMBRE_DISPOSICION[d];
+    return this.etq.nombre('disposicion_final', d, NOMBRE_DISPOSICION[d]);
   }
   protected datos(d: DatosPersonales): string {
-    return NOMBRE_DATOS_PERSONALES[d];
+    return this.etq.nombre('datos_personales', d, NOMBRE_DATOS_PERSONALES[d]);
   }
   protected campoDecl(k: 'declarada' | 'numero' | 'fecha' | 'observacion', v: string | boolean): void {
     this.decl.update((x) => ({ ...x, [k]: v }));

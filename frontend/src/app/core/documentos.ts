@@ -69,6 +69,10 @@ export class CatalogosService {
     return this.cache.get(catalogo)!;
   }
 
+  invalidar(catalogo: string): void {
+    this.cache.delete(catalogo);
+  }
+
   async mapa(catalogo: string): Promise<Record<string, ElementoCatalogo>> {
     return Object.fromEntries((await this.lista(catalogo)).map((e) => [e.codigo, e]));
   }

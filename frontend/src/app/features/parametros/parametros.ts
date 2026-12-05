@@ -5,6 +5,8 @@ import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { ConfiguracionService } from '@core/configuracion.service';
 import { erroresCampo, mensajeError } from '@core/interceptor';
+import { EtiquetasService } from '@core/etiquetas.service';
+import { CatalogosService } from '@core/documentos';
 import { CatalogoResumen, ElementoCatalogo, OpcionMenuAdmin, Parametro, Permiso, Unidad } from '@core/modelos';
 import { NotificacionesService } from '@core/notificaciones.service';
 import { SesionService } from '@core/sesion.service';
@@ -37,9 +39,13 @@ export class Parametros {
   private readonly http = inject(HttpClient);
   private readonly avisos = inject(NotificacionesService);
   private readonly config = inject(ConfiguracionService);
+  private readonly etiquetas = inject(EtiquetasService);
+  private readonly listas = inject(CatalogosService);
   protected readonly sesion = inject(SesionService);
   protected readonly iconos = NOMBRES_ICONOS;
-  protected readonly nombreCatalogo = (c: string) => NOMBRES_CATALOGO[c] ?? c.replace(/_/g, ' ');
+  protected readonly nombreCatalogo = (c: string) => this.catalogos().find((x) => x.catalogo === c)?.titulo || NOMBRES_CATALOGO[c] || c.replace(/_/g, ' ');
+  /** Catálogo del sistema: sus códigos gobiernan reglas; se cambian nombres, orden y estado, no se agregan ni se eliminan valores. */
+  protected readonly esSistema = (c: string) => !!this.catalogos().find((x) => x.catalogo === c)?.sistema;
 
   protected readonly pestanas = computed(() => [
     { id: 'parametros' as Pestana, titulo: 'Parámetros', visible: this.sesion.tiene('parametros.ver') },
@@ -186,6 +192,7 @@ export class Parametros {
       else await firstValueFrom(this.http.post(`/api/catalogos/${cat}`, cuerpo));
       this.dlgElemento()?.nativeElement.close();
       this.avisos.ok('Catálogo actualizado.');
+      this.olvidar(cat);
       await this.cargarCatalogos(cat);
     } catch (err) {
       const c = erroresCampo(err);
@@ -195,8 +202,20 @@ export class Parametros {
 
   async eliminarElemento(e: ElementoCatalogo): Promise<void> {
     if (!confirm(`¿Eliminar «${e.nombre}»? Si ya se usa, mejor desactívelo.`)) return;
-    await firstValueFrom(this.http.delete(`/api/catalogos/${e.catalogo}/${e.id}`));
+    try {
+      await firstValueFrom(this.http.delete(`/api/catalogos/${e.catalogo}/${e.id}`));
+    } catch (err) {
+      this.avisos.error(mensajeError(err));
+      return;
+    }
+    this.olvidar(e.catalogo);
     await this.cargarCatalogos(e.catalogo);
+  }
+
+  /** Las demás pantallas vuelven a pedir el catálogo con los cambios. */
+  private olvidar(cat: string): void {
+    this.etiquetas.invalidar(cat);
+    this.listas.invalidar(cat);
   }
 
   // Menú ──────────────────────────────────────────────────

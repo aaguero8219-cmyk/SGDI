@@ -6,6 +6,7 @@ import { firstValueFrom } from 'rxjs';
 import { DocumentoDetalle } from '@core/documentos';
 import { erroresCampo, mensajeError } from '@core/interceptor';
 import { NotificacionesService } from '@core/notificaciones.service';
+import { EtiquetasService } from '@core/etiquetas.service';
 import { Icono } from '@shared/icono';
 
 interface PaginaInfo { numero: number; ancho: number; alto: number; conTexto: boolean; }
@@ -123,7 +124,7 @@ const FUNDAMENTOS = [
             <div class="tarjeta-cab"><div><h2>Generar</h2><p class="pequeno tenue">Se crea un documento nuevo de nivel público, ligado a este, con el fundamento del tachado.</p></div></div>
             <label class="campo"><span>Fundamento legal del tachado <em>*</em></span>
               <select name="plantilla" [ngModel]="''" (ngModelChange)="usarFundamento($event)"><option value="">Elegir un texto frecuente…</option>
-                @for (f of fundamentos; track f) { <option [value]="f">{{ f }}</option> }</select>
+                @for (f of fundamentos(); track f.codigo) { <option [value]="f.nombre">{{ f.nombre }}</option> }</select>
               <textarea name="fundamento" rows="3" maxlength="2000" [ngModel]="fundamento()" (ngModelChange)="fundamento.set($event)" [attr.aria-invalid]="!!errores()['fundamento']"></textarea>
               @if (errores()['fundamento']) { <small class="error-campo">{{ errores()['fundamento'] }}</small> }</label>
             <label class="campo"><span>Título</span>
@@ -143,7 +144,9 @@ export class VersionPublica implements OnInit, OnDestroy {
   private readonly router = inject(Router);
   readonly id = input.required<string>();
 
-  protected readonly fundamentos = FUNDAMENTOS;
+  /** Textos frecuentes: catálogo «fundamento_reserva», editable en Parametrización › Catálogos. */
+  private readonly etq = inject(EtiquetasService).usar('fundamento_reserva');
+  protected readonly fundamentos = computed(() => this.etq.activos('fundamento_reserva', FUNDAMENTOS));
   protected readonly info = signal<InfoPaginas | null>(null);
   protected readonly error = signal('');
   protected readonly pagina = signal(1);

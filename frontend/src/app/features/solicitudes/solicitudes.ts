@@ -13,6 +13,7 @@ import { Icono } from '@shared/icono';
 import { Pestanas } from '@shared/pestanas';
 import { Selector } from '@shared/selector';
 import { FuentesService } from '@core/fuentes';
+import { EtiquetasService } from '@core/etiquetas.service';
 
 type TipoSolicitud = 'InformacionPublica' | 'Peticion' | 'AccesoDatos' | 'Rectificacion' | 'Cancelacion' | 'Oposicion';
 type EstadoSolicitud = 'Recibida' | 'EnTramite' | 'Atendida' | 'Rechazada' | 'Desistida';
@@ -94,7 +95,7 @@ function textoPlazo(s: { semaforo: Semaforo; restantes: number }): string {
               <option value="mias">Asignadas a mí</option><option value="">Todas</option></select></label>
           <label class="campo"><span>Tipo</span>
             <select name="tipo" [ngModel]="tipo()" (ngModelChange)="tipo.set($event); cargar()"><option value="">Todos</option>
-              @for (t of tipos; track t) { <option [value]="t">{{ nombreTipo(t) }}</option> }</select></label>
+              @for (t of tipos(); track t) { <option [value]="t">{{ nombreTipo(t) }}</option> }</select></label>
         </div>
         <div class="tabla-envoltura"><table class="tabla">
           <thead><tr><th>Solicitud</th><th>Tipo</th><th>Solicitante</th><th>Recibida</th><th>Plazo</th><th>Atiende</th><th>Estado</th></tr></thead>
@@ -135,12 +136,12 @@ function textoPlazo(s: { semaforo: Semaforo; restantes: number }): string {
         <div class="dlg-cuerpo">
           <div class="rejilla-campos">
             <label class="campo"><span>Tipo <em>*</em></span>
-              <select name="tipoN" [ngModel]="f().tipo" (ngModelChange)="campo('tipo', $event)">@for (t of tipos; track t) { <option [value]="t">{{ nombreTipo(t) }}</option> }</select></label>
+              <select name="tipoN" [ngModel]="f().tipo" (ngModelChange)="campo('tipo', $event)">@for (t of tipos(); track t) { <option [value]="t">{{ nombreTipo(t) }}</option> }</select></label>
             <label class="campo"><span>Recibida el</span><input type="date" name="recibida" [ngModel]="f().recibidaEl" (ngModelChange)="campo('recibidaEl', $event)" />
               <small class="ayuda">Vacío: hoy.</small></label>
             <label class="campo"><span>Canal</span>
               <select name="canal" [ngModel]="f().canal" (ngModelChange)="campo('canal', $event)"><option value="">—</option>
-                @for (c of canales; track c) { <option [value]="c">{{ c }}</option> }</select></label>
+                @for (c of canales(); track c.codigo) { <option [value]="c.nombre">{{ c.nombre }}</option> }</select></label>
           </div>
           <fieldset class="grupo-campos"><legend>Solicitante</legend>
             <div class="rejilla-campos">
@@ -175,8 +176,9 @@ export class Solicitudes implements OnInit {
   private readonly router = inject(Router);
   private readonly sesion = inject(SesionService);
   protected readonly gestiona = this.sesion.tiene('solicitudes.gestionar');
-  protected readonly tipos = Object.keys(NOMBRE_TIPO_SOLICITUD) as TipoSolicitud[];
-  protected readonly canales = ['Ventanilla', 'Correo electrónico', 'Portal web', 'Correo postal', 'Teléfono'];
+  private readonly etq = inject(EtiquetasService).usar('tipo_solicitud', 'resultado_solicitud', 'canal_solicitud');
+  protected readonly tipos = computed(() => this.etq.codigos('tipo_solicitud', Object.keys(NOMBRE_TIPO_SOLICITUD) as TipoSolicitud[], this.f().tipo));
+  protected readonly canales = computed(() => this.etq.activos('canal_solicitud', ['Ventanilla', 'Correo electrónico', 'Portal web', 'Correo postal', 'Teléfono']));
   private readonly dlg = viewChild<ElementRef<HTMLDialogElement>>('dlg');
 
   protected readonly pestana = signal<'lista' | 'calendario'>('lista');
@@ -193,9 +195,9 @@ export class Solicitudes implements OnInit {
   protected readonly errores = signal<Record<string, string>>({});
   protected readonly ocupado = signal(false);
 
-  protected nombreTipo = (t: TipoSolicitud) => NOMBRE_TIPO_SOLICITUD[t];
+  protected nombreTipo = (t: TipoSolicitud) => this.etq.nombre('tipo_solicitud', t, NOMBRE_TIPO_SOLICITUD[t]);
   protected estado = (e: EstadoSolicitud) => NOMBRE_ESTADO[e];
-  protected resultado = (r: Resultado) => NOMBRE_RESULTADO[r];
+  protected resultado = (r: Resultado) => this.etq.nombre('resultado_solicitud', r, NOMBRE_RESULTADO[r]);
   protected claseSemaforo = (s: Semaforo) => CLASE_SEMAFORO[s];
   protected plazo = textoPlazo;
 
@@ -398,7 +400,7 @@ export class Solicitudes implements OnInit {
               <div class="tarjeta-cab"><div><h2>Responder</h2><p class="pequeno tenue">Cierra la solicitud. Notifique la respuesta por el medio indicado.</p></div></div>
               <label class="campo"><span>Resultado <em>*</em></span>
                 <select name="res" [ngModel]="rResultado()" (ngModelChange)="rResultado.set($event)">
-                  @for (r of resultados; track r) { <option [value]="r">{{ resultadoNombre(r) }}</option> }</select></label>
+                  @for (r of resultados(); track r) { <option [value]="r">{{ resultadoNombre(r) }}</option> }</select></label>
               <label class="campo"><span>Respuesta <em>*</em></span>
                 <textarea name="resp" rows="4" maxlength="4000" [ngModel]="rTexto()" (ngModelChange)="rTexto.set($event)" [attr.aria-invalid]="!!erroresResp()['respuesta']"></textarea>
                 @if (erroresResp()['respuesta']) { <small class="error-campo">{{ erroresResp()['respuesta'] }}</small> }</label>
@@ -428,7 +430,8 @@ export class Solicitud implements OnInit {
   private readonly sesion = inject(SesionService);
   readonly id = input.required<string>();
   protected readonly gestiona = this.sesion.tiene('solicitudes.gestionar');
-  protected readonly resultados: Resultado[] = ['Concedida', 'Parcial', 'Denegada', 'Inadmisible'];
+  private readonly etq = inject(EtiquetasService).usar('resultado_solicitud');
+  protected readonly resultados = computed(() => this.etq.codigos<Resultado>('resultado_solicitud', ['Concedida', 'Parcial', 'Denegada', 'Inadmisible']));
 
   protected readonly s = signal<SolicitudDetalle | null>(null);
   protected readonly error = signal('');
@@ -449,7 +452,7 @@ export class Solicitud implements OnInit {
   private temporizador: ReturnType<typeof setTimeout> | undefined;
 
   protected estadoNombre = (e: EstadoSolicitud) => NOMBRE_ESTADO[e];
-  protected resultadoNombre = (r: Resultado) => NOMBRE_RESULTADO[r];
+  protected resultadoNombre = (r: Resultado) => this.etq.nombre('resultado_solicitud', r, NOMBRE_RESULTADO[r]);
   protected plazo = textoPlazo;
 
   ngOnInit(): void {

@@ -9,6 +9,7 @@ import { ConfiguracionService } from '@core/configuracion.service';
 import { erroresCampo, mensajeError } from '@core/interceptor';
 import { NotificacionesService } from '@core/notificaciones.service';
 import { SesionService } from '@core/sesion.service';
+import { EtiquetasService } from '@core/etiquetas.service';
 import { FechaPipe, Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { Selector } from '@shared/selector';
@@ -126,7 +127,7 @@ const CLASE_ESTADO: Record<EstadoPropuesta, string> = { Borrador: '', EnRevision
                 <label class="campo"><span>Años en central</span><input [name]="'c' + i" type="number" min="0" max="100" [ngModel]="f.central" (ngModelChange)="fila(i, 'central', +$event)" /></label>
                 <label class="campo"><span>Disposición</span>
                   <select [name]="'d' + i" [ngModel]="f.disposicion" (ngModelChange)="fila(i, 'disposicion', $event)">
-                    @for (d of disposiciones; track d) { <option [value]="d">{{ disp(d) }}</option> }</select></label>
+                    @for (d of etq.codigos('disposicion_final', disposiciones, f.disposicion); track d) { <option [value]="d">{{ disp(d) }}</option> }</select></label>
               </div>
               <label class="campo"><span>Justificación de la serie (opcional)</span>
                 <input [name]="'j' + i" maxlength="1000" [ngModel]="f.justificacion" (ngModelChange)="fila(i, 'justificacion', $event)" /></label>
@@ -152,6 +153,7 @@ export class Plazos {
   protected readonly aprueba = this.sesion.tiene('disposicion.aprobar');
   protected readonly yo = computed(() => this.sesion.usuario()?.id);
   protected readonly colegiado = computed(() => this.config.parametro('archivo.comite_colegiado') === 'true');
+  protected readonly etq = inject(EtiquetasService).usar('disposicion_final');
   protected readonly disposiciones: DisposicionFinal[] = ['Conservacion', 'Seleccion', 'Eliminacion'];
   protected readonly dlgRef = viewChild<ElementRef<HTMLDialogElement>>('dlg');
 
@@ -170,7 +172,7 @@ export class Plazos {
 
   protected nombre = (e: EstadoPropuesta) => NOMBRE_ESTADO[e];
   protected clase = (e: EstadoPropuesta) => CLASE_ESTADO[e];
-  protected disp = (d: DisposicionFinal) => NOMBRE_DISPOSICION[d];
+  protected disp = (d: DisposicionFinal) => this.etq.nombre('disposicion_final', d, NOMBRE_DISPOSICION[d]);
 
   constructor() {
     void this.cargar();

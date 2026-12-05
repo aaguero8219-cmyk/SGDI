@@ -85,15 +85,16 @@
         @for (c of catalogos(); track c.catalogo) {
           <button type="button" class="item-rol" [attr.aria-current]="catalogo() === c.catalogo" (click)="elegirCatalogo(c.catalogo)">
             <span class="ico-c"><app-icono nombre="tags" /></span>
-            <span class="txt"><b>{{ nombreCatalogo(c.catalogo) }}</b><small class="tenue">{{ c.activos }} activos de {{ c.elementos }}</small></span>
+            <span class="txt"><b>{{ nombreCatalogo(c.catalogo) }}</b><small class="tenue">{{ c.activos }} activos de {{ c.elementos }}@if (c.sistema) { · del sistema }</small></span>
           </button>
         }
         @if (puedeCatalogos()) { <button class="btn fantasma chico" type="button" (click)="nuevoElemento(true)"><app-icono nombre="plus" [tam]="14" />Nuevo catálogo</button> }
       </nav>
       <section class="tarjeta">
         <div class="tarjeta-cab">
-          <div><h2>{{ nombreCatalogo(catalogo()) }}</h2><p class="mono">{{ catalogo() }}</p></div>
-          @if (puedeCatalogos() && catalogo()) { <button class="btn chico" type="button" (click)="nuevoElemento()"><app-icono nombre="plus" [tam]="14" />Agregar valor</button> }
+          <div><h2>{{ nombreCatalogo(catalogo()) }}</h2><p class="mono">{{ catalogo() }}</p>
+            @if (esSistema(catalogo())) { <p class="pequeno tenue"><span class="pastilla info">Del sistema</span> El sistema usa estos códigos para aplicar reglas: puede cambiar nombres, descripción, color, orden y si están activos (los inactivos no se ofrecen en las listas), pero no agregar ni eliminar valores.</p> }</div>
+          @if (puedeCatalogos() && catalogo() && !esSistema(catalogo())) { <button class="btn chico" type="button" (click)="nuevoElemento()"><app-icono nombre="plus" [tam]="14" />Agregar valor</button> }
         </div>
         <div class="tabla-envoltura">
           <table class="tabla densa">
@@ -109,7 +110,7 @@
                   @if (puedeCatalogos()) {
                     <td class="nowrap">
                       <button class="btn fantasma chico" type="button" (click)="editarElemento(e)" [attr.aria-label]="'Editar ' + e.nombre"><app-icono nombre="pen-line" [tam]="14" /></button>
-                      <button class="btn fantasma chico" type="button" (click)="eliminarElemento(e)" [attr.aria-label]="'Eliminar ' + e.nombre"><app-icono nombre="trash-2" [tam]="14" /></button>
+                      @if (!esSistema(e.catalogo)) { <button class="btn fantasma chico" type="button" (click)="eliminarElemento(e)" [attr.aria-label]="'Eliminar ' + e.nombre"><app-icono nombre="trash-2" [tam]="14" /></button> }
                     </td>
                   }
                 </tr>
@@ -232,7 +233,7 @@
         }
         <div class="rejilla-campos">
           <label class="campo"><span>Código <em>*</em></span>
-            <input name="codigo" class="mono" maxlength="60" [ngModel]="e.codigo" (ngModelChange)="campoEl('codigo', $event)" [attr.aria-invalid]="!!erroresEl()['codigo']" />
+            <input name="codigo" class="mono" maxlength="60" [readonly]="!!e.id && esSistema(catalogo())" [ngModel]="e.codigo" (ngModelChange)="campoEl('codigo', $event)" [attr.aria-invalid]="!!erroresEl()['codigo']" />
             @if (erroresEl()['codigo']) { <small class="error-campo">{{ erroresEl()['codigo'] }}</small> }
           </label>
           <label class="campo"><span>Nombre <em>*</em></span>

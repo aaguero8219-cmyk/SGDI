@@ -5,6 +5,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { EstadoPrestamo, ExpedienteParaPrestamo, NOMBRE_ESTADO_PRESTAMO, Prestamo, TipoPrestamo } from '@core/archivo';
 import { ConfiguracionService } from '@core/configuracion.service';
+import { EtiquetasService } from '@core/etiquetas.service';
 import { erroresCampo, mensajeError } from '@core/interceptor';
 import { Pagina } from '@core/modelos';
 import { NotificacionesService } from '@core/notificaciones.service';
@@ -58,7 +59,7 @@ type Dialogo =
                   <small><span class="mono">{{ p.expediente }}</span> · <span class="mono">{{ p.codigo }}</span> · <app-nivel [codigo]="p.nivelAcceso" /></small>
                   <small class="tenue">{{ p.motivo }}</small></div></td>
                 @if (ambito() === 'gestion') { <td class="pequeno">{{ p.solicitante }}<br /><span class="tenue">{{ p.unidadSolicitante }}</span></td> }
-                <td style="white-space:nowrap"><span class="pastilla"><app-icono [nombre]="p.tipo === 'Digital' ? 'monitor' : 'archive'" [tam]="12" />{{ p.tipo === 'Digital' ? 'Digital' : 'Físico' }}</span>
+                <td style="white-space:nowrap"><span class="pastilla"><app-icono [nombre]="p.tipo === 'Digital' ? 'monitor' : 'archive'" [tam]="12" />{{ etq.nombre('tipo_prestamo', p.tipo, p.tipo === 'Digital' ? 'Digital' : 'Físico') }}</span>
                   <small class="tenue"> {{ p.dias }} d</small></td>
                 <td>@if (p.vencido) { <span class="pastilla error"><app-icono nombre="clock" [tam]="12" />Vencido</span> }
                   @else { <span class="pastilla" [class]="'pastilla ' + clase(p.estado)">{{ nombreEstado(p.estado) }}</span> }</td>
@@ -106,7 +107,7 @@ type Dialogo =
                   <small class="ayuda">De los reservados solo se muestra el código.</small>
                   @if (errores()['expedienteId']) { <small class="error-campo">{{ errores()['expedienteId'] }}</small> }</label>
                 <label class="campo"><span>Tipo</span>
-                  <select name="tipo" [ngModel]="tipo()" (ngModelChange)="tipo.set($event)"><option value="Digital">Digital (consulta en el sistema)</option><option value="Fisico">Físico (carpeta)</option></select>
+                  <select name="tipo" [ngModel]="tipo()" (ngModelChange)="tipo.set($event)">@for (t of tiposPrestamo(); track t) { <option [value]="t">{{ etq.nombre('tipo_prestamo', t, t === 'Digital' ? 'Digital (consulta en el sistema)' : 'Físico (carpeta)') }}</option> }</select>
                   @if (errores()['tipo']) { <small class="error-campo">{{ errores()['tipo'] }}</small> }</label>
               </div>
               @if (expediente(); as x) {
@@ -171,6 +172,8 @@ export class Prestamos {
     resolver: async (ids) => ids.map((c) => ({ id: c, codigo: c, etiqueta: this.expediente()?.codigo === c ? (this.expediente()!.titulo ?? 'Expediente reservado') : 'Expediente' })),
   };
   protected readonly expediente = signal<ExpedienteParaPrestamo | null>(null);
+  protected readonly etq = inject(EtiquetasService).usar('tipo_prestamo');
+  protected readonly tiposPrestamo = computed(() => this.etq.codigos<TipoPrestamo>('tipo_prestamo', ['Digital', 'Fisico']));
   protected readonly tipo = signal<TipoPrestamo>('Digital');
   protected readonly dias = signal(5);
   protected readonly texto2 = signal('');
@@ -222,7 +225,7 @@ export class Prestamos {
   protected solicitar(): void {
     this.codigo.set('');
     this.expediente.set(null);
-    this.tipo.set('Digital');
+    this.tipo.set(this.tiposPrestamo()[0] ?? 'Digital');
     this.dias.set(Number(this.config.parametro('archivo.prestamo_dias_defecto') ?? 5));
     this.abrir({ modo: 'solicitar' });
   }

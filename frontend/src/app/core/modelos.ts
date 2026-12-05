@@ -111,7 +111,7 @@ export interface Parametro {
   modificadoEn: string | null;
 }
 
-export interface CatalogoResumen { catalogo: string; elementos: number; activos: number; }
+export interface CatalogoResumen { catalogo: string; elementos: number; activos: number; titulo?: string; sistema?: boolean; }
 export interface ElementoCatalogo { id: string; catalogo: string; codigo: string; nombre: string; descripcion: string | null; color: string | null; orden: number; activo: boolean; }
 export interface OpcionMenuAdmin { id: string; codigo: string; titulo: string; grupo: string; ruta: string; icono: string; orden: number; permiso: string | null; activa: boolean; enConstruccion: boolean; }
 
