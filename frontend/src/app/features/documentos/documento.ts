@@ -248,7 +248,6 @@ export class Documento {
     void this.catalogos.mapa('tipo_documental').then((m) => this.tipos.set(m));
     void this.catalogos.mapa('canal_recepcion').then((m) => this.canales.set(m));
     void this.catalogos.mapa('soporte').then((m) => this.soportes.set(m));
-    inject(DestroyRef).onDestroy(() => this.detenerSondeo());
     void this.cargar().then(() => this.retomarRubrica());
   }
 
@@ -492,6 +491,11 @@ export class Documento {
   protected readonly rubrica = signal<FirmaRubrica | null>(null);
   protected readonly iniciandoRubrica = signal(false);
   private sondeoRubrica: ReturnType<typeof setInterval> | null = null;
+
+  constructor() {
+    // El sondeo de RÚBRICA se detiene al salir de la ficha (inject solo vale en el contexto de construcción).
+    inject(DestroyRef).onDestroy(() => this.detenerSondeo());
+  }
 
   /**
    * Crea el trámite en RÚBRICA y abre la firma en otra pestaña (la ventana se abre dentro del clic para que el navegador no
