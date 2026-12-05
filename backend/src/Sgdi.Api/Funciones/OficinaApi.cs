@@ -94,7 +94,7 @@ public static class OficinaApi
     /// </summary>
     internal static async Task<string?> AsegurarGuardadoAsync(Borrador b, SgdiDbContext db, ServicioOficina oficina, TimeProvider reloj, CancellationToken ct)
     {
-        if (b.Docx is null || !oficina.Configurado) return null;
+        if (b.Docx is null || b.CuerpoHtml is not null || !oficina.Configurado) return null;
         var antes = b.DocxGuardadoEn;
         var r = await oficina.ForzarGuardadoAsync(ClaveBorrador(b), ct);
         if (r == ResultadoGuardado.Pedido)
@@ -160,6 +160,7 @@ public static class OficinaApi
         var yo = http.User.IdObligatorio();
         var b = await db.Borradores.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && (x.AutorId == yo || x.RevisorId == yo || x.FirmanteId == yo), ct);
         if (b is null) return Respuestas.NoEncontrado("El borrador");
+        if (b.CuerpoHtml is not null) return Respuestas.Error("Este borrador sale de una plantilla de formulario: el cuerpo se escribe en el asistente y el documento se arma solo.", 409);
         if (b.Docx is null) return Respuestas.Error("Este borrador es de texto simple; páselo a Word primero.", 409);
         var nombre = await db.Usuarios.Where(u => u.Id == yo).Select(u => u.NombreCompleto).FirstAsync(ct);
         // Autor en redacción: edita (puede activar el control de cambios). Revisor en revisión: solo propone cambios
@@ -322,6 +323,7 @@ public static class OficinaApi
         if (!oficina.Configurado) return Respuestas.Error("El editor de oficina no está configurado.", 409);
         var b = await DelAutorEditableAsync(id, http.User.IdObligatorio(), db, ct);
         if (b is null) return Respuestas.NoEncontrado("El borrador");
+        if (b.CuerpoHtml is not null) return Respuestas.Error("Este borrador sale de una plantilla de formulario: el cuerpo se escribe en el asistente y el documento se arma solo.", 409);
         if (b.Docx is not null) return Results.Ok(new { b.Revision });
         var docx = DocumentoWord.DesdeTexto(await EncabezadoAsync(db, parametros, b.TipoDocumental, ct), b.Cuerpo);
         await GuardarDocxAsync(b, docx, almacenamiento, reloj, nuevaClave: true, ct);
@@ -345,6 +347,7 @@ public static class OficinaApi
     {
         var b = await DelAutorEditableAsync(id, http.User.IdObligatorio(), db, ct);
         if (b is null) return Respuestas.NoEncontrado("El borrador");
+        if (b.CuerpoHtml is not null) return Respuestas.Error("Este borrador sale de una plantilla de formulario: el cuerpo se escribe en el asistente y el documento se arma solo.", 409);
         if (await LeerDocxAsync(archivo, ct) is not { } docx) return Respuestas.Validacion("archivo", "Elija un documento de Word (.docx) de hasta 50 MB.");
         await GuardarDocxAsync(b, docx, almacenamiento, reloj, nuevaClave: true, ct);
         b.Revision++;
@@ -375,10 +378,12 @@ public static class OficinaApi
 
     // ---------- Plantillas en Word ----------
 
-    private static IResult? ValidarVariables(byte[] docx)
+    private static IResult? ValidarVariables(byte[] docx, Plantilla p)
     {
+        var propias = RedaccionFormulario.Lista<CampoPlantilla>(p.Campos).Select(c => c.Clave).Append(CuerpoHtml.Variable).ToHashSet();
         var desconocidas = DocumentoWord.Variables(docx)
-            .Where(v => v.ToLowerInvariant() != DocumentoWord.VariableFirma && VariablesPlantilla.Disponibles.All(d => d.Nombre != v.ToLowerInvariant())).ToList();
+            .Where(v => v.ToLowerInvariant() != DocumentoWord.VariableFirma && !propias.Contains(v.ToLowerInvariant())
+                && VariablesPlantilla.Disponibles.All(d => d.Nombre != v.ToLowerInvariant())).ToList();
         return desconocidas.Count > 0
             ? Respuestas.Validacion("archivo", $"Variables desconocidas en el documento: {string.Join(", ", desconocidas.Select(v => "{{" + v + "}}"))}.")
             : null;
@@ -389,7 +394,7 @@ public static class OficinaApi
         var p = await db.Plantillas.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (p is null) return Respuestas.NoEncontrado("La plantilla");
         if (await LeerDocxAsync(archivo, ct) is not { } docx) return Respuestas.Validacion("archivo", "Elija un documento de Word (.docx) de hasta 50 MB.");
-        if (ValidarVariables(docx) is { } error) return error;
+        if (ValidarVariables(docx, p) is { } error) return error;
         var anterior = p.Docx;
         p.Docx = await almacenamiento.GuardarArchivoAsync(docx, NivelesAccesoPlantilla, ct);
         p.VersionDocx++;
@@ -406,7 +411,8 @@ public static class OficinaApi
         var p = await db.Plantillas.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (p is null) return Respuestas.NoEncontrado("La plantilla");
         if (p.Docx is not null) return Results.NoContent();
-        p.Docx = await almacenamiento.GuardarArchivoAsync(DocumentoWord.DesdeTexto(await EncabezadoAsync(db, parametros, p.TipoDocumental, ct), p.Cuerpo), NivelesAccesoPlantilla, ct);
+        var texto = p.SoloCuerpo && !p.Cuerpo.Contains("{{" + CuerpoHtml.Variable) ? RedaccionFormulario.CuerpoBase(RedaccionFormulario.Lista<CampoPlantilla>(p.Campos)) : p.Cuerpo;
+        p.Docx = await almacenamiento.GuardarArchivoAsync(DocumentoWord.DesdeTexto(await EncabezadoAsync(db, parametros, p.TipoDocumental, ct), texto), NivelesAccesoPlantilla, ct);
         p.VersionDocx++;
         await db.SaveChangesAsync(ct);
         return Results.NoContent();

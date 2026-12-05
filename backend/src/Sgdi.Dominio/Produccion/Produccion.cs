@@ -22,9 +22,32 @@ public sealed class Plantilla : Entidad, IAuditable, IConFechas
     public ArchivoCifrado? Docx { get; set; }
     /// <summary>Sube cada vez que cambia el .docx (forma parte de la clave de edición del editor de oficina).</summary>
     public int VersionDocx { get; set; }
+    /// <summary>
+    /// Plantilla «de formulario»: quien redacta llena los datos y escribe solo el cuerpo; el sistema lo inserta con su
+    /// formato en el lugar de {{cuerpo}} del documento de Word, con el encabezado y el pie de la plantilla.
+    /// </summary>
+    public bool SoloCuerpo { get; set; }
+    /// <summary>La que se ofrece primero al elegir el tipo documental.</summary>
+    public bool Predeterminada { get; set; }
+    /// <summary>El documento debe firmarse con firma digital certificada antes de enviarse.</summary>
+    public bool RequiereFirma { get; set; } = true;
+    /// <summary>Datos propios del tipo documental (JSON: lista de <see cref="CampoPlantilla"/>); cada uno es la variable {{clave}}.</summary>
+    public string? Campos { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }
 }
+
+/// <summary>Dato que la plantilla pide al redactar. Tipo: Texto, TextoLargo, Fecha, Numero o Lista (con Opciones).</summary>
+public sealed record CampoPlantilla(string Clave, string Etiqueta, string Tipo, bool Obligatorio, string? Ayuda = null, IReadOnlyList<string>? Opciones = null);
+
+/// <summary>Destino interno del envío: una unidad o una persona de ella, para trámite o para conocimiento.</summary>
+public sealed record DestinoEnvio(Guid UnidadId, Guid? UsuarioId, string Tipo, string? Instruccion);
+
+/// <summary>Destinatario externo que recibe el documento firmado por correo.</summary>
+public sealed record CorreoEnvio(string Nombre, string Correo);
+
+/// <summary>Resultado del envío a un destino (interno o por correo).</summary>
+public sealed record ResultadoEnvio(string Clave, string Destino, string Via, bool Ok, string? Detalle, DateTimeOffset Fecha);
 
 /// <summary>Archivo cifrado fuera de las versiones de documento (el .docx de un borrador o de una plantilla).</summary>
 public sealed class ArchivoCifrado
@@ -76,6 +99,21 @@ public sealed class Borrador : Entidad, IAuditable, IConFechas
     public int VersionDocx { get; set; }
     /// <summary>Último guardado del .docx (lo usa el guardado forzado para saber que el editor ya entregó los cambios).</summary>
     public DateTimeOffset? DocxGuardadoEn { get; set; }
+    /// <summary>
+    /// Cuerpo con formato (HTML depurado) de un borrador de plantilla «de formulario»: el .docx guardado es la plantilla
+    /// y el documento se arma al vuelo (datos + cuerpo). Vacío = borrador de texto o de Word libre.
+    /// </summary>
+    public string? CuerpoHtml { get; set; }
+    /// <summary>Valores de los datos propios de la plantilla (JSON: clave → valor).</summary>
+    public string? Campos { get; set; }
+    public bool RequiereFirma { get; set; }
+    /// <summary>Destinos internos (JSON: lista de <see cref="DestinoEnvio"/>).</summary>
+    public string? Destinos { get; set; }
+    /// <summary>Destinatarios externos por correo (JSON: lista de <see cref="CorreoEnvio"/>).</summary>
+    public string? Correos { get; set; }
+    /// <summary>Resultado del envío (JSON: lista de <see cref="ResultadoEnvio"/>).</summary>
+    public string? Envio { get; set; }
+    public DateTimeOffset? EnviadoDestinosEn { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }
 }

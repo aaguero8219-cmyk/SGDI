@@ -3,7 +3,15 @@ export type EstadoBorrador = 'Borrador' | 'EnRevision' | 'Devuelto' | 'Aprobado'
 export interface Plantilla {
   id: string; codigo: string; nombre: string; descripcion: string | null; tipoDocumental: string; nivelAccesoSugerido: string;
   asuntoSugerido: string | null; cuerpo: string; activa: boolean; modificadoEn: string | null; word?: boolean;
+  /** De formulario: se llenan los datos y se escribe solo el cuerpo; el sistema arma el documento. */
+  soloCuerpo?: boolean; predeterminada?: boolean; requiereFirma?: boolean; campos?: CampoPlantilla[] | null;
 }
+export type TipoCampo = 'Texto' | 'TextoLargo' | 'Fecha' | 'Numero' | 'Lista';
+export const NOMBRE_TIPO_CAMPO: Record<TipoCampo, string> = { Texto: 'Texto corto', TextoLargo: 'Texto largo', Fecha: 'Fecha', Numero: 'Número', Lista: 'Lista de opciones' };
+export interface CampoPlantilla { clave: string; etiqueta: string; tipo: TipoCampo; obligatorio: boolean; ayuda?: string | null; opciones?: string[] | null; }
+export interface DestinoEnvio { unidadId: string; usuarioId: string | null; tipo: 'Tramite' | 'Copia'; instruccion: string | null; }
+export interface CorreoEnvio { nombre: string; correo: string; }
+export interface ResultadoEnvio { clave: string; destino: string; via: 'Interno' | 'Correo'; ok: boolean; detalle: string | null; fecha: string; }
 export interface VariablePlantilla { nombre: string; descripcion: string; }
 export interface BorradorLista {
   id: string; titulo: string; tipoDocumental: string; nivelAcceso: string; estado: EstadoBorrador; autor: string | null; revisor: string | null;
@@ -17,6 +25,10 @@ export interface Borrador {
   variablesPendientes: string[]; areaProductoraId?: string | null; procesoProductorId?: string | null;
   /** El contenido es un documento de Word que se edita con el editor de oficina. */
   word?: boolean;
+  /** De plantilla de formulario (no nulo): cuerpo con formato que el sistema inserta en la plantilla. */
+  cuerpoHtml?: string | null; campos?: Record<string, string | null> | null; camposPlantilla?: CampoPlantilla[] | null; requiereFirma?: boolean;
+  destinos?: DestinoEnvio[] | null; correos?: CorreoEnvio[] | null; envio?: ResultadoEnvio[] | null; enviadoDestinosEn?: string | null;
+  firmadoDigitalmente?: boolean; faltantes?: string[] | null; versionDocumento?: number | null;
 }
 export interface PersonaOpcion { id: string; nombre: string; cargo: string | null; unidad: string | null; }
 export interface Firma {

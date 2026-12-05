@@ -33,7 +33,7 @@ export function claseVista(tipo: string, nombre: string): 'pdf' | 'imagen' | 'te
         </span>
       </div>
       @if (error()) { <div class="aviso-banda error pequeno" style="margin:1rem"><app-icono nombre="circle-alert" /><div>{{ error() }}</div></div> }
-      @else if (cargando()) { <p class="tenue pequeno" style="padding:1rem">Descifrando…</p> }
+      @else if (cargando()) { <p class="tenue pequeno" style="padding:1rem">{{ textoCarga() }}</p> }
       @else {
         @switch (clase()) {
           @case ('pdf') { <iframe [src]="seguro()" title="Vista del documento"></iframe> }
@@ -51,6 +51,8 @@ export class Visor {
   readonly url = input.required<string>();
   readonly tipo = input.required<string>();
   readonly nombre = input.required<string>();
+  /** Lo que se muestra mientras llega el archivo. */
+  readonly textoCarga = input('Descifrando…');
   protected readonly completo = signal(false);
   protected readonly cargando = signal(true);
   protected readonly error = signal('');

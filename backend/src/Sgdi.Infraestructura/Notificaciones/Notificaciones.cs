@@ -15,7 +15,9 @@ using Sgdi.Infraestructura.Parametrizacion;
 
 namespace Sgdi.Infraestructura.Notificaciones;
 
-public sealed record MensajeCorreo(string Para, string NombrePara, string Asunto, string Html, string Texto);
+public sealed record MensajeCorreo(string Para, string NombrePara, string Asunto, string Html, string Texto, IReadOnlyList<AdjuntoCorreo>? Adjuntos = null);
+
+public sealed record AdjuntoCorreo(string Nombre, string TipoContenido, byte[] Datos);
 
 /// <summary>Envío de correo. Implementación por defecto: SMTP (Correo:Smtp). Se puede sustituir por Graph, ACS, etc.</summary>
 public interface IProveedorCorreo
@@ -39,7 +41,9 @@ public sealed class CorreoSmtp(IConfiguration config) : IProveedorCorreo
         msg.From.Add(new MailboxAddress(nombreRemitente, _s["Remitente"]!));
         msg.To.Add(new MailboxAddress(m.NombrePara, m.Para));
         msg.Subject = m.Asunto;
-        msg.Body = new BodyBuilder { HtmlBody = m.Html, TextBody = m.Texto }.ToMessageBody();
+        var cuerpo = new BodyBuilder { HtmlBody = m.Html, TextBody = m.Texto };
+        foreach (var x in m.Adjuntos ?? []) cuerpo.Attachments.Add(x.Nombre, x.Datos, MimeKit.ContentType.Parse(x.TipoContenido));
+        msg.Body = cuerpo.ToMessageBody();
         using var smtp = new SmtpClient { Timeout = 30_000 };
         var seguridad = (_s["Seguridad"] ?? "Auto") switch
         {

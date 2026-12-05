@@ -1,0 +1,313 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Mail;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
+using Sgdi.Api.Web;
+using Sgdi.Dominio.Archivo;
+using Sgdi.Dominio.Bitacora;
+using Sgdi.Dominio.Documentos;
+using Sgdi.Dominio.FirmaDigital;
+using Sgdi.Dominio.Produccion;
+using Sgdi.Infraestructura.Almacenamiento;
+using Sgdi.Infraestructura.Bitacora;
+using Sgdi.Infraestructura.Datos;
+using Sgdi.Infraestructura.FirmaDigital;
+using Sgdi.Infraestructura.Notificaciones;
+using Sgdi.Infraestructura.Oficina;
+using Sgdi.Infraestructura.Parametrizacion;
+using Sgdi.Infraestructura.Produccion;
+
+namespace Sgdi.Api.Funciones;
+
+/// <summary>
+/// Plantillas «de formulario»: datos propios de cada tipo documental, armado del documento (plantilla de Word + datos +
+/// cuerpo con formato) y envío a los destinos una vez firmado.
+/// </summary>
+public static partial class RedaccionFormulario
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    public static readonly string[] TiposCampo = ["Texto", "TextoLargo", "Fecha", "Numero", "Lista"];
+    /// <summary>Variables del sistema que un dato propio no puede ocupar.</summary>
+    private static readonly HashSet<string> Reservadas =
+        [.. VariablesPlantilla.Disponibles.Select(v => v.Nombre), CuerpoHtml.Variable, DocumentoWord.VariableFirma];
+    public const int MaximoHtml = 2_000_000;
+
+    [GeneratedRegex(@"^[a-z][a-z_]{1,39}$")]
+    private static partial Regex ClaveValida();
+
+    public static List<T> Lista<T>(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return [];
+        try { return JsonSerializer.Deserialize<List<T>>(json, Json) ?? []; } catch (JsonException) { return []; }
+    }
+
+    public static Dictionary<string, string?> Valores(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return [];
+        try { return JsonSerializer.Deserialize<Dictionary<string, string?>>(json, Json) ?? []; } catch (JsonException) { return []; }
+    }
+
+    public static string? AJson<T>(T? valor) => valor is null ? null : JsonSerializer.Serialize(valor, Json);
+
+    /// <summary>Revisa los datos que define la plantilla: clave única con letras minúsculas y guion bajo, tipo conocido, opciones en las listas.</summary>
+    public static IResult? ValidarDefinicion(IReadOnlyList<CampoPlantilla>? campos)
+    {
+        if (campos is null || campos.Count == 0) return null;
+        if (campos.Count > 30) return Respuestas.Validacion("campos", "Una plantilla admite hasta 30 datos.");
+        var vistas = new HashSet<string>();
+        foreach (var c in campos)
+        {
+            if (string.IsNullOrWhiteSpace(c.Etiqueta) || c.Etiqueta.Length > 80) return Respuestas.Validacion("campos", "Cada dato necesita un nombre de hasta 80 caracteres.");
+            if (!ClaveValida().IsMatch(c.Clave ?? "")) return Respuestas.Validacion("campos", $"«{c.Etiqueta}»: la variable debe tener solo letras minúsculas sin tildes y guion bajo (2 a 40).");
+            if (Reservadas.Contains(c.Clave!)) return Respuestas.Validacion("campos", $"«{{{{{c.Clave}}}}}» la usa el sistema; elija otro nombre de variable.");
+            if (!vistas.Add(c.Clave!)) return Respuestas.Validacion("campos", $"La variable «{{{{{c.Clave}}}}}» está repetida.");
+            if (!TiposCampo.Contains(c.Tipo)) return Respuestas.Validacion("campos", $"«{c.Etiqueta}»: tipo de dato no válido.");
+            if (c.Tipo == "Lista" && (c.Opciones is null || c.Opciones.Count(o => !string.IsNullOrWhiteSpace(o)) < 2))
+                return Respuestas.Validacion("campos", $"«{c.Etiqueta}»: una lista necesita al menos dos opciones.");
+            if (c.Opciones is { Count: > 50 } || c.Opciones?.Any(o => o.Length > 200) == true) return Respuestas.Validacion("campos", $"«{c.Etiqueta}»: hasta 50 opciones de 200 caracteres.");
+            if (c.Ayuda is { Length: > 300 }) return Respuestas.Validacion("campos", $"«{c.Etiqueta}»: la ayuda admite hasta 300 caracteres.");
+        }
+        return null;
+    }
+
+    public static List<CampoPlantilla> Normalizar(IReadOnlyList<CampoPlantilla>? campos) => campos is null ? [] : [.. campos.Select(c => c with
+    {
+        Etiqueta = c.Etiqueta.Trim(), Clave = c.Clave.Trim(), Ayuda = string.IsNullOrWhiteSpace(c.Ayuda) ? null : c.Ayuda.Trim(),
+        Opciones = c.Tipo == "Lista" ? [.. (c.Opciones ?? []).Select(o => o.Trim()).Where(o => o.Length > 0).Distinct()] : null,
+    })];
+
+    /// <summary>Valores de los datos: solo los que define la plantilla, con el formato de su tipo. Lo vacío se permite en el borrador.</summary>
+    public static (Dictionary<string, string?> Valores, IResult? Error) ValidarValores(IReadOnlyList<CampoPlantilla> defs, IReadOnlyDictionary<string, string?>? valores)
+    {
+        var r = new Dictionary<string, string?>();
+        foreach (var c in defs)
+        {
+            var v = valores is not null && valores.TryGetValue(c.Clave, out var x) ? x?.Trim() : null;
+            if (string.IsNullOrEmpty(v)) { r[c.Clave] = null; continue; }
+            var error = c.Tipo switch
+            {
+                "Texto" when v.Length > 500 => "admite hasta 500 caracteres",
+                "TextoLargo" when v.Length > 4000 => "admite hasta 4000 caracteres",
+                "Fecha" when !DateOnly.TryParseExact(v, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _) => "no es una fecha válida",
+                "Numero" when !decimal.TryParse(v, NumberStyles.Number, CultureInfo.InvariantCulture, out _) => "no es un número válido",
+                "Lista" when c.Opciones?.Contains(v) != true => "no es una de las opciones",
+                _ => null,
+            };
+            if (error is not null) return (r, Respuestas.Validacion($"campos.{c.Clave}", $"{c.Etiqueta}: {error}."));
+            r[c.Clave] = v;
+        }
+        return (r, null);
+    }
+
+    /// <summary>Lo que falta para enviar a revisión o emitir: datos obligatorios vacíos y el cuerpo.</summary>
+    public static List<string> Faltantes(IReadOnlyList<CampoPlantilla> defs, IReadOnlyDictionary<string, string?> valores, string? cuerpoTexto)
+    {
+        var r = defs.Where(c => c.Obligatorio && (!valores.TryGetValue(c.Clave, out var v) || string.IsNullOrWhiteSpace(v))).Select(c => c.Etiqueta).ToList();
+        if (string.IsNullOrWhiteSpace(cuerpoTexto)) r.Add("Cuerpo del documento");
+        return r;
+    }
+
+    /// <summary>Cómo se ve el valor en el documento: la fecha en letras, el número con separadores.</summary>
+    public static string Visible(CampoPlantilla c, string v) => c.Tipo switch
+    {
+        "Fecha" when DateOnly.TryParseExact(v, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var f)
+            => f.ToString("d 'de' MMMM 'de' yyyy", new CultureInfo("es-CR")),
+        "Numero" when decimal.TryParse(v, NumberStyles.Number, CultureInfo.InvariantCulture, out var n) => n.ToString("#,##0.##", new CultureInfo("es-CR")),
+        _ => v,
+    };
+
+    /// <summary>Cuerpo de texto de una plantilla de formulario sin documento de Word: los datos y el lugar del cuerpo.</summary>
+    public static string CuerpoBase(IReadOnlyList<CampoPlantilla> campos)
+        => string.Concat(campos.Select(c => $"**{c.Etiqueta}:** {{{{{c.Clave}}}}}\n\n")) + "{{" + CuerpoHtml.Variable + "}}";
+
+    /// <summary>
+    /// Arma el .docx: la plantilla (copiada al crear el borrador), sin las líneas de datos opcionales vacíos, con los
+    /// datos y variables completados y el cuerpo con formato en su lugar. <paramref name="extra"/> lleva lo de la emisión.
+    /// </summary>
+    public static async Task<byte[]> ArmarAsync(Borrador b, IReadOnlyList<CampoPlantilla> defs, Dictionary<string, string?> variables,
+        IReadOnlyDictionary<string, string?>? extra, ServicioAlmacenamiento almacenamiento, CancellationToken ct)
+    {
+        var valores = Valores(b.Campos);
+        var vacias = defs.Where(c => string.IsNullOrWhiteSpace(valores.GetValueOrDefault(c.Clave))).Select(c => c.Clave).ToList();
+        if (string.IsNullOrWhiteSpace(b.Destinatario)) vacias.Add("destinatario");
+        if (string.IsNullOrWhiteSpace(b.Asunto)) vacias.Add("asunto");
+        var docx = DocumentoWord.QuitarLineasVacias(await almacenamiento.LeerArchivoAsync(b.Docx!, ct), vacias);
+        var todo = new Dictionary<string, string?>(variables);
+        foreach (var c in defs) todo[c.Clave] = valores.GetValueOrDefault(c.Clave) is { Length: > 0 } v ? Visible(c, v) : "";
+        todo["destinatario"] = b.Destinatario ?? "";
+        todo["asunto"] = b.Asunto ?? "";
+        if (extra is not null) foreach (var (k, v) in extra) todo[k] = v;
+        docx = DocumentoWord.Aplicar(docx, todo);
+        // El cuerpo va al final: lo que la persona escribió nunca se toma como variable.
+        return CuerpoHtml.Insertar(docx, b.CuerpoHtml);
+    }
+
+    /// <summary>Texto para el PDF sin editor de oficina: los datos y el cuerpo.</summary>
+    public static string TextoPlano(Borrador b, IReadOnlyList<CampoPlantilla> defs)
+    {
+        var valores = Valores(b.Campos);
+        var lineas = defs.Where(c => valores.GetValueOrDefault(c.Clave) is { Length: > 0 })
+            .Select(c => $"**{c.Etiqueta}:** {Visible(c, valores[c.Clave]!)}").ToList();
+        return (lineas.Count > 0 ? string.Join("\n", lineas) + "\n\n" : "") + CuerpoHtml.Texto(b.CuerpoHtml);
+    }
+
+    public static IResult? ValidarEnvio(IReadOnlyList<DestinoEnvio>? destinos, IReadOnlyList<CorreoEnvio>? correos, string nivelAcceso)
+    {
+        if (destinos is { Count: > 50 }) return Respuestas.Validacion("destinos", "Hasta 50 destinos internos.");
+        if (destinos?.Any(d => d.Tipo is not ("Tramite" or "Copia")) == true) return Respuestas.Validacion("destinos", "Tipo de envío no válido.");
+        if (destinos?.Any(d => d.Instruccion is { Length: > 1000 }) == true) return Respuestas.Validacion("destinos", "La instrucción admite hasta 1000 caracteres.");
+        if (destinos?.GroupBy(d => (d.UnidadId, d.UsuarioId)).Any(g => g.Count() > 1) == true) return Respuestas.Validacion("destinos", "Hay destinos repetidos.");
+        if (correos is { Count: > 30 }) return Respuestas.Validacion("correos", "Hasta 30 destinatarios por correo.");
+        foreach (var c in correos ?? [])
+            if (string.IsNullOrWhiteSpace(c.Nombre) || c.Nombre.Length > 200 || !MailAddress.TryCreate(c.Correo?.Trim(), out var m) || m.Address != c.Correo!.Trim())
+                return Respuestas.Validacion("correos", $"Revise el destinatario «{c.Nombre}» <{c.Correo}>.");
+        if (correos is { Count: > 0 } && nivelAcceso is NivelesAcceso.Confidencial or NivelesAcceso.Restringido)
+            return Respuestas.Validacion("correos", "Un documento confidencial o restringido no se envía por correo: distribúyalo dentro del sistema.");
+        return null;
+    }
+
+    /// <summary>¿El documento ya tiene una firma digital certificada (con el agente o con RÚBRICA)?</summary>
+    public static async Task<bool> FirmadoDigitalmenteAsync(SgdiDbContext db, Guid documentoId, CancellationToken ct)
+        => await db.FirmasCertificadas.AnyAsync(f => f.DocumentoId == documentoId, ct)
+           || await db.FirmasRubrica.AnyAsync(f => f.DocumentoId == documentoId && f.Estado == EstadoFirmaRubrica.Completada, ct);
+
+    /// <summary>Al completarse una firma digital: si el documento salió de un borrador con envío pendiente, se envía.</summary>
+    public static async Task TrasFirmaAsync(Guid documentoId, IServiceProvider sp, CancellationToken ct)
+    {
+        try
+        {
+            var db = sp.GetRequiredService<SgdiDbContext>();
+            var b = await db.Borradores.AsNoTracking().Where(x => x.DocumentoId == documentoId && x.CuerpoHtml != null && x.EnviadoDestinosEn == null)
+                .Select(x => new { x.Id, x.FirmanteId, x.AutorId }).FirstOrDefaultAsync(ct);
+            if (b is null) return;
+            await DespacharAsync(b.Id, b.FirmanteId ?? b.AutorId, sp, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            sp.GetRequiredService<ILoggerFactory>().CreateLogger("Sgdi.Redaccion").LogError(ex, "No se pudo enviar el documento {Documento} después de la firma.", documentoId);
+        }
+    }
+
+    /// <summary>
+    /// Envía el documento emitido a sus destinos: distribución interna (bandeja de la unidad o de la persona) y correo
+    /// con el PDF firmado a los externos. Lo que ya salió bien no se repite; lo que falló se reintenta.
+    /// </summary>
+    public static async Task<(List<ResultadoEnvio> Resultados, string? Error)> DespacharAsync(Guid borradorId, Guid actor, IServiceProvider sp, CancellationToken ct)
+    {
+        var db = sp.GetRequiredService<SgdiDbContext>();
+        var reloj = sp.GetRequiredService<TimeProvider>();
+        var b = await db.Borradores.FirstOrDefaultAsync(x => x.Id == borradorId, ct);
+        if (b is null || b.DocumentoId is not { } docId || b.Estado != EstadoBorrador.Emitido) return ([], "El documento todavía no se ha emitido.");
+        if (b.RequiereFirma && !await FirmadoDigitalmenteAsync(db, docId, ct)) return ([], "Falta la firma digital: fírmelo antes de enviarlo.");
+        var doc = await db.Documentos.AsNoTracking().Where(d => d.Id == docId).Select(d => new { d.Codigo, d.Titulo, d.NivelAcceso, d.Estado }).FirstAsync(ct);
+        if (doc.Estado != EstadoDocumento.Registrado) return ([], "El documento ya no está vigente.");
+
+        var previos = Lista<ResultadoEnvio>(b.Envio);
+        var hechos = previos.Where(r => r.Ok).Select(r => r.Clave).ToHashSet();
+        var nuevos = new List<ResultadoEnvio>();
+        var ahora = reloj.GetUtcNow();
+
+        // Internos: distribución a la bandeja de la unidad o de la persona.
+        var destinos = Lista<DestinoEnvio>(b.Destinos).Where(d => !hechos.Contains(ClaveInterna(d))).ToList();
+        var distribuidas = new List<Dominio.Archivo.Distribucion>();
+        if (destinos.Count > 0)
+        {
+            var unidades = destinos.Select(d => d.UnidadId).ToArray();
+            var usuarios = destinos.Where(d => d.UsuarioId is not null).Select(d => d.UsuarioId!.Value).ToArray();
+            var u1 = await db.Unidades.AsNoTracking().Where(u => unidades.Contains(u.Id)).Select(u => new { u.Id, u.Nombre, u.Activa }).ToListAsync(ct);
+            var p1 = await db.Usuarios.AsNoTracking().Where(u => usuarios.Contains(u.Id)).Select(u => new { u.Id, u.NombreCompleto, u.UnidadId, u.Activo }).ToListAsync(ct);
+            var ya = await db.Distribuciones.AsNoTracking().Where(x => x.DocumentoId == docId && x.Estado != EstadoDistribucion.Devuelta)
+                .Select(x => new { x.UnidadDestinoId, x.UsuarioDestinoId }).ToListAsync(ct);
+            foreach (var d in destinos)
+            {
+                var unidad = u1.FirstOrDefault(u => u.Id == d.UnidadId);
+                var persona = d.UsuarioId is { } uid ? p1.FirstOrDefault(p => p.Id == uid) : null;
+                var nombre = persona is not null ? $"{persona.NombreCompleto} ({unidad?.Nombre})" : unidad?.Nombre ?? "Unidad";
+                string? error = unidad is not { Activa: true } ? "La unidad no existe o está inactiva."
+                    : d.UsuarioId is not null && persona is not { Activo: true } ? "La persona no existe o está inactiva."
+                    : persona is not null && persona.UnidadId != d.UnidadId ? "La persona ya no pertenece a esa unidad." : null;
+                if (error is null && !ya.Any(y => y.UnidadDestinoId == d.UnidadId && y.UsuarioDestinoId == d.UsuarioId))
+                {
+                    var tipo = d.Tipo == "Tramite" ? TipoDistribucion.Tramite : TipoDistribucion.Copia;
+                    distribuidas.Add(new Dominio.Archivo.Distribucion
+                    {
+                        DocumentoId = docId, UnidadDestinoId = d.UnidadId, UsuarioDestinoId = d.UsuarioId, Tipo = tipo, Instruccion = d.Instruccion?.Trim(), EnviadoPor = actor,
+                    });
+                }
+                nuevos.Add(new ResultadoEnvio(ClaveInterna(d), nombre, "Interno", error is null, error ?? (d.Tipo == "Tramite" ? "Para trámite" : "Copia para conocimiento"), ahora));
+            }
+            db.Distribuciones.AddRange(distribuidas);
+            await db.SaveChangesAsync(ct);
+            var avisos = sp.GetRequiredService<ServicioNotificaciones>();
+            var etiqueta = doc.NivelAcceso is NivelesAcceso.Confidencial or NivelesAcceso.Restringido ? doc.Codigo : $"{doc.Codigo} «{doc.Titulo}»";
+            foreach (var n in distribuidas)
+                await avisos.ADestinoAsync(n.UnidadDestinoId, n.UsuarioDestinoId, new Aviso("distribucion.recibida",
+                    $"{(n.Tipo == TipoDistribucion.Tramite ? "Para trámite" : "Copia para su información")}: {etiqueta}", n.Instruccion ?? "Revíselo en su bandeja.", "/bandeja"), actor, ct);
+        }
+
+        // Externos: correo con el PDF firmado.
+        var correos = Lista<CorreoEnvio>(b.Correos).Where(c => !hechos.Contains(ClaveCorreo(c))).ToList();
+        if (correos.Count > 0)
+        {
+            var proveedor = sp.GetRequiredService<IProveedorCorreo>();
+            string? motivo = doc.NivelAcceso is NivelesAcceso.Confidencial or NivelesAcceso.Restringido ? "Un documento confidencial o restringido no se envía por correo."
+                : !proveedor.Configurado ? "El servidor de correo no está configurado (Correo:Smtp)." : null;
+            AdjuntoCorreo? adjunto = null;
+            string empresa = "", verificar = "";
+            if (motivo is null)
+            {
+                var v = await db.Versiones.AsNoTracking().Where(x => x.DocumentoId == docId && x.DestruidaEn == null).OrderByDescending(x => x.Numero).FirstAsync(ct);
+                adjunto = new AdjuntoCorreo(v.NombreArchivo, v.TipoContenido, await sp.GetRequiredService<VersionesFirmadas>().LeerAsync(v, ct));
+                var parametros = sp.GetRequiredService<IServicioParametros>();
+                empresa = await parametros.TextoAsync(ClavesParametro.NombreEmpresa, ct) ?? "SGDI";
+                var url = await parametros.TextoAsync(ClavesParametro.UrlVerificacion, ct);
+                verificar = string.IsNullOrWhiteSpace(url) ? "Puede comprobar su autenticidad con el código de verificación que trae al pie."
+                    : $"Puede comprobar su autenticidad en {url.TrimEnd('/')}/verificar con el código de verificación que trae al pie.";
+            }
+            foreach (var c in correos)
+            {
+                string? error = motivo;
+                if (error is null)
+                {
+                    try
+                    {
+                        string E(string s) => WebUtility.HtmlEncode(s);
+                        var html = $"<p>Estimado(a) {E(c.Nombre)}:</p><p>Se le remite el documento <b>{E(doc.Codigo)}</b> «{E(doc.Titulo)}»" +
+                                   $"{(b.RequiereFirma ? ", firmado digitalmente" : "")}. Lo encontrará adjunto en PDF.</p><p>{E(verificar)}</p><p>Atentamente,<br>{E(empresa)}</p>";
+                        var texto = $"Estimado(a) {c.Nombre}:\n\nSe le remite el documento {doc.Codigo} «{doc.Titulo}»{(b.RequiereFirma ? ", firmado digitalmente" : "")}. " +
+                                    $"Lo encontrará adjunto en PDF.\n\n{verificar}\n\nAtentamente,\n{empresa}";
+                        await proveedor.EnviarAsync(new MensajeCorreo(c.Correo.Trim(), c.Nombre.Trim(), $"{doc.Codigo}: {doc.Titulo}", html, texto, [adjunto!]), empresa, ct);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        error = $"No se pudo enviar: {ex.Message}";
+                    }
+                }
+                nuevos.Add(new ResultadoEnvio(ClaveCorreo(c), $"{c.Nombre} <{c.Correo}>", "Correo", error is null, error ?? "Enviado con el PDF adjunto", ahora));
+            }
+        }
+
+        var claves = nuevos.Select(n => n.Clave).ToHashSet();
+        var todos = previos.Where(p => !claves.Contains(p.Clave)).Concat(nuevos).ToList();
+        b.Envio = AJson(todos);
+        if (todos.All(r => r.Ok)) b.EnviadoDestinosEn = ahora;
+        await db.SaveChangesAsync(ct);
+        if (nuevos.Count > 0)
+        {
+            var bien = nuevos.Count(n => n.Ok);
+            await sp.GetRequiredService<IRegistroBitacora>().RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "documento.envio",
+                bien == nuevos.Count ? ResultadoEvento.Exito : ResultadoEvento.Fallo,
+                Descripcion: $"Envío de {doc.Codigo} a {bien} de {nuevos.Count} destino(s).", EntidadTipo: "Documento", EntidadId: docId.ToString(),
+                Detalle: nuevos.Select(n => new { n.Destino, n.Via, n.Ok, n.Detalle })), ct);
+            if (bien < nuevos.Count)
+                await sp.GetRequiredService<ServicioNotificaciones>().AUsuariosAsync([b.AutorId, actor], new Aviso("documento.envio_fallido",
+                    $"{doc.Codigo}: {nuevos.Count - bien} envío(s) sin completar", "Revise los destinos en el borrador y reintente el envío.", $"/redactar/{b.Id}"), null, ct);
+        }
+        return (todos, null);
+    }
+
+    private static string ClaveInterna(DestinoEnvio d) => $"interno:{d.UnidadId}:{d.UsuarioId}";
+    private static string ClaveCorreo(CorreoEnvio c) => $"correo:{c.Correo.Trim().ToLowerInvariant()}";
+}

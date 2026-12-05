@@ -546,6 +546,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.Cuerpo).HasMaxLength(50000);
             e.HasIndex(x => x.Codigo).IsUnique();
             e.OwnsOne(x => x.Docx, ArchivoDocx);
+            e.Property(x => x.Campos).HasColumnType("jsonb");
         });
 
         m.Entity<Borrador>(e =>
@@ -559,6 +560,11 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.Cuerpo).HasMaxLength(100000);
             e.Property(x => x.ObservacionRevision).HasMaxLength(1000);
             e.OwnsOne(x => x.Docx, ArchivoDocx);
+            e.Property(x => x.CuerpoHtml).HasMaxLength(2_000_000);
+            e.Property(x => x.Campos).HasColumnType("jsonb");
+            e.Property(x => x.Destinos).HasColumnType("jsonb");
+            e.Property(x => x.Correos).HasColumnType("jsonb");
+            e.Property(x => x.Envio).HasColumnType("jsonb");
             e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(12);
             e.Property(x => x.Revision).IsConcurrencyToken();
             e.HasIndex(x => new { x.AutorId, x.Estado });

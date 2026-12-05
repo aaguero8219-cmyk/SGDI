@@ -19,6 +19,7 @@ import { FuentesService, opcionDe } from '@core/fuentes';
 import { OficinaService } from '@core/oficina';
 import { EditorOficinaComponente } from '@shared/editor-oficina';
 import { Corresponsales } from '@shared/corresponsales';
+import { BorradorFormulario } from './borrador-formulario';
 
 interface Form {
   titulo: string; tipoDocumental: string; nivelAcceso: string; destinatario: string; asunto: string; cuerpo: string; expedienteId: string; firmanteId: string;
@@ -27,13 +28,16 @@ interface Form {
 
 @Component({
   selector: 'app-borrador',
-  imports: [FormsModule, RouterLink, Icono, FechaPipe, Reautenticar, Productor, Selector, EditorOficinaComponente, Corresponsales],
+  imports: [FormsModule, RouterLink, Icono, FechaPipe, Reautenticar, Productor, Selector, EditorOficinaComponente, Corresponsales, BorradorFormulario],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(document:keydown.control.s)': 'atajoGuardar($event)' },
   template: `
     @if (error()) {
       <section class="tarjeta vacio grande"><span class="ico-c error"><app-icono nombre="pen-line" [tam]="26" /></span><h1>{{ error() }}</h1>
         <a class="btn" routerLink="/redactar">Ir a redacción</a></section>
+    } @else if (formulario()) {
+      <!-- Plantilla de formulario: datos, cuerpo con formato, armado, firma digital y envío. -->
+      <app-borrador-formulario [id]="id()" />
     } @else if (b(); as b) {
       <div class="pagina-cab">
         <div>
@@ -211,7 +215,8 @@ export class Borrador {
   protected readonly esAutor = computed(() => this.b()?.autorId === this.yo());
   protected readonly soyRevisor = computed(() => this.b()?.revisorId === this.yo());
   protected readonly soyFirmante = computed(() => (this.b()?.firmanteId ?? this.b()?.autorId) === this.yo() && this.sesion.tiene('documentos.firmar'));
-  protected readonly editable = computed(() => this.esAutor() && (this.b()?.estado === 'Borrador' || this.b()?.estado === 'Devuelto'));
+  protected readonly editable = computed(() => this.esAutor() && (this.b()?.estado === 'Borrador' || this.b()?.estado === 'Devuelto') && !this.formulario());
+  protected readonly formulario = computed(() => { const h = this.b()?.cuerpoHtml; return h !== null && h !== undefined; });
   protected readonly exigeRevision = computed(() => this.config.parametro('redaccion.exigir_revision') !== 'false');
   protected readonly nombreEstado = computed(() => (this.b() ? NOMBRE_ESTADO_BORRADOR[this.b()!.estado] : ''));
   protected readonly clase = computed(() => (this.b() ? CLASE_ESTADO_BORRADOR[this.b()!.estado] : ''));

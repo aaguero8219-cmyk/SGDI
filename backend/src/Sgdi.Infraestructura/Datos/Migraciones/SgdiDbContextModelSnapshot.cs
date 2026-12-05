@@ -17,7 +17,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261205034248_DigitalizacionEscaner";
+    public override string LastMigrationId => "20261205171103_RedaccionFormulario";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -4906,6 +4906,14 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("autor_id");
 
+                b.Property<string>("Campos")
+                    .HasColumnType("jsonb")
+                    .HasColumnName("campos");
+
+                b.Property<string>("Correos")
+                    .HasColumnType("jsonb")
+                    .HasColumnName("correos");
+
                 b.Property<DateTimeOffset>("CreadoEn")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("creado_en");
@@ -4916,10 +4924,19 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(100000)")
                     .HasColumnName("cuerpo");
 
+                b.Property<string>("CuerpoHtml")
+                    .HasMaxLength(2000000)
+                    .HasColumnType("character varying(2000000)")
+                    .HasColumnName("cuerpo_html");
+
                 b.Property<string>("Destinatario")
                     .HasMaxLength(1000)
                     .HasColumnType("character varying(1000)")
                     .HasColumnName("destinatario");
+
+                b.Property<string>("Destinos")
+                    .HasColumnType("jsonb")
+                    .HasColumnName("destinos");
 
                 b.Property<Guid?>("DocumentoId")
                     .HasColumnType("uuid")
@@ -4929,9 +4946,17 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("docx_guardado_en");
 
+                b.Property<DateTimeOffset?>("EnviadoDestinosEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("enviado_destinos_en");
+
                 b.Property<DateTimeOffset?>("EnviadoEn")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("enviado_en");
+
+                b.Property<string>("Envio")
+                    .HasColumnType("jsonb")
+                    .HasColumnName("envio");
 
                 b.Property<string>("Estado")
                     .IsRequired()
@@ -4969,6 +4994,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("ProcesoProductorId")
                     .HasColumnType("uuid")
                     .HasColumnName("proceso_productor_id");
+
+                b.Property<bool>("RequiereFirma")
+                    .HasColumnType("boolean")
+                    .HasColumnName("requiere_firma");
 
                 b.Property<DateTimeOffset?>("RevisadoEn")
                     .HasColumnType("timestamp with time zone")
@@ -5151,6 +5180,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(500)")
                     .HasColumnName("asunto_sugerido");
 
+                b.Property<string>("Campos")
+                    .HasColumnType("jsonb")
+                    .HasColumnName("campos");
+
                 b.Property<string>("Codigo")
                     .IsRequired()
                     .HasMaxLength(40)
@@ -5187,6 +5220,18 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(160)
                     .HasColumnType("character varying(160)")
                     .HasColumnName("nombre");
+
+                b.Property<bool>("Predeterminada")
+                    .HasColumnType("boolean")
+                    .HasColumnName("predeterminada");
+
+                b.Property<bool>("RequiereFirma")
+                    .HasColumnType("boolean")
+                    .HasColumnName("requiere_firma");
+
+                b.Property<bool>("SoloCuerpo")
+                    .HasColumnType("boolean")
+                    .HasColumnName("solo_cuerpo");
 
                 b.Property<string>("TipoDocumental")
                     .IsRequired()

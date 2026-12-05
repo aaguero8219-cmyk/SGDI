@@ -6,6 +6,8 @@ import {
   Menu, Monitor, Moon, Network, PenLine, Plus, RefreshCw, RotateCcw, Save, ScrollText, Search, Settings, ShieldAlert, ShieldCheck,
   ShieldOff, SlidersHorizontal, Smartphone, Sun, Tags, Trash2, TriangleAlert, Unlock, UserCheck, UserPlus, UserX, Users, X,
   ScanLine, MapPin, GitCompare, Pencil, Boxes, ListOrdered, FolderInput, Maximize2, Minimize2, Upload, Workflow, ListTree, ChevronUp, MessageSquareText, Eraser, BadgeCheck, CircleHelp, Compass, Play, Pause, Sparkles, Bot, Captions, SquarePlay, Volume2, Cloud, CloudUpload, Files, Printer, Split, ScanText,
+  Bold, Italic, Underline, Strikethrough, List, AlignLeft, AlignCenter, AlignRight, AlignJustify, IndentIncrease, IndentDecrease, Table, Link, Image, Undo, Redo,
+  Highlighter, Baseline, SeparatorHorizontal, Superscript, Subscript, Signature, Mails, Type,
   createElement, type IconNode,
 } from 'lucide';
 
@@ -32,6 +34,10 @@ export const ICONOS: Record<string, IconNode> = {
   'folder-input': FolderInput, 'maximize-2': Maximize2, 'minimize-2': Minimize2, upload: Upload, 'message-square-text': MessageSquareText, eraser: Eraser, 'badge-check': BadgeCheck, 'circle-help': CircleHelp, compass: Compass,
   play: Play, pause: Pause, sparkles: Sparkles, bot: Bot, captions: Captions, 'square-play': SquarePlay, 'volume-2': Volume2,
   files: Files, printer: Printer, split: Split, 'scan-text': ScanText,
+  bold: Bold, italic: Italic, underline: Underline, strikethrough: Strikethrough, list: List, 'align-left': AlignLeft,
+  'align-center': AlignCenter, 'align-right': AlignRight, 'align-justify': AlignJustify, 'indent-increase': IndentIncrease, 'indent-decrease': IndentDecrease,
+  table: Table, link: Link, image: Image, undo: Undo, redo: Redo, highlighter: Highlighter, baseline: Baseline, 'separator-horizontal': SeparatorHorizontal,
+  superscript: Superscript, subscript: Subscript, signature: Signature, mails: Mails, type: Type,
 };
 
 export const NOMBRES_ICONOS = Object.keys(ICONOS).sort();

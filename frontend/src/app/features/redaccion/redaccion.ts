@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, ElementRef, effect, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -22,7 +22,7 @@ type Bandeja = 'mios' | 'revisar' | 'firmar' | 'emitidos';
   template: `
     <div class="pagina-cab">
       <div><div class="ceja">Trabajo</div><h1>Redactar documento</h1>
-        <p>Redacte desde una plantilla, envíe a revisión y emita con firma: el sistema asigna el consecutivo, genera el PDF y lo cifra.</p></div>
+        <p>Elija el tipo documental, llene los datos y escriba el cuerpo: el sistema lo arma con la plantilla, lo pasa a revisión, lo firma con firma digital y lo envía.</p></div>
       @if (sesion.tiene('documentos.crear')) { <button class="btn" type="button" (click)="abrirNuevo()"><app-icono nombre="plus" [tam]="16" />Nuevo documento</button> }
     </div>
     <section class="tarjeta">
@@ -49,22 +49,37 @@ type Bandeja = 'mios' | 'revisar' | 'firmar' | 'emitidos';
       </ul>
     </section>
 
-    <dialog #dlg aria-labelledby="tit-nuevo" style="max-width:760px">
-      <div class="dlg-cab"><div><h2 id="tit-nuevo">Nuevo documento</h2><p>Elija una plantilla; las variables (empresa, fecha, su nombre…) se completan solas.</p></div>
+    <dialog #dlg aria-labelledby="tit-nuevo" style="max-width:820px">
+      <div class="dlg-cab"><div><h2 id="tit-nuevo">Nuevo documento</h2>
+          <p>{{ tipoElegido() ? 'Elija la plantilla de «' + tipo(tipoElegido()!) + '».' : '¿Qué tipo de documento va a redactar? El sistema toma la plantilla de ese tipo.' }}</p></div>
         <button class="cerrar" type="button" (click)="dlg.close()" aria-label="Cerrar"><app-icono nombre="x" /></button></div>
       <div class="dlg-cuerpo">
         <label class="campo"><span>Título</span><input name="titulo" maxlength="300" placeholder="Puede definirlo después" [ngModel]="titulo()" (ngModelChange)="titulo.set($event)" /></label>
-        <div class="accesos" style="margin-top:.6rem">
-          @for (p of plantillas(); track p.id) {
-            <button type="button" class="acceso" (click)="crear(p.id)" [disabled]="creando()">
-              <span class="ico-c"><app-icono nombre="file-text" /></span>
-              <span><b>{{ p.nombre }}</b><small class="tenue">{{ p.descripcion ?? tipo(p.tipoDocumental) }}</small></span>
+        @if (!tipoElegido()) {
+          <div class="tarjetas-tipo" style="margin-top:.8rem" role="list" aria-label="Tipos documentales con plantilla">
+            @for (t of tiposConPlantilla(); track t.codigo) {
+              <button type="button" class="acceso" role="listitem" (click)="elegirTipo(t.codigo)" [disabled]="creando()">
+                <span class="ico-c"><app-icono [nombre]="t.formulario ? 'pen-line' : 'file-text'" /></span>
+                <span><b>{{ tipo(t.codigo) }}</b><small class="tenue">{{ t.plantillas.length === 1 ? t.plantillas[0].nombre : t.plantillas.length + ' plantillas' }}@if (t.firma) { · firma digital }</small></span>
+              </button>
+            }
+            <button type="button" class="acceso" role="listitem" (click)="crear(null)" [disabled]="creando()">
+              <span class="ico-c"><app-icono nombre="plus" /></span><span><b>En blanco</b><small class="tenue">Sin plantilla</small></span>
             </button>
-          }
-          <button type="button" class="acceso" (click)="crear(null)" [disabled]="creando()">
-            <span class="ico-c"><app-icono nombre="plus" /></span><span><b>En blanco</b><small class="tenue">Sin plantilla</small></span>
-          </button>
-        </div>
+          </div>
+          @if (cargandoPlantillas()) { <p class="tenue pequeno">Cargando plantillas…</p> }
+        } @else {
+          <div class="accesos" style="margin-top:.6rem">
+            @for (p of plantillasDelTipo(); track p.id) {
+              <button type="button" class="acceso" (click)="crear(p.id)" [disabled]="creando()">
+                <span class="ico-c"><app-icono [nombre]="p.soloCuerpo ? 'pen-line' : 'file-text'" /></span>
+                <span><b>{{ p.nombre }}@if (p.predeterminada) { <span class="pastilla ok" style="margin-left:.4rem">Predeterminada</span> }</b>
+                  <small class="tenue">{{ p.descripcion ?? (p.soloCuerpo ? 'Formulario: datos y cuerpo' : 'Redacción libre') }}@if (p.soloCuerpo && p.requiereFirma) { · firma digital }</small></span>
+              </button>
+            }
+          </div>
+          <button type="button" class="btn fantasma chico" style="margin-top:.6rem" (click)="tipoElegido.set(null)"><app-icono nombre="arrow-left" [tam]="14" />Otro tipo</button>
+        }
       </div>
     </dialog>
   `,
@@ -85,7 +100,18 @@ export class Redaccion {
   protected readonly plantillas = signal<Plantilla[]>([]);
   protected readonly titulo = signal('');
   protected readonly creando = signal(false);
+  protected readonly cargandoPlantillas = signal(false);
+  protected readonly tipoElegido = signal<string | null>(null);
   private readonly tipos = signal<Record<string, ElementoCatalogo>>({});
+  /** Tipos documentales que tienen al menos una plantilla activa, en el orden del catálogo. */
+  protected readonly tiposConPlantilla = computed(() => {
+    const m = new Map<string, Plantilla[]>();
+    for (const p of this.plantillas()) m.set(p.tipoDocumental, [...(m.get(p.tipoDocumental) ?? []), p]);
+    return [...m.entries()].map(([codigo, plantillas]) => ({
+      codigo, plantillas, formulario: plantillas.some((p) => p.soloCuerpo), firma: plantillas.some((p) => p.soloCuerpo && p.requiereFirma),
+    })).sort((a, b) => (this.tipos()[a.codigo]?.orden ?? 0) - (this.tipos()[b.codigo]?.orden ?? 0) || this.tipo(a.codigo).localeCompare(this.tipo(b.codigo)));
+  });
+  protected readonly plantillasDelTipo = computed(() => this.plantillas().filter((p) => p.tipoDocumental === this.tipoElegido()));
 
   constructor() {
     void inject(CatalogosService).mapa('tipo_documental').then((m) => this.tipos.set(m));
@@ -110,9 +136,20 @@ export class Redaccion {
 
   protected async abrirNuevo(): Promise<void> {
     this.titulo.set('');
+    this.tipoElegido.set(null);
     this.dlg().nativeElement.showModal();
-    if (!this.plantillas().length)
+    if (!this.plantillas().length) {
+      this.cargandoPlantillas.set(true);
       this.plantillas.set(await firstValueFrom(this.http.get<Plantilla[]>('/api/plantillas', { params: { soloActivas: true } })).catch(() => []));
+      this.cargandoPlantillas.set(false);
+    }
+  }
+
+  /** Con una sola plantilla (o una predeterminada), el tipo documental basta para empezar. */
+  protected elegirTipo(codigo: string): void {
+    const lista = this.plantillas().filter((p) => p.tipoDocumental === codigo);
+    if (lista.length === 1) { void this.crear(lista[0].id); return; }
+    this.tipoElegido.set(codigo);
   }
 
   protected async crear(plantillaId: string | null): Promise<void> {

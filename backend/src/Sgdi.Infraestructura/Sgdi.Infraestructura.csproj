@@ -23,6 +23,7 @@
     <!-- Firma PAdES incrustada en los PDF emitidos. -->
     <PackageReference Include="PDFsharp" />
     <PackageReference Include="DocumentFormat.OpenXml" />
+    <PackageReference Include="AngleSharp" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Sgdi.Dominio\Sgdi.Dominio.csproj" />

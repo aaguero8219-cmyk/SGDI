@@ -316,6 +316,7 @@ public static class FirmaRubricaApi
             Descripcion: $"{s.Calidad} digital con RÚBRICA de {doc.Codigo}: versión {v.Numero} → {nueva.Numero} ({s.Codigo}, por {via}).",
             EntidadTipo: "Documento", EntidadId: doc.Id.ToString(),
             Detalle: new { codigo = s.Codigo, versionFirmada = v.Numero, versionResultado = nueva.Numero, huella, validada = mia is not null, nivel = mia?.Nivel, via }), ct);
+        await RedaccionFormulario.TrasFirmaAsync(doc.Id, sp, ct);
     }
 
     private static string? Recortar(string? t, int n = 500) => t is null ? null : t.Length <= n ? t : t[..n];

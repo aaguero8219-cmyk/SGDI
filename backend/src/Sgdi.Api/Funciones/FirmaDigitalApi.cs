@@ -485,6 +485,8 @@ public static class FirmaDigitalApi
         s.Estado = ok == items.Count ? EstadoSesionFirma.Completada : EstadoSesionFirma.Fallida;
         if (ok != items.Count) s.Error = items.Count == 1 ? resultados[0].Error : $"Se firmaron {ok} de {items.Count} documentos.";
         await db.SaveChangesAsync(ct);
+        // Lo que salió de Redactar con envío pendiente sale ahora hacia sus destinos.
+        foreach (var r in resultados.Where(r => r.Ok)) await RedaccionFormulario.TrasFirmaAsync(r.DocumentoId, http.RequestServices, ct);
         if (items.Count == 1)
             return resultados[0].Ok ? Results.Ok(new { resultado = "Válida", version = resultados[0].Version, nivel = resultados[0].Nivel }) : Respuestas.Error(resultados[0].Error!, 422);
         return Results.Ok(new { resultado = ok == items.Count ? "Válida" : $"{ok} de {items.Count} firmados", documentos = resultados });
