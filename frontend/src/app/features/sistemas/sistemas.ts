@@ -40,7 +40,7 @@ interface Rol { id: string; codigo: string; nombre: string; }
           internos o externos, expediente o serie, y distribución a unidades o personas. No duplica: la misma referencia devuelve «Duplicado».</li>
         <li><code>GET /api/registro-externo/documentos/&#123;referencia&#125;</code>: estado del documento y de su distribución, con las respuestas.</li>
       </ul>
-      <p class="tenue">Detalle y ejemplos en <code>docs/INTEGRACIONES.md</code>. Para que SGDI archive solo, con perfil y metadatos propios, use «Archivado automático».</p>
+      <p class="tenue">Documentación técnica completa en <code>docs/API-REGISTRO-EXTERNO.md</code> y especificación OpenAPI en <code>docs/openapi-registro-externo.yaml</code>. Para que SGDI archive solo, con perfil y metadatos propios, use «Archivado automático».</p>
     </details>
     <section class="tarjeta">
       <div class="tabla-envoltura">

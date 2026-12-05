@@ -102,6 +102,9 @@ con la huella, el tamaño, la IP y el tiempo de proceso. La cuenta de servicio d
 
 ### Registro de documentos desde otras aplicaciones
 
+> Documentación técnica completa: [API-REGISTRO-EXTERNO.md](API-REGISTRO-EXTERNO.md) · especificación OpenAPI:
+> [openapi-registro-externo.yaml](openapi-registro-externo.yaml).
+
 Para que otra aplicación (ventanilla en línea, portal de trámites, sistema de correspondencia…) registre documentos **con
 los mismos pasos y validaciones que una persona** en *Registrar documento* o en *Recepción y distribución*. No necesita un
 perfil: aplican los roles de la cuenta de servicio, como a una persona.

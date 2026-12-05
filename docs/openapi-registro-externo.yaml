@@ -1,0 +1,378 @@
+openapi: 3.1.0
+info:
+  title: SGDI — API de registro externo de documentos
+  version: "1.0.0"
+  description: |
+    Registro de documentos desde aplicaciones externas con los mismos pasos y validaciones que «Registrar documento» y
+    «Recepción y distribución» de SGDI. Autenticación con la clave del sistema conectado (X-Api-Key).
+    Documentación completa: docs/API-REGISTRO-EXTERNO.md.
+servers:
+  - url: https://{dominio}
+    variables:
+      dominio:
+        default: sgdi.empresa.com
+security:
+  - ClaveApi: []
+  - ClaveBearer: []
+tags:
+  - name: Consultas
+    description: Esquema y búsqueda de corresponsales y expedientes.
+  - name: Registro
+    description: Registro y seguimiento de documentos.
+paths:
+  /api/registro-externo/esquema:
+    get:
+      tags: [Consultas]
+      operationId: obtenerEsquema
+      summary: Campos, valores admitidos y límites del archivo
+      description: Requiere el permiso documentos.crear.
+      responses:
+        "200":
+          description: Esquema de la solicitud en esta instalación.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Esquema" }
+        "401": { $ref: "#/components/responses/NoAutenticado" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+        "429": { $ref: "#/components/responses/DemasiadasSolicitudes" }
+  /api/registro-externo/personas:
+    get:
+      tags: [Consultas]
+      operationId: buscarPersonas
+      summary: Personas internas activas (hasta 50)
+      parameters:
+        - { name: texto, in: query, required: false, schema: { type: string }, description: "Nombre, correo, usuario, cargo o unidad." }
+      responses:
+        "200":
+          description: Personas encontradas.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Persona" } }
+        "401": { $ref: "#/components/responses/NoAutenticado" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+  /api/registro-externo/entes-externos:
+    get:
+      tags: [Consultas]
+      operationId: buscarEntesExternos
+      summary: Entes externos activos del catálogo (hasta 50)
+      parameters:
+        - { name: texto, in: query, required: false, schema: { type: string }, description: "Nombre, siglas, contacto, identificación o correo." }
+      responses:
+        "200":
+          description: Entes encontrados.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/EnteExterno" } }
+        "401": { $ref: "#/components/responses/NoAutenticado" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+  /api/registro-externo/expedientes:
+    get:
+      tags: [Consultas]
+      operationId: buscarExpedientes
+      summary: Expedientes abiertos con acceso (50 más recientes)
+      parameters:
+        - { name: texto, in: query, required: false, schema: { type: string }, description: "Código o título." }
+      responses:
+        "200":
+          description: Expedientes abiertos.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/ExpedienteResumen" } }
+        "401": { $ref: "#/components/responses/NoAutenticado" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+  /api/registro-externo/documentos:
+    post:
+      tags: [Registro]
+      operationId: registrarDocumento
+      summary: Registrar un documento
+      description: |
+        Idempotente por `referencia`: la misma referencia con el mismo archivo devuelve 200 «Duplicado»; con otro archivo, 409.
+        Requiere documentos.crear.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/SolicitudRegistroExterno"
+                - type: object
+                  required: [nombreArchivo, archivoBase64]
+          multipart/form-data:
+            schema:
+              type: object
+              required: [datos, archivo]
+              properties:
+                datos: { $ref: "#/components/schemas/SolicitudRegistroExterno" }
+                archivo: { type: string, format: binary }
+            encoding:
+              datos: { contentType: application/json }
+      responses:
+        "201":
+          description: Registrado.
+          headers:
+            Location: { schema: { type: string }, description: "/api/registro-externo/documentos/{referencia}" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ResultadoRegistro" }
+        "200":
+          description: Duplicado — la referencia ya estaba registrada con el mismo archivo.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ResultadoDuplicado" }
+        "400": { $ref: "#/components/responses/Validacion" }
+        "401": { $ref: "#/components/responses/NoAutenticado" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+        "409": { $ref: "#/components/responses/Conflicto" }
+        "413": { description: Cuerpo demasiado grande. }
+        "429": { $ref: "#/components/responses/DemasiadasSolicitudes" }
+  /api/registro-externo/documentos/{referencia}:
+    get:
+      tags: [Registro]
+      operationId: consultarDocumento
+      summary: Estado y distribución de un documento registrado por este sistema
+      description: Requiere documentos.ver.
+      parameters:
+        - { name: referencia, in: path, required: true, schema: { type: string, maxLength: 120 } }
+      responses:
+        "200":
+          description: Estado del documento.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EstadoDocumentoExterno" }
+        "401": { $ref: "#/components/responses/NoAutenticado" }
+        "403": { $ref: "#/components/responses/Prohibido" }
+        "404": { $ref: "#/components/responses/NoEncontrado" }
+components:
+  securitySchemes:
+    ClaveApi:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+      description: "Clave del sistema conectado: sgdi_<prefijo>_<secreto>."
+    ClaveBearer:
+      type: http
+      scheme: bearer
+      description: "La misma clave como Authorization: Bearer sgdi_…"
+  responses:
+    Validacion:
+      description: Datos por corregir (errores por campo).
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemaValidacion" }
+    NoAutenticado:
+      description: Sin clave, clave inválida, vencida o desactivada, o IP no permitida.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problema" }
+    Prohibido:
+      description: Sesión de persona (no de sistema) o falta el permiso.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problema" }
+    NoEncontrado:
+      description: La referencia no existe para este sistema.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problema" }
+    Conflicto:
+      description: Referencia ya registrada con otro archivo, o registro simultáneo (reintente).
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problema" }
+    DemasiadasSolicitudes:
+      description: Cupo por minuto agotado (600 por clave por defecto).
+  schemas:
+    Corresponsal:
+      type: object
+      description: |
+        Remitente o destinatario. Indique exactamente una forma: `usuario` (persona interna), `enteExternoId` (ente del
+        catálogo) o `nombre` (ente externo; si no existe con ese nombre y contacto, se agrega al catálogo).
+      properties:
+        usuario: { type: [string, "null"], maxLength: 254, description: "Correo o nombre de usuario de una persona interna activa." }
+        enteExternoId: { type: [string, "null"], format: uuid }
+        nombre: { type: [string, "null"], maxLength: 200, description: "Institución, empresa o persona externa." }
+        siglas: { type: [string, "null"], maxLength: 30 }
+        identificacion: { type: [string, "null"], maxLength: 30, description: "Cédula jurídica o física." }
+        contacto: { type: [string, "null"], maxLength: 160 }
+        cargo: { type: [string, "null"], maxLength: 120 }
+        correo: { type: [string, "null"], maxLength: 254, format: email }
+        telefono: { type: [string, "null"], maxLength: 40 }
+      example: { nombre: "Comercial La Esquina S.A.", contacto: "María Vargas", cargo: "Representante legal" }
+    Distribucion:
+      type: object
+      required: [unidad]
+      properties:
+        unidad: { type: string, maxLength: 30, description: "Código de la unidad destino." }
+        usuario: { type: [string, "null"], maxLength: 254, description: "Persona de esa unidad (correo o usuario). Vacío: toda la unidad." }
+        tipo: { type: [string, "null"], enum: [tramite, copia, null], default: tramite }
+        instruccion: { type: [string, "null"], maxLength: 1000 }
+        fechaLimite: { type: [string, "null"], format: date, description: "Solo para trámite." }
+    SolicitudRegistroExterno:
+      type: object
+      required: [referencia, titulo, tipoDocumental]
+      properties:
+        referencia: { type: string, maxLength: 120, description: "Identificador único del documento en su aplicación (idempotencia)." }
+        titulo: { type: string, maxLength: 300 }
+        tipoDocumental: { type: string, maxLength: 60, description: "Código del catálogo tipo_documental (no IDX ni VPU)." }
+        nivelAcceso: { type: [string, "null"], maxLength: 10, default: INT, description: "PUB, INT, CON o RES (RES exige permiso)." }
+        soporte: { type: [string, "null"], maxLength: 10, default: ELE }
+        canalRecepcion: { type: [string, "null"], maxLength: 60, description: "Obligatorio si hay distribuir. Con canal, el remitente es obligatorio." }
+        remitente: { oneOf: [ { $ref: "#/components/schemas/Corresponsal" }, { type: "null" } ] }
+        destinatarios: { type: [array, "null"], items: { $ref: "#/components/schemas/Corresponsal" } }
+        asunto: { type: [string, "null"], maxLength: 2000 }
+        fechaDocumento: { type: [string, "null"], format: date }
+        palabrasClave: { type: [string, "null"], maxLength: 500 }
+        expediente: { type: [string, "null"], maxLength: 30, description: "Código de un expediente abierto." }
+        serie: { type: [string, "null"], maxLength: 60, description: "Serie o subserie, sin expediente." }
+        unidad: { type: [string, "null"], maxLength: 30, description: "Código de unidad; por defecto la de la cuenta de servicio." }
+        areaProductora: { type: [string, "null"], maxLength: 60 }
+        procesoProductor: { type: [string, "null"], maxLength: 60 }
+        distribuir: { type: [array, "null"], maxItems: 50, items: { $ref: "#/components/schemas/Distribucion" } }
+        sha256: { type: [string, "null"], maxLength: 64, pattern: "^[0-9a-fA-F]{64}$" }
+        nombreArchivo: { type: [string, "null"], maxLength: 260, description: "Solo en JSON." }
+        archivoBase64: { type: [string, "null"], contentEncoding: base64, description: "Solo en JSON." }
+    DocumentoRegistrado:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        codigo: { type: string, example: DOC-2026-000547 }
+        folio: { type: [integer, "null"] }
+        nivelAcceso: { type: string }
+        referencia: { type: string }
+        expediente: { type: [string, "null"] }
+        remitente: { type: [string, "null"] }
+        destinatario: { type: [string, "null"] }
+        url: { type: string }
+    ResultadoRegistro:
+      type: object
+      properties:
+        estado: { type: string, const: Registrado }
+        mensaje: { type: string }
+        documento: { $ref: "#/components/schemas/DocumentoRegistrado" }
+        distribuidas: { type: integer }
+        entesExternosNuevos:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string, format: uuid }
+              nombre: { type: string }
+              contacto: { type: [string, "null"] }
+    ResultadoDuplicado:
+      type: object
+      properties:
+        estado: { type: string, const: Duplicado }
+        mensaje: { type: string }
+        documento:
+          type: object
+          properties:
+            id: { type: string, format: uuid }
+            codigo: { type: string }
+            folio: { type: [integer, "null"] }
+            nivelAcceso: { type: string }
+            referencia: { type: string }
+            expediente: { type: [string, "null"] }
+            url: { type: string }
+    EstadoDocumentoExterno:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        codigo: { type: string }
+        titulo: { type: string }
+        estado: { type: string, enum: [Registrado, Anulado, Eliminado] }
+        nivelAcceso: { type: string }
+        remitente: { type: [string, "null"] }
+        destinatario: { type: [string, "null"] }
+        folio: { type: [integer, "null"] }
+        expediente: { type: [string, "null"] }
+        versiones: { type: integer }
+        creadoEn: { type: string, format: date-time }
+        distribuciones:
+          type: array
+          items:
+            type: object
+            properties:
+              unidad: { type: [string, "null"] }
+              persona: { type: [string, "null"], description: "Correo de la persona destino." }
+              tipo: { type: string, enum: [Tramite, Copia] }
+              estado: { type: string, enum: [Pendiente, Recibida, Atendida, Devuelta] }
+              fechaLimite: { type: [string, "null"], format: date }
+              recibidoEn: { type: [string, "null"], format: date-time }
+              atendidoEn: { type: [string, "null"], format: date-time }
+              respuesta: { type: [string, "null"] }
+    Persona:
+      type: object
+      properties:
+        usuario: { type: string, description: "Correo; es lo que se envía como usuario." }
+        nombreUsuario: { type: string }
+        nombre: { type: string }
+        cargo: { type: [string, "null"] }
+        unidad: { type: [string, "null"], description: "Código de la unidad." }
+        nombreUnidad: { type: [string, "null"] }
+        texto: { type: string, description: "Cómo queda en el documento." }
+    EnteExterno:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        nombre: { type: string }
+        siglas: { type: [string, "null"] }
+        identificacion: { type: [string, "null"] }
+        contacto: { type: [string, "null"] }
+        cargo: { type: [string, "null"] }
+        correo: { type: [string, "null"] }
+        telefono: { type: [string, "null"] }
+        texto: { type: string }
+    ExpedienteResumen:
+      type: object
+      properties:
+        codigo: { type: string }
+        titulo: { type: string }
+        serie: { type: [string, "null"] }
+        nivelAcceso: { type: string }
+        estado: { type: string }
+    CampoEsquema:
+      type: object
+      properties:
+        nombre: { type: string }
+        tipo: { type: string }
+        obligatorio: { type: boolean }
+        porDefecto: {}
+        descripcion: { type: string }
+        valores:
+          type: [array, "null"]
+          items:
+            type: object
+            properties:
+              codigo: { type: string }
+              nombre: { type: string }
+    Esquema:
+      type: object
+      properties:
+        envio: { type: object }
+        campos: { type: array, items: { $ref: "#/components/schemas/CampoEsquema" } }
+        corresponsal: { type: object }
+        modeloProductor: { type: string, enum: [Organico, Procesos, Ambos] }
+        archivo:
+          type: object
+          properties:
+            tamanoMaximoMb: { type: integer }
+            extensiones: { type: array, items: { type: string } }
+    Problema:
+      type: object
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        traceId: { type: string }
+        correlacion: { type: string, description: "Indíquela al pedir soporte." }
+    ProblemaValidacion:
+      allOf:
+        - $ref: "#/components/schemas/Problema"
+        - type: object
+          properties:
+            errors:
+              type: object
+              additionalProperties: { type: array, items: { type: string } }
+              example: { "titulo": ["Indique el título del documento."], "distribuir[0].unidad": ["No hay una unidad activa «ZZZ»."] }
+            esquema: { type: string, example: /api/registro-externo/esquema }
