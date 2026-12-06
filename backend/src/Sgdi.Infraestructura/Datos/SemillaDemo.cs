@@ -9,6 +9,7 @@ using QuestPDF.Infrastructure;
 using Sgdi.Dominio.Archivo;
 using Sgdi.Dominio.Comun;
 using Sgdi.Dominio.Documentos;
+using Sgdi.Dominio.FirmaDigital;
 using Sgdi.Dominio.Integraciones;
 using Sgdi.Dominio.Notificaciones;
 using Sgdi.Dominio.Produccion;
@@ -366,6 +367,9 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
             }
             if (roles.TryGetValue(c.CodigoRol, out var rol) && u.Roles.All(r => r.RolId != rol.Id))
                 u.Roles.Add(new UsuarioRol { UsuarioId = u.Id, RolId = rol.Id, AsignadoEn = _ahora });
+            // Firma real en la demo (RÚBRICA o agente): la cédula de quien firma con su tarjeta, por cuenta (Demo:Identificaciones:<usuario>).
+            if (Identificaciones.Normalizar(config[$"Demo:Identificaciones:{c.Usuario}"]) is { } cedula && u.Identificacion != cedula)
+                u.Identificacion = cedula;
         }
         await db.SaveChangesAsync(ct);
         _u = existentes;
@@ -539,6 +543,9 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
             [ClavesParametro.PortalTitulo] = "Archivo histórico de Empresa Demo",
             [ClavesParametro.CodigoInstitucion] = "EDS",
         };
+        // Con la integración de RÚBRICA configurada (Rubrica:ClaveApi), la demo firma con firma digital real por RÚBRICA.
+        if (!string.IsNullOrWhiteSpace(config["Rubrica:ClaveApi"])) cambios[ClavesParametro.RubricaFirma] = "true";
+        if (!string.IsNullOrWhiteSpace(config["Rubrica:ClienteId"])) cambios[ClavesParametro.RubricaIngreso] = "true";
         var claves = cambios.Keys.ToList();
         foreach (var p in await db.Parametros.Where(p => claves.Contains(p.Clave)).ToListAsync(ct))
         {
