@@ -279,7 +279,7 @@ interface EnteCorreo { id: string; nombre: string; correo: string | null; contac
                 <p class="pequeno" style="margin:0">Firme con su certificado de firma digital para que el documento salga a sus destinos.</p>
                 <div class="fila-btn">
                   @if (config.firmaDigital()) { <button class="btn" type="button" (click)="firmarAgente()" [disabled]="ocupado()"><app-icono nombre="key-round" [tam]="16" />Firmar con mi tarjeta</button> }
-                  @if (config.firmaRubrica()) { <button class="btn sec" type="button" (click)="firmarRubrica()" [disabled]="iniciandoRubrica() || rubrica()?.estado === 'Pendiente'"><app-icono nombre="signature" [tam]="16" />Firmar con RÚBRICA</button> }
+                  @if (config.firmaRubrica()) { <button class="btn sec" type="button" (click)="firmarRubrica()" [disabled]="iniciandoRubrica() || rubrica()?.estado === 'Pendiente' || rubrica()?.estado === 'Completada'"><app-icono nombre="signature" [tam]="16" />Firmar con RÚBRICA</button> }
                 </div>
                 @if (!config.firmaDigital() && !config.firmaRubrica()) {
                   <small class="error-campo">La firma digital no está habilitada en Parámetros. Pida a la administración que la active o fírmelo desde la ficha del documento.</small> }

@@ -489,6 +489,9 @@ export class Documento {
   // ───────────── Firma con RÚBRICA ─────────────
 
   protected readonly rubrica = signal<FirmaRubrica | null>(null);
+  /** Esta persona ya firmó el documento con RÚBRICA: no se ofrece firmar otra vez (el servidor tampoco lo permite). */
+  protected readonly firmadoRubrica = computed(() => this.rubricaCompletada() || this.rubrica()?.estado === 'Completada');
+  private readonly rubricaCompletada = signal(false);
   protected readonly iniciandoRubrica = signal(false);
   private sondeoRubrica: ReturnType<typeof setInterval> | null = null;
 
@@ -567,6 +570,7 @@ export class Documento {
     if (!this.config.firmaRubrica()) return;
     try {
       const l = await firstValueFrom(this.http.get<FirmaRubrica[]>(`/api/documentos/${this.id()}/firma-rubrica`));
+      this.rubricaCompletada.set(l.some((x) => x.estado === 'Completada'));
       const pendiente = l.find((x) => x.estado === 'Pendiente');
       if (pendiente) { this.rubrica.set(pendiente); await this.consultarRubrica(true); if (this.rubrica()?.estado === 'Pendiente') this.sondear(); }
     } catch { /* sin trámites */ }

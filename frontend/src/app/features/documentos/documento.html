@@ -237,7 +237,7 @@
                       <app-icono nombre="smartphone" [tam]="14" />Firma remota</button>
                   }
                 }
-                @if (config.firmaRubrica() && editable() && v.numero === vigentes()[0]?.numero && sesion.tiene('documentos.firmar') && esPdf(v)) {
+                @if (config.firmaRubrica() && editable() && v.numero === vigentes()[0]?.numero && sesion.tiene('documentos.firmar') && esPdf(v) && !firmadoRubrica()) {
                   <button class="btn chico" type="button" (click)="firmarRubrica(v)" [disabled]="rubrica()?.estado === 'Pendiente' || iniciandoRubrica()"
                     title="Firma digital con su tarjeta en RÚBRICA; el PDF firmado vuelve solo como versión nueva">
                     <app-icono [nombre]="iniciandoRubrica() ? 'refresh-cw' : 'fingerprint'" [tam]="14" [class.giro]="iniciandoRubrica()" />Firmar con RÚBRICA</button>

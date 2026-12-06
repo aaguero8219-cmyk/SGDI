@@ -183,7 +183,7 @@ public static class FirmaDigitalApi
     // ───────────── firma de documentos (navegador) ─────────────
 
     /// <summary>Comprueba que la persona pueda firmar la versión más reciente del documento. Devuelve el error o los datos.</summary>
-    private static async Task<(IResult? Error, Documento? Doc, VersionDocumento? Version)> ValidarFirmableAsync(Guid id, int? numero, Solicitante sol,
+    private static async Task<(IResult? Error, Documento? Doc, VersionDocumento? Version)> ValidarFirmableAsync(Guid id, int? numero, Guid yo, Solicitante sol,
         SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora, CancellationToken ct)
     {
         var doc = await ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), sol.SinPrestamos()).FirstOrDefaultAsync(x => x.Id == id, ct);
@@ -194,6 +194,9 @@ public static class FirmaDigitalApi
         var ultima = await db.Versiones.AsNoTracking().Where(x => x.DocumentoId == id && x.DestruidaEn == null).OrderByDescending(x => x.Numero).FirstOrDefaultAsync(ct);
         if (ultima is null) return (Respuestas.NoEncontrado("La versión"), null, null);
         if (numero is { } n && n != ultima.Numero) return (Respuestas.Error("Solo se firma la versión más reciente: así cada firma se agrega sin romper las anteriores.", 409), null, null);
+        var identificacion = await db.Usuarios.AsNoTracking().Where(u => u.Id == yo).Select(u => u.Identificacion).FirstOrDefaultAsync(ct);
+        if (await FirmasPrevias.YaFirmoAsync(db, id, yo, identificacion, ct))
+            return (Respuestas.Error($"{doc.Codigo}: {FirmasPrevias.Mensaje.Replace("este documento", "el documento")}", 409), null, null);
         return (null, doc, ultima);
     }
 
@@ -233,7 +236,7 @@ public static class FirmaDigitalApi
     {
         var yo = http.User.IdObligatorio();
         if (await ValidarFirmanteAsync(yo, db, cliente, parametros, ct) is { } e1) return e1;
-        var (e2, doc, v) = await ValidarFirmableAsync(id, numero, await acceso.SolicitanteAsync(yo, ct), db, acceso, bitacora, ct);
+        var (e2, doc, v) = await ValidarFirmableAsync(id, numero, yo, await acceso.SolicitanteAsync(yo, ct), db, acceso, bitacora, ct);
         if (e2 is not null) return e2;
         var formato = FormatosFirma.De(v!.NombreArchivo, v.TipoContenido);
         var creada = await CrearSesionFirmaAsync(http, db, parametros, reloj, yo, s.Calidad, null, null, [new ItemLoteFirma(id, numero, formato)], ct);
@@ -256,7 +259,7 @@ public static class FirmaDigitalApi
         var codigos = new List<string>();
         foreach (var id in ids)
         {
-            var (e, doc, v) = await ValidarFirmableAsync(id, null, sol, db, acceso, bitacora, ct);
+            var (e, doc, v) = await ValidarFirmableAsync(id, null, yo, sol, db, acceso, bitacora, ct);
             if (e is not null) return e;
             items.Add(new ItemLoteFirma(id, v!.Numero, FormatosFirma.De(v.NombreArchivo, v.TipoContenido)));
             codigos.Add(doc!.Codigo);

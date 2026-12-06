@@ -76,7 +76,7 @@
         <dt>Usuario</dt><dd class="mono">{{ d.usuario.nombreUsuario }}</dd>
         <dt>Correo</dt><dd>{{ d.usuario.correo }}</dd>
         <dt>Cargo</dt><dd>{{ d.usuario.cargo ?? '—' }}</dd>
-        <dt>Identificación</dt><dd class="mono">{{ d.usuario.identificacion ?? '—' }}</dd>
+        <dt>Cédula</dt><dd class="mono">{{ d.usuario.identificacion ?? '—' }}</dd>
         <dt>Unidad</dt><dd>{{ d.usuario.unidad ?? '—' }}</dd>
         <dt>Creado</dt><dd>{{ d.creadoEn | fecha }}</dd>
         <dt>Contraseña</dt><dd>{{ d.debeCambiarContrasena ? 'Temporal (debe cambiarla)' : 'Cambiada ' + (d.contrasenaCambiadaEn | fecha) }}</dd>
@@ -162,7 +162,7 @@
           <label class="campo"><span>Cargo</span>
             <input name="cargo" maxlength="120" [ngModel]="f.cargo" (ngModelChange)="campo('cargo', $event)" />
           </label>
-          <label class="campo"><span>Identificación</span>
+          <label class="campo"><span>Cédula o identificación</span>
             <input name="identificacion" maxlength="30" placeholder="Cédula, DIMEX…" [ngModel]="f.identificacion" (ngModelChange)="campo('identificacion', $event)"
               [disabled]="!!f.id && esPropio(f.id)" [attr.aria-invalid]="!!errores()['identificacion']" />
             <small class="ayuda">Debe coincidir con la del certificado de firma digital: con ella la persona ingresa y firma.@if (f.id && esPropio(f.id)) { Nadie cambia la suya. }</small>

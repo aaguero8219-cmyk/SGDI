@@ -57,6 +57,7 @@ public static class FirmaRemotaApi
         if (doc.Estado != Dominio.Documentos.EstadoDocumento.Registrado) return Respuestas.Error("Solo se firman documentos vigentes.", 409);
         var v = await db.Versiones.AsNoTracking().Where(x => x.DocumentoId == id && x.DestruidaEn == null).OrderByDescending(x => x.Numero).FirstAsync(ct);
         if (v.Numero != numero) return Respuestas.Error("Solo se firma la versión más reciente.", 409);
+        if (await FirmasPrevias.ValidarAsync(db, id, yo, u.Identificacion, ct) is { } yaFirmo) return yaFirmo;
         var estado = Aleatorio();
         var navegador = Aleatorio();
         var s = new SesionFirmaDigital
