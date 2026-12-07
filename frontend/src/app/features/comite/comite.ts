@@ -37,7 +37,7 @@ const CLASE_ESTADO: Record<Estado, string> = { Convocada: '', Abierta: 'aviso', 
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
-      <div><div class="ceja">Archivo</div><h1>Comité de selección y eliminación</h1>
+      <div><div class="ceja">Gestión de archivo</div><h1>Comité de selección y eliminación</h1>
         <p>El comité aprueba en sesión las actas de transferencia, conservación y eliminación y los cambios de la tabla de plazos: con quórum, cada punto se aprueba con más votos a favor que en contra.</p></div>
       @if (secretaria) { <button class="btn" type="button" (click)="convocar()"><app-icono nombre="calendar" [tam]="16" />Convocar sesión</button> }
     </div>

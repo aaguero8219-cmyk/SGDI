@@ -29,6 +29,8 @@ export interface Borrador {
   cuerpoHtml?: string | null; campos?: Record<string, string | null> | null; camposPlantilla?: CampoPlantilla[] | null; requiereFirma?: boolean;
   destinos?: DestinoEnvio[] | null; correos?: CorreoEnvio[] | null; envio?: ResultadoEnvio[] | null; enviadoDestinosEn?: string | null;
   firmadoDigitalmente?: boolean; faltantes?: string[] | null; versionDocumento?: number | null;
+  /** El cuerpo se trabaja en Word de escritorio (manda sobre el del navegador). */
+  cuerpoEnWord?: boolean; cuerpoWordGuardadoEn?: string | null;
 }
 export interface PersonaOpcion { id: string; nombre: string; cargo: string | null; unidad: string | null; }
 export interface Firma {

@@ -21,7 +21,7 @@ export const NOMBRE_TIPO_PASO: Record<string, string> = { Revisar: 'Revisar', Ap
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
-      <div><div class="ceja">Trabajo</div><h1>Tareas de flujo</h1><p>Revisiones, aprobaciones y vistos buenos que le tocan a usted, a su rol o a su unidad.</p></div>
+      <div><div class="ceja">Mi trabajo</div><h1>Tareas de flujo</h1><p>Revisiones, aprobaciones y vistos buenos que le tocan a usted, a su rol o a su unidad.</p></div>
     </div>
     <section class="tarjeta">
       <div class="tabla-envoltura"><table class="tabla apilable">

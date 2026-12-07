@@ -20,7 +20,7 @@ import { Distribuir } from './distribuir';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
-      <div><div class="ceja">Trabajo</div><h1>Recepción y distribución</h1>
+      <div><div class="ceja">Producción documental</div><h1>Recepción y distribución</h1>
         <p>Correspondencia entrante registrada y a quién se distribuyó. Cada destino la atiende desde su bandeja.</p></div>
       <a class="btn" routerLink="/captura" [queryParams]="{ recepcion: 1 }"><app-icono nombre="mail-plus" [tam]="16" />Registrar correspondencia</a>
     </div>

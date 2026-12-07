@@ -32,7 +32,7 @@ type Dialogo =
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
-      <div><div class="ceja">Archivo</div><h1>Retención y disposición</h1>
+      <div><div class="ceja">Gestión de archivo</div><h1>Retención y disposición</h1>
         <p>Los plazos de la tabla de retención corren desde el cierre de cada expediente. Las actas las propone el archivo y las aprueba otra persona.</p></div>
     </div>
 

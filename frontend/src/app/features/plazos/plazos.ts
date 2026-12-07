@@ -37,7 +37,7 @@ const CLASE_ESTADO: Record<EstadoPropuesta, string> = { Borrador: '', EnRevision
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
-      <div><div class="ceja">Archivo</div><h1>Tablas de plazos</h1>
+      <div><div class="ceja">Gestión de archivo</div><h1>Tablas de plazos</h1>
         <p>Los plazos de conservación y la disposición final de las series cambian mediante una propuesta que aprueba el comité. Al aprobarse rigen desde ese día y quedan en el historial de cada serie.</p></div>
       @if (redacta) { <button class="btn" type="button" (click)="nueva()"><app-icono nombre="plus" [tam]="16" />Nueva propuesta</button> }
     </div>

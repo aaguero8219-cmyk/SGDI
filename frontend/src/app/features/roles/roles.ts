@@ -4,14 +4,15 @@ import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, signa
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { erroresCampo, mensajeError } from '@core/interceptor';
-import { Permiso, Rol } from '@core/modelos';
+import { InformeSegregacion, Permiso, ReglaSod, Rol } from '@core/modelos';
+import { DatePipe } from '@angular/common';
 import { NotificacionesService } from '@core/notificaciones.service';
 import { SesionService } from '@core/sesion.service';
 import { Icono } from '@shared/icono';
 
 @Component({
   selector: 'app-roles',
-  imports: [Pestanas, FormsModule, Icono],
+  imports: [Pestanas, FormsModule, Icono, DatePipe],
   templateUrl: './roles.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -20,7 +21,8 @@ export class Roles {
   private readonly avisos = inject(NotificacionesService);
   private readonly sesion = inject(SesionService);
 
-  protected readonly vista = signal<'roles' | 'matriz'>('roles');
+  protected readonly vista = signal<'roles' | 'matriz' | 'segregacion'>('roles');
+  protected readonly informe = signal<InformeSegregacion | null>(null);
   protected readonly roles = signal<Rol[]>([]);
   protected readonly permisos = signal<Permiso[]>([]);
   protected readonly seleccion = signal<Rol | null>(null);
@@ -41,8 +43,57 @@ export class Roles {
   });
   protected readonly bloqueado = computed(() => {
     const s = this.seleccion();
-    return !this.puedeGestionar() || !s || s.codigo === 'administrador' || this.sesion.usuario()?.roles.includes(s.codigo) === true;
+    return !this.puedeGestionar() || !s || s.codigo === 'acceso_emergencia' || this.sesion.usuario()?.roles.includes(s.codigo) === true;
   });
+
+  /** Roles agrupados por categoría (catálogo de roles segregado); los creados por la empresa van al final. */
+  protected readonly categorias = computed(() => {
+    const orden = ['Gobierno y seguridad', 'Administración técnica', 'Gestión documental y archivo', 'Operación institucional', 'Control y fiscalización'];
+    const m = new Map<string, Rol[]>();
+    for (const r of this.roles()) {
+      const c = r.categoria || (r.delSistema ? 'Otros del sistema' : 'Definidos por la organización');
+      m.set(c, [...(m.get(c) ?? []), r]);
+    }
+    return [...m.entries()]
+      .sort(([a], [b]) => (orden.indexOf(a) < 0 ? 99 : orden.indexOf(a)) - (orden.indexOf(b) < 0 ? 99 : orden.indexOf(b)))
+      .map(([categoria, lista]) => ({ categoria, lista }));
+  });
+  private readonly nombresPermiso = computed(() => new Map(this.permisos().map((p) => [p.codigo, p.nombre])));
+  /** Reglas de segregación que incumpliría el rol con los permisos marcados (se avisa antes de guardar). */
+  protected readonly conflictosEdicion = computed(() => {
+    const m = this.marcados();
+    if (this.seleccion()?.codigo === 'acceso_emergencia') return [];
+    return (this.informe()?.reglas ?? []).filter((r) => r.funcionA.some((p) => m.has(p)) && r.funcionB.some((p) => m.has(p)));
+  });
+  protected readonly hayCritico = computed(() => this.conflictosEdicion().some((r) => r.critica));
+  protected readonly resumen = computed(() => {
+    const i = this.informe();
+    const c = i?.conflictos ?? [];
+    return {
+      reglas: i?.reglas.length ?? 0,
+      criticas: i?.reglas.filter((r) => r.critica).length ?? 0,
+      sinJustificar: c.filter((x) => !x.justificado).length,
+      justificados: c.filter((x) => x.justificado).length,
+      emergencias: i?.emergencias.length ?? 0,
+      rolesConflicto: i?.rolesConConflicto.length ?? 0,
+    };
+  });
+
+  nombrePermiso(codigo: string): string {
+    return this.nombresPermiso().get(codigo) ?? codigo;
+  }
+  funciones(lista: string[]): string {
+    return lista.map((c) => this.nombrePermiso(c)).join(' · ');
+  }
+  icono(r: Rol): string {
+    return r.codigo === 'acceso_emergencia' ? 'shield-alert' : r.riesgo === 'alto' ? 'shield-half' : 'shield-check';
+  }
+  textoRiesgo(r: Rol): string {
+    return r.riesgo === 'alto' ? 'Riesgo alto' : r.riesgo === 'medio' ? 'Riesgo medio' : 'Riesgo bajo';
+  }
+  regla(codigo: string): ReglaSod | undefined {
+    return this.informe()?.reglas.find((r) => r.codigo === codigo);
+  }
 
   protected readonly form = signal<{ id: string | null; codigo: string; nombre: string; descripcion: string; activo: boolean } | null>(null);
   protected readonly errores = signal<Record<string, string>>({});
@@ -53,12 +104,14 @@ export class Roles {
   }
 
   async cargar(id?: string): Promise<void> {
-    const [roles, permisos] = await Promise.all([
+    const [roles, permisos, informe] = await Promise.all([
       firstValueFrom(this.http.get<Rol[]>('/api/roles')),
       firstValueFrom(this.http.get<Permiso[]>('/api/permisos')),
+      firstValueFrom(this.http.get<InformeSegregacion>('/api/roles/segregacion')),
     ]);
     this.roles.set(roles);
     this.permisos.set(permisos);
+    this.informe.set(informe);
     const elegir = roles.find((r) => r.id === (id ?? this.seleccion()?.id)) ?? roles[0] ?? null;
     if (elegir) this.elegir(elegir);
   }

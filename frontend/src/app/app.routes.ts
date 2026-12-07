@@ -22,7 +22,7 @@ export const routes: Routes = [
       { path: 'manual', title: 'Manual interactivo', loadComponent: () => import('./features/manual/manual').then((m) => m.ManualPagina) },
       { path: 'perfil', title: 'Mi perfil', loadComponent: () => import('./features/perfil/perfil').then((m) => m.Perfil) },
       { path: 'usuarios', title: 'Usuarios', canActivate: [conPermiso], data: { permiso: 'usuarios.ver' }, loadComponent: () => import('./features/usuarios/usuarios').then((m) => m.Usuarios) },
-      { path: 'roles', title: 'Roles y permisos', canActivate: [conPermiso], data: { permiso: 'roles.ver' }, loadComponent: () => import('./features/roles/roles').then((m) => m.Roles) },
+      { path: 'roles', title: 'Roles y segregación', canActivate: [conPermiso], data: { permiso: 'roles.ver' }, loadComponent: () => import('./features/roles/roles').then((m) => m.Roles) },
       { path: 'bitacora', title: 'Bitácora', canActivate: [conPermiso], data: { permiso: 'bitacora.ver' }, loadComponent: () => import('./features/bitacora/bitacora').then((m) => m.Bitacora) },
       { path: 'parametros', title: 'Parametrización', canActivate: [conPermiso], data: { permiso: 'parametros.ver' }, loadComponent: () => import('./features/parametros/parametros').then((m) => m.Parametros) },
       { path: 'captura', title: 'Registrar documento', canActivate: [conPermiso], data: { permiso: 'documentos.crear' }, loadComponent: () => import('./features/documentos/captura').then((m) => m.Captura) },

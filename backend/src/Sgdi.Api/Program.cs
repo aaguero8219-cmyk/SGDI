@@ -245,6 +245,7 @@ IaApi.Mapear(app);
 BusquedaInteligente.Mapear(app);
 EdicionApi.Mapear(app);
 OficinaApi.Mapear(app);
+CuerpoWordApi.Mapear(app);
 FlujosApi.Mapear(app);
 CmisApi.Mapear(app);
 DescripcionApi.Mapear(app);

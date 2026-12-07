@@ -104,6 +104,13 @@ public sealed class Borrador : Entidad, IAuditable, IConFechas
     /// y el documento se arma al vuelo (datos + cuerpo). Vacío = borrador de texto o de Word libre.
     /// </summary>
     public string? CuerpoHtml { get; set; }
+    /// <summary>
+    /// Cuerpo trabajado en Word de escritorio (un .docx solo con el cuerpo) de un borrador de formulario. Si lo hay, manda
+    /// sobre <see cref="CuerpoHtml"/>: el documento se arma con la plantilla del tipo y este cuerpo.
+    /// </summary>
+    public ArchivoCifrado? CuerpoWord { get; set; }
+    /// <summary>Último guardado del cuerpo desde Word (la pantalla lo usa para saber que llegaron cambios).</summary>
+    public DateTimeOffset? CuerpoWordGuardadoEn { get; set; }
     /// <summary>Valores de los datos propios de la plantilla (JSON: clave → valor).</summary>
     public string? Campos { get; set; }
     public bool RequiereFirma { get; set; }

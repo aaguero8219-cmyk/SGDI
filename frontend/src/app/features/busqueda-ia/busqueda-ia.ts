@@ -49,7 +49,7 @@ const EJEMPLOS = ['Contratos de mantenimiento firmados el año pasado', 'Oficios
   `,
   template: `
     <div class="pagina-cab">
-      <div><div class="ceja">Trabajo</div><h1>Búsqueda inteligente</h1>
+      <div><div class="ceja">Consulta y análisis</div><h1>Búsqueda inteligente</h1>
         <p>Pregunte como lo haría a una persona del archivo. Se busca en el contenido, en los datos y por significado, en documentos y expedientes que usted puede ver.</p></div>
       <a class="btn sec" routerLink="/buscar"><app-icono nombre="search" [tam]="16" />Búsqueda clásica</a>
     </div>

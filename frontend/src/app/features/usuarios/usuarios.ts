@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { ConfiguracionService } from '@core/configuracion.service';
 import { erroresCampo, mensajeError } from '@core/interceptor';
-import { Pagina, Rol, Sesion, Unidad, UsuarioDetalle, UsuarioLista } from '@core/modelos';
+import { InformeSegregacion, Pagina, ReglaSod, Rol, Sesion, Unidad, UsuarioDetalle, UsuarioLista } from '@core/modelos';
 import { NotificacionesService } from '@core/notificaciones.service';
 import { SesionService } from '@core/sesion.service';
 import { Cajon, FechaPipe, HacePipe, Paginador, Vacio } from '@shared/comunes';
@@ -20,8 +20,10 @@ interface Formulario {
   cargo: string;
   identificacion: string;
   unidadId: string;
-  roles: Record<string, { activo: boolean; vigenteHasta: string }>;
+  roles: Record<string, RolForm>;
 }
+
+interface RolForm { activo: boolean; vigenteHasta: string; justificacion: string; }
 
 @Component({
   selector: 'app-usuarios',
@@ -57,6 +59,27 @@ export class Usuarios {
   private readonly dlgClave = viewChild<ElementRef<HTMLDialogElement>>('dlgClave');
 
   protected readonly puedeGestionar = computed(() => this.sesion.tiene('usuarios.gestionar'));
+  protected readonly reglas = signal<ReglaSod[]>([]);
+  /** Incompatibilidades (segregación de funciones) que producen los roles marcados en el formulario. */
+  protected readonly conflictosForm = computed(() => {
+    const f = this.form();
+    if (!f) return [];
+    const marcados = this.roles().filter((r) => f.roles[r.id]?.activo && r.codigo !== 'acceso_emergencia');
+    const permisos = new Set(marcados.flatMap((r) => r.permisos));
+    return this.reglas()
+      .filter((g) => g.funcionA.some((p) => permisos.has(p)) && g.funcionB.some((p) => permisos.has(p)))
+      .map((g) => ({ regla: g, roles: marcados.filter((r) => r.permisos.some((p) => g.funcionA.includes(p) || g.funcionB.includes(p))) }));
+  });
+  protected readonly hayCriticoForm = computed(() => this.conflictosForm().some((c) => c.regla.critica));
+  /** Roles que deben llevar justificación: el acceso de emergencia y los que producen una incompatibilidad no crítica. */
+  protected pideJustificacion(r: Rol): boolean {
+    return r.codigo === 'acceso_emergencia' || this.conflictosForm().some((c) => !c.regla.critica && c.roles.some((x) => x.id === r.id));
+  }
+  protected readonly maxEmergencia = () => Usuarios.local(new Date(Date.now() + 72 * 3_600_000));
+  private static local(d: Date): string {
+    const z = new Date(d.getTime() - d.getTimezoneOffset() * 60_000);
+    return z.toISOString().slice(0, 16);
+  }
   protected readonly puedeRestablecer = computed(() => this.sesion.tiene('usuarios.restablecer'));
   protected readonly puedeRevocar = computed(() => this.sesion.tiene('sesiones.revocar'));
   protected readonly hoy = new Date().toISOString().slice(0, 10);
@@ -82,6 +105,7 @@ export class Usuarios {
     const [unidades, roles] = await Promise.all([
       firstValueFrom(this.http.get<Unidad[]>('/api/unidades')),
       this.sesion.tiene('roles.ver') ? firstValueFrom(this.http.get<Rol[]>('/api/roles')) : Promise.resolve([] as Rol[]),
+      this.sesion.tiene('roles.ver') ? firstValueFrom(this.http.get<InformeSegregacion>('/api/roles/segregacion')).then((i) => this.reglas.set(i.reglas)) : Promise.resolve(),
     ]);
     this.unidades.set(unidades);
     this.roles.set(roles.filter((r) => r.activo));
@@ -117,7 +141,10 @@ export class Usuarios {
     const u = d.usuario;
     this.form.set({
       id: u.id, nombreUsuario: u.nombreUsuario, nombreCompleto: u.nombreCompleto, correo: u.correo, cargo: u.cargo ?? '', identificacion: u.identificacion ?? '', unidadId: u.unidadId ?? '',
-      roles: Object.fromEntries(u.roles.map((r) => [r.rolId, { activo: true, vigenteHasta: r.vigenteHasta?.slice(0, 10) ?? '' }])),
+      roles: Object.fromEntries(u.roles.map((r) => [r.rolId, {
+        activo: true, justificacion: r.justificacion ?? '',
+        vigenteHasta: !r.vigenteHasta ? '' : r.codigo === 'acceso_emergencia' ? Usuarios.local(new Date(r.vigenteHasta)) : r.vigenteHasta.slice(0, 10),
+      }])),
     });
     this.dlgForm()?.nativeElement.showModal();
   }
@@ -133,9 +160,13 @@ export class Usuarios {
   protected marcarRol(id: string, activo: boolean, vigenteHasta?: string): void {
     this.form.update((f) => {
       if (!f) return f;
-      const actual = f.roles[id] ?? { activo: false, vigenteHasta: '' };
-      return { ...f, roles: { ...f.roles, [id]: { activo, vigenteHasta: vigenteHasta ?? actual.vigenteHasta } } };
+      const actual = f.roles[id] ?? { activo: false, vigenteHasta: '', justificacion: '' };
+      return { ...f, roles: { ...f.roles, [id]: { ...actual, activo, vigenteHasta: vigenteHasta ?? actual.vigenteHasta } } };
     });
+  }
+
+  protected justificar(id: string, justificacion: string): void {
+    this.form.update((f) => (f && f.roles[id] ? { ...f, roles: { ...f.roles, [id]: { ...f.roles[id], justificacion } } } : f));
   }
 
   protected esPropio(id: string | null | undefined): boolean {
@@ -148,7 +179,10 @@ export class Usuarios {
     this.guardando.set(true);
     this.errores.set({});
     const roles = Object.entries(f.roles).filter(([, r]) => r.activo)
-      .map(([rolId, r]) => ({ rolId, vigenteHasta: r.vigenteHasta ? new Date(`${r.vigenteHasta}T23:59:59`).toISOString() : null }));
+      .map(([rolId, r]) => ({
+        rolId, justificacion: r.justificacion.trim() || null,
+        vigenteHasta: !r.vigenteHasta ? null : new Date(r.vigenteHasta.includes('T') ? r.vigenteHasta : `${r.vigenteHasta}T23:59:59`).toISOString(),
+      }));
     const datos = { nombreCompleto: f.nombreCompleto, correo: f.correo, cargo: f.cargo || null, unidadId: f.unidadId || null, identificacion: f.identificacion.trim() || null };
     try {
       if (f.id) {

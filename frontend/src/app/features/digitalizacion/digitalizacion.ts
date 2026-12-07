@@ -53,7 +53,7 @@ const CLASE_ESTADO: Record<EstadoLote, string> = { Abierto: '', EnControl: 'avis
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
-      <div><div class="ceja">Archivo</div><h1>Digitalización por lotes</h1>
+      <div><div class="ceja">Producción documental</div><h1>Digitalización por lotes</h1>
         <p>Cargue muchos escaneos de una vez: se cifran al recibirlos, el sistema marca los sospechosos y otra persona hace el control de calidad antes de registrarlos.</p></div>
       @if (gestiona) { <button class="btn" type="button" (click)="abrir()"><app-icono nombre="plus" [tam]="16" />Nuevo lote</button> }
     </div>

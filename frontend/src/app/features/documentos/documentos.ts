@@ -28,7 +28,7 @@ import { opcionDe } from '@core/fuentes';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
-      <div><div class="ceja">Trabajo</div><h1>Documentos</h1>
+      <div><div class="ceja">Consulta y análisis</div><h1>Documentos</h1>
         <p>Solo aparecen los documentos que su nivel de acceso y su unidad le permiten ver. Cada consulta de una ficha queda en la bitácora.</p></div>
       @if (sesion.tiene('documentos.crear')) { <a class="btn" routerLink="/captura"><app-icono nombre="file-plus-2" [tam]="16" />Registrar documento</a> }
     </div>

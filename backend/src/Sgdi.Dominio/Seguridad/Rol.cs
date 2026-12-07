@@ -9,6 +9,8 @@ public sealed class Rol : Entidad, IAuditable, IConFechas
     public string? Descripcion { get; set; }
     /// <summary>Roles base del sistema: no se pueden borrar ni renombrar su código.</summary>
     public bool DelSistema { get; set; }
+    /// <summary>Agrupa el rol en el catálogo (gobierno, técnica, archivo, operación, control).</summary>
+    public string? Categoria { get; set; }
     public bool Activo { get; set; } = true;
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }
@@ -44,6 +46,8 @@ public sealed class UsuarioRol : IAuditable
     public DateTimeOffset AsignadoEn { get; set; }
     public Guid? AsignadoPor { get; set; }
     public DateTimeOffset? VigenteHasta { get; set; }
+    /// <summary>Por qué se aceptó una combinación de funciones incompatibles o un acceso de emergencia.</summary>
+    public string? Justificacion { get; set; }
 
     public bool Vigente(DateTimeOffset ahora) => VigenteHasta is null || VigenteHasta > ahora;
 }

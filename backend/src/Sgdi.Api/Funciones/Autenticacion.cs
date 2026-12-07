@@ -15,7 +15,8 @@ public sealed record SolicitudIngreso([Required, MaxLength(200)] string Usuario,
 public sealed record SolicitudMfa([Required] string Desafio, [Required, MaxLength(10)] string Codigo);
 
 public sealed record UsuarioSesion(Guid Id, string NombreUsuario, string NombreCompleto, string Correo, string? Cargo, string? Unidad,
-    bool MfaActivo, bool DebeCambiarContrasena, bool DebeConfigurarMfa, IReadOnlyList<string> Roles, IReadOnlyList<string> Permisos);
+    bool MfaActivo, bool DebeCambiarContrasena, bool DebeConfigurarMfa, IReadOnlyList<string> Roles, IReadOnlyList<string> Permisos,
+    IReadOnlyList<string>? NombresRoles = null);
 
 public sealed record RespuestaIngreso(bool RequiereMfa, string? Desafio, string? Token, DateTimeOffset? ExpiraEn, UsuarioSesion? Usuario);
 
@@ -91,7 +92,8 @@ public static class Autenticacion
 
         if (await parametros.BooleanoAsync(ClavesParametro.IngresoSoloFirmaDigital, false, ct))
         {
-            var administrador = await db.Set<UsuarioRol>().AnyAsync(r => r.UsuarioId == u.Id && r.Rol!.Codigo == "administrador" && r.Rol.Activo, ct);
+            var administrador = await db.Set<UsuarioRol>().AnyAsync(r => r.UsuarioId == u.Id && (r.Rol!.Codigo == RolesSistema.Administrador || r.Rol.Codigo == RolesSistema.AccesoEmergencia)
+                && r.Rol.Activo && (r.VigenteHasta == null || r.VigenteHasta > DateTimeOffset.UtcNow), ct);
             if (!administrador)
             {
                 await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Autenticacion, "ingreso.solo_firma", ResultadoEvento.Denegado, SeveridadEvento.Media,
@@ -231,7 +233,8 @@ public static class Autenticacion
         var vigencia = await parametros.EnteroAsync(ClavesParametro.VigenciaContrasenaDias, 0, ct);
         var vencida = vigencia > 0 && u.ContrasenaCambiadaEn is { } c && c.AddDays(vigencia) < DateTimeOffset.UtcNow;
         return new UsuarioSesion(u.Id, u.NombreUsuario, u.NombreCompleto, u.Correo, u.Cargo, u.Unidad?.Nombre, u.MfaActivo,
-            u.DebeCambiarContrasena || vencida, mfaObligatorio && !u.MfaActivo, estado.Roles, estado.Permisos.Order().ToList());
+            u.DebeCambiarContrasena || vencida, mfaObligatorio && !u.MfaActivo, estado.Roles, estado.Permisos.Order().ToList(),
+            estado.Roles.Select(r => RolesSistema.Buscar(r)?.Nombre ?? r).ToList());
     }
 
     private static string Recortar(string s) => s.Length > 80 ? s[..80] : s;

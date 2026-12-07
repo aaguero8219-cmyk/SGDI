@@ -25,7 +25,7 @@ using Sgdi.Infraestructura.Seguridad;
 namespace Sgdi.Infraestructura.Datos;
 
 /// <summary>Cuenta de demostración: una por rol del sistema, con la contraseña común de <c>Demo:Contrasena</c>.</summary>
-public sealed record CuentaDemo(string Usuario, string Nombre, string CodigoRol, string NombreRol, string Unidad, string Cargo, string Descripcion);
+public sealed record CuentaDemo(string Usuario, string Nombre, string CodigoRol, string NombreRol, string Unidad, string Cargo, string Descripcion, string[]? OtrosRoles = null);
 
 /// <summary>
 /// Modo demo (<c>Demo:Activo</c>): después de la semilla normal crea cuentas por rol y una organización ficticia con datos
@@ -52,14 +52,15 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
 
     public static readonly IReadOnlyList<CuentaDemo> Cuentas =
     [
-        new("ana.rojas", "Ana Rojas Méndez", "administrador", "Administrador del sistema", "TI", "Administradora de sistemas",
-            "Acceso total: parametrización, integraciones, usuarios, roles y todos los módulos."),
+        new("ana.rojas", "Ana Rojas Méndez", "administrador", "Administrador funcional", "TI", "Jefa de Tecnologías de Información",
+            "Configura el sistema (parámetros, plantillas, flujos, integraciones) y, como jefatura de TI, revisa y firma; no administra cuentas ni ve contenido ajeno.",
+            ["jefatura"]),
         new("carlos.vargas", "Carlos Vargas Solís", "seguridad", "Oficial de seguridad", "TI", "Oficial de seguridad de la información",
-            "Gestiona usuarios, roles, sesiones y unidades; consulta la bitácora."),
+            "Administra cuentas, roles, sesiones y unidades, y revisa la segregación de funciones; no fiscaliza su propia bitácora."),
         new("lucia.mora", "Lucía Mora Castro", "auditor", "Auditor", "AUD", "Auditora interna",
-            "Consulta y verifica la bitácora, la configuración y los reportes, sin modificar nada."),
+            "Consulta, exporta y verifica la integridad de la bitácora, la configuración y los reportes, sin modificar nada."),
         new("daniel.quiros", "Daniel Quirós Arias", "gestor_documental", "Gestor documental", "ARC", "Gestor documental",
-            "Administra expedientes, documentos, catálogos, préstamos, recepción, digitalización y versiones públicas."),
+            "Administra expedientes y documentos, recepción, accesos, digitalización y versiones públicas."),
         new("mariela.jimenez", "Mariela Jiménez Brenes", "jefatura", "Jefatura", "FIN", "Jefa de Finanzas",
             "Revisa y firma los documentos de su unidad, atiende su bandeja y consulta reportes."),
         new("jose.chaves", "José Chaves Ulate", "colaborador", "Colaborador", "FIN", "Analista financiero",
@@ -69,7 +70,11 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
         new("ricardo.alfaro", "Ricardo Alfaro Céspedes", "comite_disposicion", "Comité de disposición", "LEG", "Asesor legal y presidente del comité",
             "Vota en las sesiones del comité, aprueba la disposición documental y ordena bloqueos legales."),
         new("valeria.soto", "Valeria Soto Méndez", "transparencia", "Oficial de acceso a la información", "GG", "Oficial de acceso a la información",
-            "Tramita las solicitudes de información y de datos personales y prepara versiones públicas."),
+            "Tramita las solicitudes de información y de datos personales; las versiones públicas las prepara el gestor documental."),
+        new("marco.solano", "Marco Solano Quesada", "operador_digitalizacion", "Operador de digitalización", "ARC", "Técnico de digitalización",
+            "Escanea e indexa los lotes de digitalización; el control de calidad lo hace otra persona."),
+        new("laura.vindas", "Laura Vindas Corrales", "consulta", "Consulta", "GG", "Asistente de Gerencia",
+            "Solo consulta los documentos y expedientes a los que tiene acceso, sin registrar ni modificar."),
     ];
 
     /// <summary>Personas ficticias sin acceso (no tienen contraseña): integran el comité, son responsables y destinatarios.</summary>
@@ -365,8 +370,9 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
                     u.SelloSeguridad++;
                 }
             }
-            if (roles.TryGetValue(c.CodigoRol, out var rol) && u.Roles.All(r => r.RolId != rol.Id))
-                u.Roles.Add(new UsuarioRol { UsuarioId = u.Id, RolId = rol.Id, AsignadoEn = _ahora });
+            foreach (var codigo in (c.OtrosRoles ?? []).Prepend(c.CodigoRol))
+                if (roles.TryGetValue(codigo, out var rol) && u.Roles.All(r => r.RolId != rol.Id))
+                    u.Roles.Add(new UsuarioRol { UsuarioId = u.Id, RolId = rol.Id, AsignadoEn = _ahora });
             // Firma real en la demo (RÚBRICA o agente): la cédula de quien firma con su tarjeta, por cuenta (Demo:Identificaciones:<usuario>).
             if (Identificaciones.Normalizar(config[$"Demo:Identificaciones:{c.Usuario}"]) is { } cedula && u.Identificacion != cedula)
                 u.Identificacion = cedula;

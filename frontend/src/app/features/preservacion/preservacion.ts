@@ -61,7 +61,7 @@ const ESTADO: Record<Entrega['estado'], string> = { Preparada: 'aviso', Entregad
   `,
   template: `
     <div class="pagina-cab">
-      <div><div class="ceja">Archivo</div><h1>Preservación digital</h1>
+      <div><div class="ceja">Gestión de archivo</div><h1>Preservación digital</h1>
         <p>Verifique que ningún archivo haya cambiado, conozca sus formatos y su riesgo de obsolescencia, y transfiera lo de conservación permanente al {{ resumen()?.institucion ?? 'Archivo Nacional' }} en paquetes BagIt con METS y PREMIS.</p></div>
     </div>
 

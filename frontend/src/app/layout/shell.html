@@ -69,20 +69,53 @@
 
 <div class="cuerpo">
   <nav class="menu" id="menu" [class.abierto]="menuAbierto()" aria-label="Menú principal">
+    <button class="menu-buscar" type="button" (click)="abrirPaleta()" aria-haspopup="dialog" aria-keyshortcuts="Control+K"
+            title="Buscar una opción del menú (Ctrl+K)">
+      <app-icono nombre="search" [tam]="16" /><span>Ir a…</span><kbd aria-hidden="true">Ctrl K</kbd>
+    </button>
+    @if (favoritas().length) {
+      <section class="grupo-bloque favoritos" aria-labelledby="grupo-menu-fav">
+        <h2 class="grupo" id="grupo-menu-fav"><span class="grupo-txt"><app-icono nombre="star" [tam]="12" />Favoritos</span></h2>
+        <ul class="grupo-menu">
+          @for (o of favoritas(); track o.codigo) {
+            <li class="opcion"><a [routerLink]="o.ruta" routerLinkActive #rla="routerLinkActive" [attr.aria-current]="rla.isActive ? 'page' : null" [attr.title]="o.titulo">
+              <app-icono [nombre]="o.icono" [tam]="18" /><span>{{ o.titulo }}</span>
+            </a>
+            <button class="fijar fijada" type="button" (click)="alternarFavorita(o.codigo)" [attr.aria-label]="'Quitar de favoritos: ' + o.titulo" title="Quitar de favoritos">
+              <app-icono nombre="pin-off" [tam]="14" /></button></li>
+          }
+        </ul>
+      </section>
+    }
     @for (g of grupos(); track g.grupo; let i = $index) {
-      <h2 class="grupo" [id]="'grupo-menu-' + i">{{ g.grupo }}</h2>
-      <ul class="grupo-menu" [attr.aria-labelledby]="'grupo-menu-' + i">
-        @for (o of g.opciones; track o.codigo) {
-          <li><a [routerLink]="o.ruta" routerLinkActive #rla="routerLinkActive" [attr.aria-current]="rla.isActive ? 'page' : null" [attr.title]="o.titulo">
-            <app-icono [nombre]="o.icono" [tam]="18" />
-            <span>{{ o.titulo }}</span>
-            @if (o.enConstruccion) { <span class="pronto" title="Módulo en desarrollo"></span><span class="sr">(en desarrollo)</span> }
-          </a></li>
-        }
-      </ul>
+      <section class="grupo-bloque" [class.plegado]="plegado(g.grupo)" [class.activo]="g.grupo === grupoActual()">
+        <h2 class="grupo">
+          <button type="button" class="grupo-btn" (click)="alternarGrupo(g.grupo)" [attr.aria-expanded]="!plegado(g.grupo)" [attr.aria-controls]="'grupo-menu-' + i">
+            <span class="grupo-txt">{{ g.grupo }}</span>
+            @if (plegado(g.grupo)) { <span class="grupo-n" aria-hidden="true">{{ g.opciones.length }}</span> }
+            <app-icono nombre="chevron-down" [tam]="14" />
+          </button>
+        </h2>
+        <ul class="grupo-menu" [id]="'grupo-menu-' + i" [attr.aria-label]="g.grupo">
+          @for (o of g.opciones; track o.codigo) {
+            <li class="opcion"><a [routerLink]="o.ruta" routerLinkActive #rla="routerLinkActive" [attr.aria-current]="rla.isActive ? 'page' : null" [attr.title]="o.titulo">
+              <app-icono [nombre]="o.icono" [tam]="18" />
+              <span>{{ o.titulo }}</span>
+              @if (o.enConstruccion) { <span class="pronto" title="Módulo en desarrollo"></span><span class="sr">(en desarrollo)</span> }
+            </a>
+            <button class="fijar" type="button" [class.fijada]="esFavorita(o.codigo)" (click)="alternarFavorita(o.codigo)"
+                    [attr.aria-pressed]="esFavorita(o.codigo)" [attr.aria-label]="(esFavorita(o.codigo) ? 'Quitar de favoritos: ' : 'Agregar a favoritos: ') + o.titulo"
+                    [title]="esFavorita(o.codigo) ? 'Quitar de favoritos' : 'Fijar en favoritos'">
+              <app-icono [nombre]="esFavorita(o.codigo) ? 'pin-off' : 'pin'" [tam]="14" /></button></li>
+          }
+        </ul>
+      </section>
     }
     <div class="rol-nota">
-      Roles: <b>{{ sesion.usuario()?.roles?.join(', ') || 'sin roles' }}</b>
+      <span class="rol-tit"><app-icono nombre="shield-half" [tam]="14" />Sus roles</span>
+      <span class="rol-chips">
+        @for (r of sesion.usuario()?.nombresRoles ?? sesion.usuario()?.roles ?? []; track r) { <span class="rol-chip">{{ r }}</span> } @empty { <span class="tenue">Sin roles asignados</span> }
+      </span>
     </div>
   </nav>
   @if (menuAbierto()) { <div class="menu-fondo" (click)="menuAbierto.set(false)"></div> }
@@ -112,6 +145,32 @@
     <button class="btn sec" type="button" (click)="sesion.salir()">Cerrar sesión</button>
     <button class="btn" type="button" (click)="seguirConectado()" autofocus>Seguir conectado</button>
   </div>
+</dialog>
+
+<dialog #dlgPaleta class="paleta" aria-labelledby="tit-paleta" (close)="paletaCerrada()" (click)="clicPaleta($event)">
+  <h2 id="tit-paleta" class="sr">Ir a una opción del menú</h2>
+  <div class="paleta-buscar">
+    <app-icono nombre="search" [tam]="18" />
+    <input #inpPaleta type="search" placeholder="Buscar pantallas, módulos o acciones…" autocomplete="off" spellcheck="false"
+           role="combobox" aria-expanded="true" aria-controls="paleta-lista" aria-autocomplete="list"
+           [attr.aria-activedescendant]="resultados().length ? 'paleta-op-' + seleccion() : null"
+           [value]="consulta()" (input)="buscar($any($event.target).value)" (keydown)="teclaPaleta($event)" />
+    <kbd aria-hidden="true">Esc</kbd>
+  </div>
+  <ul class="paleta-lista" id="paleta-lista" role="listbox" aria-label="Resultados">
+    @for (o of resultados(); track o.codigo; let i = $index) {
+      <li role="option" [id]="'paleta-op-' + i" [attr.aria-selected]="i === seleccion()" [class.sel]="i === seleccion()"
+          (click)="ir(o.ruta)" (mousemove)="seleccion.set(i)">
+        <span class="paleta-ico"><app-icono [nombre]="o.icono" [tam]="18" /></span>
+        <span class="paleta-txt"><b>{{ o.titulo }}</b><small>{{ o.grupo }}</small></span>
+        @if (esFavorita(o.codigo)) { <app-icono nombre="star" [tam]="13" /> }
+        @if (i === seleccion()) { <app-icono nombre="corner-down-left" [tam]="14" /> }
+      </li>
+    } @empty {
+      <li class="paleta-vacio" role="presentation">No hay opciones del menú que coincidan con «{{ consulta() }}».</li>
+    }
+  </ul>
+  <div class="paleta-pie" aria-hidden="true"><span><kbd>↑</kbd><kbd>↓</kbd> moverse</span><span><kbd>Enter</kbd> abrir</span><span><kbd>Esc</kbd> cerrar</span></div>
 </dialog>
 
 <app-tostadas />

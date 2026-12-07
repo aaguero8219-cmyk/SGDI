@@ -9,8 +9,8 @@ using Sgdi.Infraestructura.Seguridad;
 
 namespace Sgdi.Api.Funciones;
 
-public sealed record AsignacionRol(Guid RolId, DateTimeOffset? VigenteHasta);
-public sealed record RolAsignadoDto(Guid RolId, string Codigo, string Nombre, DateTimeOffset? VigenteHasta);
+public sealed record AsignacionRol(Guid RolId, DateTimeOffset? VigenteHasta, [property: System.ComponentModel.DataAnnotations.MaxLength(500)] string? Justificacion = null);
+public sealed record RolAsignadoDto(Guid RolId, string Codigo, string Nombre, DateTimeOffset? VigenteHasta, string? Justificacion = null);
 public sealed record UsuarioListaDto(Guid Id, string NombreUsuario, string NombreCompleto, string Correo, string? Cargo, Guid? UnidadId, string? Unidad,
     bool Activo, bool Bloqueado, bool MfaActivo, DateTimeOffset? UltimoIngreso, IReadOnlyList<RolAsignadoDto> Roles, string? Identificacion = null);
 public sealed record UsuarioDetalleDto(UsuarioListaDto Usuario, bool DebeCambiarContrasena, DateTimeOffset? ContrasenaCambiadaEn, DateTimeOffset CreadoEn,
@@ -53,7 +53,7 @@ public static class Usuarios
     private static IQueryable<UsuarioListaDto> Proyectar(IQueryable<Usuario> q, DateTimeOffset ahora) => q.Select(u => new UsuarioListaDto(
         u.Id, u.NombreUsuario, u.NombreCompleto, u.Correo, u.Cargo, u.UnidadId, u.Unidad != null ? u.Unidad.Nombre : null,
         u.Activo, u.BloqueadoHasta != null && u.BloqueadoHasta > ahora, u.MfaActivo, u.UltimoIngreso,
-        u.Roles.OrderBy(r => r.Rol!.Nombre).Select(r => new RolAsignadoDto(r.RolId, r.Rol!.Codigo, r.Rol.Nombre, r.VigenteHasta)).ToList(), u.Identificacion));
+        u.Roles.OrderBy(r => r.Rol!.Nombre).Select(r => new RolAsignadoDto(r.RolId, r.Rol!.Codigo, r.Rol.Nombre, r.VigenteHasta, r.Justificacion)).ToList(), u.Identificacion));
 
     private static async Task<IResult> Listar(SgdiDbContext db, TimeProvider reloj, CancellationToken ct,
         string? texto = null, bool? activo = null, Guid? rolId = null, Guid? unidadId = null, int pagina = 1, int tamano = 25)
@@ -144,7 +144,7 @@ public static class Usuarios
     }
 
     private static async Task<IResult> AsignarRoles(Guid id, IReadOnlyList<AsignacionRol> roles, HttpContext http, SgdiDbContext db, ServicioPermisos permisos,
-        TimeProvider reloj, ConfirmacionReforzada confirmacion, CancellationToken ct)
+        TimeProvider reloj, ConfirmacionReforzada confirmacion, IRegistroBitacora bitacora, CancellationToken ct)
     {
         var actor = http.User.IdObligatorio();
         // Segregación de funciones: nadie modifica sus propios privilegios.
@@ -154,29 +154,75 @@ public static class Usuarios
         // Dar un rol que administra el sistema es un cambio sensible: con la confirmación reforzada activa, exige la tarjeta.
         string[] sensibles = [Permisos.UsuariosGestionar, Permisos.RolesGestionar, Permisos.IntegracionesGestionar, Permisos.ParametrosGestionar, "*"];
         var nuevos = roles.Select(r => r.RolId).Except(u.Roles.Select(r => r.RolId)).ToList();
-        if (nuevos.Count > 0 && await db.Roles.AnyAsync(r => nuevos.Contains(r.Id) && (r.Codigo == "administrador" || r.Permisos.Any(p => sensibles.Contains(p.PermisoCodigo))), ct)
+        if (nuevos.Count > 0 && await db.Roles.AnyAsync(r => nuevos.Contains(r.Id) && (r.Codigo == RolesSistema.AccesoEmergencia || r.Permisos.Any(p => sensibles.Contains(p.PermisoCodigo))), ct)
             && await confirmacion.RequerirAsync(http, "usuario.roles", new { id, roles }, $"dar a {u.NombreUsuario} un rol que administra el sistema", ct) is { } pendiente)
             return pendiente;
-        var error = await AplicarRolesAsync(db, u, roles, actor, reloj.GetUtcNow(), ct);
+        var notas = new List<(string Accion, string Descripcion)>();
+        var error = await AplicarRolesAsync(db, u, roles, actor, reloj.GetUtcNow(), ct, notas);
         if (error is not null) return error;
         await db.SaveChangesAsync(ct);
         permisos.Invalidar(id);
+        foreach (var (accion, descripcion) in notas)
+            await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Seguridad, accion, Severidad: SeveridadEvento.Alta,
+                Descripcion: $"{u.NombreUsuario}: {descripcion}", EntidadTipo: "Usuario", EntidadId: id.ToString()), ct);
         return Results.NoContent();
     }
 
-    internal static async Task<IResult?> AplicarRolesAsync(SgdiDbContext db, Usuario u, IReadOnlyList<AsignacionRol> roles, Guid actor, DateTimeOffset ahora, CancellationToken ct)
+    /// <summary>
+    /// Aplica los roles validando la segregación de funciones: un conflicto crítico se rechaza; uno no crítico exige una
+    /// justificación en alguno de los roles involucrados. El acceso de emergencia exige justificación y una vigencia de
+    /// como máximo <see cref="RolesSistema.HorasEmergencia"/> horas. En <paramref name="notas"/> quedan los eventos que
+    /// el llamador debe registrar en la bitácora.
+    /// </summary>
+    internal static async Task<IResult?> AplicarRolesAsync(SgdiDbContext db, Usuario u, IReadOnlyList<AsignacionRol> roles, Guid actor, DateTimeOffset ahora, CancellationToken ct,
+        List<(string Accion, string Descripcion)>? notas = null)
     {
         var ids = roles.Select(r => r.RolId).Distinct().ToList();
-        var existentes = await db.Roles.Where(r => ids.Contains(r.Id) && r.Activo).Select(r => r.Id).ToListAsync(ct);
-        if (existentes.Count != ids.Count) return Respuestas.Validacion("roles", "Uno o más roles no existen o están inactivos.");
+        var catalogo = await db.Roles.AsNoTracking().Where(r => ids.Contains(r.Id) && r.Activo)
+            .Select(r => new { r.Id, r.Codigo, r.Nombre, Permisos = r.Permisos.Select(p => p.PermisoCodigo).ToList() }).ToDictionaryAsync(r => r.Id, ct);
+        if (catalogo.Count != ids.Count) return Respuestas.Validacion("roles", "Uno o más roles no existen o están inactivos.");
         if (roles.Any(r => r.VigenteHasta is { } v && v <= ahora)) return Respuestas.Validacion("roles", "La vigencia debe ser una fecha futura.");
+        var pedidos = roles.DistinctBy(r => r.RolId).ToList();
+        string? Justificacion(AsignacionRol r) => !string.IsNullOrWhiteSpace(r.Justificacion) ? r.Justificacion.Trim()
+            : u.Roles.FirstOrDefault(x => x.RolId == r.RolId)?.Justificacion;
+
+        // Acceso de emergencia ("romper el vidrio"): temporal, justificado y nunca a uno mismo.
+        if (pedidos.FirstOrDefault(r => catalogo[r.RolId].Codigo == RolesSistema.AccesoEmergencia) is { } emergencia)
+        {
+            if (u.Id == actor) return Respuestas.Validacion("roles", "Nadie puede otorgarse el acceso de emergencia a sí mismo.");
+            if (emergencia.VigenteHasta is not { } fin || fin > ahora.AddHours(RolesSistema.HorasEmergencia))
+                return Respuestas.Validacion("vigenteHasta", $"El acceso de emergencia se otorga por un máximo de {RolesSistema.HorasEmergencia} horas: indique hasta cuándo.");
+            if (string.IsNullOrWhiteSpace(Justificacion(emergencia)))
+                return Respuestas.Validacion("justificacion", "Indique el motivo del acceso de emergencia (incidente, ticket o autorización).");
+            if (u.Roles.All(x => x.RolId != emergencia.RolId || x.VigenteHasta != emergencia.VigenteHasta))
+                notas?.Add(("rol.emergencia_otorgada", $"acceso de emergencia hasta {emergencia.VigenteHasta:yyyy-MM-dd HH:mm} UTC. Motivo: {Justificacion(emergencia)}"));
+        }
+
+        // Segregación de funciones sobre lo que quedará vigente (el acceso de emergencia se controla aparte).
+        var vigentes = pedidos.Where(r => catalogo[r.RolId].Codigo != RolesSistema.AccesoEmergencia).ToList();
+        foreach (var c in Segregacion.Conflictos(vigentes.SelectMany(r => catalogo[r.RolId].Permisos).ToHashSet()))
+        {
+            var involucrados = vigentes.Where(r => catalogo[r.RolId].Permisos.Any(p => c.LadoA.Contains(p) || c.LadoB.Contains(p))).ToList();
+            var nombres = string.Join(" y ", involucrados.Select(r => catalogo[r.RolId].Nombre));
+            if (c.Regla.Critica)
+                return Respuestas.Validacion("roles", $"{c.Regla.Codigo} · {c.Regla.Nombre}: {nombres} no pueden recaer en la misma persona. {c.Regla.Riesgo}");
+            if (involucrados.All(r => string.IsNullOrWhiteSpace(Justificacion(r))))
+                return Respuestas.Validacion("justificacion", $"{c.Regla.Codigo} · {c.Regla.Nombre}: {nombres} reúnen funciones incompatibles. Justifique la excepción y, de preferencia, póngale vigencia.");
+            if (involucrados.Any(r => !string.IsNullOrWhiteSpace(r.Justificacion) && r.Justificacion.Trim() != u.Roles.FirstOrDefault(x => x.RolId == r.RolId)?.Justificacion))
+                notas?.Add(("rol.conflicto_justificado", $"{c.Regla.Codigo} ({c.Regla.Nombre}) aceptado con justificación: {involucrados.Select(Justificacion).First(j => !string.IsNullOrWhiteSpace(j))}"));
+        }
 
         foreach (var quitar in u.Roles.Where(r => !ids.Contains(r.RolId)).ToList()) u.Roles.Remove(quitar);
-        foreach (var r in roles.DistinctBy(r => r.RolId))
+        foreach (var r in pedidos)
         {
             var actual = u.Roles.FirstOrDefault(x => x.RolId == r.RolId);
-            if (actual is null) u.Roles.Add(new UsuarioRol { UsuarioId = u.Id, RolId = r.RolId, AsignadoEn = ahora, AsignadoPor = actor, VigenteHasta = r.VigenteHasta });
-            else if (actual.VigenteHasta != r.VigenteHasta) actual.VigenteHasta = r.VigenteHasta;
+            var justificacion = Justificacion(r);
+            if (actual is null) u.Roles.Add(new UsuarioRol { UsuarioId = u.Id, RolId = r.RolId, AsignadoEn = ahora, AsignadoPor = actor, VigenteHasta = r.VigenteHasta, Justificacion = justificacion });
+            else
+            {
+                if (actual.VigenteHasta != r.VigenteHasta) actual.VigenteHasta = r.VigenteHasta;
+                if (actual.Justificacion != justificacion) actual.Justificacion = justificacion;
+            }
         }
         return null;
     }
@@ -213,7 +259,7 @@ public static class Usuarios
     {
         var a = await permisos.EstadoAsync(http.User.IdObligatorio(), ct);
         var o = await permisos.EstadoAsync(objetivo, ct);
-        static bool Total(Sgdi.Infraestructura.Seguridad.EstadoSeguridad e) => e.Permisos.Contains("*") || e.Roles.Contains("administrador");
+        static bool Total(Sgdi.Infraestructura.Seguridad.EstadoSeguridad e) => e.Permisos.Contains("*") || e.Roles.Contains(RolesSistema.AccesoEmergencia);
         if (!Total(a) && (Total(o) || o.Permisos.Except(a.Permisos).Any()))
         {
             await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Seguridad, accion, ResultadoEvento.Denegado, SeveridadEvento.Alta,

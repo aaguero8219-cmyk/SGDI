@@ -93,21 +93,20 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     /// <summary>Columnas docx_* del archivo de Word cifrado (borradores y plantillas).</summary>
 
     private static void ArchivoDocx<T>(Microsoft.EntityFrameworkCore.Metadata.Builders.OwnedNavigationBuilder<T, ArchivoCifrado> a) where T : class
+        => Archivo(a, "docx_");
 
+    /// <summary>Columnas cuerpo_word_* del cuerpo trabajado en Word de escritorio (borradores de formulario).</summary>
+    private static void ArchivoCuerpoWord(Microsoft.EntityFrameworkCore.Metadata.Builders.OwnedNavigationBuilder<Borrador, ArchivoCifrado> a)
+        => Archivo(a, "cuerpo_word_");
+
+    private static void Archivo<T>(Microsoft.EntityFrameworkCore.Metadata.Builders.OwnedNavigationBuilder<T, ArchivoCifrado> a, string prefijo) where T : class
     {
-
-        a.Property(x => x.Proveedor).HasColumnName("docx_proveedor").HasMaxLength(30);
-
-        a.Property(x => x.Ubicacion).HasColumnName("docx_ubicacion").HasMaxLength(400);
-
-        a.Property(x => x.DekEnvuelta).HasColumnName("docx_dek").HasMaxLength(200);
-
-        a.Property(x => x.KekId).HasColumnName("docx_kek").HasMaxLength(60);
-
-        a.Property(x => x.HuellaSha256).HasColumnName("docx_sha256").HasMaxLength(64);
-
-        a.Property(x => x.Tamano).HasColumnName("docx_tamano");
-
+        a.Property(x => x.Proveedor).HasColumnName(prefijo + "proveedor").HasMaxLength(30);
+        a.Property(x => x.Ubicacion).HasColumnName(prefijo + "ubicacion").HasMaxLength(400);
+        a.Property(x => x.DekEnvuelta).HasColumnName(prefijo + "dek").HasMaxLength(200);
+        a.Property(x => x.KekId).HasColumnName(prefijo + "kek").HasMaxLength(60);
+        a.Property(x => x.HuellaSha256).HasColumnName(prefijo + "sha256").HasMaxLength(64);
+        a.Property(x => x.Tamano).HasColumnName(prefijo + "tamano");
     }
 
 
@@ -146,6 +145,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.Codigo).HasMaxLength(60);
             e.Property(x => x.Nombre).HasMaxLength(120);
             e.Property(x => x.Descripcion).HasMaxLength(500);
+            e.Property(x => x.Categoria).HasMaxLength(60);
             e.HasIndex(x => x.Codigo).IsUnique();
         });
 
@@ -171,6 +171,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
         {
             e.ToTable("usuarios_roles");
             e.HasKey(x => new { x.UsuarioId, x.RolId });
+            e.Property(x => x.Justificacion).HasMaxLength(500);
             e.HasOne(x => x.Usuario).WithMany(u => u.Roles).HasForeignKey(x => x.UsuarioId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(x => x.Rol).WithMany().HasForeignKey(x => x.RolId).OnDelete(DeleteBehavior.Cascade);
         });
@@ -561,6 +562,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.ObservacionRevision).HasMaxLength(1000);
             e.OwnsOne(x => x.Docx, ArchivoDocx);
             e.Property(x => x.CuerpoHtml).HasMaxLength(2_000_000);
+            e.OwnsOne(x => x.CuerpoWord, ArchivoCuerpoWord);
             e.Property(x => x.Campos).HasColumnType("jsonb");
             e.Property(x => x.Destinos).HasColumnType("jsonb");
             e.Property(x => x.Correos).HasColumnType("jsonb");

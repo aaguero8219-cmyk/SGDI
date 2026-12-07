@@ -111,3 +111,20 @@ code.en-linea { font-family: var(--mono); font-size: .8em; padding: .05rem .35re
 @media (max-width: 1000px) { #rejilla-buscar, #rejilla-portal { grid-template-columns: minmax(0,1fr) !important; } }
 @media (max-width: 560px) { .busqueda-grande { flex-wrap: wrap; border-radius: var(--r-lg); padding: 8px; } .busqueda-grande input { flex-basis: 70%; } .busqueda-grande .seg { flex: 1 1 auto !important; } }
 @media (max-width: 700px) { .r-5 { grid-template-columns: repeat(2, minmax(0,1fr)); } .diff { grid-template-columns: minmax(0,1fr); } }
+
+/* Cuerpo del documento trabajado en Word de escritorio (redacción por tipo documental). */
+.cuerpo-word { display: flex; gap: 14px; align-items: flex-start; padding: 1rem 1.1rem; border: 1px solid color-mix(in srgb, var(--azul) 25%, transparent); border-radius: var(--r-lg); background: var(--realce); }
+.cuerpo-word .txt { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.cuerpo-word .txt small { color: var(--texto-suave); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.cuerpo-word .txt p { margin: 4px 0 0; }
+.cuerpo-word .acciones-word { display: flex; flex-direction: column; gap: 8px; flex: 0 0 auto; }
+.fila-word { display: flex; gap: 6px; flex-wrap: wrap; margin: .5rem 0 .25rem; }
+.ofrece-word { margin-bottom: .75rem; align-items: center; }
+.ofrece-word > div { flex: 1 1 auto; }
+.ofrece-word .btn { flex: 0 0 auto; }
+kbd { font-family: var(--mono); font-size: .78em; padding: 1px 5px; border: 1px solid var(--borde); border-bottom-width: 2px; border-radius: 4px; background: var(--blanco); }
+@media (max-width: 700px) {
+  .cuerpo-word { flex-wrap: wrap; }
+  .cuerpo-word .acciones-word { flex-direction: row; flex-wrap: wrap; width: 100%; }
+  .ofrece-word { flex-wrap: wrap; }
+}

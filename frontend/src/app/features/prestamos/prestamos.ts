@@ -29,7 +29,7 @@ type Dialogo =
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
-      <div><div class="ceja">Archivo</div><h1>Préstamos</h1>
+      <div><div class="ceja">Gestión de archivo</div><h1>Préstamos</h1>
         <p>El préstamo digital da acceso de solo lectura al expediente mientras esté vigente; el físico controla la salida y la devolución de la carpeta.</p></div>
       @if (sesion.tiene('prestamos.solicitar')) { <button class="btn" type="button" (click)="solicitar()"><app-icono nombre="plus" [tam]="16" />Solicitar préstamo</button> }
     </div>

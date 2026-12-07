@@ -22,7 +22,7 @@ interface EstadoBusqueda { estados: { estado: string; cantidad: number }[]; pend
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
-      <div><div class="ceja">Seguridad y auditoría</div><h1>Almacenamiento y cifrado</h1>
+      <div><div class="ceja">Seguridad y cumplimiento</div><h1>Almacenamiento y cifrado</h1>
         <p>Los archivos se cifran en el servidor antes de enviarse al proveedor. Las credenciales de cada proveedor se configuran en Integraciones y las claves maestras fuera del sistema (variables de entorno o bóveda de secretos); aquí se ve su estado.</p></div>
       <button class="btn sec" type="button" (click)="probar()" [disabled]="probando()">
         <app-icono [nombre]="probando() ? 'refresh-cw' : 'refresh-cw'" [tam]="16" [class.giro]="probando()" />Probar conexiones</button>

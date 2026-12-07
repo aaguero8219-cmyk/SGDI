@@ -20,7 +20,7 @@ type Filtro = 'pendientes' | 'atendidas' | 'devueltas' | 'todas';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
-      <div><div class="ceja">Trabajo</div><h1>Mi bandeja</h1>
+      <div><div class="ceja">Mi trabajo</div><h1>Mi bandeja</h1>
         <p>Documentos distribuidos a usted o a su unidad. Acuse el recibo, atiéndalos con una respuesta o devuélvalos si no le corresponden.</p></div>
     </div>
     @if (resumen(); as r) {

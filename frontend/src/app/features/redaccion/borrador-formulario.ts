@@ -5,12 +5,13 @@ import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { Destinatario } from '@core/archivo';
 import { ConfiguracionService } from '@core/configuracion.service';
-import { CatalogosService } from '@core/documentos';
+import { CatalogosService, descargarProtegido } from '@core/documentos';
 import { EstadoSesionFirma, FirmaRubrica, SesionFirmaCreada } from '@core/firma-digital';
 import { FuentesService, opcionDe } from '@core/fuentes';
 import { erroresCampo, mensajeError } from '@core/interceptor';
 import { ElementoCatalogo, Unidad } from '@core/modelos';
 import { NotificacionesService } from '@core/notificaciones.service';
+import { OficinaService } from '@core/oficina';
 import {
   Borrador as ModeloBorrador, CampoPlantilla, CLASE_ESTADO_BORRADOR, CorreoEnvio, DestinoEnvio, NOMBRE_ESTADO_BORRADOR, PersonaOpcion, ResultadoEnvio,
 } from '@core/produccion';
@@ -30,6 +31,12 @@ type Paso = 'datos' | 'cuerpo' | 'envio' | 'revision';
 interface Form {
   titulo: string; nivelAcceso: string; destinatario: string; asunto: string; cuerpoHtml: string; expedienteId: string; firmanteId: string;
   areaProductoraId: string; procesoProductorId: string; campos: Record<string, string>; destinos: DestinoEnvio[]; correos: CorreoEnvio[];
+}
+
+/** Dos fechas del servidor son el mismo instante (la base guarda microsegundos; la memoria, más precisión). */
+function mismoInstante(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (!a || !b) return a === b;
+  return new Date(a).getTime() === new Date(b).getTime();
 }
 
 interface EnteCorreo { id: string; nombre: string; correo: string | null; contacto: string | null; activo: boolean; }
@@ -151,7 +158,42 @@ interface EnteCorreo { id: string; nombre: string; correo: string | null; contac
           }
           @case ('cuerpo') {
             <div class="tarjeta-cab"><div><h2>Cuerpo del documento</h2><p>Escriba solo el contenido. El encabezado, los datos, la firma y el pie los pone la plantilla; el formato que dé aquí se respeta.</p></div></div>
-            <app-editor-texto [valor]="f().cuerpoHtml" (cambio)="campo('cuerpoHtml', $event)" [deshabilitado]="!editable()" />
+            @if (b.cuerpoEnWord) {
+              <div class="cuerpo-word" role="status">
+                <span class="ico-c info"><app-icono nombre="file-text" [tam]="22" /></span>
+                <div class="txt">
+                  <b>{{ editable() ? 'El cuerpo se trabaja en Word' : 'El cuerpo se trabajó en Word' }}</b>
+                  <small>@if (b.cuerpoWordGuardadoEn) { Último guardado: {{ b.cuerpoWordGuardadoEn | fecha }} }
+                    @if (wordAbierto()) { <span class="pastilla info"><app-icono nombre="lock" [tam]="11" /> Abierto en Word</span> }</small>
+                  @if (editable()) {
+                    <p class="pequeno tenue">Use todas las herramientas de Word y guarde con <kbd>Ctrl</kbd>+<kbd>S</kbd>: los cambios llegan solos aquí. Al armar el documento, la plantilla del tipo documental pone el membrete, los datos, la firma, la página y la tipografía institucional.</p>
+                  }
+                </div>
+                <div class="acciones-word">
+                  @if (editable()) { <button class="btn" type="button" (click)="abrirWord()" [disabled]="abriendoWord()"><app-icono nombre="file-text" [tam]="16" />Abrir en Word</button> }
+                  <button class="btn sec" type="button" (click)="ir('revision')"><app-icono nombre="eye" [tam]="16" />Ver documento armado</button>
+                </div>
+              </div>
+              <div class="fila-word">
+                <button class="btn fantasma chico" type="button" (click)="descargarCuerpoWord()"><app-icono nombre="download" [tam]="14" />Descargar .docx</button>
+                @if (editable()) {
+                  <label class="btn fantasma chico" title="Reemplaza el cuerpo con un .docx trabajado en Word">
+                    <app-icono nombre="upload" [tam]="14" />Subir .docx
+                    <input type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden (change)="subirCuerpoWord($any($event.target))" /></label>
+                  <button class="btn fantasma chico" type="button" (click)="dejarWord()"><app-icono nombre="undo-2" [tam]="14" />Volver al editor del navegador</button>
+                }
+              </div>
+              @if (editable()) {
+                <small class="ayuda">¿No se abrió Word? Necesita Word de escritorio (Microsoft 365 o 2016 en adelante) y aceptar abrir el enlace. También puede descargar el .docx, trabajarlo y subirlo.</small>
+              }
+            } @else {
+              @if (editable() && oficina.disponible()) {
+                <div class="aviso-banda info pequeno ofrece-word"><app-icono nombre="file-text" />
+                  <div><b>¿Prefiere Word?</b> Trabaje el cuerpo en el Word de su equipo, con todo su formato; al guardar vuelve aquí y el sistema lo monta en la plantilla.</div>
+                  <button class="btn sec chico" type="button" (click)="abrirWord()" [disabled]="abriendoWord()"><app-icono nombre="file-text" [tam]="14" />Abrir en Word</button></div>
+              }
+              <app-editor-texto [valor]="f().cuerpoHtml" (cambio)="campo('cuerpoHtml', $event)" [deshabilitado]="!editable()" />
+            }
             @if (errores()['cuerpoHtml'] || errores()['cuerpo']) { <small class="error-campo">{{ errores()['cuerpoHtml'] || errores()['cuerpo'] }}</small> }
           }
           @case ('envio') {
@@ -293,6 +335,7 @@ export class BorradorFormulario {
   private readonly router = inject(Router);
   private readonly avisos = inject(NotificacionesService);
   protected readonly config = inject(ConfiguracionService);
+  protected readonly oficina = inject(OficinaService);
   protected readonly sesion = inject(SesionService);
   private readonly reaut = viewChild(Reautenticar);
   private readonly agente = viewChild(AgenteFirma);
@@ -374,9 +417,14 @@ export class BorradorFormulario {
   protected readonly faltan = computed(() => {
     const f = this.f();
     const r = this.defs().filter((c) => c.obligatorio && !(f.campos[c.clave] ?? '').trim()).map((c) => c.etiqueta);
-    if (!htmlConContenido(f.cuerpoHtml)) r.push('Cuerpo del documento');
+    if (!this.cuerpoListo()) r.push('Cuerpo del documento');
     return r;
   });
+  /** El cuerpo tiene contenido: el del editor o, si se trabaja en Word, el texto que guardó Word. */
+  protected readonly cuerpoListo = computed(() => (this.b()?.cuerpoEnWord ? !!this.b()!.cuerpo?.trim() : htmlConContenido(this.f().cuerpoHtml)));
+  protected readonly abriendoWord = signal(false);
+  protected readonly wordAbierto = signal(false);
+  private sondeoWord: ReturnType<typeof setInterval> | null = null;
   protected readonly optRapido = computed<OpcionSel[]>(() => {
     const nombre = new Map(this.unidades().map((u) => [u.id, u.nombre]));
     return [
@@ -404,7 +452,13 @@ export class BorradorFormulario {
       clearTimeout(this.espera);
       this.espera = setTimeout(() => void this.guardar(), 1500);
     });
-    inject(DestroyRef).onDestroy(() => { clearTimeout(this.espera); this.detenerSondeo(); });
+    // Con el cuerpo en Word, se consulta cada pocos segundos si llegaron cambios (solo con la pestaña visible).
+    effect(() => {
+      const b = this.b();
+      const enWord = !!b?.cuerpoEnWord && b.estado !== 'Emitido' && b.estado !== 'Descartado';
+      untracked(() => (enWord ? this.iniciarSondeoWord() : this.detenerSondeoWord()));
+    });
+    inject(DestroyRef).onDestroy(() => { clearTimeout(this.espera); this.detenerSondeo(); this.detenerSondeoWord(); });
   }
 
   ngOnInit(): void {
@@ -452,7 +506,7 @@ export class BorradorFormulario {
     const f = this.f();
     switch (p) {
       case 'datos': return !!f.titulo.trim() && this.defs().every((c) => !c.obligatorio || !!(f.campos[c.clave] ?? '').trim());
-      case 'cuerpo': return htmlConContenido(f.cuerpoHtml);
+      case 'cuerpo': return this.cuerpoListo();
       case 'envio': return f.destinos.length + f.correos.length > 0;
       case 'revision': return b.estado === 'Emitido' && (!b.requiereFirma || !!b.firmadoDigitalmente);
     }
@@ -566,6 +620,88 @@ export class BorradorFormulario {
 
   protected quitarCorreo(i: number): void {
     this.campo('correos', this.f().correos.filter((_, j) => j !== i));
+  }
+
+  // ───────────── cuerpo en Word de escritorio ─────────────
+
+  /**
+   * Abre el cuerpo en el Word del equipo (la primera vez lo pasa a Word con lo ya escrito). Word lo descarga de SGDI por
+   * un enlace firmado y cada «Guardar» lo devuelve.
+   */
+  protected async abrirWord(): Promise<void> {
+    const b = this.b();
+    if (!b || this.abriendoWord()) return;
+    this.abriendoWord.set(true);
+    try {
+      // Si el guardado automático está en curso, se espera a que termine.
+      while (this.guardando()) await new Promise((r) => setTimeout(r, 150));
+      if (!(await this.guardar())) return;
+      const r = await firstValueFrom(this.http.post<{ ruta: string; guardado: string | null; revision: number }>(`/api/borradores/${b.id}/cuerpo-word`, {}));
+      this.b.update((x) => (x ? { ...x, cuerpoEnWord: true, cuerpoWordGuardadoEn: r.guardado, revision: r.revision } : x));
+      location.assign('ms-word:ofe|u|' + location.origin + r.ruta);
+      this.avisos.ok('Abriendo Word… Guarde con Ctrl+S y los cambios llegan aquí.');
+    } catch (e) {
+      this.avisos.error(mensajeError(e, 'No se pudo abrir en Word.'));
+    } finally {
+      this.abriendoWord.set(false);
+    }
+  }
+
+  protected async dejarWord(): Promise<void> {
+    if (!confirm('¿Volver a escribir el cuerpo en el navegador? Lo trabajado en Word se descarta y queda el texto que había antes de pasarlo a Word.')) return;
+    await this.ejecutar(() => firstValueFrom(this.http.delete(`/api/borradores/${this.id()}/cuerpo-word`)), 'El cuerpo vuelve al editor del navegador.');
+  }
+
+  protected async descargarCuerpoWord(): Promise<void> {
+    try {
+      await descargarProtegido(this.http, `/api/borradores/${this.id()}/cuerpo-word/archivo`, `Cuerpo - ${this.f().titulo || 'borrador'}.docx`);
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    }
+  }
+
+  protected async subirCuerpoWord(entrada: HTMLInputElement): Promise<void> {
+    const archivo = entrada.files?.[0];
+    entrada.value = '';
+    if (!archivo) return;
+    if (!confirm(`¿Reemplazar el cuerpo con «${archivo.name}»?`)) return;
+    const datos = new FormData();
+    datos.append('archivo', archivo);
+    await this.ejecutar(() => firstValueFrom(this.http.put(`/api/borradores/${this.id()}/cuerpo-word/archivo`, datos)), 'Cuerpo cargado desde Word.');
+  }
+
+  private iniciarSondeoWord(): void {
+    if (this.sondeoWord) return;
+    this.sondeoWord = setInterval(() => void this.revisarWord(), 4000);
+    void this.revisarWord();
+  }
+
+  private detenerSondeoWord(): void {
+    if (this.sondeoWord) clearInterval(this.sondeoWord);
+    this.sondeoWord = null;
+    this.wordAbierto.set(false);
+  }
+
+  /** Trae los cambios que guardó Word sin tocar lo que se está editando en pantalla. */
+  private async revisarWord(): Promise<void> {
+    if (document.hidden) return;
+    const b = this.b();
+    if (!b?.cuerpoEnWord) return;
+    try {
+      const e = await firstValueFrom(this.http.get<{ enWord: boolean; guardado: string | null; revision: number; abierto: boolean }>(`/api/borradores/${b.id}/cuerpo-word/estado`));
+      this.wordAbierto.set(e.abierto);
+      if (e.enWord && mismoInstante(e.guardado, this.b()?.cuerpoWordGuardadoEn)) return;
+      const fresco = await firstValueFrom(this.http.get<ModeloBorrador>(`/api/borradores/${b.id}`));
+      const antes = this.b()?.cuerpoWordGuardadoEn;
+      this.b.update((x) => (x ? { ...x, cuerpo: fresco.cuerpo, cuerpoEnWord: fresco.cuerpoEnWord, cuerpoWordGuardadoEn: fresco.cuerpoWordGuardadoEn,
+        faltantes: fresco.faltantes, revision: this.sucio() ? x.revision : fresco.revision } : x));
+      if (fresco.cuerpoWordGuardadoEn && !mismoInstante(fresco.cuerpoWordGuardadoEn, antes)) {
+        this.avisos.ok('Llegaron los cambios guardados en Word.');
+        if (this.paso() === 'revision') void this.armar();
+      }
+    } catch {
+      // Se reintenta en la siguiente vuelta.
+    }
   }
 
   // ───────────── circuito ─────────────

@@ -55,7 +55,7 @@ public static class PreparacionApi
             "Cambie la contraseña, active MFA o desactívela tras crear cuentas nominales.");
         var hoy = reloj.GetUtcNow();
         var adminsSinMfa = await db.Usuarios.AsNoTracking().CountAsync(u => u.Activo && !u.MfaActivo && u.HashContrasena != null &&
-            u.Roles.Any(r => (r.VigenteHasta == null || r.VigenteHasta > hoy) && r.Rol!.Codigo == "administrador"), ct);
+            u.Roles.Any(r => (r.VigenteHasta == null || r.VigenteHasta > hoy) && (r.Rol!.Codigo == RolesSistema.Administrador || r.Rol.Codigo == RolesSistema.Seguridad || r.Rol.Codigo == RolesSistema.AccesoEmergencia)), ct);
         Agregar("mfa", "Seguridad", "Administradores con MFA", adminsSinMfa == 0 ? EstadoChequeo.Ok : EstadoChequeo.Aviso,
             adminsSinMfa == 0 ? "Todos los administradores con contraseña tienen MFA." : $"{adminsSinMfa} administrador(es) con contraseña y sin MFA.",
             adminsSinMfa == 0 ? null : "Exija MFA en Parametrización › Seguridad.");

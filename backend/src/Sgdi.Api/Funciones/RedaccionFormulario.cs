@@ -141,7 +141,9 @@ public static partial class RedaccionFormulario
         if (extra is not null) foreach (var (k, v) in extra) todo[k] = v;
         docx = DocumentoWord.Aplicar(docx, todo);
         // El cuerpo va al final: lo que la persona escribió nunca se toma como variable.
-        return CuerpoHtml.Insertar(docx, b.CuerpoHtml);
+        return b.CuerpoWord is { } cw
+            ? CuerpoWord.Insertar(docx, await almacenamiento.LeerArchivoAsync(cw, ct))
+            : CuerpoHtml.Insertar(docx, b.CuerpoHtml);
     }
 
     /// <summary>Texto para el PDF sin editor de oficina: los datos y el cuerpo.</summary>
@@ -150,7 +152,7 @@ public static partial class RedaccionFormulario
         var valores = Valores(b.Campos);
         var lineas = defs.Where(c => valores.GetValueOrDefault(c.Clave) is { Length: > 0 })
             .Select(c => $"**{c.Etiqueta}:** {Visible(c, valores[c.Clave]!)}").ToList();
-        return (lineas.Count > 0 ? string.Join("\n", lineas) + "\n\n" : "") + CuerpoHtml.Texto(b.CuerpoHtml);
+        return (lineas.Count > 0 ? string.Join("\n", lineas) + "\n\n" : "") + (b.CuerpoWord is not null ? b.Cuerpo : CuerpoHtml.Texto(b.CuerpoHtml));
     }
 
     public static IResult? ValidarEnvio(IReadOnlyList<DestinoEnvio>? destinos, IReadOnlyList<CorreoEnvio>? correos, string nivelAcceso)

@@ -25,7 +25,7 @@ interface FormUbicacion { id: string | null; codigo: string; nombre: string; tip
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
-      <div><div class="ceja">Archivo</div><h1>Archivo físico</h1>
+      <div><div class="ceja">Gestión de archivo</div><h1>Archivo físico</h1>
         <p>Dónde está cada carpeta en papel. Las cajas tienen capacidad; cada ingreso, reubicación o transferencia queda como movimiento del expediente.</p></div>
       @if (gestiona) { <button class="btn" type="button" (click)="nueva(null)"><app-icono nombre="plus" [tam]="16" />Nueva ubicación</button> }
     </div>

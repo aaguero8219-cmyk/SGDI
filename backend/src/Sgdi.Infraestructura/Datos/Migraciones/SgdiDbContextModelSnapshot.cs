@@ -17,7 +17,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261205171103_RedaccionFormulario";
+    public override string LastMigrationId => "20261207143916_RolesSegregados";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -4929,6 +4929,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(2000000)")
                     .HasColumnName("cuerpo_html");
 
+                b.Property<DateTimeOffset?>("CuerpoWordGuardadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("cuerpo_word_guardado_en");
+
                 b.Property<string>("Destinatario")
                     .HasMaxLength(1000)
                     .HasColumnType("character varying(1000)")
@@ -5298,6 +5302,11 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("boolean")
                     .HasColumnName("activo");
 
+                b.Property<string>("Categoria")
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("categoria");
+
                 b.Property<string>("Codigo")
                     .IsRequired()
                     .HasMaxLength(60)
@@ -5607,6 +5616,11 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("AsignadoPor")
                     .HasColumnType("uuid")
                     .HasColumnName("asignado_por");
+
+                b.Property<string>("Justificacion")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("justificacion");
 
                 b.Property<DateTimeOffset?>("VigenteHasta")
                     .HasColumnType("timestamp with time zone")
@@ -6614,6 +6628,55 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Restrict)
                     .HasConstraintName("fk_borradores_usuarios_revisor_id");
 
+                b.OwnsOne("Sgdi.Dominio.Produccion.ArchivoCifrado", "CuerpoWord", b1 =>
+                    {
+                        b1.Property<Guid>("BorradorId")
+                            .HasColumnType("uuid")
+                            .HasColumnName("id");
+
+                        b1.Property<string>("DekEnvuelta")
+                            .IsRequired()
+                            .HasMaxLength(200)
+                            .HasColumnType("character varying(200)")
+                            .HasColumnName("cuerpo_word_dek");
+
+                        b1.Property<string>("HuellaSha256")
+                            .IsRequired()
+                            .HasMaxLength(64)
+                            .HasColumnType("character varying(64)")
+                            .HasColumnName("cuerpo_word_sha256");
+
+                        b1.Property<string>("KekId")
+                            .IsRequired()
+                            .HasMaxLength(60)
+                            .HasColumnType("character varying(60)")
+                            .HasColumnName("cuerpo_word_kek");
+
+                        b1.Property<string>("Proveedor")
+                            .IsRequired()
+                            .HasMaxLength(30)
+                            .HasColumnType("character varying(30)")
+                            .HasColumnName("cuerpo_word_proveedor");
+
+                        b1.Property<long>("Tamano")
+                            .HasColumnType("bigint")
+                            .HasColumnName("cuerpo_word_tamano");
+
+                        b1.Property<string>("Ubicacion")
+                            .IsRequired()
+                            .HasMaxLength(400)
+                            .HasColumnType("character varying(400)")
+                            .HasColumnName("cuerpo_word_ubicacion");
+
+                        b1.HasKey("BorradorId");
+
+                        b1.ToTable("borradores");
+
+                        b1.WithOwner()
+                            .HasForeignKey("BorradorId")
+                            .HasConstraintName("fk_borradores_borradores_id");
+                    });
+
                 b.OwnsOne("Sgdi.Dominio.Produccion.ArchivoCifrado", "Docx", b1 =>
                     {
                         b1.Property<Guid>("BorradorId")
@@ -6664,6 +6727,8 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     });
 
                 b.Navigation("Autor");
+
+                b.Navigation("CuerpoWord");
 
                 b.Navigation("Documento");
 

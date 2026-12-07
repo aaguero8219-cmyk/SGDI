@@ -12,6 +12,7 @@ export interface UsuarioSesion {
   debeConfigurarMfa: boolean;
   roles: string[];
   permisos: string[];
+  nombresRoles?: string[];
 }
 
 export interface RespuestaIngreso {
@@ -38,7 +39,7 @@ export interface Pagina<T> {
   tamano: number;
 }
 
-export interface RolAsignado { rolId: string; codigo: string; nombre: string; vigenteHasta: string | null; }
+export interface RolAsignado { rolId: string; codigo: string; nombre: string; vigenteHasta: string | null; justificacion?: string | null; }
 
 export interface UsuarioLista {
   id: string;
@@ -89,7 +90,18 @@ export interface Rol {
   activo: boolean;
   usuarios: number;
   permisos: string[];
+  categoria?: string | null;
+  riesgo?: 'bajo' | 'medio' | 'alto';
+  conflictos?: string[];
 }
+
+export interface ReglaSod { codigo: string; nombre: string; riesgo: string; funcionA: string[]; funcionB: string[]; critica: boolean; norma: string; }
+export interface ConflictoUsuario {
+  usuarioId: string; usuario: string; nombreCompleto: string; regla: string; nombre: string; critica: boolean;
+  roles: string[]; justificacion: string | null; vigenteHasta: string | null; justificado: boolean;
+}
+export interface EmergenciaActiva { usuarioId: string; usuario: string; nombreCompleto: string; vigenteHasta: string | null; justificacion: string | null; asignadoEn: string; }
+export interface InformeSegregacion { reglas: ReglaSod[]; conflictos: ConflictoUsuario[]; rolesConConflicto: Rol[]; emergencias: EmergenciaActiva[]; }
 
 export interface Unidad { id: string; codigo: string; nombre: string; unidadPadreId: string | null; activa: boolean; usuarios: number; }
 

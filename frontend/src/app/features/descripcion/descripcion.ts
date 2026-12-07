@@ -81,7 +81,7 @@ const NOMBRE_NIVEL: Record<Nivel, string> = { Fondo: 'Fondo', Seccion: 'Sección
   `,
   template: `
     <div class="pagina-cab">
-      <div><div class="ceja">Archivo</div><h1>Descripción archivística</h1>
+      <div><div class="ceja">Gestión de archivo</div><h1>Descripción archivística</h1>
         <p>Describa el fondo, su cuadro y sus expedientes con la ISAD(G) y a sus productores con la ISAAR(CPF). Lo que el sistema ya sabe (código, fechas, volumen, productor, valoración y acceso) se completa solo; escriba solo para precisarlo.</p></div>
       <div class="fila-btn">
         <button class="btn sec" type="button" (click)="exportar('historico', false)"><app-icono nombre="file-down" [tam]="16" />EAD del fondo</button>

@@ -145,7 +145,7 @@ const PLANTILLA_FORM = `
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
-      <div><div class="ceja">Trabajo</div><h1>Expedientes</h1><p>Agrupan los documentos de un mismo trámite. Un expediente cerrado no admite documentos nuevos.</p></div>
+      <div><div class="ceja">Consulta y análisis</div><h1>Expedientes</h1><p>Agrupan los documentos de un mismo trámite. Un expediente cerrado no admite documentos nuevos.</p></div>
       <div class="fila-btn">
         <button class="btn sec" type="button" (click)="exportar()"><app-icono nombre="file-down" [tam]="16" />Exportar inventario</button>
         @if (sesion.tiene('expedientes.gestionar')) { <button class="btn" type="button" (click)="nuevo()"><app-icono nombre="plus" [tam]="16" />Abrir expediente</button> }

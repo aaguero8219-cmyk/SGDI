@@ -57,7 +57,7 @@ public static class ComiteApi
         var ahora = reloj.GetUtcNow();
         return Results.Ok(await db.Usuarios.AsNoTracking()
             .Where(u => u.Activo && u.Roles.Any(r => (r.VigenteHasta == null || r.VigenteHasta > ahora) && r.Rol!.Activo
-                && (r.Rol.Codigo == "administrador" || r.Rol.Permisos.Any(p => p.PermisoCodigo == Permisos.DisposicionAprobar))))
+                && r.Rol.Codigo != RolesSistema.AccesoEmergencia && r.Rol.Permisos.Any(p => p.PermisoCodigo == Permisos.DisposicionAprobar)))
             .OrderBy(u => u.NombreCompleto).Select(u => new { u.Id, Nombre = u.NombreCompleto, u.Cargo }).ToListAsync(ct));
     }
 
@@ -66,7 +66,7 @@ public static class ComiteApi
         var u = await db.Usuarios.AsNoTracking().FirstOrDefaultAsync(x => x.Id == s.UsuarioId && x.Activo, ct);
         if (u is null) return Respuestas.Validacion("usuarioId", "La persona no existe o está inactiva.");
         var est = await permisos.EstadoAsync(u.Id, ct);
-        if (!est.Permisos.Contains(Permisos.DisposicionAprobar) && !est.Roles.Contains("administrador"))
+        if (!est.Permisos.Contains(Permisos.DisposicionAprobar) || est.Roles.Contains(RolesSistema.AccesoEmergencia) && !est.Roles.Contains(RolesSistema.ComiteDisposicion))
             return Respuestas.Validacion("usuarioId", "Para integrar el comité la persona necesita el permiso «Aprobar disposición» (rol Comité de disposición).");
         if (await db.MiembrosComite.AnyAsync(m => m.UsuarioId == s.UsuarioId, ct)) return Respuestas.Validacion("usuarioId", "Ya integra el comité.");
         var m = new MiembroComite { UsuarioId = s.UsuarioId, Cargo = s.Cargo.Trim(), Secretaria = s.Secretaria };

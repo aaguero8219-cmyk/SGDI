@@ -49,60 +49,92 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         return nuevos;
     }
 
-    private static readonly (string Codigo, string Nombre, string Descripcion, string[] Permisos)[] RolesBase =
-    [
-        ("administrador", "Administrador del sistema", "Acceso total a la configuración. Asignar con moderación.", ["*"]),
-        ("seguridad", "Oficial de seguridad", "Gestiona usuarios, roles y sesiones; consulta la bitácora.",
-            [Permisos.UsuariosVer, Permisos.UsuariosGestionar, Permisos.UsuariosRestablecer, Permisos.SesionesRevocar, Permisos.RolesVer, Permisos.RolesGestionar, Permisos.UnidadesGestionar, Permisos.BitacoraVer]),
-        ("auditor", "Auditor", "Consulta y verifica la bitácora y la configuración, sin modificar nada.",
-            [Permisos.BitacoraVer, Permisos.BitacoraExportar, Permisos.BitacoraVerificar, Permisos.UsuariosVer, Permisos.RolesVer, Permisos.ParametrosVer, Permisos.ReportesVer]),
-        ("gestor_documental", "Gestor documental", "Administra series, catálogos, expedientes y documentos.",
-            [Permisos.DocumentosVer, Permisos.DocumentosCrear, Permisos.DocumentosDescargar, Permisos.DocumentosAnular, Permisos.DocumentosConfidenciales,
-             Permisos.ExpedientesVer, Permisos.ExpedientesGestionar, Permisos.CatalogosGestionar, Permisos.ParametrosVer, Permisos.AlmacenamientoVer,
-             Permisos.ClasificacionGestionar, Permisos.DisposicionGestionar, Permisos.PrestamosSolicitar, Permisos.PrestamosGestionar, Permisos.RecepcionGestionar,
-             Permisos.PlantillasGestionar, Permisos.DocumentosRevisar, Permisos.DocumentosFirmar, Permisos.ReportesVer, Permisos.AccesosGestionarTodos,
-             Permisos.ArchivoFisicoGestionar, Permisos.DigitalizacionGestionar, Permisos.DigitalizacionControlar, Permisos.BusquedaAdministrar, Permisos.FirmaDigitalAdministrar, Permisos.EstructuraGestionar,
-             Permisos.VersionPublica, Permisos.SolicitudesGestionar, Permisos.PreservacionGestionar, Permisos.DescripcionGestionar, Permisos.FlujosGestionar]),
-        ("jefatura", "Jefatura", "Revisa y firma los documentos de su unidad; consulta reportes.",
-            [Permisos.DocumentosVer, Permisos.DocumentosCrear, Permisos.DocumentosDescargar, Permisos.ExpedientesVer, Permisos.ExpedientesGestionar,
-             Permisos.PrestamosSolicitar, Permisos.DocumentosRevisar, Permisos.DocumentosFirmar, Permisos.ReportesVer, Permisos.SolicitudesAtender]),
-        ("colaborador", "Colaborador", "Registra y consulta documentos de su unidad.",
-            [Permisos.DocumentosVer, Permisos.DocumentosCrear, Permisos.DocumentosDescargar, Permisos.ExpedientesVer, Permisos.ExpedientesGestionar, Permisos.PrestamosSolicitar,
-             Permisos.SolicitudesAtender]),
-        ("transparencia", "Oficial de acceso a la información", "Recibe y tramita las solicitudes de información pública, de petición y de datos personales, y prepara las versiones públicas.",
-            [Permisos.DocumentosVer, Permisos.DocumentosCrear, Permisos.DocumentosDescargar, Permisos.ExpedientesVer, Permisos.SolicitudesGestionar, Permisos.SolicitudesAtender,
-             Permisos.VersionPublica, Permisos.ReportesVer]),
-        ("archivista", "Archivista", "Administra el cuadro de clasificación, la retención, los préstamos y la recepción.",
-            [Permisos.DocumentosVer, Permisos.DocumentosCrear, Permisos.DocumentosDescargar, Permisos.ExpedientesVer, Permisos.ExpedientesGestionar,
-             Permisos.ClasificacionGestionar, Permisos.DisposicionGestionar, Permisos.PrestamosSolicitar, Permisos.PrestamosGestionar, Permisos.RecepcionGestionar, Permisos.ReportesVer,
-             Permisos.ArchivoFisicoGestionar, Permisos.DigitalizacionGestionar, Permisos.DigitalizacionControlar, Permisos.ComiteSecretaria, Permisos.VersionPublica,
-             Permisos.PreservacionGestionar, Permisos.DescripcionGestionar]),
-        ("comite_disposicion", "Comité de disposición", "Aprueba o rechaza las actas de transferencia y eliminación; puede ordenar bloqueos legales.",
-            [Permisos.DocumentosVer, Permisos.ExpedientesVer, Permisos.DisposicionAprobar, Permisos.BloqueoLegal]),
-    ];
+    /// <summary>Justificación que reciben los roles agregados al pasar al modelo de roles segregado.</summary>
+    public const string JustificacionMigracion = "Migración al modelo de roles segregado: se conservó el acceso que tenía la persona. Revise si necesita esta combinación.";
 
+    /// <summary>
+    /// Sincroniza el catálogo de roles del sistema (<see cref="RolesSistema.Catalogo"/>). La primera vez que una base del
+    /// modelo anterior (administrador con acceso total) arranca con este catálogo, los roles del sistema toman sus nuevos
+    /// permisos y a cada persona se le agregan los roles necesarios para conservar lo que podía hacer, salvo las funciones
+    /// sensibles que solo tenía por ser administradora. Esas combinaciones quedan justificadas «por migración» y aparecen
+    /// en el informe de segregación de funciones para revisarlas. Los roles creados por la empresa no se tocan.
+    /// </summary>
     private async Task RolesAsync(HashSet<string> nuevos, CancellationToken ct)
     {
         var existentes = await db.Roles.Include(r => r.Permisos).ToDictionaryAsync(r => r.Codigo, ct);
-        foreach (var (codigo, nombre, desc, permisos) in RolesBase)
+        var migrar = existentes.Count > 0 && !existentes.ContainsKey(RolesSistema.AccesoEmergencia);
+        Dictionary<Guid, (HashSet<string> Todo, HashSet<string> SinAdministrador)> antes = [];
+        if (migrar)
         {
-            if (existentes.TryGetValue(codigo, out var rol))
+            var asignaciones = await db.UsuariosRoles.Include(ur => ur.Rol!).ThenInclude(r => r.Permisos).Where(ur => ur.Rol!.Activo).ToListAsync(ct);
+            var ahora = DateTimeOffset.UtcNow;
+            foreach (var g in asignaciones.Where(a => a.Vigente(ahora)).GroupBy(a => a.UsuarioId))
+                antes[g.Key] = (g.SelectMany(a => a.Rol!.Permisos.Select(p => p.PermisoCodigo)).ToHashSet(),
+                    g.Where(a => a.Rol!.Codigo != RolesSistema.Administrador).SelectMany(a => a.Rol!.Permisos.Select(p => p.PermisoCodigo)).ToHashSet());
+        }
+
+        foreach (var d in RolesSistema.Catalogo)
+        {
+            var permisos = RolesSistema.PermisosDe(d).ToHashSet();
+            if (existentes.TryGetValue(d.Codigo, out var rol))
             {
-                // El administrador siempre conserva todos los permisos. Los demás roles del sistema reciben solo los
-                // permisos recién creados que les correspondan: lo que la empresa ya parametrizó no se toca.
-                var agregar = codigo == "administrador"
-                    ? Permisos.Todos.Select(p => p.Codigo)
-                    : permisos.Where(nuevos.Contains);
+                rol.Categoria ??= d.Categoria;
+                rol.DelSistema = true;
+                if (migrar)
+                {
+                    rol.Nombre = d.Nombre; rol.Descripcion = d.Descripcion; rol.Categoria = d.Categoria;
+                    foreach (var quitar in rol.Permisos.Where(p => !permisos.Contains(p.PermisoCodigo)).ToList()) rol.Permisos.Remove(quitar);
+                }
+                // El acceso de emergencia siempre tiene todo; los demás reciben los permisos nuevos que les correspondan
+                // (en la migración, todos los de su definición). Lo que la empresa ya parametrizó no se toca.
+                var agregar = d.Codigo == RolesSistema.AccesoEmergencia || migrar ? permisos : permisos.Where(nuevos.Contains);
                 foreach (var p in agregar.Where(p => rol.Permisos.All(x => x.PermisoCodigo != p)))
                     rol.Permisos.Add(new RolPermiso { RolId = rol.Id, PermisoCodigo = p });
                 continue;
             }
-            var nuevo = new Rol { Codigo = codigo, Nombre = nombre, Descripcion = desc, DelSistema = true };
-            var lista = permisos is ["*"] ? Permisos.Todos.Select(p => p.Codigo) : permisos;
-            nuevo.Permisos = lista.Select(p => new RolPermiso { RolId = nuevo.Id, PermisoCodigo = p }).ToList();
+            var nuevo = new Rol { Codigo = d.Codigo, Nombre = d.Nombre, Descripcion = d.Descripcion, Categoria = d.Categoria, DelSistema = true };
+            nuevo.Permisos = permisos.Select(p => new RolPermiso { RolId = nuevo.Id, PermisoCodigo = p }).ToList();
             db.Roles.Add(nuevo);
+            existentes[d.Codigo] = nuevo;
         }
         await db.SaveChangesAsync(ct);
+        if (migrar) await ConservarAccesosAsync(antes, existentes, ct);
+    }
+
+    /// <summary>Funciones que dejan de tener quienes solo las tenían por ser administradores (se separan a propósito).</summary>
+    private static readonly HashSet<string> SoloPorSeparacion =
+        [Permisos.DocumentosRestringidos, Permisos.DisposicionAprobar, Permisos.BloqueoLegal, Permisos.BitacoraExportar, Permisos.BitacoraVerificar];
+
+    private async Task ConservarAccesosAsync(Dictionary<Guid, (HashSet<string> Todo, HashSet<string> SinAdministrador)> antes, Dictionary<string, Rol> roles,
+        CancellationToken ct)
+    {
+        var candidatos = RolesSistema.Catalogo.Where(d => d.Codigo != RolesSistema.AccesoEmergencia).Select(d => roles[d.Codigo]).ToList();
+        var todos = await db.Roles.Include(r => r.Permisos).Where(r => r.Activo).ToDictionaryAsync(r => r.Id, ct);
+        var ahora = DateTimeOffset.UtcNow;
+        var agregados = 0;
+        foreach (var (usuarioId, (todo, sinAdmin)) in antes)
+        {
+            var asignados = await db.UsuariosRoles.Where(ur => ur.UsuarioId == usuarioId).ToListAsync(ct);
+            var actuales = asignados.Select(a => a.RolId).ToHashSet();
+            var tiene = asignados.Where(a => a.Vigente(ahora) && todos.ContainsKey(a.RolId))
+                .SelectMany(a => todos[a.RolId].Permisos.Select(p => p.PermisoCodigo)).ToHashSet();
+            var faltan = todo.Where(p => !tiene.Contains(p) && !(SoloPorSeparacion.Contains(p) && !sinAdmin.Contains(p))).ToHashSet();
+            while (faltan.Count > 0)
+            {
+                // Nunca se agrega un rol que produzca una incompatibilidad crítica con lo que la persona ya tiene.
+                var mejor = candidatos.Where(r => !actuales.Contains(r.Id)
+                        && !Segregacion.Conflictos(tiene.Concat(r.Permisos.Select(p => p.PermisoCodigo)).ToHashSet()).Any(c => c.Regla.Critica))
+                    .Select(r => (Rol: r, Cubre: r.Permisos.Count(p => faltan.Contains(p.PermisoCodigo))))
+                    .Where(x => x.Cubre > 0).OrderByDescending(x => x.Cubre).ThenBy(x => x.Rol.Permisos.Count).FirstOrDefault();
+                if (mejor.Rol is null) break;
+                db.UsuariosRoles.Add(new UsuarioRol { UsuarioId = usuarioId, RolId = mejor.Rol.Id, AsignadoEn = ahora, Justificacion = JustificacionMigracion });
+                actuales.Add(mejor.Rol.Id);
+                foreach (var p in mejor.Rol.Permisos) { faltan.Remove(p.PermisoCodigo); tiene.Add(p.PermisoCodigo); }
+                agregados++;
+            }
+        }
+        await db.SaveChangesAsync(ct);
+        log.LogWarning("Modelo de roles segregado aplicado: se agregaron {Cantidad} asignaciones para conservar los accesos. Revíselas en Roles y permisos › Segregación de funciones.", agregados);
     }
 
     private async Task UnidadesAsync(CancellationToken ct)
@@ -415,43 +447,73 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>Grupos del menú, en el orden en que se muestran (por tareas, como los sistemas de gestión documental empresariales).</summary>
+    public static class GruposMenu
+    {
+        public const string Trabajo = "Mi trabajo";
+        public const string Produccion = "Producción documental";
+        public const string Consulta = "Consulta y análisis";
+        public const string Archivo = "Gestión de archivo";
+        public const string Transparencia = "Transparencia";
+        public const string Seguridad = "Seguridad y cumplimiento";
+        public const string Administracion = "Administración";
+        public const string Cuenta = "Mi cuenta";
+    }
+
     public static readonly (string Codigo, string Titulo, string Grupo, string Ruta, string Icono, string? Permiso, bool EnConstruccion)[] MenuBase =
     [
-        ("inicio", "Inicio", "Trabajo", "/inicio", "house", null, false),
-        ("redactar", "Redactar documento", "Trabajo", "/redactar", "pen-line", Permisos.DocumentosCrear, false),
-        ("captura", "Registrar documento", "Trabajo", "/captura", "file-plus-2", Permisos.DocumentosCrear, false),
-        ("bandeja", "Mi bandeja", "Trabajo", "/bandeja", "inbox", Permisos.DocumentosVer, false),
-        ("recepcion", "Recepción y distribución", "Trabajo", "/recepcion", "mail-plus", Permisos.RecepcionGestionar, false),
-        ("expedientes", "Expedientes", "Trabajo", "/expedientes", "folder-open", Permisos.ExpedientesVer, false),
-        ("buscar", "Documentos", "Trabajo", "/buscar", "search", Permisos.DocumentosVer, false),
-        ("busqueda_ia", "Búsqueda inteligente", "Trabajo", "/busqueda-inteligente", "sparkles", Permisos.DocumentosVer, false),
-        ("tareas", "Tareas de flujo", "Trabajo", "/tareas", "list-checks", Permisos.DocumentosVer, false),
-        ("solicitudes", "Solicitudes de información", "Trabajo", "/solicitudes", "message-square-text", Permisos.SolicitudesGestionar + "|" + Permisos.SolicitudesAtender, false),
-        ("estructura", "Estructura archivística", "Archivo", "/estructura", "folder-tree", Permisos.ExpedientesVer, false),
-        ("plazos", "Tablas de plazos", "Archivo", "/plazos", "calendar-clock", Permisos.ClasificacionGestionar + "|" + Permisos.DisposicionAprobar, false),
-        ("comite", "Comité de selección", "Archivo", "/comite", "users", Permisos.ComiteSecretaria + "|" + Permisos.DisposicionAprobar, false),
-        ("transferencias", "Transferencias", "Archivo", "/transferencias", "archive", Permisos.DisposicionGestionar, false),
-        ("clasificacion", "Cuadro de clasificación", "Archivo", "/clasificacion", "network", Permisos.ExpedientesVer, false),
-        ("retencion", "Retención y disposición", "Archivo", "/retencion", "hourglass", Permisos.DisposicionGestionar, false),
-        ("prestamos", "Préstamos", "Archivo", "/prestamos", "book-open", Permisos.PrestamosSolicitar, false),
-        ("archivo_fisico", "Archivo físico", "Archivo", "/archivo-fisico", "archive", Permisos.ExpedientesVer, false),
-        ("descripcion", "Descripción archivística", "Archivo", "/descripcion", "book-open", Permisos.DescripcionGestionar, false),
-        ("preservacion", "Preservación digital", "Archivo", "/preservacion", "shield-check", Permisos.PreservacionGestionar, false),
-        ("digitalizacion", "Digitalización", "Archivo", "/digitalizacion", "copy", Permisos.DigitalizacionGestionar + "|" + Permisos.DigitalizacionControlar, false),
-        ("usuarios", "Usuarios", "Seguridad y auditoría", "/usuarios", "users", Permisos.UsuariosVer, false),
-        ("roles", "Roles y permisos", "Seguridad y auditoría", "/roles", "shield-check", Permisos.RolesVer, false),
-        ("bitacora", "Bitácora y auditoría", "Seguridad y auditoría", "/bitacora", "scroll-text", Permisos.BitacoraVer, false),
-        ("almacenamiento", "Almacenamiento y cifrado", "Seguridad y auditoría", "/almacenamiento", "hard-drive", Permisos.AlmacenamientoVer, false),
-        ("parametros", "Parametrización", "Administración", "/parametros", "sliders-horizontal", Permisos.ParametrosVer, false),
-        ("flujos", "Flujos de trabajo", "Administración", "/flujos", "workflow", Permisos.FlujosGestionar, false),
-        ("plantillas", "Plantillas", "Administración", "/plantillas", "file-text", Permisos.PlantillasGestionar, false),
-        ("reportes", "Reportes", "Administración", "/reportes", "chart-column", Permisos.ReportesVer, false),
-        ("integraciones", "Integraciones", "Administración", "/integraciones", "network", Permisos.IntegracionesGestionar, false),
-        ("sistemas", "Sistemas conectados", "Administración", "/sistemas", "key-round", Permisos.IntegracionesGestionar, false),
-        ("migracion", "Migración de datos", "Administración", "/migracion", "folder-input", Permisos.MigracionEjecutar, false),
-        ("preparacion", "Preparación para producción", "Administración", "/preparacion", "shield-check", Permisos.ParametrosGestionar, false),
-        ("perfil", "Mi perfil", "Mi cuenta", "/perfil", "circle-user", null, false),
+        ("inicio", "Inicio", GruposMenu.Trabajo, "/inicio", "house", null, false),
+        ("bandeja", "Mi bandeja", GruposMenu.Trabajo, "/bandeja", "inbox", Permisos.DocumentosVer, false),
+        ("tareas", "Tareas de flujo", GruposMenu.Trabajo, "/tareas", "list-checks", Permisos.DocumentosVer, false),
+        ("redactar", "Redactar documento", GruposMenu.Produccion, "/redactar", "pen-line", Permisos.DocumentosCrear, false),
+        ("captura", "Registrar documento", GruposMenu.Produccion, "/captura", "file-plus-2", Permisos.DocumentosCrear, false),
+        ("recepcion", "Recepción y distribución", GruposMenu.Produccion, "/recepcion", "mail-plus", Permisos.RecepcionGestionar, false),
+        ("digitalizacion", "Digitalización", GruposMenu.Produccion, "/digitalizacion", "scan-line", Permisos.DigitalizacionGestionar + "|" + Permisos.DigitalizacionControlar, false),
+        ("buscar", "Documentos", GruposMenu.Consulta, "/buscar", "search", Permisos.DocumentosVer, false),
+        ("expedientes", "Expedientes", GruposMenu.Consulta, "/expedientes", "folder-open", Permisos.ExpedientesVer, false),
+        ("busqueda_ia", "Búsqueda inteligente", GruposMenu.Consulta, "/busqueda-inteligente", "sparkles", Permisos.DocumentosVer, false),
+        ("reportes", "Reportes e indicadores", GruposMenu.Consulta, "/reportes", "chart-column", Permisos.ReportesVer, false),
+        ("clasificacion", "Cuadro de clasificación", GruposMenu.Archivo, "/clasificacion", "network", Permisos.ExpedientesVer, false),
+        ("estructura", "Estructura archivística", GruposMenu.Archivo, "/estructura", "folder-tree", Permisos.ExpedientesVer, false),
+        ("plazos", "Tablas de plazos", GruposMenu.Archivo, "/plazos", "calendar-clock", Permisos.ClasificacionGestionar + "|" + Permisos.DisposicionAprobar, false),
+        ("retencion", "Retención y disposición", GruposMenu.Archivo, "/retencion", "hourglass", Permisos.DisposicionGestionar, false),
+        ("comite", "Comité de selección", GruposMenu.Archivo, "/comite", "gavel", Permisos.ComiteSecretaria + "|" + Permisos.DisposicionAprobar, false),
+        ("transferencias", "Transferencias", GruposMenu.Archivo, "/transferencias", "truck", Permisos.DisposicionGestionar, false),
+        ("prestamos", "Préstamos", GruposMenu.Archivo, "/prestamos", "book-open", Permisos.PrestamosSolicitar, false),
+        ("archivo_fisico", "Archivo físico", GruposMenu.Archivo, "/archivo-fisico", "archive", Permisos.ExpedientesVer, false),
+        ("descripcion", "Descripción archivística", GruposMenu.Archivo, "/descripcion", "book-text", Permisos.DescripcionGestionar, false),
+        ("preservacion", "Preservación digital", GruposMenu.Archivo, "/preservacion", "shield-check", Permisos.PreservacionGestionar, false),
+        ("solicitudes", "Solicitudes de información", GruposMenu.Transparencia, "/solicitudes", "message-square-text", Permisos.SolicitudesGestionar + "|" + Permisos.SolicitudesAtender, false),
+        ("usuarios", "Usuarios", GruposMenu.Seguridad, "/usuarios", "users", Permisos.UsuariosVer, false),
+        ("roles", "Roles y segregación", GruposMenu.Seguridad, "/roles", "shield-half", Permisos.RolesVer, false),
+        ("bitacora", "Bitácora y auditoría", GruposMenu.Seguridad, "/bitacora", "scroll-text", Permisos.BitacoraVer, false),
+        ("almacenamiento", "Almacenamiento y cifrado", GruposMenu.Seguridad, "/almacenamiento", "hard-drive", Permisos.AlmacenamientoVer, false),
+        ("preparacion", "Preparación para producción", GruposMenu.Seguridad, "/preparacion", "badge-check", Permisos.ParametrosGestionar, false),
+        ("parametros", "Parametrización", GruposMenu.Administracion, "/parametros", "sliders-horizontal", Permisos.ParametrosVer, false),
+        ("plantillas", "Plantillas", GruposMenu.Administracion, "/plantillas", "file-text", Permisos.PlantillasGestionar, false),
+        ("flujos", "Flujos de trabajo", GruposMenu.Administracion, "/flujos", "workflow", Permisos.FlujosGestionar, false),
+        ("integraciones", "Integraciones", GruposMenu.Administracion, "/integraciones", "plug", Permisos.IntegracionesGestionar, false),
+        ("sistemas", "Sistemas conectados", GruposMenu.Administracion, "/sistemas", "key-round", Permisos.IntegracionesGestionar, false),
+        ("migracion", "Migración de datos", GruposMenu.Administracion, "/migracion", "folder-input", Permisos.MigracionEjecutar, false),
+        ("perfil", "Mi perfil", GruposMenu.Cuenta, "/perfil", "circle-user", null, false),
     ];
+
+    /// <summary>Grupo e ícono con que se sembraba cada opción antes de reorganizar el menú: si la empresa no los cambió, se actualizan.</summary>
+    private static readonly Dictionary<string, (string Grupo, string Icono)> MenuAnterior = new()
+    {
+        ["inicio"] = ("Trabajo", "house"), ["redactar"] = ("Trabajo", "pen-line"), ["captura"] = ("Trabajo", "file-plus-2"), ["bandeja"] = ("Trabajo", "inbox"),
+        ["recepcion"] = ("Trabajo", "mail-plus"), ["expedientes"] = ("Trabajo", "folder-open"), ["buscar"] = ("Trabajo", "search"),
+        ["busqueda_ia"] = ("Trabajo", "sparkles"), ["tareas"] = ("Trabajo", "list-checks"), ["solicitudes"] = ("Trabajo", "message-square-text"),
+        ["estructura"] = ("Archivo", "folder-tree"), ["plazos"] = ("Archivo", "calendar-clock"), ["comite"] = ("Archivo", "users"),
+        ["transferencias"] = ("Archivo", "archive"), ["clasificacion"] = ("Archivo", "network"), ["retencion"] = ("Archivo", "hourglass"),
+        ["prestamos"] = ("Archivo", "book-open"), ["archivo_fisico"] = ("Archivo", "archive"), ["descripcion"] = ("Archivo", "book-open"),
+        ["preservacion"] = ("Archivo", "shield-check"), ["digitalizacion"] = ("Archivo", "copy"),
+        ["usuarios"] = ("Seguridad y auditoría", "users"), ["roles"] = ("Seguridad y auditoría", "shield-check"),
+        ["bitacora"] = ("Seguridad y auditoría", "scroll-text"), ["almacenamiento"] = ("Seguridad y auditoría", "hard-drive"),
+        ["parametros"] = ("Administración", "sliders-horizontal"), ["flujos"] = ("Administración", "workflow"), ["plantillas"] = ("Administración", "file-text"),
+        ["reportes"] = ("Administración", "chart-column"), ["integraciones"] = ("Administración", "network"), ["sistemas"] = ("Administración", "key-round"),
+        ["migracion"] = ("Administración", "folder-input"), ["preparacion"] = ("Administración", "shield-check"), ["perfil"] = ("Mi cuenta", "circle-user"),
+    };
 
     /// <summary>
     /// Niveles por omisión de las dos estructuras y, la primera vez, una estructura orgánica que refleja las unidades
@@ -532,6 +594,15 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
             orden += 10;
             if (existentes.TryGetValue(codigo, out var actual))
             {
+                // Reorganización del menú: lo que conserva el grupo de siempre pasa al grupo nuevo, con su orden e ícono.
+                if (MenuAnterior.TryGetValue(codigo, out var previo) && actual.Grupo == previo.Grupo && previo.Grupo != grupo)
+                {
+                    actual.Grupo = grupo;
+                    actual.Orden = orden;
+                    if (actual.Icono == previo.Icono) actual.Icono = icono;
+                    if (codigo == "roles" && actual.Titulo == "Roles y permisos") actual.Titulo = titulo;
+                    if (codigo == "reportes" && actual.Titulo == "Reportes") actual.Titulo = titulo;
+                }
                 // Lo que define el código (ruta y si el módulo ya existe) se sincroniza; lo parametrizado no se toca.
                 actual.Ruta = ruta;
                 if (actual.EnConstruccion && !enConstruccion) { actual.Permiso = permiso; actual.Icono = icono; }
@@ -563,8 +634,12 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
             UnidadId = await db.Unidades.Where(u => u.Codigo == "TI").Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct),
         };
         admin.HashContrasena = contrasenas.Hash(admin, clave!);
-        var rol = await db.Roles.FirstAsync(r => r.Codigo == "administrador", ct);
-        admin.Roles.Add(new UsuarioRol { UsuarioId = admin.Id, RolId = rol.Id, AsignadoEn = DateTimeOffset.UtcNow });
+        // La primera cuenta configura el sistema y administra las cuentas (no ve contenido ni fiscaliza la bitácora).
+        foreach (var codigo in new[] { RolesSistema.Administrador, RolesSistema.Seguridad })
+        {
+            var rol = await db.Roles.FirstAsync(r => r.Codigo == codigo, ct);
+            admin.Roles.Add(new UsuarioRol { UsuarioId = admin.Id, RolId = rol.Id, AsignadoEn = DateTimeOffset.UtcNow });
+        }
         db.Usuarios.Add(admin);
         await db.SaveChangesAsync(ct);
 

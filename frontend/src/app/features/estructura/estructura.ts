@@ -41,7 +41,7 @@ interface Pendientes { modelo: ModeloProductor; totalExpedientes: number; totalD
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
-      <div><div class="ceja">Archivo</div><h1>Estructura archivística</h1>
+      <div><div class="ceja">Gestión de archivo</div><h1>Estructura archivística</h1>
         <p>Todo documento y expediente queda ligado a su productor: el área de la estructura orgánica, el proceso, o ambos, según el modelo que elija la organización.</p></div>
       @if (gestiona && pestana() !== 'Pendientes') {
         <div class="fila-btn">

@@ -10,6 +10,7 @@ import { ConfirmacionTarjeta } from '@shared/confirmacion-tarjeta';
 import { Campana } from './campana';
 import { Recorrido, RecorridoService } from '@shared/recorrido';
 import { VersionService } from '@core/version';
+import { OpcionMenu } from '@core/modelos';
 
 /** Segundos antes del cierre por inactividad en que se avisa y se ofrece seguir conectado (WCAG 2.2.1). */
 const AVISO_SESION = 120;
@@ -25,6 +26,8 @@ const AVISO_SESION = 120;
     '(document:pointerdown)': 'actividad()',
     '(document:keydown)': 'actividad()',
     '(document:keydown.escape)': 'escape()',
+    '(document:keydown.control.k)': 'atajoPaleta($event)',
+    '(document:keydown.meta.k)': 'atajoPaleta($event)',
   },
 })
 export class Shell {
@@ -47,12 +50,118 @@ export class Shell {
   private readonly btnMenu = viewChild<ElementRef<HTMLButtonElement>>('btnMenu');
   private readonly btnApariencia = viewChild<ElementRef<HTMLButtonElement>>('btnApariencia');
   private readonly dlgSesion = viewChild<ElementRef<HTMLDialogElement>>('dlgSesion');
+  private readonly dlgPaleta = viewChild<ElementRef<HTMLDialogElement>>('dlgPaleta');
+  private readonly inpPaleta = viewChild<ElementRef<HTMLInputElement>>('inpPaleta');
+
+  /** Opciones del menú lateral: «Mi perfil» vive en el encabezado (avatar), no en la navegación. */
+  private readonly opciones = computed(() => this.sesion.menu().filter((o) => o.codigo !== 'perfil'));
 
   protected readonly grupos = computed(() => {
-    const mapa = new Map<string, ReturnType<SesionService['menu']>>();
-    for (const o of this.sesion.menu()) mapa.set(o.grupo, [...(mapa.get(o.grupo) ?? []), o]);
+    const mapa = new Map<string, OpcionMenu[]>();
+    for (const o of this.opciones()) mapa.set(o.grupo, [...(mapa.get(o.grupo) ?? []), o]);
     return [...mapa.entries()].map(([grupo, opciones]) => ({ grupo, opciones }));
   });
+
+  // ── Grupos plegables y favoritos (preferencias de este navegador) ──
+  private readonly plegados = signal<ReadonlySet<string>>(new Set(Shell.leerLista('sgdi.menu.plegados')));
+  private readonly favoritasCod = signal<readonly string[]>(Shell.leerLista('sgdi.menu.favoritos'));
+  private readonly url = signal(this.router.url.split('?')[0]);
+  protected readonly favoritas = computed(() => {
+    const porCodigo = new Map(this.opciones().map((o) => [o.codigo, o]));
+    return this.favoritasCod().map((c) => porCodigo.get(c)).filter((o): o is OpcionMenu => !!o);
+  });
+  /** Grupo de la pantalla actual: se muestra desplegado aunque se haya plegado. */
+  protected readonly grupoActual = computed(() => {
+    const url = this.url();
+    return this.opciones().filter((o) => url === o.ruta || url.startsWith(o.ruta + '/')).sort((a, b) => b.ruta.length - a.ruta.length)[0]?.grupo ?? '';
+  });
+  protected plegado(grupo: string): boolean {
+    return this.plegados().has(grupo) && grupo !== this.grupoActual();
+  }
+  protected alternarGrupo(grupo: string): void {
+    const s = new Set(this.plegados());
+    if (this.plegado(grupo)) s.delete(grupo); else s.add(grupo);
+    this.plegados.set(s);
+    Shell.guardarLista('sgdi.menu.plegados', [...s]);
+  }
+  protected esFavorita(codigo: string): boolean {
+    return this.favoritasCod().includes(codigo);
+  }
+  protected alternarFavorita(codigo: string): void {
+    const f = this.esFavorita(codigo) ? this.favoritasCod().filter((c) => c !== codigo) : [...this.favoritasCod(), codigo].slice(-8);
+    this.favoritasCod.set(f);
+    Shell.guardarLista('sgdi.menu.favoritos', f);
+  }
+
+  // ── Paleta de comandos (Ctrl+K): ir a cualquier pantalla escribiendo ──
+  protected readonly consulta = signal('');
+  protected readonly seleccion = signal(0);
+  private foco: HTMLElement | null = null;
+  protected readonly resultados = computed(() => {
+    const q = Shell.normalizar(this.consulta().trim());
+    const todas = this.sesion.menu();
+    if (!q) return [...this.favoritas(), ...todas.filter((o) => !this.esFavorita(o.codigo))];
+    const palabras = q.split(/\s+/);
+    return todas
+      .map((o) => {
+        const t = Shell.normalizar(o.titulo), g = Shell.normalizar(o.grupo);
+        if (!palabras.every((p) => t.includes(p) || g.includes(p))) return null;
+        return { o, puntos: (t.startsWith(q) ? 0 : t.includes(q) ? 1 : 2) - (this.esFavorita(o.codigo) ? 0.5 : 0) };
+      })
+      .filter((x): x is { o: OpcionMenu; puntos: number } => !!x)
+      .sort((a, b) => a.puntos - b.puntos)
+      .map((x) => x.o);
+  });
+  protected atajoPaleta(e: Event): void {
+    e.preventDefault();
+    if (this.dlgPaleta()?.nativeElement.open) this.dlgPaleta()?.nativeElement.close();
+    else this.abrirPaleta();
+  }
+  protected abrirPaleta(): void {
+    const dlg = this.dlgPaleta()?.nativeElement;
+    if (!dlg || dlg.open) return;
+    this.foco = document.activeElement as HTMLElement | null;
+    this.consulta.set('');
+    this.seleccion.set(0);
+    this.menuAbierto.set(false);
+    dlg.showModal();
+    setTimeout(() => this.inpPaleta()?.nativeElement.focus());
+  }
+  protected paletaCerrada(): void {
+    this.foco?.focus?.();
+    this.foco = null;
+  }
+  protected clicPaleta(e: MouseEvent): void {
+    if (e.target === this.dlgPaleta()?.nativeElement) this.dlgPaleta()?.nativeElement.close();
+  }
+  protected buscar(v: string): void {
+    this.consulta.set(v);
+    this.seleccion.set(0);
+  }
+  protected teclaPaleta(e: KeyboardEvent): void {
+    const n = this.resultados().length;
+    if (e.key === 'ArrowDown' && n) { e.preventDefault(); this.seleccion.set((this.seleccion() + 1) % n); this.verSeleccion(); }
+    else if (e.key === 'ArrowUp' && n) { e.preventDefault(); this.seleccion.set((this.seleccion() - 1 + n) % n); this.verSeleccion(); }
+    else if (e.key === 'Enter' && n) { e.preventDefault(); this.ir(this.resultados()[this.seleccion()].ruta); }
+  }
+  private verSeleccion(): void {
+    setTimeout(() => this.host.nativeElement.querySelector('#paleta-op-' + this.seleccion())?.scrollIntoView({ block: 'nearest' }));
+  }
+  protected ir(ruta: string): void {
+    this.foco = null;
+    this.dlgPaleta()?.nativeElement.close();
+    void this.router.navigateByUrl(ruta);
+  }
+
+  private static normalizar(t: string): string {
+    return t.toLocaleLowerCase('es').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  }
+  private static leerLista(clave: string): string[] {
+    try { const v = JSON.parse(localStorage.getItem(clave) ?? '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; } catch { return []; }
+  }
+  private static guardarLista(clave: string, valor: readonly string[]): void {
+    try { localStorage.setItem(clave, JSON.stringify(valor)); } catch { /* sin almacenamiento */ }
+  }
 
   protected readonly iniciales = computed(() =>
     (this.sesion.usuario()?.nombreCompleto ?? '?').split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join('').toUpperCase(),
@@ -79,6 +188,7 @@ export class Shell {
       this.menuAbierto.set(false);
       void this.version.revisar();
       this.titulo.set(this.tituloActual());
+      this.url.set(this.router.url.split('?')[0]);
       // Al cambiar de pantalla (no solo de filtros), el foco pasa al contenido para que el lector anuncie la nueva página.
       const ruta = this.router.url.split('?')[0];
       if (ruta !== rutaAnterior) {

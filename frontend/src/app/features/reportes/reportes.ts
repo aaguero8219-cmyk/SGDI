@@ -64,7 +64,7 @@ export class Columnas {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
-      <div><div class="ceja">Administración</div><h1>Reportes</h1><p>Indicadores agregados del sistema. Solo conteos: no exponen títulos ni contenido.</p></div>
+      <div><div class="ceja">Consulta y análisis</div><h1>Reportes</h1><p>Indicadores agregados del sistema. Solo conteos: no exponen títulos ni contenido.</p></div>
       <label class="campo"><span>Período</span>
         <select [ngModel]="meses()" (ngModelChange)="meses.set(+$event)"><option [value]="6">6 meses</option><option [value]="12">12 meses</option><option [value]="24">24 meses</option></select></label>
     </div>

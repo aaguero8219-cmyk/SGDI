@@ -31,7 +31,7 @@ const ICONO_TIPO: Record<TipoNodo, string> = { Seccion: 'folder-tree', Serie: 'f
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
-      <div><div class="ceja">Archivo</div><h1>Cuadro de clasificación</h1>
+      <div><div class="ceja">Gestión de archivo</div><h1>Cuadro de clasificación</h1>
         <p>Secciones, series y subseries documentales con su tabla de retención: cuánto tiempo se conserva cada serie y qué pasa al final.</p></div>
       <div class="fila-btn">
         <button class="btn sec" type="button" (click)="exportar()"><app-icono nombre="file-down" [tam]="16" />Exportar tabla</button>

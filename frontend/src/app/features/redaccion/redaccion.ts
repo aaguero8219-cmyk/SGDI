@@ -21,7 +21,7 @@ type Bandeja = 'mios' | 'revisar' | 'firmar' | 'emitidos';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
-      <div><div class="ceja">Trabajo</div><h1>Redactar documento</h1>
+      <div><div class="ceja">Producción documental</div><h1>Redactar documento</h1>
         <p>Elija el tipo documental, llene los datos y escriba el cuerpo: el sistema lo arma con la plantilla, quien firma lo firma con firma digital y se envía.</p></div>
       @if (sesion.tiene('documentos.crear')) { <button class="btn" type="button" (click)="abrirNuevo()"><app-icono nombre="plus" [tam]="16" />Nuevo documento</button> }
     </div>

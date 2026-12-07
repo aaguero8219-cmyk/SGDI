@@ -1,13 +1,16 @@
 <div class="pagina-cab">
   <div>
-    <div class="ceja">Seguridad y auditoría</div>
-    <h1>Roles y permisos</h1>
-    <p>Cada rol es una combinación de permisos atómicos. Los cambios aplican de inmediato, sin cerrar sesión, y nadie puede ampliar los permisos de un rol que tiene asignado.</p>
+    <div class="ceja">Seguridad y cumplimiento</div>
+    <h1>Roles y segregación de funciones</h1>
+    <p>Control de acceso basado en roles con mínimo privilegio y segregación de funciones (ISO/IEC 27001:2022 A.5.3 y A.5.15, NIST SP 800-53 AC-5 y AC-6).
+      Los cambios aplican de inmediato y nadie puede modificar un rol que tiene asignado.</p>
   </div>
   <div class="fila-btn">
     <div class="seg" appPestanas="panel-roles" aria-label="Vista">
       <button type="button" role="tab" [attr.aria-selected]="vista() === 'roles'" (click)="vista.set('roles')">Por rol</button>
       <button type="button" role="tab" [attr.aria-selected]="vista() === 'matriz'" (click)="vista.set('matriz')">Matriz</button>
+      <button type="button" role="tab" [attr.aria-selected]="vista() === 'segregacion'" (click)="vista.set('segregacion')">
+        Segregación @if (resumen().sinJustificar) { <span class="cuenta-tab error">{{ resumen().sinJustificar }}</span> }</button>
     </div>
     @if (puedeGestionar()) { <button class="btn" type="button" (click)="nuevo()"><app-icono nombre="plus" [tam]="16" />Nuevo rol</button> }
   </div>
@@ -17,12 +20,16 @@
 @if (vista() === 'roles') {
   <div class="rejilla r-lateral-izq">
     <nav class="tarjeta lista-roles" aria-label="Roles">
-      @for (r of roles(); track r.id) {
-        <button type="button" class="item-rol" [attr.aria-current]="seleccion()?.id === r.id" (click)="elegir(r)">
-          <span class="ico-c" [class.oro]="r.delSistema"><app-icono [nombre]="r.codigo === 'administrador' ? 'shield-alert' : 'shield-check'" /></span>
-          <span class="txt"><b>{{ r.nombre }}</b><small class="tenue">{{ r.permisos.length }} permisos · {{ r.usuarios }} usuarios</small></span>
-          @if (!r.activo) { <span class="pastilla">Inactivo</span> }
-        </button>
+      @for (c of categorias(); track c.categoria) {
+        <h2 class="cat-roles">{{ c.categoria }}</h2>
+        @for (r of c.lista; track r.id) {
+          <button type="button" class="item-rol" [attr.aria-current]="seleccion()?.id === r.id" (click)="elegir(r)">
+            <span class="ico-c" [class.oro]="r.delSistema" [class.error]="r.codigo === 'acceso_emergencia'"><app-icono [nombre]="icono(r)" /></span>
+            <span class="txt"><b>{{ r.nombre }}</b><small class="tenue">{{ r.permisos.length }} permisos · {{ r.usuarios }} {{ r.usuarios === 1 ? 'persona' : 'personas' }}</small></span>
+            @if (!r.activo) { <span class="pastilla">Inactivo</span> }
+            @else { <span class="riesgo" [class]="'riesgo r-' + (r.riesgo ?? 'bajo')" [title]="textoRiesgo(r)"><span class="sr">{{ textoRiesgo(r) }}</span></span> }
+          </button>
+        }
       }
     </nav>
 
@@ -30,8 +37,9 @@
       <section class="tarjeta">
         <div class="tarjeta-cab">
           <div>
-            <h2>{{ s.nombre }} @if (s.delSistema) { <span class="pastilla oro">Del sistema</span> }</h2>
-            <p>{{ s.descripcion }} · <code class="en-linea">{{ s.codigo }}</code></p>
+            <h2>{{ s.nombre }} @if (s.delSistema) { <span class="pastilla oro">Del sistema</span> }
+              <span class="pastilla" [class.error]="s.riesgo === 'alto'" [class.aviso]="s.riesgo === 'medio'" [class.ok]="s.riesgo === 'bajo'">{{ textoRiesgo(s) }}</span></h2>
+            <p>{{ s.descripcion }} · <code class="en-linea">{{ s.codigo }}</code>@if (s.categoria) { · {{ s.categoria }} }</p>
           </div>
           @if (puedeGestionar()) {
             <div class="fila-btn">
@@ -41,10 +49,19 @@
           }
         </div>
 
-        @if (s.codigo === 'administrador') {
-          <div class="aviso-banda info pequeno" style="margin-bottom:1rem"><app-icono nombre="info" /><div>El rol administrador siempre tiene todos los permisos, incluidos los que se agreguen en el futuro.</div></div>
+        @if (s.codigo === 'acceso_emergencia') {
+          <div class="aviso-banda error pequeno" style="margin-bottom:1rem"><app-icono nombre="shield-alert" /><div><b>Acceso de emergencia («romper el vidrio»).</b>
+            Tiene todos los permisos, incluidos los futuros. Solo se asigna de forma temporal (máximo 72 horas), con justificación, nunca a uno mismo,
+            y cada asignación queda en la bitácora con severidad alta.</div></div>
         } @else if (puedeGestionar() && bloqueado()) {
           <div class="aviso-banda aviso pequeno" style="margin-bottom:1rem"><app-icono nombre="triangle-alert" /><div>Usted tiene este rol: por segregación de funciones, otra persona debe modificar sus permisos.</div></div>
+        }
+        @for (r of conflictosEdicion(); track r.codigo) {
+          <div class="aviso-banda pequeno" [class.error]="r.critica" [class.aviso]="!r.critica" style="margin-bottom:.6rem" role="status">
+            <app-icono [nombre]="r.critica ? 'shield-alert' : 'triangle-alert'" />
+            <div><b>{{ r.codigo }} · {{ r.nombre }}</b> {{ r.critica ? '(incompatibilidad crítica: no se puede guardar)' : '(se permite, pero a cada persona habrá que justificárselo)' }}.
+              {{ r.riesgo }} <span class="tenue">{{ r.norma }}</span></div>
+          </div>
         }
 
         <div class="modulos">
@@ -67,12 +84,73 @@
           <div class="barra-guardar" [class.visible]="cambios()">
             <span class="pequeno">{{ cambios() ? 'Hay cambios sin guardar.' : 'Sin cambios.' }}</span>
             <button class="btn sec" type="button" [disabled]="!cambios()" (click)="elegir(s)">Descartar</button>
-            <button class="btn" type="button" [disabled]="!cambios() || guardando()" (click)="guardarPermisos()"><app-icono nombre="save" [tam]="16" />Guardar permisos</button>
+            <button class="btn" type="button" [disabled]="!cambios() || guardando() || hayCritico()" (click)="guardarPermisos()"><app-icono nombre="save" [tam]="16" />Guardar permisos</button>
           </div>
         }
       </section>
     }
   </div>
+} @else if (vista() === 'segregacion') {
+  <div class="kpis-sod">
+    <div class="tarjeta kpi-sod"><span class="ico-c"><app-icono nombre="scroll-text" /></span><div><b>{{ resumen().reglas }}</b><small>Reglas de incompatibilidad · {{ resumen().criticas }} críticas</small></div></div>
+    <div class="tarjeta kpi-sod" [class.alerta]="resumen().sinJustificar > 0"><span class="ico-c" [class.error]="resumen().sinJustificar > 0"><app-icono nombre="triangle-alert" /></span><div><b>{{ resumen().sinJustificar }}</b><small>Conflictos sin justificar</small></div></div>
+    <div class="tarjeta kpi-sod"><span class="ico-c oro"><app-icono nombre="badge-check" /></span><div><b>{{ resumen().justificados }}</b><small>Excepciones justificadas</small></div></div>
+    <div class="tarjeta kpi-sod" [class.alerta]="resumen().emergencias > 0"><span class="ico-c" [class.error]="resumen().emergencias > 0"><app-icono nombre="shield-alert" /></span><div><b>{{ resumen().emergencias }}</b><small>Accesos de emergencia vigentes</small></div></div>
+  </div>
+
+  @if (informe()?.emergencias?.length) {
+    <section class="tarjeta" style="margin-bottom:1rem">
+      <div class="tarjeta-cab"><div><h2>Accesos de emergencia vigentes</h2><p>Revíselos al vencer: el acceso total no debe quedar asignado.</p></div></div>
+      <div class="tabla-envoltura"><table class="tabla densa">
+        <thead><tr><th>Persona</th><th>Motivo</th><th>Otorgado</th><th>Vence</th></tr></thead>
+        <tbody>
+          @for (e of informe()!.emergencias; track e.usuarioId) {
+            <tr><td><b>{{ e.nombreCompleto }}</b><br /><small class="mono tenue">{{ e.usuario }}</small></td><td>{{ e.justificacion }}</td>
+              <td>{{ e.asignadoEn | date: 'dd/MM/yyyy HH:mm' }}</td><td><span class="pastilla error">{{ e.vigenteHasta | date: 'dd/MM/yyyy HH:mm' }}</span></td></tr>
+          }
+        </tbody>
+      </table></div>
+    </section>
+  }
+
+  <section class="tarjeta" style="margin-bottom:1rem">
+    <div class="tarjeta-cab"><div><h2>Informe de conflictos</h2>
+      <p>Personas que reúnen funciones incompatibles por la combinación de sus roles. Las críticas no se pueden asignar; las demás requieren justificación y, de preferencia, vigencia.</p></div></div>
+    @if (informe()?.conflictos?.length) {
+      <div class="tabla-envoltura"><table class="tabla densa">
+        <thead><tr><th>Persona</th><th>Regla</th><th>Roles que la producen</th><th>Estado</th><th>Justificación</th></tr></thead>
+        <tbody>
+          @for (c of informe()!.conflictos; track c.usuarioId + c.regla) {
+            <tr>
+              <td><b>{{ c.nombreCompleto }}</b><br /><small class="mono tenue">{{ c.usuario }}</small></td>
+              <td><b>{{ c.regla }}</b> · {{ c.nombre }} @if (c.critica) { <span class="pastilla error">Crítica</span> }</td>
+              <td>{{ c.roles.join(' + ') }}</td>
+              <td>@if (c.justificado) { <span class="pastilla ok">Justificado</span> } @else { <span class="pastilla error">Sin justificar</span> }
+                @if (c.vigenteHasta) { <br /><small class="tenue">hasta {{ c.vigenteHasta | date: 'dd/MM/yyyy' }}</small> }</td>
+              <td class="pequeno">{{ c.justificacion ?? '—' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table></div>
+    } @else {
+      <div class="aviso-banda ok pequeno"><app-icono nombre="circle-check" /><div>Ninguna persona reúne funciones incompatibles. La segregación de funciones se cumple.</div></div>
+    }
+  </section>
+
+  <section class="tarjeta">
+    <div class="tarjeta-cab"><div><h2>Reglas de incompatibilidad</h2><p>Matriz de segregación de funciones aplicada al asignar roles y al editar permisos.</p></div></div>
+    <div class="reglas-sod">
+      @for (r of informe()?.reglas ?? []; track r.codigo) {
+        <article class="regla-sod" [class.critica]="r.critica">
+          <header><span class="mono">{{ r.codigo }}</span><b>{{ r.nombre }}</b>
+            <span class="pastilla" [class.error]="r.critica" [class.aviso]="!r.critica">{{ r.critica ? 'Bloquea' : 'Requiere justificación' }}</span></header>
+          <div class="lados"><div><small>Función A</small>{{ funciones(r.funcionA) }}</div><span aria-hidden="true">✕</span><div><small>Función B</small>{{ funciones(r.funcionB) }}</div></div>
+          <p class="pequeno">{{ r.riesgo }}</p>
+          <p class="pequeno tenue">{{ r.norma }}</p>
+        </article>
+      }
+    </div>
+  </section>
 } @else {
   <section class="tarjeta">
     <div class="tabla-envoltura">

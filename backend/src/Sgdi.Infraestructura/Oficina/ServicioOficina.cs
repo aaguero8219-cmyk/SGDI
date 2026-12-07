@@ -10,7 +10,7 @@ using Microsoft.Extensions.Logging;
 namespace Sgdi.Infraestructura.Oficina;
 
 /// <summary>Para qué sirve un enlace firmado que SGDI entrega al servidor de documentos.</summary>
-public enum UsoEnlace { Borrador, Plantilla, Retorno, RetornoPlantilla, Temporal }
+public enum UsoEnlace { Borrador, Plantilla, Retorno, RetornoPlantilla, Temporal, CuerpoWord }
 
 /// <summary>Contenido verificado de un enlace firmado.</summary>
 public sealed record EnlaceOficina(UsoEnlace Uso, Guid Id, int Version, Guid? Usuario);

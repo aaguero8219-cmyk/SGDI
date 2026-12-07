@@ -36,7 +36,7 @@ const MAX_ARCHIVOS = 200;
     <div class="pagina-cab">
       <div>
         <a class="btn fantasma chico" routerLink="/captura" style="margin-left:-.6rem"><app-icono nombre="arrow-left" [tam]="14" />Registrar uno</a>
-        <div class="ceja">Trabajo</div>
+        <div class="ceja">Producción documental</div>
         <h1>Registrar varios documentos</h1>
         <p>Elija los datos que comparten, agregue los archivos y revise el título, tipo y fecha de cada uno. Cada archivo se registra como un documento aparte, cifrado y con su consecutivo.</p>
       </div>

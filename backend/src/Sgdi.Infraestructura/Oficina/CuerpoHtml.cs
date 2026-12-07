@@ -248,7 +248,7 @@ public static partial class CuerpoHtml
         return ms.ToArray();
     }
 
-    private static Paragraph? BuscarMarca(Body body, string variable)
+    internal static Paragraph? BuscarMarca(Body body, string variable)
         => body.Descendants<Paragraph>().FirstOrDefault(p => MarcaRegex().Matches(string.Concat(p.Descendants<Text>().Select(t => t.Text)))
             .Any(m => m.Groups[1].Value.Equals(variable, StringComparison.OrdinalIgnoreCase)));
 
@@ -722,7 +722,7 @@ public static partial class CuerpoHtml
         typeof(EastAsianLayout), typeof(SpecVanish), typeof(RunPropertiesChange),
     ];
 
-    private static T Ordenar<T>(T e) where T : OpenXmlCompositeElement
+    internal static T Ordenar<T>(T e) where T : OpenXmlCompositeElement
     {
         var orden = e is RunProperties ? OrdenRp : OrdenPp;
         var hijos = e.ChildElements.ToList();

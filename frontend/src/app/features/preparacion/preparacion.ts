@@ -19,7 +19,7 @@ const CLASE: Record<EstadoChequeo, string> = { Ok: 'ok', Aviso: 'aviso', Error: 
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
-      <div><div class="ceja">Administración</div><h1>Preparación para producción</h1>
+      <div><div class="ceja">Seguridad y cumplimiento</div><h1>Preparación para producción</h1>
         <p>Revisa la configuración del servidor: lo que sigue en modo de pruebas, las claves, la firma digital, el correo y los respaldos. No muestra valores secretos.</p></div>
       <button class="btn sec" type="button" (click)="revisar()" [disabled]="cargando()"><app-icono nombre="refresh-cw" [tam]="16" />Revisar de nuevo</button>
     </div>

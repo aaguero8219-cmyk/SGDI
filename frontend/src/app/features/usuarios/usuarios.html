@@ -1,6 +1,6 @@
 <div class="pagina-cab">
   <div>
-    <div class="ceja">Seguridad y auditoría</div>
+    <div class="ceja">Seguridad y cumplimiento</div>
     <h1>Usuarios</h1>
     <p>Directorio de cuentas, sus roles y su estado. Todo cambio queda en la bitácora con quién, cuándo y qué cambió.</p>
   </div>
@@ -180,19 +180,42 @@
               <label class="interruptor"><input type="checkbox" [checked]="rolMarcado(r.id)" (change)="marcarRol(r.id, $any($event.target).checked)" />
                 <span><b>{{ r.nombre }}</b><small class="tenue">{{ r.descripcion }}</small></span></label>
               @if (rolMarcado(r.id)) {
-                <label class="campo vigencia"><span>Vigente hasta (opcional)</span>
-                  <input type="date" [min]="hoy" [value]="f.roles[r.id]?.vigenteHasta ?? ''" (change)="marcarRol(r.id, true, $any($event.target).value)" />
-                </label>
+                @if (r.codigo === 'acceso_emergencia') {
+                  <label class="campo vigencia"><span>Vence <em>*</em> <small class="tenue">(máx. 72 h)</small></span>
+                    <input type="datetime-local" required [max]="maxEmergencia()" [value]="f.roles[r.id]?.vigenteHasta ?? ''" (change)="marcarRol(r.id, true, $any($event.target).value)" />
+                  </label>
+                } @else {
+                  <label class="campo vigencia"><span>Vigente hasta (opcional)</span>
+                    <input type="date" [min]="hoy" [value]="f.roles[r.id]?.vigenteHasta ?? ''" (change)="marcarRol(r.id, true, $any($event.target).value)" />
+                  </label>
+                }
+                @if (pideJustificacion(r) || f.roles[r.id]?.justificacion) {
+                  <label class="campo justificacion"><span>Justificación @if (pideJustificacion(r)) { <em>*</em> }</span>
+                    <textarea rows="2" maxlength="500" [placeholder]="r.codigo === 'acceso_emergencia' ? 'Incidente, ticket o autorización que motiva el acceso total' : 'Por qué esta persona necesita ambas funciones (p. ej. unidad pequeña, suplencia)'"
+                              [value]="f.roles[r.id]?.justificacion ?? ''" (input)="justificar(r.id, $any($event.target).value)"></textarea>
+                  </label>
+                }
               }
             </div>
           }
+          @for (c of conflictosForm(); track c.regla.codigo) {
+            <div class="aviso-banda pequeno" [class.error]="c.regla.critica" [class.aviso]="!c.regla.critica" role="status">
+              <app-icono [nombre]="c.regla.critica ? 'shield-alert' : 'triangle-alert'" />
+              <div><b>{{ c.regla.codigo }} · {{ c.regla.nombre }}.</b>
+                @if (c.regla.critica) { {{ c.roles.map(x => x.nombre).join(' y ') }} no pueden recaer en la misma persona. }
+                @else { Se permite solo con justificación en {{ c.roles.map(x => x.nombre).join(' o ') }}; quedará en el informe de segregación. }
+                <span class="tenue">{{ c.regla.norma }}</span></div>
+            </div>
+          }
           @if (errores()['roles']) { <small class="error-campo">{{ errores()['roles'] }}</small> }
+          @if (errores()['justificacion']) { <small class="error-campo">{{ errores()['justificacion'] }}</small> }
+          @if (errores()['vigenteHasta']) { <small class="error-campo">{{ errores()['vigenteHasta'] }}</small> }
         </fieldset>
         @if (errores()['general']) { <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ errores()['general'] }}</div></div> }
       </div>
       <div class="dlg-pie">
         <button class="btn sec" type="button" (click)="dlgForm.close()">Cancelar</button>
-        <button class="btn" type="submit" [disabled]="guardando()"><app-icono nombre="save" [tam]="16" />Guardar</button>
+        <button class="btn" type="submit" [disabled]="guardando() || hayCriticoForm()"><app-icono nombre="save" [tam]="16" />Guardar</button>
       </div>
     </form>
   }

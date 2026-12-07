@@ -27,7 +27,7 @@ const CLASE: Record<string, string> = { Programada: '', Atrasada: 'error', 'En c
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
-      <div><div class="ceja">Archivo</div><h1>Transferencias e inventarios</h1>
+      <div><div class="ceja">Gestión de archivo</div><h1>Transferencias e inventarios</h1>
         <p>Programe las transferencias de cada área al archivo central, entregue la lista de remisión, coteje la recepción y genere los inventarios documentales y la guía del fondo.</p></div>
     </div>
     <div class="pestanas" appPestanas="panel-transferencias" aria-label="Secciones de transferencias" style="margin-bottom:1rem">

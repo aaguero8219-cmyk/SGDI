@@ -37,7 +37,9 @@ public sealed record BorradorDto(Guid Id, Guid? PlantillaId, string? Plantilla, 
     // Plantilla de formulario: datos propios, cuerpo con formato, firma digital y envío.
     string? CuerpoHtml = null, IReadOnlyDictionary<string, string?>? Campos = null, IReadOnlyList<CampoPlantilla>? CamposPlantilla = null, bool RequiereFirma = false,
     IReadOnlyList<DestinoEnvio>? Destinos = null, IReadOnlyList<CorreoEnvio>? Correos = null, IReadOnlyList<ResultadoEnvio>? Envio = null,
-    DateTimeOffset? EnviadoDestinosEn = null, bool FirmadoDigitalmente = false, IReadOnlyList<string>? Faltantes = null, int? VersionDocumento = null);
+    DateTimeOffset? EnviadoDestinosEn = null, bool FirmadoDigitalmente = false, IReadOnlyList<string>? Faltantes = null, int? VersionDocumento = null,
+    // Cuerpo trabajado en Word de escritorio (manda sobre el del navegador).
+    bool CuerpoEnWord = false, DateTimeOffset? CuerpoWordGuardadoEn = null);
 public sealed record SolicitudNuevoBorrador(Guid? PlantillaId, [MaxLength(300)] string? Titulo, Guid? ExpedienteId);
 public sealed record SolicitudBorrador([Required, MaxLength(300)] string Titulo, [Required, MaxLength(60)] string TipoDocumental, [Required, MaxLength(10)] string NivelAcceso,
     [MaxLength(1000)] string? Destinatario, [MaxLength(500)] string? Asunto, [MaxLength(100000)] string Cuerpo, Guid? ExpedienteId, Guid? FirmanteId, int Revision,
@@ -216,7 +218,8 @@ public static class Redaccion
             b.AutorId, x.Autor, b.RevisorId, x.Revisor, b.FirmanteId, x.Firmante, b.Estado, b.ObservacionRevision, b.EnviadoEn, b.RevisadoEn, b.DocumentoId, x.Codigo,
             b.Revision, b.CreadoEn, b.ModificadoEn, [], b.AreaProductoraId, b.ProcesoProductorId, false,
             b.CuerpoHtml, valores, defs, b.RequiereFirma, RedaccionFormulario.Lista<DestinoEnvio>(b.Destinos), RedaccionFormulario.Lista<CorreoEnvio>(b.Correos),
-            RedaccionFormulario.Lista<ResultadoEnvio>(b.Envio), b.EnviadoDestinosEn, firmado, RedaccionFormulario.Faltantes(defs, valores, b.Cuerpo), version);
+            RedaccionFormulario.Lista<ResultadoEnvio>(b.Envio), b.EnviadoDestinosEn, firmado, RedaccionFormulario.Faltantes(defs, valores, b.Cuerpo), version,
+            b.CuerpoWord != null, b.CuerpoWordGuardadoEn);
     }
 
     private static async Task<IReadOnlyList<CampoPlantilla>> CamposDeAsync(Borrador b, SgdiDbContext db, CancellationToken ct)
@@ -354,11 +357,15 @@ public static class Redaccion
             var (valores, ev) = RedaccionFormulario.ValidarValores(await CamposDeAsync(b, db, ct), s.Campos);
             if (ev is not null) return ev;
             if (RedaccionFormulario.ValidarEnvio(s.Destinos, s.Correos, s.NivelAcceso) is { } ee) return ee;
-            var html = CuerpoHtml.Depurar(s.CuerpoHtml);
-            if (html.Length > RedaccionFormulario.MaximoHtml) return Respuestas.Validacion("cuerpoHtml", "El cuerpo es demasiado grande (imágenes muy pesadas).");
-            var texto = CuerpoHtml.Texto(html);
-            b.CuerpoHtml = html;
-            b.Cuerpo = texto.Length > 100000 ? texto[..100000] : texto;
+            // Con el cuerpo en Word, lo guarda Word; aquí solo cambian los datos.
+            if (b.CuerpoWord is null)
+            {
+                var html = CuerpoHtml.Depurar(s.CuerpoHtml);
+                if (html.Length > RedaccionFormulario.MaximoHtml) return Respuestas.Validacion("cuerpoHtml", "El cuerpo es demasiado grande (imágenes muy pesadas).");
+                var texto = CuerpoHtml.Texto(html);
+                b.CuerpoHtml = html;
+                b.Cuerpo = texto.Length > 100000 ? texto[..100000] : texto;
+            }
             b.Campos = RedaccionFormulario.AJson(valores);
             b.Destinos = RedaccionFormulario.AJson(s.Destinos ?? []);
             b.Correos = RedaccionFormulario.AJson((s.Correos ?? []).Select(c => new CorreoEnvio(c.Nombre.Trim(), c.Correo.Trim())).ToList());

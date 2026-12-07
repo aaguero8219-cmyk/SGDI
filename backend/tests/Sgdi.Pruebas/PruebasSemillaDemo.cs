@@ -1,3 +1,4 @@
+using Sgdi.Dominio.Seguridad;
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -82,7 +83,7 @@ public sealed class PruebasSemillaDemo : IDisposable
             var contrasenas = alcance.ServiceProvider.GetRequiredService<ServicioContrasenas>();
             var cuentas = SemillaDemo.Cuentas.Select(c => c.Usuario).ToList();
             var demo = await db.Usuarios.Include(u => u.Roles).ThenInclude(r => r.Rol).Where(u => cuentas.Contains(u.NombreUsuario)).ToListAsync();
-            Assert.Equal(9, demo.Count);
+            Assert.Equal(11, demo.Count);
             Assert.All(demo, u =>
             {
                 Assert.False(u.DebeCambiarContrasena);
@@ -90,7 +91,7 @@ public sealed class PruebasSemillaDemo : IDisposable
                 Assert.NotNull(u.UnidadId);
                 Assert.True(contrasenas.Verificar(u, SemillaDemo.ContrasenaPorDefecto, out _));
             });
-            Assert.Equal(await db.Roles.CountAsync(r => r.DelSistema), demo.SelectMany(u => u.Roles).Select(r => r.Rol!.Codigo).Distinct().Count());
+            Assert.Equal(await db.Roles.CountAsync(r => r.DelSistema && r.Codigo != RolesSistema.AccesoEmergencia), demo.SelectMany(u => u.Roles).Select(r => r.Rol!.Codigo).Distinct().Count());
             Assert.True((await db.Usuarios.SingleAsync(u => u.NombreUsuario == "admin")).DebeCambiarContrasena);
 
             // Expedientes en todas las fases y documentos con contenido cifrado y versiones.
