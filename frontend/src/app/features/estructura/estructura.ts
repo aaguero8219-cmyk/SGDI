@@ -51,6 +51,10 @@ interface Pendientes { modelo: ModeloProductor; totalExpedientes: number; totalD
         </div>
       }
     </div>
+    @if (!gestiona) {
+      <div class="aviso-banda info pequeno" style="margin-bottom:1rem"><app-icono nombre="info" /><div>Vista de consulta. Agregar, editar o cerrar nodos y la carga masiva
+        requieren el permiso «Gestionar la estructura archivística» (rol Archivista). Si se lo acaban de asignar, cierre sesión y vuelva a ingresar.</div></div>
+    }
 
     <section class="tarjeta" style="margin-bottom:1rem">
       <div class="fila-entre" style="gap:1rem;flex-wrap:wrap">

@@ -74,28 +74,30 @@
 /* ───────── Panel de acceso ───────── */
 .ing-panel { display: grid; place-items: center; align-content: center; gap: 1rem; padding: clamp(1.2rem, 4vw, 3rem) max(16px, env(safe-area-inset-right, 0px)) 1.5rem max(16px, env(safe-area-inset-left, 0px)); }
 .ing-tarjeta {
-  width: 100%; max-width: 440px; box-sizing: border-box; display: grid; gap: 1.4rem; padding: clamp(1.4rem, 3vw, 2.3rem);
+  /* Ancho proporcional al panel: ni una columna angosta en escritorio ni desbordada en el teléfono. */
+  width: 100%; max-width: clamp(460px, 38vw, 580px); box-sizing: border-box; display: grid; gap: 1.6rem; padding: clamp(1.5rem, 3.2vw, 3rem);
   background: var(--blanco); border: 1px solid var(--borde-suave); border-radius: 24px;
   box-shadow: 0 1px 2px rgba(15,23,42,.04), 0 30px 70px -40px rgba(11,31,75,.45);
 }
-.ing-form { display: grid; gap: 1.05rem; }
-.ing-cab h1 { margin-top: .9rem; font-size: clamp(1.5rem, 2.4vw, 1.85rem); letter-spacing: -.03em; }
-.ing-cab p { margin-top: .35rem; font-size: .9rem; }
+.ing-form { display: grid; gap: 1.3rem; }
+.ing-cab h1 { margin-top: 1rem; font-size: clamp(1.7rem, 2.6vw, 2.35rem); letter-spacing: -.03em; }
+.ing-cab p { margin-top: .45rem; font-size: clamp(.92rem, 1vw, 1.02rem); }
+.ing-form .campo > span { font-size: .88rem; font-weight: 600; }
 .ing-entrada { position: relative; display: flex; align-items: center; }
-.ing-entrada > app-icono { position: absolute; left: 13px; color: var(--icono); pointer-events: none; display: flex; }
-.ing-entrada input { flex: 1; min-height: 48px; padding-left: 2.55rem !important; border-radius: 12px; font-size: .95rem; }
+.ing-entrada > app-icono { position: absolute; left: 15px; color: var(--icono); pointer-events: none; display: flex; }
+.ing-entrada input { flex: 1; min-height: 54px; padding-left: 2.8rem !important; border-radius: 13px; font-size: 1rem; }
 .ing-entrada input:focus { box-shadow: 0 0 0 1px var(--azul), 0 0 0 5px var(--realce); }
-.ing-entrada .ver { position: absolute; right: 6px; display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 10px; background: transparent; color: var(--icono); cursor: pointer; }
+.ing-entrada .ver { position: absolute; right: 8px; display: grid; place-items: center; width: 38px; height: 38px; border: 0; border-radius: 10px; background: transparent; color: var(--icono); cursor: pointer; }
 .ing-entrada .ver:hover { background: var(--sup-2); color: var(--azul); }
 .ing-entrada:has(.ver) input { padding-right: 2.8rem; }
-.ing-principal { min-height: 50px; border-radius: 12px; font-size: .95rem; }
+.ing-principal { min-height: 54px; border-radius: 13px; font-size: 1rem; margin-top: .2rem; }
 .ing-alternas { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
 .ing-alternas .btn { min-height: 44px; border-radius: 12px; }
 
 .ing-demo { display: grid; gap: .6rem; padding-top: 1.1rem; border-top: 1px dashed var(--borde); }
 .ing-demo h2 { display: flex; align-items: center; gap: 8px; font-size: .95rem; }
 .ing-demo code { font-family: var(--mono); font-size: .78rem; padding: .1rem .4rem; border-radius: 6px; background: var(--sup-2); user-select: all; }
-.ing-cuentas { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px; max-height: 260px; overflow: auto; padding-right: 2px; }
+.ing-cuentas { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; max-height: 300px; overflow: auto; padding-right: 2px; }
 .cuenta {
   display: flex; align-items: center; gap: 10px; padding: .55rem .6rem; border: 1px solid var(--borde-suave); border-radius: 12px; background: var(--blanco);
   color: var(--texto); font: inherit; text-align: left; cursor: pointer; transition: border-color .15s, background .15s, transform .15s;
@@ -115,11 +117,12 @@
 
 /* ───────── Adaptación ───────── */
 @media (min-width: 1700px) {
-  :host { grid-template-columns: minmax(0, 1.3fr) minmax(520px, 1fr); }
-  .ing-tarjeta { max-width: 480px; }
+  :host { grid-template-columns: minmax(0, 1.25fr) minmax(560px, 1fr); }
+  .ing-tarjeta { max-width: 620px; }
 }
 @media (max-width: 1100px) {
-  :host { grid-template-columns: minmax(0, 1fr) minmax(400px, 1fr); }
+  :host { grid-template-columns: minmax(0, 1fr) minmax(440px, 1.1fr); }
+  .ing-tarjeta { max-width: 520px; }
   .ing-escena { min-height: 210px; }
 }
 @media (max-width: 900px) {
@@ -129,7 +132,7 @@
   .ing-titular h2 { font-size: 1.45rem; }
   .ing-titular p { display: none; }
   .ing-panel { margin-top: -1.6rem; align-content: start; }
-  .ing-tarjeta { border-radius: 20px; }
+  .ing-tarjeta { border-radius: 20px; max-width: 560px; }
 }
 @media (max-width: 420px) {
   .ing-tarjeta { padding: 1.2rem; }

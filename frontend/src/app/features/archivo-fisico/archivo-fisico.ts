@@ -29,6 +29,10 @@ interface FormUbicacion { id: string | null; codigo: string; nombre: string; tip
         <p>Dónde está cada carpeta en papel. Las cajas tienen capacidad; cada ingreso, reubicación o transferencia queda como movimiento del expediente.</p></div>
       @if (gestiona) { <button class="btn" type="button" (click)="nueva(null)"><app-icono nombre="plus" [tam]="16" />Nueva ubicación</button> }
     </div>
+    @if (!gestiona) {
+      <div class="aviso-banda info pequeno" style="margin-bottom:1rem"><app-icono nombre="info" /><div>Vista de consulta. Crear, editar o desactivar ubicaciones y ubicar
+        expedientes requiere el permiso «Gestionar archivo físico» (rol Archivista). Si se lo acaban de asignar, cierre sesión y vuelva a ingresar.</div></div>
+    }
     @if (error()) { <div class="aviso-banda error"><app-icono nombre="circle-alert" /><div>{{ error() }}</div></div> }
     <div class="rejilla r-principal">
       <section class="tarjeta">

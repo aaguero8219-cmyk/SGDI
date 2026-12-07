@@ -38,6 +38,10 @@ const ICONO_TIPO: Record<TipoNodo, string> = { Seccion: 'folder-tree', Serie: 'f
         @if (puedeGestionar) { <button class="btn" type="button" (click)="nuevo(null)"><app-icono nombre="plus" [tam]="16" />Nueva sección</button> }
       </div>
     </div>
+    @if (!puedeGestionar) {
+      <div class="aviso-banda info pequeno" style="margin-bottom:1rem"><app-icono nombre="info" /><div>Vista de consulta. Agregar secciones, series y subseries, editarlas o desactivarlas
+        requiere el permiso «Gestionar cuadro de clasificación» (rol Archivista). Si se lo acaban de asignar, cierre sesión y vuelva a ingresar.</div></div>
+    }
 
     <div class="rejilla r-lateral-izq">
       <section class="tarjeta">
