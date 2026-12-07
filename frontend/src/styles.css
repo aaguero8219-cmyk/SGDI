@@ -797,3 +797,98 @@ app-corresponsales .corr-check input[type="checkbox"] { width: 16px; height: 16p
 .menu .opcion > a[aria-current="page"] ~ .fijar { background: var(--acento); box-shadow: -10px 0 8px -2px var(--acento); }
 .menu .grupo-btn { letter-spacing: .08em; }
 .menu .opcion > a > span:not(.pronto):not(.sr) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ═════════════ Formularios adaptables ═════════════
+   La rejilla de campos se ajusta al ancho de su contenedor (no al de la pantalla): el mismo formulario
+   se ve en 1 columna en un teléfono, 2 en una tableta o diálogo angosto, 3 en escritorio y 4 en
+   monitores amplios, y las columnas de rejillas consecutivas quedan alineadas. */
+:where(.dlg-cuerpo, .tarjeta, fieldset, form, section, .panel, .modulo):has(> .rejilla-campos),
+.dlg-cuerpo { container-type: inline-size; }
+.rejilla-campos { --cols: 1; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 14px 16px; align-items: start; }
+@container (min-width: 30rem) { .rejilla-campos { --cols: 2; } }
+@container (min-width: 48rem) { .rejilla-campos { --cols: 3; } }
+@container (min-width: 72rem) { .rejilla-campos { --cols: 4; } }
+/* Rejillas cortas (1 o 2 campos): ocupan el ancho sin dejar huecos. */
+.rejilla-campos:not(:has(> :nth-child(3))) { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
+/* Textos largos, avisos y bloques marcados ocupan toda la fila; .c-2 ocupa dos columnas. */
+.rejilla-campos > :is(.campo:has(textarea), .aviso-banda, .c-todo, .ancho, fieldset, .interruptor-fila) { grid-column: 1 / -1; }
+@container (min-width: 30rem) { .rejilla-campos > .c-2 { grid-column: span 2; } }
+@media (min-width: 2000px) { .rejilla-campos { grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); } }
+
+/* Diálogos: ancho según el contenido y la pantalla; cabecera y botones fijos, el cuerpo se desplaza. */
+dialog { width: min(680px, calc(100vw - 32px)); max-height: min(92dvh, 960px); }
+dialog:has(.rejilla-campos > :nth-child(3)) { width: min(960px, calc(100vw - 48px)); }
+dialog.ancho { width: min(1200px, calc(100vw - 48px)); }
+@media (min-width: 1800px) {
+  dialog:has(.rejilla-campos > :nth-child(3)) { width: 1080px; }
+  dialog.ancho { width: min(1440px, calc(100vw - 96px)); }
+}
+dialog[open]:has(.dlg-cuerpo):not(.paleta, .dlg-editor) { display: flex; flex-direction: column; overflow: hidden; }
+dialog[open]:not(.paleta, .dlg-editor) > :is(form, div):has(> .dlg-cuerpo) { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+dialog[open]:has(.dlg-cuerpo) .dlg-cab, dialog[open]:has(.dlg-cuerpo) .dlg-pie { flex: none; }
+dialog[open] .dlg-cuerpo { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.dlg-cuerpo > .campo, .dlg-cuerpo > .rejilla-campos { min-width: 0; }
+
+/* Formularios de página: tarjeta principal + columna lateral que pasa abajo cuando no cabe. */
+.r-lateral-der { grid-template-columns: minmax(0, 1fr) clamp(300px, 26vw, 420px); align-items: start; }
+.r-lateral-der > :last-child { position: sticky; top: 1rem; }
+@media (max-width: 1180px) { .r-lateral-der { grid-template-columns: minmax(0, 1fr); } .r-lateral-der > :last-child { position: static; } }
+
+/* Tableta: los grupos de botones de los formularios se reparten la fila. */
+@media (max-width: 900px) {
+  .barra-guardar .btn, .acciones-form .btn { flex: 1 1 auto; }
+}
+/* Teléfono: diálogos a pantalla casi completa, campos a 16 px (sin acercamiento automático de iOS) y objetivos táctiles amplios. */
+@media (max-width: 640px) {
+  dialog[open]:has(.rejilla-campos) { height: 94dvh; }
+  .campo input, .campo select, .campo textarea, .entrada { font-size: 1rem; min-height: 44px; }
+  .rejilla-campos { gap: 12px; }
+  .dlg-cuerpo { gap: 12px; }
+}
+/* Menú en modo íconos: sin el recuadro de roles. */
+@media (min-width: 901px) and (max-width: 1279px) { .menu .rol-nota { display: none; } }
+@media (min-width: 1280px) { .app.menu-compacto .menu .rol-nota { display: none; } }
+@media (max-width: 640px) {
+  dialog[open], dialog[open].ancho, dialog[open]:has(.rejilla-campos > :nth-child(3)) { width: 100vw; max-width: 100vw; margin: auto 0 0; }
+}
+/* Teléfono: la barra superior conserva lo esencial; manual y recorrido pasan al menú lateral. */
+.menu-ayuda { display: none; }
+@media (max-width: 640px) {
+  .encabezado .solo-amplio { display: none; }
+  .menu-ayuda { display: grid; gap: 2px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--borde-suave); }
+  .menu-ayuda > a, .menu-ayuda > button { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border: 0; border-radius: var(--r-md); background: transparent; font: inherit; font-size: .86rem; font-weight: 500; color: var(--texto-suave); text-decoration: none; cursor: pointer; text-align: left; }
+  .menu-ayuda > :hover { background: var(--sup-2); color: var(--texto); }
+  .menu-ayuda svg { color: var(--icono); }
+}
+
+/* Parametrización: índice de secciones, parámetros en dos columnas cuando hay espacio y guardado en línea. */
+.param-diseno { display: grid; gap: 1rem; }
+.param-indice { display: none; }
+@media (min-width: 1280px) {
+  .param-diseno { grid-template-columns: 13.5rem minmax(0, 1fr); align-items: start; }
+  .param-indice { display: grid; gap: 2px; position: sticky; top: 1rem; padding: .5rem; border-radius: var(--r-lg, 12px); background: var(--blanco); box-shadow: inset 0 0 0 1px var(--borde-suave); }
+  .param-indice a { display: flex; justify-content: space-between; gap: 8px; padding: .45rem .65rem; border-radius: 8px; font-size: .82rem; font-weight: 500; color: var(--texto-suave); text-decoration: none; }
+  .param-indice a:hover { background: var(--sup-2); color: var(--texto); }
+  .param-indice a span { font-size: .72rem; }
+}
+.param-diseno section.tarjeta { scroll-margin-top: 1rem; }
+.param-diseno section.tarjeta:focus { outline: none; }
+.param-diseno section.tarjeta { container-type: inline-size; }
+.param-valor { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.param-valor > :is(input, select) { flex: 1 1 12rem; min-width: 0; }
+.param-valor > .fila-btn { flex: none; }
+.param-valor > .error-campo { flex-basis: 100%; }
+.parametro:not(.modificado) .param-guardar { display: none; }
+.parametro .param-valor > .fila-btn:empty { display: none; }
+@container (min-width: 60rem) {
+  .lista-parametros { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 2.25rem; }
+  .lista-parametros > .parametro { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .lista-parametros > .parametro:nth-child(2) { border-top: 0; }
+}
+/* Rejilla de exactamente 4 campos: en una sola fila cuando cabe (evita un campo huérfano). */
+@container (min-width: 46rem) { .rejilla-campos:has(> :nth-child(4)):not(:has(> :nth-child(5))) { --cols: 4; } }
+/* Usuarios: los roles se reparten en dos columnas cuando el diálogo es ancho. */
+@container (min-width: 46rem) {
+  .grupo-roles { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1.5rem; }
+  .grupo-roles > :is(.aviso-banda, small, .error-campo) { grid-column: 1 / -1; }
+}

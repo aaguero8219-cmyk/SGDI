@@ -18,9 +18,15 @@
     @if (!puedeParam()) {
       <div class="aviso-banda info pequeno" style="margin-bottom:1rem"><app-icono nombre="eye" /><div>Vista de solo lectura: su rol puede consultar pero no modificar los parámetros.</div></div>
     }
+    <div class="param-diseno">
+    <nav class="param-indice" aria-label="Secciones de parámetros">
+      @for (g of grupos(); track g.grupo; let i = $index) {
+        <a [href]="'#param-' + i" (click)="$event.preventDefault(); irA('param-' + i)">{{ g.grupo }}<span class="tenue">{{ g.lista.length }}</span></a>
+      }
+    </nav>
     <div class="pila">
-      @for (g of grupos(); track g.grupo) {
-        <section class="tarjeta">
+      @for (g of grupos(); track g.grupo; let i = $index) {
+        <section class="tarjeta" [id]="'param-' + i" tabindex="-1">
           <div class="tarjeta-cab"><h2>{{ g.grupo }}</h2>
             @if (g.grupo === 'Notificaciones' && puedeParam()) {
               <span class="fila-btn">
@@ -63,7 +69,7 @@
                   }
                   @if (puedeParam() && p.editable) {
                     <div class="fila-btn">
-                      <button class="btn chico" type="button" [disabled]="!modificado(p)" (click)="guardarParametro(p)"><app-icono nombre="save" [tam]="14" />Guardar</button>
+                      <button class="btn chico param-guardar" type="button" [disabled]="!modificado(p)" (click)="guardarParametro(p)"><app-icono nombre="save" [tam]="14" />Guardar</button>
                       @if (p.valor !== p.valorPorDefecto) {
                         <button class="btn fantasma chico" type="button" (click)="restablecer(p)" [title]="'Valor por defecto: ' + (p.valorPorDefecto ?? 'vacío')"><app-icono nombre="rotate-ccw" [tam]="14" />Por defecto</button>
                       }
@@ -76,6 +82,7 @@
           </div>
         </section>
       }
+    </div>
     </div>
   }
 

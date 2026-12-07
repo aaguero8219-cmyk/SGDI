@@ -25,10 +25,10 @@
       <span>Sesión</span><b>{{ reloj() }}</b>
     </div>
     <app-campana />
-    <a class="btn-icono" routerLink="/manual" aria-label="Manual interactivo y asistente" title="Manual interactivo">
+    <a class="btn-icono solo-amplio" routerLink="/manual" aria-label="Manual interactivo y asistente" title="Manual interactivo">
       <app-icono nombre="book-open" />
     </a>
-    <button class="btn-icono" type="button" (click)="recorrido.iniciar()" aria-label="Recorrido guiado del sistema" title="Recorrido guiado">
+    <button class="btn-icono solo-amplio" type="button" (click)="recorrido.iniciar()" aria-label="Recorrido guiado del sistema" title="Recorrido guiado">
       <app-icono nombre="circle-help" />
     </button>
     <button #btnApariencia class="btn-icono" type="button" (click)="alternarApariencia()" [attr.aria-expanded]="accesibilidad()"
@@ -111,6 +111,10 @@
         </ul>
       </section>
     }
+    <div class="menu-ayuda">
+      <a routerLink="/manual"><app-icono nombre="book-open" [tam]="18" /><span>Manual interactivo</span></a>
+      <button type="button" (click)="menuAbierto.set(false); recorrido.iniciar()"><app-icono nombre="circle-help" [tam]="18" /><span>Recorrido guiado</span></button>
+    </div>
     <div class="rol-nota">
       <span class="rol-tit"><app-icono nombre="shield-half" [tam]="14" />Sus roles</span>
       <span class="rol-chips">

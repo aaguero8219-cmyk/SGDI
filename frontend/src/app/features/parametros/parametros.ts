@@ -332,4 +332,11 @@ export class Parametros {
       this.avisos.error(mensajeError(e));
     }
   }
+
+  /** Lleva a una sección de parámetros (índice lateral) y le pasa el foco. */
+  protected irA(id: string): void {
+    const el = document.getElementById(id);
+    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    el?.focus({ preventScroll: true });
+  }
 }
