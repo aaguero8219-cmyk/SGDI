@@ -577,8 +577,8 @@ app-corresponsales .corr-check input[type="checkbox"] { width: 16px; height: 16p
 .pasos-redaccion button[aria-current="step"] .num { background: var(--azul); color: #fff; }
 .pasos-redaccion button.listo .num { background: var(--ok-fondo); color: var(--ok); }
 /* Redacción en una sola columna: ancho de lectura cómodo y las acciones en una barra fija al pie de la tarjeta. */
-.redaccion-unica { max-width: 980px; }
-.pasos-redaccion:has(+ .redaccion-unica), nav:has(+ .redaccion-unica) .pasos-redaccion { max-width: 980px; }
+/* La pantalla completa (encabezado, pasos y tarjeta) forma una columna centrada de lectura cómoda. */
+.contenido:has(.redaccion-unica) { max-width: min(100%, 68rem); }
 .subtitulo-seccion { margin: .9rem 0 0; padding-top: .9rem; border-top: 1px solid var(--borde-suave); font-size: .95rem; }
 .barra-redaccion { justify-content: space-between; flex-wrap: wrap; z-index: 3; box-shadow: 0 -6px 16px -12px rgba(15, 23, 42, .35); }
 .barra-redaccion .barra-izq { display: flex; align-items: center; gap: .6rem; min-width: 0; flex: 1 1 260px; }
