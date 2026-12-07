@@ -18,6 +18,7 @@ export interface DocumentoLista {
   id: string; codigo: string; titulo: string; tipoDocumental: string; nivelAcceso: string; estado: EstadoDocumento; remitente: string | null;
   destinatario: string | null; fechaDocumento: string | null; expediente: string | null; expedienteId: string | null; unidad: string | null;
   versiones: number; creadoEn: string; folio?: number | null; areaProductora?: string | null; procesoProductor?: string | null;
+  numeroOficial?: string | null;
 }
 export interface ExpedienteDetalle {
   id: string; codigo: string; titulo: string; descripcion: string | null; serie: string | null; nivelAcceso: string; unidadId: string | null;
@@ -41,6 +42,7 @@ export interface DocumentoDetalle {
   expedienteId: string | null; expediente: string | null; unidadId: string | null; unidad: string | null; estado: EstadoDocumento;
   folio: number | null; serie: string | null; fase: string; bloqueoLegal: boolean; motivoBloqueo: string | null;
   motivoAnulacion: string | null; creadoPor: string | null; creadoEn: string; versiones: VersionDocumento[];
+  numeroOficial?: string | null;
   miNivel: 'Ninguno' | 'Ver' | 'Descargar' | 'Editar' | 'Administrar'; heredaPermisos: boolean;
   areaProductoraId?: string | null; areaProductora?: string | null; procesoProductorId?: string | null; procesoProductor?: string | null;
   valoracion?: Valoracion | null;

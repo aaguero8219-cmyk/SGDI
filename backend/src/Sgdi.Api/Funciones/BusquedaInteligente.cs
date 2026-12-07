@@ -110,9 +110,9 @@ public static class BusquedaInteligente
                 var filas = await docs.Select(d => new
                 {
                     d.Id,
-                    Rango = EF.Functions.ToTsVector(SgdiDbContext.ConfiguracionTexto, d.Codigo + " " + d.Titulo + " " + (d.Asunto ?? "") + " " + (d.Remitente ?? "") + " " + (d.Destinatario ?? "") + " " + (d.PalabrasClave ?? ""))
+                    Rango = EF.Functions.ToTsVector(SgdiDbContext.ConfiguracionTexto, d.Codigo + " " + (d.NumeroOficial ?? "") + " " + d.Titulo + " " + (d.Asunto ?? "") + " " + (d.Remitente ?? "") + " " + (d.Destinatario ?? "") + " " + (d.PalabrasClave ?? ""))
                         .Rank(EF.Functions.WebSearchToTsQuery(SgdiDbContext.ConfiguracionTexto, terminos)),
-                    Coincide = EF.Functions.ToTsVector(SgdiDbContext.ConfiguracionTexto, d.Codigo + " " + d.Titulo + " " + (d.Asunto ?? "") + " " + (d.Remitente ?? "") + " " + (d.Destinatario ?? "") + " " + (d.PalabrasClave ?? ""))
+                    Coincide = EF.Functions.ToTsVector(SgdiDbContext.ConfiguracionTexto, d.Codigo + " " + (d.NumeroOficial ?? "") + " " + d.Titulo + " " + (d.Asunto ?? "") + " " + (d.Remitente ?? "") + " " + (d.Destinatario ?? "") + " " + (d.PalabrasClave ?? ""))
                         .Matches(EF.Functions.WebSearchToTsQuery(SgdiDbContext.ConfiguracionTexto, terminos)),
                 }).Where(x => x.Coincide).OrderByDescending(x => x.Rango).Take(Candidatos).ToListAsync(ct);
                 listas.Add(("metadatos", 1.2, filas.Select(x => ("Documento", x.Id, (string?)null, (int?)null)).ToList()));

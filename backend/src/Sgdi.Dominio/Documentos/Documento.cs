@@ -73,6 +73,11 @@ public sealed class Expediente : Entidad, IAuditable, IConFechas
 public sealed class Documento : Entidad, IAuditable, IConFechas
 {
     public required string Codigo { get; set; }
+    /// <summary>
+    /// Número oficial del documento emitido según la numeración de su tipo documental y su unidad
+    /// (OFI: «DTI-OFI-0001-2026»). El código de registro (<see cref="Codigo"/>) sigue siendo el interno.
+    /// </summary>
+    public string? NumeroOficial { get; set; }
     public required string Titulo { get; set; }
     public string? Asunto { get; set; }
     /// <summary>Códigos de catálogo: tipo_documental, nivel_acceso, soporte, canal_recepcion.</summary>
@@ -165,6 +170,26 @@ public sealed class VersionDocumento : Entidad, IAuditable, IConCreacion
     [SinAuditoria] public bool? Integra { get; set; }
     public Guid CreadoPor { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
+}
+
+/// <summary>
+/// Numeración oficial de un tipo documental. La fila sin unidad es la regla del tipo (identificador, formato y dígitos);
+/// las filas con unidad solo cambian el identificador para esa unidad. El contador es por tipo, unidad y año.
+/// </summary>
+public sealed class NumeracionDocumental : Entidad, IAuditable, IConFechas
+{
+    /// <summary>Código del tipo documental (catálogo tipo_documental).</summary>
+    public required string TipoDocumental { get; set; }
+    /// <summary>Unidad a la que aplica el identificador propio; null en la regla del tipo.</summary>
+    public Guid? UnidadId { get; set; }
+    /// <summary>Siglas del tipo (regla del tipo) o identificador propio de la unidad para el tipo (fila de unidad).</summary>
+    public string? Identificador { get; set; }
+    /// <summary>Formato con {id}, {unidad}, {tipo}, {numero} y {anio}; siempre termina con el año.</summary>
+    public string? Formato { get; set; }
+    public int? Digitos { get; set; }
+    public bool Activa { get; set; } = true;
+    public DateTimeOffset CreadoEn { get; set; }
+    public DateTimeOffset? ModificadoEn { get; set; }
 }
 
 /// <summary>Consecutivo atómico por clave y año (DOC-2026-000001, EXP-2026-0001).</summary>

@@ -20,7 +20,7 @@ namespace Sgdi.Api.Funciones;
 
 public sealed record DocumentoListaDto(Guid Id, string Codigo, string Titulo, string TipoDocumental, string NivelAcceso, EstadoDocumento Estado,
     string? Remitente, string? Destinatario, DateOnly? FechaDocumento, string? Expediente, Guid? ExpedienteId, string? Unidad, int Versiones, DateTimeOffset CreadoEn,
-    int? Folio = null, string? AreaProductora = null, string? ProcesoProductor = null);
+    int? Folio = null, string? AreaProductora = null, string? ProcesoProductor = null, string? NumeroOficial = null);
 public sealed record VersionDto(int Numero, string NombreArchivo, string TipoContenido, long Tamano, string HuellaSha256, string Proveedor, string KekId,
     string Algoritmo, string? Comentario, string? CreadoPor, DateTimeOffset CreadoEn, DateTimeOffset? DestruidaEn, int? Paginas = null);
 public sealed record DocumentoDetalleDto(Guid Id, string Codigo, string Titulo, string? Asunto, string TipoDocumental, string NivelAcceso, string Soporte,
@@ -28,7 +28,7 @@ public sealed record DocumentoDetalleDto(Guid Id, string Codigo, string Titulo, 
     int? Folio, string? Serie, FaseArchivo Fase, bool BloqueoLegal, string? MotivoBloqueo,
     Guid? UnidadId, string? Unidad, EstadoDocumento Estado, string? MotivoAnulacion, string? CreadoPor, DateTimeOffset CreadoEn, IReadOnlyList<VersionDto> Versiones,
     NivelPermiso MiNivel, bool HeredaPermisos, Guid? AreaProductoraId = null, string? AreaProductora = null, Guid? ProcesoProductorId = null, string? ProcesoProductor = null,
-    ValoracionDto? Valoracion = null);
+    ValoracionDto? Valoracion = null, string? NumeroOficial = null);
 /// <summary>Valoración y transparencia: declaratoria, datos personales de la serie y, si es versión pública, su origen.</summary>
 public sealed record ValoracionDto(bool DeclaratoriaValor, string? DeclaratoriaNumero, DateOnly? DeclaratoriaFecha, bool SerieDeclarada, string? SerieDeclaratoria,
     Dominio.Archivo.DatosPersonales DatosPersonales, Guid? OrigenId = null, string? Origen = null, int? VersionOrigen = null, string? Fundamento = null, int? Marcas = null,
@@ -80,7 +80,7 @@ public static class Documentos
     internal static IQueryable<DocumentoListaDto> ProyectarLista(IQueryable<Documento> q) => q.Select(d => new DocumentoListaDto(
         d.Id, d.Codigo, d.Titulo, d.TipoDocumental, d.NivelAcceso, d.Estado, d.Remitente, d.Destinatario, d.FechaDocumento,
         d.Expediente != null ? d.Expediente.Codigo : null, d.ExpedienteId, d.Unidad != null ? d.Unidad.Nombre : null, d.Versiones.Count, d.CreadoEn, d.Folio,
-        d.AreaProductora != null ? d.AreaProductora.Nombre : null, d.ProcesoProductor != null ? d.ProcesoProductor.Nombre : null));
+        d.AreaProductora != null ? d.AreaProductora.Nombre : null, d.ProcesoProductor != null ? d.ProcesoProductor.Nombre : null, d.NumeroOficial));
 
     /// <summary>
     /// La persona ve el recurso, pero su nivel no alcanza para la acción: 403 con la explicación, y queda en la bitácora.
@@ -152,7 +152,7 @@ public static class Documentos
             x.Unidad != null ? x.Unidad.Nombre : null, x.Estado, x.MotivoAnulacion, x.Creador != null ? x.Creador.NombreCompleto : null, x.CreadoEn,
             x.Versiones.OrderByDescending(v => v.Numero).Select(v => new VersionDto(v.Numero, v.NombreArchivo, v.TipoContenido, v.Tamano, v.HuellaSha256,
                 v.Proveedor, v.KekId, v.Algoritmo, v.Comentario, db.Usuarios.Where(u => u.Id == v.CreadoPor).Select(u => u.NombreCompleto).FirstOrDefault(), v.CreadoEn, v.DestruidaEn, v.Paginas)).ToList(),
-            NivelPermiso.Ninguno, x.HeredaPermisos, x.AreaProductoraId, null, x.ProcesoProductorId, null))
+            NivelPermiso.Ninguno, x.HeredaPermisos, x.AreaProductoraId, null, x.ProcesoProductorId, null, null, x.NumeroOficial))
             .FirstOrDefaultAsync(ct);
         if (d is null) return await NoVisibleAsync(bitacora, "Documento", id, ct);
         var rutas = d.AreaProductoraId is null && d.ProcesoProductorId is null ? null : await productor.ResumenesAsync(ct);

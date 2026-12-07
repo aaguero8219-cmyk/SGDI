@@ -26,6 +26,10 @@ import { CredencialFirma, Reautenticar } from '@shared/reautenticar';
 import { OpcionSel, Selector } from '@shared/selector';
 import { Visor } from '@shared/visor';
 
+interface DestinatarioResuelto {
+  texto: string; tipo: 'interno' | 'externo' | 'libre'; nombre: string; correo: string | null; usuarioId: string | null; unidadId: string | null; unidad: string | null;
+}
+
 type Paso = 'datos' | 'cuerpo' | 'envio' | 'revision';
 
 interface Form {
@@ -199,12 +203,27 @@ interface EnteCorreo { id: string; nombre: string; correo: string | null; contac
           @case ('envio') {
             <div class="tarjeta-cab"><div><h2>A dónde se envía</h2>
               <p>{{ b.requiereFirma ? 'Al completarse la firma digital, el sistema lo envía solo a estos destinos.' : 'Al emitirse, el sistema lo envía solo a estos destinos.' }}</p></div></div>
-            <h3 class="pequeno" style="margin:0">Dentro de la organización</h3>
+            <h3 class="pequeno" style="margin:0">Personas destinatarias</h3>
+            @if (automaticos().length) {
+              <p class="pequeno tenue" style="margin:.2rem 0 .4rem">Se toman de «Destinatarios» sin que tenga que agregarlas: cada persona lo recibe en su bandeja y por correo,
+                y el documento queda asociado a su unidad.</p>
+              <ul class="lista">
+                @for (a of automaticos(); track a.texto) {
+                  <li><span class="fila-boton"><span class="ico-c"><app-icono [nombre]="a.tipo === 'interno' ? 'circle-user' : a.tipo === 'externo' ? 'building-2' : 'circle-help'" /></span>
+                    <span class="txt"><b>{{ a.nombre }}</b><small>{{ detalleAutomatico(a) }}</small></span></span></li>
+                }
+              </ul>
+              @if (unidadesAutomaticas().length) {
+                <div class="aviso-banda info pequeno" style="margin-top:.5rem"><app-icono nombre="building-2" /><div>Queda asociado a: <b>{{ unidadesAutomaticas().join(', ') }}</b>.</div></div>
+              }
+            } @else { <p class="pequeno tenue" style="margin:0">Elija las personas o entes en «Destinatarios» (paso Datos): el sistema les envía el documento.</p> }
+            <h3 class="pequeno" style="margin:.8rem 0 0">Otras unidades o personas dentro de la organización</h3>
             @if (editable()) {
               <label class="campo"><span>Agregar unidades o personas</span>
                 <app-selector name="rapido" multiple [opciones]="optRapido()" placeholder="Busque y elija varias de una vez" [ngModel]="rapido()" (ngModelChange)="agregarDestinos($event)" /></label>
             }
             @for (d of f().destinos; track $index; let i = $index) {
+              @if (!esAutomatico(d)) {
               <div class="campo-def" style="grid-template-columns:minmax(160px,2fr) minmax(120px,1fr) auto">
                 <div><b class="pequeno">{{ nombreDestino(d) }}</b></div>
                 <label class="campo"><span>Para</span>
@@ -215,7 +234,9 @@ interface EnteCorreo { id: string; nombre: string; correo: string | null; contac
                   <input [name]="'di' + i" maxlength="1000" placeholder="Instrucción (opcional): qué se espera de quien lo recibe" [ngModel]="d.instruccion ?? ''"
                     (ngModelChange)="cambiarDestino(i, { instruccion: $event || null })" [disabled]="!editable()" /></label>
               </div>
-            } @empty { <p class="pequeno tenue" style="margin:0">Sin destinos internos.</p> }
+              }
+            }
+            @if (!otrosDestinos()) { <p class="pequeno tenue" style="margin:0">Sin otros destinos internos.</p> }
 
             <h3 class="pequeno" style="margin:.8rem 0 0">Por correo, con el PDF firmado</h3>
             @if (f().nivelAcceso === 'CON' || f().nivelAcceso === 'RES') {
@@ -344,6 +365,14 @@ export class BorradorFormulario {
     { v: 'datos', t: 'Datos' }, { v: 'cuerpo', t: 'Cuerpo' }, { v: 'envio', t: 'Envío' }, { v: 'revision', t: 'Documento' },
   ];
   protected readonly paso = signal<Paso>('datos');
+  /** Destinatarios del texto ya identificados: personas internas (con su unidad), entes externos o texto libre. */
+  protected readonly automaticos = signal<DestinatarioResuelto[]>([]);
+  /** Destino interno que ya sale de «Destinatarios» (se muestra arriba, no en la lista de otros destinos). */
+  protected readonly esAutomatico = (d: { usuarioId?: string | null }) =>
+    !!d.usuarioId && this.automaticos().some((a) => a.tipo === 'interno' && a.usuarioId === d.usuarioId);
+  protected readonly otrosDestinos = computed(() => this.f().destinos.filter((d) => !this.esAutomatico(d)).length);
+  protected readonly unidadesAutomaticas = computed(() =>
+    [...new Set(this.automaticos().filter((a) => a.tipo === 'interno' && a.unidad).map((a) => a.unidad!))]);
   protected readonly b = signal<ModeloBorrador | null>(null);
   protected readonly f = signal<Form>({
     titulo: '', nivelAcceso: 'INT', destinatario: '', asunto: '', cuerpoHtml: '', expedienteId: '', firmanteId: '', areaProductoraId: '', procesoProductorId: '',
@@ -436,6 +465,14 @@ export class BorradorFormulario {
     .map((e) => ({ id: e.id, etiqueta: e.nombre, detalle: e.correo, icono: 'building-2' })));
 
   constructor() {
+    // Al llegar al paso de envío (o cambiar los destinatarios estando ahí) se identifica a quién le llegará solo.
+    effect((alLimpiar) => {
+      const texto = this.f().destinatario;
+      if (this.paso() !== 'envio' || !texto.trim()) { this.automaticos.set([]); return; }
+      const t = setTimeout(() => void firstValueFrom(this.http.post<DestinatarioResuelto[]>('/api/corresponsales/resolver', { texto }))
+        .then((l) => this.automaticos.set(l)).catch(() => this.automaticos.set([])), 200);
+      alLimpiar(() => clearTimeout(t));
+    });
     const cat = inject(CatalogosService);
     void cat.mapa('tipo_documental').then((m) => this.tipos.set(m));
     void cat.lista('nivel_acceso').then((l) => this.niveles.set(l.filter((n) => n.codigo !== 'RES' || this.sesion.tiene('documentos.restringidos'))));
@@ -747,16 +784,25 @@ export class BorradorFormulario {
   }
 
   /** Emite (consecutivo y PDF) y, si la plantilla lo pide, sigue con la firma digital; sin firma digital sale de una vez a sus destinos. */
+  protected detalleAutomatico(a: DestinatarioResuelto): string {
+    const reservado = this.f().nivelAcceso === 'CON' || this.f().nivelAcceso === 'RES';
+    if (a.tipo === 'interno') return `${a.unidad ?? 'Sin unidad'} · bandeja${a.correo ? ` y correo (${a.correo})` : ''}${reservado ? ', sin adjunto por su nivel de acceso' : ''}`;
+    if (a.tipo === 'externo') return reservado ? `${a.unidad} · un documento confidencial o restringido no sale por correo`
+      : a.correo ? `${a.unidad} · correo con el PDF a ${a.correo}` : `${a.unidad} · sin correo registrado: no se le envía`;
+    return 'No está registrado en el sistema: solo aparece en el texto del documento';
+  }
+
   protected async emitir(): Promise<void> {
     if (!(await this.guardar())) return;
     const b = this.b()!;
     this.reaut()?.pedir(b.requiereFirma
-      ? 'Se asignará el consecutivo y se generará el PDF. Después lo firmará con su firma digital y el sistema lo enviará a sus destinos.'
-      : 'Se asignará el consecutivo, se generará el PDF y se enviará a sus destinos. No se podrá modificar después.',
+      ? 'Se asignará el número oficial y se generará el PDF. Después lo firmará con su firma digital y el sistema lo enviará a sus destinatarios.'
+      : 'Se asignará el número oficial, se generará el PDF y se enviará a sus destinatarios. No se podrá modificar después.',
       async (c: CredencialFirma) => {
-        const r = await firstValueFrom(this.http.post<{ documentoId: string; codigo: string; requiereFirmaDigital: boolean; envio: ResultadoEnvio[] | null }>(
+        const r = await firstValueFrom(this.http.post<{ documentoId: string; codigo: string; numeroOficial: string | null; requiereFirmaDigital: boolean; envio: ResultadoEnvio[] | null }>(
           `/api/borradores/${this.id()}/emitir`, c));
-        this.avisos.ok(r.requiereFirmaDigital ? `Emitido ${r.codigo}. Ahora fírmelo digitalmente.` : `Emitido ${r.codigo}${r.envio?.length ? ' y enviado a sus destinos' : ''}.`);
+        const numero = r.numeroOficial ?? r.codigo;
+        this.avisos.ok(r.requiereFirmaDigital ? `Emitido ${numero}. Ahora fírmelo digitalmente.` : `Emitido ${numero}${r.envio?.length ? ' y enviado a sus destinatarios' : ''}.`);
         this.paso.set('revision');
         await this.cargar();
         if (r.requiereFirmaDigital && this.config.firmaDigital() && !this.config.firmaRubrica()) void this.firmarAgente();

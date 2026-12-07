@@ -9,7 +9,7 @@
   <div class="pagina-cab">
     <div>
       <button class="btn fantasma chico" type="button" (click)="volver()" style="margin-left:-.6rem"><app-icono nombre="arrow-left" [tam]="14" />Volver</button>
-      <div class="ceja">{{ tipo() }} · <span class="mono">{{ d.codigo }}</span></div>
+      <div class="ceja">{{ tipo() }} · @if (d.numeroOficial) { <span class="mono" title="Número oficial">{{ d.numeroOficial }}</span> · <span class="mono tenue" title="Código de registro">{{ d.codigo }}</span> } @else { <span class="mono">{{ d.codigo }}</span> }</div>
       <h1>{{ d.titulo }}</h1>
       <div class="fila-btn" style="margin-top:6px">
         <app-nivel [codigo]="d.nivelAcceso" />

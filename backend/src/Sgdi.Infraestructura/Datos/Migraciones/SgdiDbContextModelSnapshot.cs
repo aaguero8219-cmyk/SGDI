@@ -17,7 +17,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261207143916_RolesSegregados";
+    public override string LastMigrationId => "20261207173714_NumeracionPorTipoYUnidad";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2690,8 +2690,8 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("Sgdi.Dominio.Documentos.Consecutivo", b =>
             {
                 b.Property<string>("Clave")
-                    .HasMaxLength(40)
-                    .HasColumnType("character varying(40)")
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
                     .HasColumnName("clave");
 
                 b.Property<int>("Anio")
@@ -2830,6 +2830,11 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(10)")
                     .HasColumnName("nivel_acceso");
 
+                b.Property<string>("NumeroOficial")
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("numero_oficial");
+
                 b.Property<string>("PalabrasClave")
                     .HasMaxLength(500)
                     .HasColumnType("character varying(500)")
@@ -2913,6 +2918,11 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("DocumentoOrigenId")
                     .HasDatabaseName("ix_documentos_documento_origen_id")
                     .HasFilter("documento_origen_id IS NOT NULL");
+
+                b.HasIndex("NumeroOficial")
+                    .IsUnique()
+                    .HasDatabaseName("ix_documentos_numero_oficial")
+                    .HasFilter("numero_oficial IS NOT NULL");
 
                 b.HasIndex("ProcesoProductorId")
                     .HasDatabaseName("ix_documentos_proceso_productor_id");
@@ -3429,6 +3439,61 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasName("pk_importaciones_migracion");
 
                 b.ToTable("importaciones_migracion");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Documentos.NumeracionDocumental", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<bool>("Activa")
+                    .HasColumnType("boolean")
+                    .HasColumnName("activa");
+
+                b.Property<DateTimeOffset>("CreadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("creado_en");
+
+                b.Property<int?>("Digitos")
+                    .HasColumnType("integer")
+                    .HasColumnName("digitos");
+
+                b.Property<string>("Formato")
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("formato");
+
+                b.Property<string>("Identificador")
+                    .HasMaxLength(30)
+                    .HasColumnType("character varying(30)")
+                    .HasColumnName("identificador");
+
+                b.Property<DateTimeOffset?>("ModificadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("modificado_en");
+
+                b.Property<string>("TipoDocumental")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("tipo_documental");
+
+                b.Property<Guid?>("UnidadId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("unidad_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_numeraciones");
+
+                var index = b.HasIndex("TipoDocumental", "UnidadId")
+                    .IsUnique()
+                    .HasDatabaseName("ix_numeraciones_tipo_documental_unidad_id");
+
+                NpgsqlIndexBuilderExtensions.AreNullsDistinct(index, false);
+
+                b.ToTable("numeraciones");
             });
 
         modelBuilder.Entity("Sgdi.Dominio.Documentos.PermisoRecurso", b =>

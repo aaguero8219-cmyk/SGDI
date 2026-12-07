@@ -66,6 +66,7 @@ public static class DependencyInjection
         if (config.GetValue("Almacenamiento:Sincronizar", true)) s.AddHostedService(sp => sp.GetRequiredService<SincronizadorReplicas>());
         s.AddSingleton<Produccion.RenderizadorPdf>();
         s.AddScoped<ServicioConsecutivos>();
+        s.AddScoped<ServicioNumeracion>();
         s.AddScoped<ControlAccesoDocumentos>();
         s.AddHostedService<SelladorBitacora>();
 

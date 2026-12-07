@@ -180,7 +180,9 @@ public static partial class VariablesPlantilla
     [
         ("empresa", "Nombre de la empresa"), ("lugar", "Lugar de emisión"), ("fecha", "Fecha de hoy"), ("autor", "Quien redacta"),
         ("cargo_autor", "Cargo de quien redacta"), ("unidad", "Unidad de quien redacta"), ("destinatario", "Destinatario del borrador"),
-        ("asunto", "Asunto del borrador"), ("consecutivo", "Código asignado al emitir"), ("fecha_emision", "Fecha de emisión"),
+        ("asunto", "Asunto del borrador"), ("consecutivo", "Número oficial asignado al emitir (según el tipo y la unidad)"),
+        ("numero", "Número oficial asignado al emitir (igual que consecutivo)"), ("codigo_registro", "Código interno de registro"),
+        ("fecha_emision", "Fecha de emisión"),
     ];
 
     /// <summary>Reemplaza las variables conocidas; las desconocidas se dejan tal cual para que se completen a mano.</summary>

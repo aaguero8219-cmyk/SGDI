@@ -31,6 +31,27 @@ public sealed class ServicioConsecutivos(SgdiDbContext db, IServicioParametros p
     public async Task<string> SiguienteAsync(string clave, CancellationToken ct)
     {
         var anio = reloj.GetUtcNow().Year;
+        var n = await IncrementarAsync(clave, anio, ct);
+        var (prefijo, digitos) = await PrefijoAsync(clave, ct);
+        return $"{prefijo}-{anio}-{n.ToString().PadLeft(digitos, '0')}";
+    }
+
+    /// <summary>Último número entregado de la clave en el año (0 si todavía no hay).</summary>
+    public async Task<long> UltimoAsync(string clave, int anio, CancellationToken ct)
+        => await db.Set<Consecutivo>().AsNoTracking().Where(x => x.Clave == clave && x.Anio == anio).Select(x => x.Ultimo).FirstOrDefaultAsync(ct);
+
+    /// <summary>Fija el último número entregado (el siguiente será <paramref name="ultimo"/> + 1).</summary>
+    public async Task FijarAsync(string clave, int anio, long ultimo, CancellationToken ct)
+    {
+        var c = await db.Set<Consecutivo>().FirstOrDefaultAsync(x => x.Clave == clave && x.Anio == anio, ct);
+        if (c is null) db.Set<Consecutivo>().Add(new Consecutivo { Clave = clave, Anio = anio, Ultimo = ultimo });
+        else c.Ultimo = ultimo;
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Incremento atómico del contador de la clave en el año; devuelve el número entregado.</summary>
+    public async Task<long> IncrementarAsync(string clave, int anio, CancellationToken ct)
+    {
         long n;
         if (db.Database.IsNpgsql())
         {
@@ -49,7 +70,11 @@ public sealed class ServicioConsecutivos(SgdiDbContext db, IServicioParametros p
             n = ++c.Ultimo;
             await db.SaveChangesAsync(ct);
         }
-        var (prefijo, digitos) = clave switch
+        return n;
+    }
+
+    private async Task<(string Prefijo, int Digitos)> PrefijoAsync(string clave, CancellationToken ct)
+        => clave switch
         {
             "expediente" => (await parametros.TextoAsync(ClavesParametro.PrefijoExpediente, ct) ?? "EXP", await parametros.EnteroAsync(ClavesParametro.DigitosExpediente, 4, ct)),
             "acta" => (await parametros.TextoAsync(ClavesParametro.PrefijoActa, ct) ?? "ACD", await parametros.EnteroAsync(ClavesParametro.DigitosArchivo, 4, ct)),
@@ -61,8 +86,6 @@ public sealed class ServicioConsecutivos(SgdiDbContext db, IServicioParametros p
             "solicitud" => (await parametros.TextoAsync(ClavesParametro.PrefijoSolicitud, ct) ?? "SOL", await parametros.EnteroAsync(ClavesParametro.DigitosArchivo, 4, ct)),
             _ => (await parametros.TextoAsync(ClavesParametro.PrefijoDocumento, ct) ?? "DOC", await parametros.EnteroAsync(ClavesParametro.DigitosDocumento, 6, ct)),
         };
-        return $"{prefijo}-{anio}-{n.ToString().PadLeft(digitos, '0')}";
-    }
 }
 
 /// <param name="Prestados">Expedientes con préstamo digital aprobado y vigente para la persona.</param>

@@ -14,8 +14,9 @@ import { FechaPipe } from '@shared/comunes';
 import { Icono, NOMBRES_ICONOS } from '@shared/icono';
 import { Selector } from '@shared/selector';
 import { opcionDe } from '@core/fuentes';
+import { NumeracionDocumental } from './numeracion';
 
-type Pestana = 'parametros' | 'catalogos' | 'menu' | 'unidades' | 'entes';
+type Pestana = 'parametros' | 'catalogos' | 'numeracion' | 'menu' | 'unidades' | 'entes';
 
 /** Institución, empresa o persona externa que envía o recibe correspondencia. */
 interface EnteExterno {
@@ -31,7 +32,7 @@ const NOMBRES_CATALOGO: Record<string, string> = {
 
 @Component({
   selector: 'app-parametros',
-  imports: [Pestanas, FormsModule, Icono, FechaPipe, Selector],
+  imports: [Pestanas, FormsModule, Icono, FechaPipe, Selector, NumeracionDocumental],
   templateUrl: './parametros.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -50,6 +51,7 @@ export class Parametros {
   protected readonly pestanas = computed(() => [
     { id: 'parametros' as Pestana, titulo: 'Parámetros', visible: this.sesion.tiene('parametros.ver') },
     { id: 'catalogos' as Pestana, titulo: 'Catálogos', visible: true },
+    { id: 'numeracion' as Pestana, titulo: 'Numeración', visible: this.sesion.tiene('catalogos.gestionar') || this.sesion.tiene('parametros.ver') },
     { id: 'menu' as Pestana, titulo: 'Menú', visible: this.sesion.tiene('menu.gestionar') },
     { id: 'unidades' as Pestana, titulo: 'Unidades', visible: true },
     { id: 'entes' as Pestana, titulo: 'Entes externos', visible: true },

@@ -144,7 +144,7 @@ import { opcionDe } from '@core/fuentes';
                     [checked]="seleccion().includes(d.id)" (change)="alternar(d.id)" /></label></td>
                 }
                 <td><div class="doc"><b><button type="button" class="enlace-fila" (click)="abrir(d); $event.stopPropagation()">{{ d.titulo }}</button> @if (d.estado === 'Anulado') { <span class="pastilla error">Anulado</span> }</b>
-                  <small><span class="mono">{{ d.codigo }}</span>@if (d.remitente) { · {{ d.remitente }} } · {{ d.versiones }} {{ d.versiones === 1 ? 'versión' : 'versiones' }}</small></div></td>
+                  <small>@if (d.numeroOficial) { <span class="mono">{{ d.numeroOficial }}</span> · }<span class="mono">{{ d.codigo }}</span>@if (d.remitente) { · {{ d.remitente }} } · {{ d.versiones }} {{ d.versiones === 1 ? 'versión' : 'versiones' }}</small></div></td>
                 <td class="ocultar-movil">{{ nombreTipo(d.tipoDocumental) }}</td>
                 <td><app-nivel [codigo]="d.nivelAcceso" /></td>
                 <td class="ocultar-movil mono pequeno">{{ d.expediente ?? '—' }}</td>

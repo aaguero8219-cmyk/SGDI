@@ -203,8 +203,29 @@ public static partial class RedaccionFormulario
         var b = await db.Borradores.FirstOrDefaultAsync(x => x.Id == borradorId, ct);
         if (b is null || b.DocumentoId is not { } docId || b.Estado != EstadoBorrador.Emitido) return ([], "El documento todavía no se ha emitido.");
         if (b.RequiereFirma && !await FirmadoDigitalmenteAsync(db, docId, ct)) return ([], "Falta la firma digital: fírmelo antes de enviarlo.");
-        var doc = await db.Documentos.AsNoTracking().Where(d => d.Id == docId).Select(d => new { d.Codigo, d.Titulo, d.NivelAcceso, d.Estado }).FirstAsync(ct);
+        var doc = await db.Documentos.AsNoTracking().Where(d => d.Id == docId).Select(d => new { d.Codigo, d.NumeroOficial, d.Titulo, d.NivelAcceso, d.Estado }).FirstAsync(ct);
         if (doc.Estado != EstadoDocumento.Registrado) return ([], "El documento ya no está vigente.");
+        var numeroDoc = doc.NumeroOficial ?? doc.Codigo;
+        var reservado = doc.NivelAcceso is NivelesAcceso.Confidencial or NivelesAcceso.Restringido;
+
+        await SumarDestinatariosAsync(db, b, ct);
+
+        // PDF firmado y textos del correo: se preparan una sola vez, solo si hay a quién enviarlo.
+        var proveedor = sp.GetRequiredService<IProveedorCorreo>();
+        (AdjuntoCorreo Adjunto, string Empresa, string Verificar)? anexo = null;
+        async Task<(AdjuntoCorreo Adjunto, string Empresa, string Verificar)> AnexoAsync()
+        {
+            if (anexo is { } listo) return listo;
+            var v = await db.Versiones.AsNoTracking().Where(x => x.DocumentoId == docId && x.DestruidaEn == null).OrderByDescending(x => x.Numero).FirstAsync(ct);
+            var adj = new AdjuntoCorreo(v.NombreArchivo, v.TipoContenido, await sp.GetRequiredService<VersionesFirmadas>().LeerAsync(v, ct));
+            var parametros = sp.GetRequiredService<IServicioParametros>();
+            var emp = await parametros.TextoAsync(ClavesParametro.NombreEmpresa, ct) ?? "SGDI";
+            var url = await parametros.TextoAsync(ClavesParametro.UrlVerificacion, ct);
+            var ver = string.IsNullOrWhiteSpace(url) ? "Puede comprobar su autenticidad con el código de verificación que trae al pie."
+                : $"Puede comprobar su autenticidad en {url.TrimEnd('/')}/verificar con el código de verificación que trae al pie.";
+            anexo = (adj, emp, ver);
+            return anexo.Value;
+        }
 
         var previos = Lista<ResultadoEnvio>(b.Envio);
         var hechos = previos.Where(r => r.Ok).Select(r => r.Clave).ToHashSet();
@@ -219,7 +240,7 @@ public static partial class RedaccionFormulario
             var unidades = destinos.Select(d => d.UnidadId).ToArray();
             var usuarios = destinos.Where(d => d.UsuarioId is not null).Select(d => d.UsuarioId!.Value).ToArray();
             var u1 = await db.Unidades.AsNoTracking().Where(u => unidades.Contains(u.Id)).Select(u => new { u.Id, u.Nombre, u.Activa }).ToListAsync(ct);
-            var p1 = await db.Usuarios.AsNoTracking().Where(u => usuarios.Contains(u.Id)).Select(u => new { u.Id, u.NombreCompleto, u.UnidadId, u.Activo }).ToListAsync(ct);
+            var p1 = await db.Usuarios.AsNoTracking().Where(u => usuarios.Contains(u.Id)).Select(u => new { u.Id, u.NombreCompleto, u.Correo, u.UnidadId, u.Activo }).ToListAsync(ct);
             var ya = await db.Distribuciones.AsNoTracking().Where(x => x.DocumentoId == docId && x.Estado != EstadoDistribucion.Devuelta)
                 .Select(x => new { x.UnidadDestinoId, x.UsuarioDestinoId }).ToListAsync(ct);
             foreach (var d in destinos)
@@ -243,31 +264,59 @@ public static partial class RedaccionFormulario
             db.Distribuciones.AddRange(distribuidas);
             await db.SaveChangesAsync(ct);
             var avisos = sp.GetRequiredService<ServicioNotificaciones>();
-            var etiqueta = doc.NivelAcceso is NivelesAcceso.Confidencial or NivelesAcceso.Restringido ? doc.Codigo : $"{doc.Codigo} «{doc.Titulo}»";
+            var etiqueta = reservado ? numeroDoc : $"{numeroDoc} «{doc.Titulo}»";
             foreach (var n in distribuidas)
                 await avisos.ADestinoAsync(n.UnidadDestinoId, n.UsuarioDestinoId, new Aviso("distribucion.recibida",
                     $"{(n.Tipo == TipoDistribucion.Tramite ? "Para trámite" : "Copia para su información")}: {etiqueta}", n.Instruccion ?? "Revíselo en su bandeja.", "/bandeja"), actor, ct);
+        }
+
+        // Correo directo a cada persona destinataria: con el PDF adjunto, o solo el aviso si el documento es confidencial o restringido.
+            // Sin servidor de correo, la persona lo recibe igual en su bandeja y no se cuenta como envío pendiente.
+        var aPersonas = Lista<DestinoEnvio>(b.Destinos).Where(d => d.UsuarioId is not null && !hechos.Contains($"correo-interno:{d.UsuarioId}")
+            && (hechos.Contains(ClaveInterna(d)) || nuevos.Any(r => r.Clave == ClaveInterna(d) && r.Ok))).DistinctBy(d => d.UsuarioId).ToList();
+        if (proveedor.Configurado && aPersonas.Count > 0)
+        {
+            var ids = aPersonas.Select(d => d.UsuarioId!.Value).ToArray();
+            var gente = await db.Usuarios.AsNoTracking().Where(u => ids.Contains(u.Id) && u.Activo).Select(u => new { u.Id, u.NombreCompleto, u.Correo }).ToListAsync(ct);
+            foreach (var d in aPersonas)
+                {
+                    var persona = gente.FirstOrDefault(p => p.Id == d.UsuarioId);
+                    var clave = $"correo-interno:{d.UsuarioId}";
+                    if (persona is null || string.IsNullOrWhiteSpace(persona.Correo)) continue;
+                    string? error = null;
+                    try
+                    {
+                        var (adjunto, empresa, verificar) = await AnexoAsync();
+                        string E(string s) => WebUtility.HtmlEncode(s);
+                        var tramite = d.Tipo == "Tramite" ? "para su trámite" : "para su conocimiento";
+                        var html = reservado
+                            ? $"<p>Estimado(a) {E(persona.NombreCompleto)}:</p><p>Se le remitió {tramite} el documento <b>{E(numeroDoc)}</b>. Por su nivel de acceso no se adjunta: " +
+                              $"consúltelo en su bandeja del sistema.</p><p>Atentamente,<br>{E(empresa)}</p>"
+                            : $"<p>Estimado(a) {E(persona.NombreCompleto)}:</p><p>Se le remite {tramite} el documento <b>{E(numeroDoc)}</b> «{E(doc.Titulo)}»" +
+                              $"{(b.RequiereFirma ? ", firmado digitalmente" : "")}. Lo encontrará adjunto en PDF y también en su bandeja del sistema.</p>" +
+                              $"{(d.Instruccion is { Length: > 0 } ins ? $"<p>Instrucción: {E(ins)}</p>" : "")}<p>{E(verificar)}</p><p>Atentamente,<br>{E(empresa)}</p>";
+                        var texto = reservado
+                            ? $"Estimado(a) {persona.NombreCompleto}:\n\nSe le remitió {tramite} el documento {numeroDoc}. Por su nivel de acceso no se adjunta: consúltelo en su bandeja del sistema.\n\nAtentamente,\n{empresa}"
+                            : $"Estimado(a) {persona.NombreCompleto}:\n\nSe le remite {tramite} el documento {numeroDoc} «{doc.Titulo}»{(b.RequiereFirma ? ", firmado digitalmente" : "")}. " +
+                              $"Lo encontrará adjunto en PDF y también en su bandeja del sistema.\n\n{verificar}\n\nAtentamente,\n{empresa}";
+                        await proveedor.EnviarAsync(new MensajeCorreo(persona.Correo.Trim(), persona.NombreCompleto, reservado ? $"{numeroDoc}: documento remitido" : $"{numeroDoc}: {doc.Titulo}",
+                            html, texto, reservado ? [] : [adjunto]), empresa, ct);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        error = $"No se pudo enviar el correo: {ex.Message}";
+                    }
+                    nuevos.Add(new ResultadoEnvio(clave, $"{persona.NombreCompleto} <{persona.Correo}>", "Correo", error is null,
+                        error ?? (reservado ? "Aviso por correo (sin adjunto por su nivel de acceso)" : "Enviado por correo con el PDF adjunto"), ahora));
+                }
         }
 
         // Externos: correo con el PDF firmado.
         var correos = Lista<CorreoEnvio>(b.Correos).Where(c => !hechos.Contains(ClaveCorreo(c))).ToList();
         if (correos.Count > 0)
         {
-            var proveedor = sp.GetRequiredService<IProveedorCorreo>();
-            string? motivo = doc.NivelAcceso is NivelesAcceso.Confidencial or NivelesAcceso.Restringido ? "Un documento confidencial o restringido no se envía por correo."
+            string? motivo = reservado ? "Un documento confidencial o restringido no se envía por correo."
                 : !proveedor.Configurado ? "El servidor de correo no está configurado (Correo:Smtp)." : null;
-            AdjuntoCorreo? adjunto = null;
-            string empresa = "", verificar = "";
-            if (motivo is null)
-            {
-                var v = await db.Versiones.AsNoTracking().Where(x => x.DocumentoId == docId && x.DestruidaEn == null).OrderByDescending(x => x.Numero).FirstAsync(ct);
-                adjunto = new AdjuntoCorreo(v.NombreArchivo, v.TipoContenido, await sp.GetRequiredService<VersionesFirmadas>().LeerAsync(v, ct));
-                var parametros = sp.GetRequiredService<IServicioParametros>();
-                empresa = await parametros.TextoAsync(ClavesParametro.NombreEmpresa, ct) ?? "SGDI";
-                var url = await parametros.TextoAsync(ClavesParametro.UrlVerificacion, ct);
-                verificar = string.IsNullOrWhiteSpace(url) ? "Puede comprobar su autenticidad con el código de verificación que trae al pie."
-                    : $"Puede comprobar su autenticidad en {url.TrimEnd('/')}/verificar con el código de verificación que trae al pie.";
-            }
             foreach (var c in correos)
             {
                 string? error = motivo;
@@ -275,12 +324,13 @@ public static partial class RedaccionFormulario
                 {
                     try
                     {
+                        var (adjunto, empresa, verificar) = await AnexoAsync();
                         string E(string s) => WebUtility.HtmlEncode(s);
-                        var html = $"<p>Estimado(a) {E(c.Nombre)}:</p><p>Se le remite el documento <b>{E(doc.Codigo)}</b> «{E(doc.Titulo)}»" +
+                        var html = $"<p>Estimado(a) {E(c.Nombre)}:</p><p>Se le remite el documento <b>{E(numeroDoc)}</b> «{E(doc.Titulo)}»" +
                                    $"{(b.RequiereFirma ? ", firmado digitalmente" : "")}. Lo encontrará adjunto en PDF.</p><p>{E(verificar)}</p><p>Atentamente,<br>{E(empresa)}</p>";
-                        var texto = $"Estimado(a) {c.Nombre}:\n\nSe le remite el documento {doc.Codigo} «{doc.Titulo}»{(b.RequiereFirma ? ", firmado digitalmente" : "")}. " +
+                        var texto = $"Estimado(a) {c.Nombre}:\n\nSe le remite el documento {numeroDoc} «{doc.Titulo}»{(b.RequiereFirma ? ", firmado digitalmente" : "")}. " +
                                     $"Lo encontrará adjunto en PDF.\n\n{verificar}\n\nAtentamente,\n{empresa}";
-                        await proveedor.EnviarAsync(new MensajeCorreo(c.Correo.Trim(), c.Nombre.Trim(), $"{doc.Codigo}: {doc.Titulo}", html, texto, [adjunto!]), empresa, ct);
+                        await proveedor.EnviarAsync(new MensajeCorreo(c.Correo.Trim(), c.Nombre.Trim(), $"{numeroDoc}: {doc.Titulo}", html, texto, [adjunto]), empresa, ct);
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
@@ -301,13 +351,41 @@ public static partial class RedaccionFormulario
             var bien = nuevos.Count(n => n.Ok);
             await sp.GetRequiredService<IRegistroBitacora>().RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "documento.envio",
                 bien == nuevos.Count ? ResultadoEvento.Exito : ResultadoEvento.Fallo,
-                Descripcion: $"Envío de {doc.Codigo} a {bien} de {nuevos.Count} destino(s).", EntidadTipo: "Documento", EntidadId: docId.ToString(),
+                Descripcion: $"Envío de {numeroDoc} a {bien} de {nuevos.Count} destino(s).", EntidadTipo: "Documento", EntidadId: docId.ToString(),
                 Detalle: nuevos.Select(n => new { n.Destino, n.Via, n.Ok, n.Detalle })), ct);
             if (bien < nuevos.Count)
                 await sp.GetRequiredService<ServicioNotificaciones>().AUsuariosAsync([b.AutorId, actor], new Aviso("documento.envio_fallido",
-                    $"{doc.Codigo}: {nuevos.Count - bien} envío(s) sin completar", "Revise los destinos en el borrador y reintente el envío.", $"/redactar/{b.Id}"), null, ct);
+                    $"{numeroDoc}: {nuevos.Count - bien} envío(s) sin completar", "Revise los destinos en el borrador y reintente el envío.", $"/redactar/{b.Id}"), null, ct);
         }
         return (todos, null);
+    }
+
+    /// <summary>
+    /// Las personas destinatarias del oficio se agregan solas como destinos de su unidad (el documento queda asociado
+    /// a esas unidades y les llega a la bandeja y al correo); los entes externos del catálogo con correo, a los correos.
+    /// No guarda: lo hace quien llama. Se puede repetir sin duplicar.
+    /// </summary>
+    public static async Task SumarDestinatariosAsync(SgdiDbContext db, Borrador b, CancellationToken ct)
+    {
+        var listaDestinos = Lista<DestinoEnvio>(b.Destinos);
+        var listaCorreos = Lista<CorreoEnvio>(b.Correos);
+        var cambio = false;
+        foreach (var r in await Destinatarios.ResolverAsync(db, b.Destinatario, ct))
+        {
+            if (r is { Tipo: "interno", UsuarioId: { } uid, UnidadId: { } unid } && !listaDestinos.Any(d => d.UsuarioId == uid))
+            {
+                listaDestinos.Add(new DestinoEnvio(unid, uid, "Tramite", null));
+                cambio = true;
+            }
+            else if (r is { Tipo: "externo", Correo: { } correo } && !listaCorreos.Any(c => c.Correo.Trim().Equals(correo, StringComparison.OrdinalIgnoreCase)))
+            {
+                listaCorreos.Add(new CorreoEnvio(r.Nombre, correo));
+                cambio = true;
+            }
+        }
+        if (!cambio) return;
+        b.Destinos = AJson(listaDestinos);
+        b.Correos = AJson(listaCorreos);
     }
 
     private static string ClaveInterna(DestinoEnvio d) => $"interno:{d.UnidadId}:{d.UsuarioId}";

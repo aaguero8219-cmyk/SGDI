@@ -53,7 +53,7 @@ public sealed record PersonaOpcion(Guid Id, string Nombre, string? Cargo, string
 /// <summary>Plantillas, borradores con flujo de revisión y emisión firmada en PDF.</summary>
 public static class Redaccion
 {
-    private static readonly string[] Reservadas = ["consecutivo", "fecha_emision"];
+    private static readonly string[] Reservadas = ["consecutivo", "numero", "codigo_registro", "fecha_emision"];
 
     public static void Mapear(IEndpointRouteBuilder app)
     {
@@ -175,7 +175,7 @@ public static class Redaccion
         };
         return Results.Ok(await q.AsNoTracking().OrderByDescending(x => x.ModificadoEn ?? x.CreadoEn).Take(300)
             .Select(x => new BorradorListaDto(x.Id, x.Titulo, x.TipoDocumental, x.NivelAcceso, x.Estado, x.Autor!.NombreCompleto, x.Revisor != null ? x.Revisor.NombreCompleto : null,
-                x.Plantilla != null ? x.Plantilla.Nombre : null, x.CreadoEn, x.ModificadoEn, x.DocumentoId, x.Documento != null ? x.Documento.Codigo : null))
+                x.Plantilla != null ? x.Plantilla.Nombre : null, x.CreadoEn, x.ModificadoEn, x.DocumentoId, x.Documento != null ? x.Documento.NumeroOficial ?? x.Documento.Codigo : null))
             .ToListAsync(ct));
     }
 
@@ -200,7 +200,7 @@ public static class Redaccion
         {
             b, Plantilla = b.Plantilla != null ? b.Plantilla.Nombre : null, Expediente = b.Expediente != null ? b.Expediente.Codigo + " · " + b.Expediente.Titulo : null,
             Autor = b.Autor!.NombreCompleto, Revisor = b.Revisor != null ? b.Revisor.NombreCompleto : null, Firmante = b.Firmante != null ? b.Firmante.NombreCompleto : null,
-            Codigo = b.Documento != null ? b.Documento.Codigo : null, CamposPlantilla = b.Plantilla != null ? b.Plantilla.Campos : null,
+            Codigo = b.Documento != null ? b.Documento.NumeroOficial ?? b.Documento.Codigo : null, CamposPlantilla = b.Plantilla != null ? b.Plantilla.Campos : null,
         }).FirstOrDefaultAsync(ct);
         if (x is null) return null;
         var b = x.b;
@@ -489,7 +489,7 @@ public static class Redaccion
         => await db.Catalogos.Where(c => c.Catalogo == "tipo_documental" && c.Codigo == codigo).Select(c => c.Nombre).FirstOrDefaultAsync(ct) ?? codigo;
 
     private static async Task<IResult> VistaPrevia(Guid id, HttpContext http, SgdiDbContext db, IServicioParametros parametros, TimeProvider reloj,
-        ServicioOficina oficina, ServicioAlmacenamiento almacenamiento, CancellationToken ct)
+        ServicioOficina oficina, ServicioAlmacenamiento almacenamiento, ServicioNumeracion numeracion, CancellationToken ct)
     {
         var b = await Accesibles(db, http.User.IdObligatorio()).AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
         if (b is null) return Respuestas.NoEncontrado("El borrador");
@@ -505,9 +505,12 @@ public static class Redaccion
         {
             if (!oficina.Configurado) return Respuestas.Error("El editor de oficina no está disponible.", 503);
             // En la vista previa, las marcas que se completan al emitir se muestran como texto indicativo.
+            var unidadEmisora = b.UnidadId ?? await db.Usuarios.Where(u => u.Id == (b.FirmanteId ?? b.AutorId)).Select(u => u.UnidadId).FirstOrDefaultAsync(ct);
+            var proximo = await numeracion.ProximoAsync(b.TipoDocumental, unidadEmisora, ct);
+            var marcaNumero = proximo is null ? "[número al emitir]" : $"[{proximo}]";
             var word = b.CuerpoHtml is not null ? await ArmadoAsync(b, db, parametros, almacenamiento, reloj, new Dictionary<string, string?>
                 {
-                    ["consecutivo"] = "[consecutivo al emitir]",
+                    ["consecutivo"] = marcaNumero, ["numero"] = marcaNumero, ["codigo_registro"] = "[código de registro]",
                     ["fecha_emision"] = "[fecha de emisión]",
                     [DocumentoWord.VariableFirma] = b.RequiereFirma ? "[Aquí va la firma digital]" : "[Emitido electrónicamente]",
                 }, ct)
@@ -563,7 +566,7 @@ public static class Redaccion
     private static async Task<IResult> Emitir(Guid id, SolicitudReautenticar s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso,
         ServicioConsecutivos consecutivos, ServicioAlmacenamiento almacenamiento, ServicioFirma firmas, ServicioMfa mfa, ServicioContrasenas contrasenas,
         IServicioParametros parametros, IRegistroBitacora bitacora, FirmaPades pades, ServicioNotificaciones avisos, ServicioProductor productor, ILogger<Borrador> log,
-        ServicioOficina oficina, TimeProvider reloj, CancellationToken ct)
+        ServicioOficina oficina, ServicioNumeracion numeracion, TimeProvider reloj, CancellationToken ct)
     {
         var yo = http.User.IdObligatorio();
         var b = await db.Borradores.FirstOrDefaultAsync(x => x.Id == id, ct);
@@ -610,14 +613,20 @@ public static class Redaccion
 
         // Consecutivo, registro y firma en una sola transacción: si algo falla no se pierde el número (sin huecos).
         var estrategia = db.Database.CreateExecutionStrategy();
-        var (docId, codigoDoc, verificacion, huellaPdf) = await estrategia.ExecuteAsync(async () =>
+        var (docId, codigoDoc, numeroDoc, verificacion, huellaPdf) = await estrategia.ExecuteAsync(async () =>
         {
             await using var tx = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(ct) : null;
             var codigo = await consecutivos.SiguienteAsync("documento", ct);
+            // Número oficial del tipo documental en la unidad emisora (contador propio por año); el código de registro queda aparte.
+            var numero = await numeracion.SiguienteAsync(b.TipoDocumental, b.UnidadId ?? firmante.UnidadId, ct);
+            var visible = numero ?? codigo;
             var codigoVerif = await firmas.NuevoCodigoAsync(ct);
             var fecha = firmas.Ahora();
             var zona = await parametros.TextoAsync(ClavesParametro.ZonaHoraria, ct) ?? "UTC";
-            var alEmitir = new Dictionary<string, string?> { ["consecutivo"] = codigo, ["fecha_emision"] = FechaLarga(fecha, zona) };
+            var alEmitir = new Dictionary<string, string?>
+            {
+                ["consecutivo"] = visible, ["numero"] = visible, ["codigo_registro"] = codigo, ["fecha_emision"] = FechaLarga(fecha, zona),
+            };
             var cuerpo = VariablesPlantilla.Aplicar(b.Cuerpo, alEmitir);
             var url = await UrlVerificacionAsync(http, parametros, ct);
             byte[] pdf;
@@ -632,12 +641,12 @@ public static class Redaccion
                     .Where(l => !string.IsNullOrWhiteSpace(l)).Select(l => l!).ToList();
                 var armado = formulario ? await ArmadoAsync(b, db, parametros, almacenamiento, reloj, alEmitir, ct) : DocumentoWord.Aplicar(word, alEmitir);
                 var final = DocumentoWord.ConFirma(armado, lineas);
-                pdf = await OficinaApi.PdfDesdeWordAsync(final, $"{codigo} {b.Titulo}", oficina, ct);
+                pdf = await OficinaApi.PdfDesdeWordAsync(final, $"{visible} {b.Titulo}", oficina, ct);
                 cuerpo = DocumentoWord.Texto(final);
                 if (cuerpo.Length > 100000) cuerpo = cuerpo[..100000];
             }
             else
-                pdf = GeneradorPdf.Generar(await DatosPdfAsync(b, await NombreTipoAsync(db, b.TipoDocumental, ct), codigo,
+                pdf = GeneradorPdf.Generar(await DatosPdfAsync(b, await NombreTipoAsync(db, b.TipoDocumental, ct), visible,
                     formulario ? VariablesPlantilla.Aplicar(RedaccionFormulario.TextoPlano(b, await CamposDeAsync(b, db, ct)), alEmitir) : cuerpo, fecha, false,
                     [new FirmaEnPdf(firmante.NombreCompleto, firmante.Cargo, "Firma", fecha, codigoVerif)], url, parametros, ct));
             // Firma digital PAdES incrustada con el certificado de la organización (si está configurado).
@@ -656,7 +665,7 @@ public static class Redaccion
             var unidad = await db.Unidades.Where(u => u.Id == firmante.UnidadId).Select(u => u.Nombre).FirstOrDefaultAsync(ct);
             var doc = new Documento
             {
-                Codigo = codigo, Titulo = b.Titulo, Asunto = b.Asunto, TipoDocumental = b.TipoDocumental, NivelAcceso = b.NivelAcceso, Soporte = "ELE",
+                Codigo = codigo, NumeroOficial = numero, Titulo = b.Titulo, Asunto = b.Asunto, TipoDocumental = b.TipoDocumental, NivelAcceso = b.NivelAcceso, Soporte = "ELE",
                 Remitente = unidad is null ? firmante.NombreCompleto : $"{firmante.NombreCompleto} ({unidad})", Destinatario = b.Destinatario,
                 FechaDocumento = FechaLocal(fecha, zona), ExpedienteId = b.ExpedienteId, UnidadId = b.UnidadId ?? firmante.UnidadId, CreadoPor = b.AutorId,
                 AreaProductoraId = prod.AreaId, ProcesoProductorId = prod.ProcesoId,
@@ -664,7 +673,7 @@ public static class Redaccion
             };
             doc.Versiones.Add(new VersionDocumento
             {
-                DocumentoId = doc.Id, Numero = 1, NombreArchivo = $"{codigo}.pdf", TipoContenido = "application/pdf", Tamano = guardado.Cifrado.Tamano,
+                DocumentoId = doc.Id, Numero = 1, NombreArchivo = $"{visible}.pdf", TipoContenido = "application/pdf", Tamano = guardado.Cifrado.Tamano,
                 HuellaSha256 = guardado.Cifrado.HuellaSha256, Proveedor = guardado.Proveedor, Ubicacion = guardado.Ubicacion, DekEnvuelta = guardado.Cifrado.DekEnvuelta,
                 KekId = guardado.Cifrado.KekId, Comentario = "Emitido y firmado", CreadoPor = yo,
             });
@@ -675,6 +684,8 @@ public static class Redaccion
             db.Documentos.Add(doc);
             db.Firmas.Add(firma);
             b.Estado = EstadoBorrador.Emitido; b.DocumentoId = doc.Id; b.Cuerpo = cuerpo; b.Revision++;
+            // Las personas destinatarias quedan como destinos desde la emisión (se ven en el borrador aunque falte la firma).
+            await RedaccionFormulario.SumarDestinatariosAsync(db, b, ct);
             try
             {
                 await db.SaveChangesAsync(ct);
@@ -685,17 +696,18 @@ public static class Redaccion
                 log.LogError("El PDF emitido {Codigo} quedó en {Proveedor}:{Ubicacion} sin registro.", codigo, guardado.Proveedor, guardado.Ubicacion);
                 throw;
             }
-            return (doc.Id, codigo, codigoVerif, huella);
+            return (doc.Id, codigo, numero, codigoVerif, huella);
         });
+        var nombreDoc = numeroDoc ?? codigoDoc;
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "documento.emision", Severidad: SeveridadEvento.Media,
-            Descripcion: $"Emisión y firma de {codigoDoc} «{b.Titulo}» ({metodo}).", EntidadTipo: "Documento", EntidadId: docId.ToString(),
-            Detalle: new { codigo = codigoDoc, verificacion, sha256 = huellaPdf, metodo, borrador = id }), ct);
+            Descripcion: $"Emisión y firma de {nombreDoc} «{b.Titulo}» ({metodo}).", EntidadTipo: "Documento", EntidadId: docId.ToString(),
+            Detalle: new { codigo = codigoDoc, numero = numeroDoc, verificacion, sha256 = huellaPdf, metodo, borrador = id }), ct);
         if (b.AutorId != yo)
-            await avisos.AUsuariosAsync([b.AutorId], new Aviso("documento.emitido", $"Emitido: {codigoDoc} «{b.Titulo}»", "El documento que redactó fue firmado y emitido.", $"/documentos/{docId}"), yo, ct);
-        // De formulario sin firma digital: sale de una vez a sus destinos. Con firma digital, sale cuando se firme.
+            await avisos.AUsuariosAsync([b.AutorId], new Aviso("documento.emitido", $"Emitido: {nombreDoc} «{b.Titulo}»", "El documento que redactó fue firmado y emitido.", $"/documentos/{docId}"), yo, ct);
+        // Sin firma digital: sale de una vez a sus destinos (y a las personas destinatarias). Con firma digital, sale cuando se firme.
         IReadOnlyList<ResultadoEnvio>? envio = null;
-        if (formulario && !b.RequiereFirma) envio = (await RedaccionFormulario.DespacharAsync(id, yo, http.RequestServices, ct)).Resultados;
-        return Results.Ok(new { documentoId = docId, codigo = codigoDoc, codigoVerificacion = verificacion, pades = pades.Configurado,
+        if (!(formulario && b.RequiereFirma)) envio = (await RedaccionFormulario.DespacharAsync(id, yo, http.RequestServices, ct)).Resultados;
+        return Results.Ok(new { documentoId = docId, codigo = codigoDoc, numeroOficial = numeroDoc, codigoVerificacion = verificacion, pades = pades.Configurado,
             requiereFirmaDigital = formulario && b.RequiereFirma, version = 1, envio });
     }
 

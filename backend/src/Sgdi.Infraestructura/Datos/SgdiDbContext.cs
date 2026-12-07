@@ -28,6 +28,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
     public DbSet<Expediente> Expedientes => Set<Expediente>();
     public DbSet<Documento> Documentos => Set<Documento>();
+    public DbSet<NumeracionDocumental> Numeraciones => Set<NumeracionDocumental>();
     public DbSet<VersionDocumento> Versiones => Set<VersionDocumento>();
     public DbSet<ReplicaVersion> Replicas => Set<ReplicaVersion>();
     public DbSet<NodoClasificacion> Clasificacion => Set<NodoClasificacion>();
@@ -311,6 +312,8 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.FundamentoTachado).HasMaxLength(2000);
             e.HasIndex(x => x.DocumentoOrigenId).HasFilter("documento_origen_id IS NOT NULL");
             e.HasIndex(x => x.Codigo).IsUnique();
+            e.Property(x => x.NumeroOficial).HasMaxLength(80);
+            e.HasIndex(x => x.NumeroOficial).IsUnique().HasFilter("numero_oficial IS NOT NULL");
             e.HasIndex(x => x.CreadoEn).IsDescending();
             e.HasIndex(x => new { x.ExpedienteId, x.Folio });
             e.HasIndex(x => new { x.NivelAcceso, x.UnidadId });
@@ -891,7 +894,16 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
         {
             e.ToTable("consecutivos");
             e.HasKey(x => new { x.Clave, x.Anio });
-            e.Property(x => x.Clave).HasMaxLength(40);
+            e.Property(x => x.Clave).HasMaxLength(80);
+        });
+
+        m.Entity<NumeracionDocumental>(e =>
+        {
+            e.ToTable("numeraciones");
+            e.Property(x => x.TipoDocumental).HasMaxLength(60);
+            e.Property(x => x.Identificador).HasMaxLength(30);
+            e.Property(x => x.Formato).HasMaxLength(80);
+            e.HasIndex(x => new { x.TipoDocumental, x.UnidadId }).IsUnique().AreNullsDistinct(false);
         });
 
         m.Entity<DataProtectionKey>().ToTable("claves_proteccion");
