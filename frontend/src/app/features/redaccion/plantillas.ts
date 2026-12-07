@@ -28,18 +28,183 @@ function claveLibre(base: string, usadas: Set<string>, reservadas: readonly stri
 }
 interface Form {
   id: string | null; codigo: string; nombre: string; descripcion: string; tipoDocumental: string; nivelAccesoSugerido: string; asuntoSugerido: string; cuerpo: string; activa: boolean;
-  soloCuerpo: boolean; predeterminada: boolean; requiereFirma: boolean; campos: CampoForm[];
+  soloCuerpo: boolean; predeterminada: boolean; requiereFirma: boolean; campos: CampoForm[]; codigoManual: boolean;
 }
+
+const sinTildes = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '');
 
 /** Variable a partir del nombre del dato: minúsculas, sin tildes, con guion bajo. */
 export function claveDe(etiqueta: string): string {
-  return etiqueta.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'dato';
+  return sinTildes(etiqueta).toLowerCase().replace(/[^a-z]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'dato';
+}
+
+/** Código de la plantilla a partir de su nombre: mayúsculas, sin tildes, con guion bajo. */
+export function codigoDe(nombre: string): string {
+  return sinTildes(nombre).toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40);
+}
+
+type Paso = 'base' | 'datos' | 'diseno' | 'opciones';
+const PASOS: { id: Paso; titulo: string; sub: string }[] = [
+  { id: 'base', titulo: 'Lo básico', sub: 'Nombre, tipo y forma de redactar' },
+  { id: 'datos', titulo: 'Datos a pedir', sub: 'Lo que llena quien redacta' },
+  { id: 'diseno', titulo: 'Diseño', sub: 'Texto del documento' },
+  { id: 'opciones', titulo: 'Opciones y revisión', sub: 'Firma, acceso y resumen' },
+];
+
+/** Datos frecuentes que se agregan con un clic. */
+const SUGERENCIAS: CampoPlantilla[] = [
+  { clave: 'referencia', etiqueta: 'Referencia', tipo: 'Texto', obligatorio: false, ayuda: 'Oficio o expediente al que responde.' },
+  { clave: 'plazo_respuesta', etiqueta: 'Plazo de respuesta', tipo: 'Fecha', obligatorio: false },
+  { clave: 'prioridad', etiqueta: 'Prioridad', tipo: 'Lista', obligatorio: true, opciones: ['Normal', 'Alta', 'Urgente'] },
+  { clave: 'expediente_relacionado', etiqueta: 'Expediente relacionado', tipo: 'Texto', obligatorio: false },
+  { clave: 'fecha_sesion', etiqueta: 'Fecha de la sesión', tipo: 'Fecha', obligatorio: true },
+  { clave: 'lugar_sesion', etiqueta: 'Lugar de la sesión', tipo: 'Texto', obligatorio: false },
+  { clave: 'monto', etiqueta: 'Monto', tipo: 'Numero', obligatorio: false },
+  { clave: 'observaciones', etiqueta: 'Observaciones', tipo: 'TextoLargo', obligatorio: false },
+];
+
+interface Modelo { campos: CampoPlantilla[]; cuerpo: string; asunto?: string; }
+const sug = (clave: string) => SUGERENCIAS.find((s) => s.clave === clave)!;
+/** Modelos de partida por tipo documental (el resto usa el genérico). */
+const MODELOS: Record<string, Modelo> = {
+  OFI: {
+    campos: [sug('referencia'), sug('plazo_respuesta')],
+    cuerpo: '{{lugar}}, {{fecha}}\n\n{{destinatario}}\n\n**Asunto:** {{asunto}}\n\n**Referencia:** {{referencia}}\n\nEstimado(a) señor(a):\n\n{{cuerpo}}\n\n**Plazo de respuesta:** {{plazo_respuesta}}\n\nAtentamente,',
+  },
+  MEM: {
+    campos: [sug('prioridad'), { clave: 'fecha_limite', etiqueta: 'Atender a más tardar', tipo: 'Fecha', obligatorio: false }],
+    cuerpo: 'PARA: {{destinatario}}\nDE: {{autor}}, {{unidad}}\nFECHA: {{fecha}}\nASUNTO: {{asunto}}\nPRIORIDAD: {{prioridad}}\n\n{{cuerpo}}\n\n**Atender a más tardar:** {{fecha_limite}}',
+  },
+  ACT: {
+    campos: [sug('fecha_sesion'), { clave: 'hora_inicio', etiqueta: 'Hora de inicio', tipo: 'Texto', obligatorio: false }, sug('lugar_sesion'),
+      { clave: 'asistentes', etiqueta: 'Asistentes', tipo: 'TextoLargo', obligatorio: true, ayuda: 'Nombre y cargo, uno por línea.' }],
+    cuerpo: '**Fecha:** {{fecha_sesion}}\n\n**Hora de inicio:** {{hora_inicio}}\n\n**Lugar:** {{lugar_sesion}}\n\n**Asistentes**\n\n{{asistentes}}\n\n**Desarrollo y acuerdos**\n\n{{cuerpo}}',
+  },
+  INF: {
+    campos: [{ clave: 'periodo', etiqueta: 'Período del informe', tipo: 'Texto', obligatorio: false }],
+    cuerpo: 'PARA: {{destinatario}}\nDE: {{autor}}, {{unidad}}\nFECHA: {{fecha}}\nASUNTO: {{asunto}}\n\n**Período:** {{periodo}}\n\n{{cuerpo}}',
+  },
+};
+const MODELO_GENERICO: Modelo = { campos: [], cuerpo: '{{lugar}}, {{fecha}}\n\n{{destinatario}}\n\n**Asunto:** {{asunto}}\n\n{{cuerpo}}\n\nAtentamente,' };
+
+/** Variables del sistema agrupadas para el panel de inserción. */
+const GRUPOS_VAR: { titulo: string; nombres: string[] }[] = [
+  { titulo: 'Del documento', nombres: ['destinatario', 'asunto', 'fecha', 'lugar'] },
+  { titulo: 'De quien redacta', nombres: ['autor', 'cargo_autor', 'unidad', 'empresa'] },
+  { titulo: 'Al emitir', nombres: ['consecutivo', 'fecha_emision', 'codigo_registro'] },
+];
+
+const VARIABLE = /\{\{\s*([a-zA-Z_]+)\s*\}\}/g;
+
+function escapar(t: string): string {
+  return t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
 @Component({
   selector: 'app-plantillas',
   imports: [FormsModule, Icono, Vacio, FechaPipe, Nivel, EditorOficinaComponente],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  styles: `
+    .dlg-pl { width: min(1180px, calc(100vw - 32px)); max-width: none !important; height: min(880px, calc(100dvh - 40px)); }
+    .dlg-pl form { display: grid; grid-template-rows: auto auto 1fr auto; height: 100%; min-height: 0; }
+    .dlg-pl .dlg-cuerpo { overflow: auto; align-content: start; gap: 18px; padding: 1.4rem 1.6rem; }
+    .pl-pasos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: .7rem 1.6rem; margin: 0; list-style: none; border-bottom: 1px solid var(--borde-suave); background: var(--fondo, #f7f8fb); }
+    .pl-pasos button { display: flex; align-items: center; gap: 10px; width: 100%; padding: .45rem .6rem; border: 0; border-radius: var(--r-md); background: none; cursor: pointer; text-align: left; font: inherit; color: var(--texto-suave); }
+    .pl-pasos button:hover:not(:disabled) { background: var(--blanco); }
+    .pl-pasos button:disabled { cursor: default; opacity: .45; }
+    .pl-pasos .n { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 1.5px solid var(--borde-campo); font-weight: 700; font-size: .8rem; background: var(--blanco); }
+    .pl-pasos .t { display: grid; line-height: 1.2; min-width: 0; }
+    .pl-pasos .t b { font-size: .84rem; color: var(--texto); }
+    .pl-pasos .t small { font-size: .72rem; color: var(--texto-tenue); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .pl-pasos [aria-current="step"] { background: var(--blanco); box-shadow: 0 1px 2px rgba(15, 22, 48, .08); }
+    .pl-pasos [aria-current="step"] .n { background: var(--azul); border-color: var(--azul); color: #fff; }
+    .pl-pasos .hecho .n { background: var(--realce); border-color: var(--azul); color: var(--azul); }
+    .pl-sec { display: grid; gap: 10px; }
+    .pl-sec > h3 { font-size: .95rem; margin: 0; }
+    .pl-sec > p.tenue { margin: -4px 0 0; font-size: .82rem; }
+    .pl-modos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .pl-modo { position: relative; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; padding: 1rem 1.1rem; border: 1.5px solid var(--borde); border-radius: var(--r-lg); cursor: pointer; background: var(--blanco); }
+    .pl-modo:hover { border-color: var(--borde-campo); }
+    .pl-modo:has(input:checked) { border-color: var(--azul); background: var(--realce); }
+    .pl-modo:has(input:focus-visible) { outline: 2px solid var(--azul); outline-offset: 2px; }
+    .pl-modo input { position: absolute; opacity: 0; pointer-events: none; }
+    .pl-modo .ic { grid-row: span 2; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: var(--fondo, #f1f3f8); color: var(--azul); }
+    .pl-modo b { font-size: .92rem; }
+    .pl-modo small { color: var(--texto-tenue); font-size: .8rem; line-height: 1.4; }
+    .pl-modo .pastilla { position: absolute; top: .7rem; right: .8rem; }
+    .pl-partida { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .pl-partida select { max-width: 320px; }
+    .pl-codigo { font-size: .8rem; color: var(--texto-tenue); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .pl-codigo input { width: 240px; min-height: 32px; padding: .2rem .5rem; font-size: .82rem; }
+    .pl-dos { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(300px, 1fr); gap: 22px; align-items: start; }
+    .pl-col { display: grid; gap: 12px; min-width: 0; }
+    .pl-campo { border: 1px solid var(--borde); border-radius: var(--r-lg); padding: .8rem .9rem; display: grid; gap: 10px; background: var(--blanco); }
+    .pl-campo-cab { display: flex; align-items: center; gap: 8px; }
+    .pl-campo-cab .num { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: var(--fondo, #f1f3f8); font-size: .72rem; font-weight: 700; color: var(--texto-suave); }
+    .pl-campo-cab .mono { font-size: .76rem; color: var(--texto-tenue); }
+    .pl-campo-cab .acc { margin-left: auto; display: flex; gap: 2px; }
+    .pl-campo-fila { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; }
+    .pl-sugerencias { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .pl-sugerencias > span { font-size: .78rem; color: var(--texto-tenue); margin-right: 2px; }
+    .pl-panel { border: 1px solid var(--borde); border-radius: var(--r-lg); background: var(--fondo, #f7f8fb); padding: .9rem 1rem; display: grid; gap: 10px; position: sticky; top: 0; }
+    .pl-panel > h4 { margin: 0; font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--texto-tenue); display: flex; align-items: center; gap: 6px; }
+    .pl-simul { display: grid; gap: 9px; background: var(--blanco); border-radius: var(--r-md); padding: .8rem; border: 1px solid var(--borde-suave); }
+    .pl-simul label { display: grid; gap: 3px; font-size: .76rem; font-weight: 600; color: var(--texto-suave); }
+    .pl-simul .ph { min-height: 30px; border: 1px solid var(--borde-campo); border-radius: 6px; background: #fbfcfe; font-size: .74rem; font-weight: 400; color: var(--texto-tenue); padding: .35rem .5rem; }
+    .pl-simul .ph.largo { min-height: 52px; }
+    .pl-simul .fijo { opacity: .6; }
+    .pl-simul em { color: var(--error, #c0392b); font-style: normal; }
+    .pl-simul .cuerpo-ph { min-height: 70px; border-style: dashed; display: grid; place-items: center; text-align: center; }
+    .pl-barra { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: .35rem; border: 1px solid var(--borde-campo); border-bottom: 0; border-radius: var(--r-md) var(--r-md) 0 0; background: var(--fondo, #f7f8fb); }
+    .pl-barra .sep { width: 1px; height: 20px; background: var(--borde); margin: 0 4px; }
+    .pl-editor { width: 100%; display: block; border-radius: 0 0 var(--r-md) var(--r-md) !important; min-height: 340px; font-family: var(--mono); font-size: .84rem; line-height: 1.55; resize: vertical; }
+    .pl-vars { display: grid; gap: 8px; }
+    .pl-vars > div { display: grid; gap: 4px; }
+    .pl-vars small { font-size: .72rem; font-weight: 600; color: var(--texto-tenue); text-transform: uppercase; letter-spacing: .03em; }
+    .pl-vars .chip.propio { border-color: var(--azul); color: var(--azul); }
+    .pl-vars .chip.clave { background: var(--azul); border-color: var(--azul); color: #fff; }
+    .pl-hoja { background: #fff; border: 1px solid var(--borde); border-radius: 4px; box-shadow: 0 6px 18px rgba(15, 22, 48, .08); padding: 1.6rem 1.7rem; font-family: Georgia, 'Times New Roman', serif; font-size: .8rem; line-height: 1.55; color: #1c2333; min-height: 420px; }
+    :host ::ng-deep .pl-hoja :is(p, ul) { margin: 0 0 .7em; }
+    :host ::ng-deep .pl-hoja ul { padding-left: 1.2em; }
+    .pl-hoja .membrete { display: flex; justify-content: space-between; border-bottom: 2px solid var(--azul); padding-bottom: .5rem; margin-bottom: 1rem; font-family: var(--fuente, system-ui); font-size: .7rem; color: var(--texto-tenue); }
+    .pl-hoja .membrete b { color: var(--azul); font-size: .78rem; }
+    .pl-hoja .firma { margin-top: 1.6rem; padding-top: .4rem; border-top: 1px solid #c9cfdc; width: 55%; font-family: var(--fuente, system-ui); font-size: .7rem; color: var(--texto-tenue); }
+    :host ::ng-deep .pl-hoja .v { background: #e8eefc; color: #1e3a8a; border-radius: 3px; padding: 0 3px; font-family: var(--fuente, system-ui); font-size: .92em; }
+    :host ::ng-deep .pl-hoja .v.sis { background: #eef7ee; color: #1f6b33; }
+    :host ::ng-deep .pl-hoja .v.mal { background: #fdecec; color: #b42318; text-decoration: wavy underline; }
+    :host ::ng-deep .pl-hoja .v.cuerpo { display: block; padding: .7rem; margin: .2rem 0; border: 1.5px dashed #9db1e8; background: #f3f6fe; text-align: center; font-style: italic; }
+    .pl-alerta { display: flex; gap: 8px; align-items: flex-start; font-size: .82rem; padding: .6rem .75rem; border-radius: var(--r-md); background: #fff7e6; color: #8a5a00; }
+    .pl-alerta.error { background: #fdecec; color: #b42318; }
+    .pl-alerta .fila-btn { margin-top: 4px; }
+    .pl-opciones { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .pl-opcion { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; padding: .9rem 1rem; border: 1px solid var(--borde); border-radius: var(--r-lg); cursor: pointer; }
+    .pl-opcion:has(input:checked) { border-color: var(--azul); background: var(--realce); }
+    .pl-opcion input { grid-row: span 2; margin-top: 3px; width: 18px; height: 18px; accent-color: var(--azul); }
+    .pl-opcion b { font-size: .88rem; }
+    .pl-opcion small { color: var(--texto-tenue); font-size: .79rem; line-height: 1.4; }
+    .pl-resumen { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+    .pl-resumen li { display: flex; gap: 10px; align-items: flex-start; font-size: .86rem; }
+    .pl-resumen .ok { color: var(--ok, #1f7a3a); }
+    .pl-resumen .no { color: #b7791f; }
+    .pl-word { display: flex; gap: 14px; align-items: flex-start; border: 1px solid var(--borde); border-radius: var(--r-lg); padding: .9rem 1rem; }
+    .pl-word .ic { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: #e8f0fe; color: #1a56db; }
+    .pl-word p { margin: 2px 0 8px; font-size: .82rem; color: var(--texto-suave); }
+    .pl-pie { justify-content: space-between !important; align-items: center; }
+    .pl-pie .der { display: flex; gap: 8px; flex-wrap: wrap; }
+    @media (max-width: 960px) {
+      .pl-dos, .pl-modos, .pl-opciones { grid-template-columns: 1fr; }
+      .pl-panel { position: static; }
+      .pl-pasos .t small { display: none; }
+    }
+    @media (max-width: 640px) {
+      .dlg-pl { height: calc(100dvh - 20px); width: calc(100vw - 16px); }
+      .pl-pasos { padding: .5rem .8rem; }
+      .pl-pasos .t { display: none; }
+      .pl-pasos button { justify-content: center; }
+      .dlg-pl .dlg-cuerpo { padding: 1rem; }
+      .pl-campo-fila { grid-template-columns: 1fr; }
+    }
+  `,
   template: `
     <div class="pagina-cab">
       <div><div class="ceja">Administración</div><h1>Plantillas de redacción</h1>
@@ -68,107 +233,287 @@ export function claveDe(etiqueta: string): string {
       </div>
     </section>
 
-    <dialog #dlg aria-labelledby="tit-pl" style="max-width:900px">
+    <dialog #dlg aria-labelledby="tit-pl" class="dlg-pl">
       @if (form(); as f) {
         <form (ngSubmit)="guardar()" novalidate>
-          <div class="dlg-cab"><div><h2 id="tit-pl">{{ f.id ? 'Editar plantilla' : 'Nueva plantilla' }}</h2><p>Línea en blanco = párrafo; «- » = viñeta; **texto** = negrita.</p></div>
-            <button class="cerrar" type="button" (click)="dlg.close()" aria-label="Cerrar"><app-icono nombre="x" /></button></div>
-          <div class="dlg-cuerpo">
-            <div class="rejilla-campos">
-              <label class="campo"><span>Código <em>*</em></span><input name="codigo" class="mono" maxlength="40" [ngModel]="f.codigo" (ngModelChange)="campo('codigo', $event.toUpperCase())" />
-                @if (errores()['codigo']) { <small class="error-campo">{{ errores()['codigo'] }}</small> }</label>
-              <label class="campo"><span>Nombre <em>*</em></span><input name="nombre" maxlength="160" [ngModel]="f.nombre" (ngModelChange)="campo('nombre', $event)" /></label>
-              <label class="campo"><span>Tipo documental</span>
-                <select name="tipo" [ngModel]="f.tipoDocumental" (ngModelChange)="campo('tipoDocumental', $event)">
-                  @for (t of tipos(); track t.codigo) { <option [value]="t.codigo">{{ t.nombre }}</option> }</select></label>
-              <label class="campo"><span>Nivel sugerido</span>
-                <select name="nivel" [ngModel]="f.nivelAccesoSugerido" (ngModelChange)="campo('nivelAccesoSugerido', $event)">
-                  @for (n of niveles(); track n.codigo) { <option [value]="n.codigo">{{ n.nombre }}</option> }</select></label>
-            </div>
-            <label class="campo"><span>Descripción</span><input name="desc" maxlength="500" [ngModel]="f.descripcion" (ngModelChange)="campo('descripcion', $event)" /></label>
-            <fieldset class="opciones-modo">
-              <legend>Cómo se redacta</legend>
-              <label class="interruptor-linea"><input type="checkbox" name="solo" [ngModel]="f.soloCuerpo" (ngModelChange)="modoFormulario($event)" />
-                <span><b>Plantilla de formulario.</b> Quien redacta llena los datos y escribe solo el cuerpo con su formato; el sistema lo inserta en
-                  <span class="mono">{{ llave('cuerpo') }}</span>, con el encabezado y el pie de la plantilla, y arma el documento para revisarlo.</span></label>
-              @if (f.soloCuerpo) {
-                <label class="interruptor-linea"><input type="checkbox" name="firma" [ngModel]="f.requiereFirma" (ngModelChange)="campo('requiereFirma', $event)" />
-                  <span><b>Lleva firma digital.</b> Se firma con el certificado de firma digital (tarjeta o RÚBRICA) antes de enviarse a sus destinos.</span></label>
-                <label class="interruptor-linea"><input type="checkbox" name="pred" [ngModel]="f.predeterminada" (ngModelChange)="campo('predeterminada', $event)" />
-                  <span><b>Predeterminada</b> para «{{ tipo(f.tipoDocumental) }}»: es la que se usa al elegir ese tipo documental.</span></label>
-              }
-            </fieldset>
-            @if (f.soloCuerpo) {
-              <div class="pila" style="gap:.5rem">
-                <div class="fila-btn" style="justify-content:space-between"><b class="pequeno">Datos propios del tipo documental</b>
-                  <button class="btn sec chico" type="button" (click)="agregarCampo()" [disabled]="f.campos.length >= 30"><app-icono nombre="plus" [tam]="14" />Agregar dato</button></div>
-                <p class="pequeno tenue" style="margin:0">Se piden al redactar y se escriben en la plantilla donde ponga su variable. Una línea como «Referencia: {{ llave('referencia') }}» se quita sola si el dato queda vacío.</p>
-                <div class="campos-plantilla">
-                  @for (c of f.campos; track $index; let i = $index) {
-                    <div class="campo-def">
-                      <label class="campo"><span>Nombre del dato</span><input [name]="'ce' + i" maxlength="80" [ngModel]="c.etiqueta" (ngModelChange)="cambiarCampo(i, 'etiqueta', $event)" /></label>
-                      <label class="campo"><span>Variable</span><input [name]="'cc' + i" class="mono" maxlength="40" [ngModel]="c.clave" (ngModelChange)="cambiarCampo(i, 'clave', $event)" /></label>
-                      <label class="campo"><span>Tipo</span>
-                        <select [name]="'ct' + i" [ngModel]="c.tipo" (ngModelChange)="cambiarCampo(i, 'tipo', $event)">
-                          @for (t of tiposCampo; track t) { <option [value]="t">{{ nombreTipoCampo[t] }}</option> }</select></label>
-                      <label class="interruptor-linea" style="padding-bottom:.5rem"><input type="checkbox" [name]="'co' + i" [ngModel]="c.obligatorio" (ngModelChange)="cambiarCampo(i, 'obligatorio', $event)" /> Obligatorio</label>
-                      <span class="fila-btn" style="padding-bottom:.2rem">
-                        <button class="btn fantasma chico" type="button" (click)="moverCampo(i, -1)" [disabled]="i === 0" aria-label="Subir el dato"><app-icono nombre="chevron-up" [tam]="14" /></button>
-                        <button class="btn fantasma chico" type="button" (click)="moverCampo(i, 1)" [disabled]="i === f.campos.length - 1" aria-label="Bajar el dato"><app-icono nombre="chevron-down" [tam]="14" /></button>
-                        <button class="btn fantasma chico" type="button" (click)="quitarCampo(i)" [attr.aria-label]="'Quitar el dato ' + c.etiqueta"><app-icono nombre="trash-2" [tam]="14" /></button>
-                        <button class="chip" type="button" [title]="'Insertar ' + llave(c.clave) + ' en el cuerpo de texto'" (click)="campo('cuerpo', f.cuerpo + llave(c.clave))">{{ llave(c.clave) }}</button>
-                      </span>
-                      @if (c.tipo === 'Lista') {
-                        <label class="campo ancho"><span>Opciones (una por línea)</span>
-                          <textarea [name]="'cl' + i" rows="3" [ngModel]="c.opcionesTexto" (ngModelChange)="cambiarCampo(i, 'opcionesTexto', $event)"></textarea></label>
-                      }
-                      <label class="campo ancho"><span class="sr">Ayuda</span><input [name]="'ca' + i" maxlength="300" placeholder="Ayuda para quien redacta (opcional)" [ngModel]="c.ayuda ?? ''" (ngModelChange)="cambiarCampo(i, 'ayuda', $event)" /></label>
-                    </div>
-                  } @empty { <p class="pequeno tenue" style="margin:0">Sin datos propios: solo se piden título, destinatarios y asunto.</p> }
-                </div>
-                @if (errores()['campos']) { <small class="error-campo">{{ errores()['campos'] }}</small> }
-              </div>
+          <div class="dlg-cab">
+            <div><h2 id="tit-pl">{{ f.id ? 'Editar plantilla' : 'Nueva plantilla' }}@if (f.nombre.trim()) { <span class="tenue" style="font-weight:500"> · {{ f.nombre }}</span> }</h2>
+              <p>Paso {{ indice() + 1 }} de {{ pasos.length }} · {{ pasos[indice()].sub }}</p></div>
+            <button class="cerrar" type="button" (click)="dlg.close()" aria-label="Cerrar"><app-icono nombre="x" /></button>
+          </div>
+
+          <ol class="pl-pasos" aria-label="Pasos para crear la plantilla">
+            @for (p of pasos; track p.id; let i = $index) {
+              <li><button type="button" [attr.aria-current]="paso() === p.id ? 'step' : null" [class.hecho]="i < indice()"
+                  [disabled]="!f.id && i > indice() + 1" (click)="irA(p.id)">
+                <span class="n">@if (i < indice()) { <app-icono nombre="check" [tam]="14" /> } @else { {{ i + 1 }} }</span>
+                <span class="t"><b>{{ p.titulo }}</b><small>{{ p.id === 'datos' && !f.soloCuerpo ? 'No aplica a texto libre' : p.sub }}</small></span>
+              </button></li>
             }
-            <label class="campo"><span>Asunto sugerido</span><input name="asunto" maxlength="500" [ngModel]="f.asuntoSugerido" (ngModelChange)="campo('asuntoSugerido', $event)" /></label>
-            <label class="campo"><span>{{ f.soloCuerpo ? 'Diseño de respaldo (sin documento de Word)' : 'Cuerpo' }} <em>*</em></span>
-              <textarea name="cuerpo" rows="14" class="editor" maxlength="50000" [ngModel]="f.cuerpo" (ngModelChange)="campo('cuerpo', $event)"></textarea>
-              @if (errores()['cuerpo']) { <small class="error-campo">{{ errores()['cuerpo'] }}</small> }</label>
-            <div class="chips" aria-label="Variables disponibles">
-              @for (v of variables(); track v.nombre) {
-                <button type="button" class="chip" [title]="v.descripcion" (click)="campo('cuerpo', f.cuerpo + llave(v.nombre))">{{ llave(v.nombre) }}</button> }
-              @if (f.soloCuerpo) { <button type="button" class="chip" title="Donde va el cuerpo que escribe la persona" (click)="campo('cuerpo', f.cuerpo + llave('cuerpo'))">{{ llave('cuerpo') }}</button> }
-            </div>
-            @if (f.id) {
-              <fieldset class="pila" style="gap:8px;margin-top:1rem;border:1px solid var(--borde);border-radius:var(--r-md);padding:.8rem 1rem">
-                <legend style="font-weight:600;font-size:.85rem;padding:0 .3rem">Documento de Word</legend>
-                @if (esWord(f.id)) {
-                  <p class="pequeno" style="margin:0">Los borradores nuevos de esta plantilla parten de su documento de Word (membrete, estilos y variables). El cuerpo de texto de arriba queda como respaldo.</p>
-                  <div class="fila-btn">
-                    @if (oficina.disponible()) { <button class="btn chico" type="button" (click)="abrirEditor(f.id)"><app-icono nombre="pen-line" [tam]="14" />Editar en el navegador</button> }
-                    <button class="btn sec chico" type="button" (click)="descargar(f.id, f.nombre)"><app-icono nombre="download" [tam]="14" />Descargar .docx</button>
-                    <label class="btn sec chico"><app-icono nombre="upload" [tam]="14" />Reemplazar .docx
-                      <input type="file" accept=".docx" hidden (change)="subir(f.id, $any($event.target))" /></label>
-                    <button class="btn fantasma chico" type="button" (click)="quitarWord(f.id)">Volver a texto</button>
+          </ol>
+
+          <div class="dlg-cuerpo">
+            @switch (paso()) {
+              @case ('base') {
+                <section class="pl-sec">
+                  <h3>¿Cómo se va a redactar con esta plantilla?</h3>
+                  <div class="pl-modos" role="radiogroup" aria-label="Forma de redactar">
+                    <label class="pl-modo">
+                      <input type="radio" name="modo" [checked]="f.soloCuerpo" (change)="modoFormulario(true)" />
+                      <span class="ic"><app-icono nombre="list-checks" [tam]="20" /></span>
+                      <b>Formulario guiado</b>
+                      <small>Quien redacta llena unos datos y escribe solo el cuerpo. El sistema arma el documento con el encabezado y el cierre, listo para firmar.</small>
+                      <span class="pastilla ok">Recomendado</span>
+                    </label>
+                    <label class="pl-modo">
+                      <input type="radio" name="modo" [checked]="!f.soloCuerpo" (change)="modoFormulario(false)" />
+                      <span class="ic"><app-icono nombre="file-text" [tam]="20" /></span>
+                      <b>Texto libre</b>
+                      <small>Quien redacta recibe un texto modelo completo y lo edita a su gusto. Útil para documentos sin estructura fija.</small>
+                    </label>
                   </div>
+                </section>
+
+                <section class="pl-sec">
+                  <h3>Identificación</h3>
+                  <div class="rejilla-campos">
+                    <label class="campo"><span>Nombre de la plantilla <em>*</em></span>
+                      <input name="nombre" maxlength="160" placeholder="Por ejemplo: Oficio de respuesta a solicitudes" [ngModel]="f.nombre" (ngModelChange)="cambiarNombre($event)" />
+                      @if (errores()['nombre']) { <small class="error-campo">{{ errores()['nombre'] }}</small> }</label>
+                    <label class="campo"><span>Tipo documental</span>
+                      <select name="tipo" [ngModel]="f.tipoDocumental" (ngModelChange)="cambiarTipo($event)">
+                        @for (t of tipos(); track t.codigo) { <option [value]="t.codigo">{{ t.nombre }}</option> }</select></label>
+                  </div>
+                  <label class="campo"><span>Para qué sirve <small class="tenue">(opcional, se muestra al elegir la plantilla)</small></span>
+                    <input name="desc" maxlength="500" placeholder="Por ejemplo: Respuesta formal a solicitudes de información de otras instituciones" [ngModel]="f.descripcion" (ngModelChange)="campo('descripcion', $event)" /></label>
+                  <div class="pl-codigo">
+                    <span>Código interno:</span>
+                    <input name="codigo" class="mono entrada" maxlength="40" aria-label="Código interno de la plantilla" [ngModel]="f.codigo" (ngModelChange)="cambiarCodigo($event)" />
+                    <span>{{ f.codigoManual ? 'Escrito a mano.' : 'Se arma solo con el nombre; puede cambiarlo.' }}</span>
+                  </div>
+                  @if (errores()['codigo']) { <small class="error-campo">{{ errores()['codigo'] }}</small> }
+                </section>
+
+                @if (!f.id) {
+                  <section class="pl-sec">
+                    <h3>Punto de partida</h3>
+                    <p class="tenue">Empiece con un modelo y ajústelo; nada queda fijo.</p>
+                    <div class="pl-partida">
+                      <button class="chip" type="button" [attr.aria-pressed]="partida() === 'modelo'" (click)="usarModelo()"><app-icono nombre="sparkles" [tam]="13" />Modelo sugerido de {{ tipo(f.tipoDocumental) }}</button>
+                      <button class="chip" type="button" [attr.aria-pressed]="partida() === 'blanco'" (click)="enBlanco()"><app-icono nombre="file-plus-2" [tam]="13" />En blanco</button>
+                      @if (lista().length) {
+                        <select name="copiar" class="entrada" style="width:auto;min-height:34px;padding:.3rem .6rem;font-size:.8rem" aria-label="Copiar de una plantilla existente" [ngModel]="''" (ngModelChange)="copiarDe($event)">
+                          <option value="">Copiar de una plantilla existente…</option>
+                          @for (p of lista(); track p.id) { <option [value]="p.id">{{ p.nombre }}</option> }
+                        </select>
+                      }
+                    </div>
+                    @if (partida() === 'copia') { <p class="pequeno tenue" style="margin:0">Se copiaron los datos y el texto. El documento de Word, si lo tiene, no se copia.</p> }
+                  </section>
+                }
+              }
+
+              @case ('datos') {
+                @if (!f.soloCuerpo) {
+                  <div class="aviso-banda pequeno"><app-icono nombre="info" /><div>Las plantillas de <b>texto libre</b> no piden datos aparte: quien redacta edita el texto completo.
+                    Si quiere pedir datos, vuelva al primer paso y elija <b>Formulario guiado</b>.</div></div>
                 } @else {
-                  <p class="pequeno" style="margin:0">Diseñe la plantilla en Word, con logotipo, encabezado, pie, tablas y estilos. Escriba las variables entre llaves dobles,
-                    por ejemplo <span class="mono">{{ llave('destinatario') }}</span>, y <span class="mono">{{ llave('bloque_firma') }}</span> donde debe ir la firma.
-                    @if (f.soloCuerpo) { Ponga <span class="mono">{{ llave('cuerpo') }}</span> solo en un párrafo, con la fuente y el espaciado que debe tener el texto: cada párrafo del cuerpo toma ese formato. }</p>
-                  <div class="fila-btn">
-                    @if (oficina.disponible()) { <button class="btn chico" type="button" (click)="disenar(f.id)"><app-icono nombre="pen-line" [tam]="14" />Diseñar en el navegador</button> }
-                    <label class="btn sec chico"><app-icono nombre="upload" [tam]="14" />Subir .docx desde Word
-                      <input type="file" accept=".docx" hidden (change)="subir(f.id, $any($event.target))" /></label>
+                  <div class="pl-dos">
+                    <div class="pl-col">
+                      <section class="pl-sec">
+                        <h3>Datos propios de {{ tipo(f.tipoDocumental) }}</h3>
+                        <p class="tenue">Título, destinatarios y asunto se piden siempre. Agregue aquí solo lo que este tipo de documento necesita además.</p>
+                      </section>
+                      @for (c of f.campos; track $index; let i = $index) {
+                        <div class="pl-campo">
+                          <div class="pl-campo-cab">
+                            <span class="num">{{ i + 1 }}</span>
+                            <span class="mono" title="Variable para ubicarlo en el diseño">{{ llave(c.clave) }}</span>
+                            <span class="acc">
+                              <button class="btn fantasma chico" type="button" (click)="moverCampo(i, -1)" [disabled]="i === 0" aria-label="Subir el dato"><app-icono nombre="chevron-up" [tam]="14" /></button>
+                              <button class="btn fantasma chico" type="button" (click)="moverCampo(i, 1)" [disabled]="i === f.campos.length - 1" aria-label="Bajar el dato"><app-icono nombre="chevron-down" [tam]="14" /></button>
+                              <button class="btn fantasma chico" type="button" (click)="quitarCampo(i)" [attr.aria-label]="'Quitar el dato ' + c.etiqueta"><app-icono nombre="trash-2" [tam]="14" /></button>
+                            </span>
+                          </div>
+                          <div class="pl-campo-fila">
+                            <label class="campo"><span>Nombre del dato</span><input [name]="'ce' + i" maxlength="80" [ngModel]="c.etiqueta" (ngModelChange)="cambiarCampo(i, 'etiqueta', $event)" /></label>
+                            <label class="campo"><span>Tipo de respuesta</span>
+                              <select [name]="'ct' + i" [ngModel]="c.tipo" (ngModelChange)="cambiarCampo(i, 'tipo', $event)">
+                                @for (t of tiposCampo; track t) { <option [value]="t">{{ nombreTipoCampo[t] }}</option> }</select></label>
+                            <label class="interruptor-linea" style="padding-bottom:.55rem"><input type="checkbox" [name]="'co' + i" [ngModel]="c.obligatorio" (ngModelChange)="cambiarCampo(i, 'obligatorio', $event)" /> Obligatorio</label>
+                          </div>
+                          @if (c.tipo === 'Lista') {
+                            <label class="campo"><span>Opciones (una por línea)</span>
+                              <textarea [name]="'cl' + i" rows="3" [ngModel]="c.opcionesTexto" (ngModelChange)="cambiarCampo(i, 'opcionesTexto', $event)"></textarea></label>
+                          }
+                          <label class="campo"><span class="sr">Ayuda</span><input [name]="'ca' + i" maxlength="300" placeholder="Ayuda para quien redacta (opcional)" [ngModel]="c.ayuda ?? ''" (ngModelChange)="cambiarCampo(i, 'ayuda', $event)" /></label>
+                          <details class="pequeno"><summary class="tenue" style="cursor:pointer">Variable avanzada</summary>
+                            <label class="campo" style="margin-top:.4rem"><span>Variable</span><input [name]="'cc' + i" class="mono" maxlength="40" [ngModel]="c.clave" (ngModelChange)="cambiarCampo(i, 'clave', $event)" /></label>
+                          </details>
+                        </div>
+                      } @empty {
+                        <div class="pl-campo" style="text-align:center;color:var(--texto-tenue)"><span class="pequeno">Todavía no hay datos propios. Puede seguir sin ellos o agregar uno.</span></div>
+                      }
+                      <div class="fila-btn"><button class="btn sec chico" type="button" (click)="agregarCampo()" [disabled]="f.campos.length >= 30"><app-icono nombre="plus" [tam]="14" />Agregar dato</button></div>
+                      @if (sugerencias().length) {
+                        <div class="pl-sugerencias"><span>Agregar rápido:</span>
+                          @for (s of sugerencias(); track s.clave) { <button class="chip" type="button" (click)="agregarSugerencia(s)"><app-icono nombre="plus" [tam]="12" />{{ s.etiqueta }}</button> }
+                        </div>
+                      }
+                      @if (errores()['campos']) { <small class="error-campo">{{ errores()['campos'] }}</small> }
+                    </div>
+                    <aside class="pl-panel" aria-label="Así lo verá quien redacta">
+                      <h4><app-icono nombre="eye" [tam]="14" />Así lo verá quien redacta</h4>
+                      <div class="pl-simul">
+                        <label class="fijo">Título <span class="ph">Título del documento</span></label>
+                        <label class="fijo">Destinatarios <span class="ph">Unidades o personas</span></label>
+                        <label class="fijo">Asunto <span class="ph">{{ f.asuntoSugerido || 'Asunto' }}</span></label>
+                        @for (c of f.campos; track $index) {
+                          <label>{{ c.etiqueta || 'Sin nombre' }}@if (c.obligatorio) { <em> *</em> }
+                            <span class="ph" [class.largo]="c.tipo === 'TextoLargo'">{{ ejemplo(c) }}</span>
+                            @if (c.ayuda) { <small class="tenue" style="font-weight:400">{{ c.ayuda }}</small> }</label>
+                        }
+                        <label>Cuerpo <span class="ph cuerpo-ph">Aquí escribe el contenido, con negritas, viñetas y tablas</span></label>
+                      </div>
+                    </aside>
                   </div>
                 }
-                @if (errores()['archivo']) { <small class="error-campo">{{ errores()['archivo'] }}</small> }
-              </fieldset>
+              }
+
+              @case ('diseno') {
+                <div class="pl-dos">
+                  <div class="pl-col">
+                    <label class="campo"><span>Asunto sugerido <small class="tenue">(opcional)</small></span>
+                      <input name="asunto" maxlength="500" placeholder="Se propone al redactar; quien redacta puede cambiarlo" [ngModel]="f.asuntoSugerido" (ngModelChange)="campo('asuntoSugerido', $event)" /></label>
+                    <div>
+                      <div class="campo" style="margin-bottom:.35rem"><span>{{ f.soloCuerpo ? 'Encabezado y cierre del documento' : 'Texto modelo' }} <em>*</em></span></div>
+                      <div class="pl-barra" role="toolbar" aria-label="Formato">
+                        <button class="btn fantasma chico" type="button" title="Negrita: **texto**" aria-label="Negrita" (click)="negrita()"><app-icono nombre="bold" [tam]="14" /></button>
+                        <button class="btn fantasma chico" type="button" title="Viñeta: «- » al inicio de la línea" aria-label="Viñeta" (click)="vineta()"><app-icono nombre="list" [tam]="14" /></button>
+                        <button class="btn fantasma chico" type="button" title="Nuevo párrafo (línea en blanco)" aria-label="Nuevo párrafo" (click)="parrafo()"><app-icono nombre="corner-down-left" [tam]="14" /></button>
+                        <span class="sep"></span>
+                        <span class="pequeno tenue">Haga clic en una variable para insertarla donde está el cursor.</span>
+                      </div>
+                      <textarea #txt name="cuerpo" rows="16" class="entrada pl-editor" maxlength="50000" spellcheck="true" [ngModel]="f.cuerpo" (ngModelChange)="campo('cuerpo', $event)"></textarea>
+                      @if (errores()['cuerpo']) { <small class="error-campo">{{ errores()['cuerpo'] }}</small> }
+                    </div>
+                    @if (problemasDiseno(); as pr) {
+                      @if (pr.faltaCuerpo) {
+                        <div class="pl-alerta error" role="alert"><app-icono nombre="circle-alert" [tam]="16" /><div>Falta indicar dónde va el texto que escribe quien redacta.
+                          <div class="fila-btn"><button class="btn chico" type="button" (click)="insertar(llave('cuerpo'))">Insertar {{ llave('cuerpo') }} aquí</button></div></div></div>
+                      }
+                      @if (pr.desconocidas.length) {
+                        <div class="pl-alerta error" role="alert"><app-icono nombre="circle-alert" [tam]="16" /><div>Variables que el sistema no conoce: <b class="mono">{{ pr.desconocidas.join(', ') }}</b>. Corríjalas o agréguelas como dato.</div></div>
+                      }
+                      @if (pr.sinUbicar.length) {
+                        <div class="pl-alerta"><app-icono nombre="triangle-alert" [tam]="16" /><div>Estos datos se piden pero no aparecen en el documento: <b>{{ pr.sinUbicar.map(nombreCampo).join(', ') }}</b>.
+                          <div class="fila-btn"><button class="btn sec chico" type="button" (click)="ubicarFaltantes()">Agregarlos antes del cuerpo</button></div></div></div>
+                      }
+                    }
+                    <div class="pl-vars" aria-label="Variables disponibles">
+                      @if (f.soloCuerpo) {
+                        <div><small>Lo que escribe quien redacta</small>
+                          <div class="chips"><button type="button" class="chip clave" title="Donde va el cuerpo que escribe la persona" (click)="insertar(llave('cuerpo'))">{{ llave('cuerpo') }}</button></div></div>
+                        @if (f.campos.length) {
+                          <div><small>Datos de esta plantilla</small><div class="chips">
+                            @for (c of f.campos; track c.clave) { <button type="button" class="chip propio" [title]="c.etiqueta" (click)="insertar(llave(c.clave))">{{ c.etiqueta || c.clave }}</button> }</div></div>
+                        }
+                      }
+                      @for (g of gruposVar(); track g.titulo) {
+                        <div><small>{{ g.titulo }}</small><div class="chips">
+                          @for (v of g.vars; track v.nombre) { <button type="button" class="chip" [title]="llave(v.nombre) + ' · ' + v.descripcion" (click)="insertar(llave(v.nombre))">{{ v.descripcion }}</button> }</div></div>
+                      }
+                    </div>
+                    <p class="pequeno tenue" style="margin:0">Una línea como «**Referencia:** {{ llave('referencia') }}» se quita sola si el dato queda vacío.</p>
+                  </div>
+                  <aside class="pl-panel" aria-label="Vista previa">
+                    <h4><app-icono nombre="eye" [tam]="14" />Vista previa</h4>
+                    <div class="pl-hoja">
+                      @if (!esWord(f.id)) { <div class="membrete"><b>Membrete institucional</b><span>{{ tipo(f.tipoDocumental) }} · N.º al emitir</span></div> }
+                      <div [innerHTML]="vistaPrevia()"></div>
+                      <div class="firma">Firma de quien emite</div>
+                    </div>
+                    <p class="pequeno tenue" style="margin:0"><span class="pastilla info" style="font-size:.68rem">azul</span> datos de la plantilla ·
+                      <span class="pastilla ok" style="font-size:.68rem">verde</span> se completan solos</p>
+                  </aside>
+                </div>
+
+                <div class="pl-word">
+                  <span class="ic"><app-icono nombre="file-text" [tam]="20" /></span>
+                  <div style="flex:1;min-width:0">
+                    <b>Documento de Word (opcional)</b>
+                    @if (f.id && esWord(f.id)) {
+                      <p>Los borradores nuevos parten de su documento de Word, con membrete, estilos y variables. El texto de arriba queda como respaldo.</p>
+                      <div class="fila-btn">
+                        @if (oficina.disponible()) { <button class="btn chico" type="button" (click)="abrirEditor(f.id)"><app-icono nombre="pen-line" [tam]="14" />Editar en el navegador</button> }
+                        <button class="btn sec chico" type="button" (click)="descargar(f.id, f.nombre)"><app-icono nombre="download" [tam]="14" />Descargar .docx</button>
+                        <label class="btn sec chico"><app-icono nombre="upload" [tam]="14" />Reemplazar .docx
+                          <input type="file" accept=".docx" hidden (change)="subir(f.id, $any($event.target))" /></label>
+                        <button class="btn fantasma chico" type="button" (click)="quitarWord(f.id)">Volver a texto</button>
+                      </div>
+                    } @else {
+                      <p>¿Necesita logotipo, encabezado, pie, tablas o estilos propios? Diséñela en Word con las mismas variables entre llaves dobles,
+                        y {{ llave('bloque_firma') }} donde va la firma.@if (f.soloCuerpo) { Ponga {{ llave('cuerpo') }} solo en un párrafo, con la fuente que debe tener el texto. }</p>
+                      <div class="fila-btn">
+                        @if (f.id) {
+                          @if (oficina.disponible()) { <button class="btn chico" type="button" (click)="disenar(f.id)"><app-icono nombre="pen-line" [tam]="14" />Diseñar en el navegador</button> }
+                          <label class="btn sec chico"><app-icono nombre="upload" [tam]="14" />Subir .docx desde Word
+                            <input type="file" accept=".docx" hidden (change)="subir(f.id, $any($event.target))" /></label>
+                        } @else {
+                          @if (oficina.disponible()) { <button class="btn sec chico" type="button" (click)="guardarYDisenar()"><app-icono nombre="pen-line" [tam]="14" />Guardar y diseñar en Word</button> }
+                          <span class="pequeno tenue">También puede subir un .docx después de guardar.</span>
+                        }
+                      </div>
+                    }
+                    @if (errores()['archivo']) { <small class="error-campo">{{ errores()['archivo'] }}</small> }
+                  </div>
+                </div>
+              }
+
+              @case ('opciones') {
+                <section class="pl-sec">
+                  <h3>Opciones</h3>
+                  <div class="pl-opciones">
+                    @if (f.soloCuerpo) {
+                      <label class="pl-opcion"><input type="checkbox" name="firma" [ngModel]="f.requiereFirma" (ngModelChange)="campo('requiereFirma', $event)" />
+                        <b>Lleva firma digital</b><small>Se firma con el certificado de firma digital (tarjeta o RÚBRICA) antes de enviarse a sus destinos.</small></label>
+                      <label class="pl-opcion"><input type="checkbox" name="pred" [ngModel]="f.predeterminada" (ngModelChange)="campo('predeterminada', $event)" />
+                        <b>Predeterminada para {{ tipo(f.tipoDocumental) }}</b><small>Es la que se usa al elegir ese tipo documental. Reemplaza a la predeterminada anterior.</small></label>
+                    }
+                    <label class="pl-opcion"><input type="checkbox" name="activa" [ngModel]="f.activa" (ngModelChange)="campo('activa', $event)" />
+                      <b>Activa</b><small>Se ofrece al redactar. Desactívela para retirarla sin perder los documentos ya hechos.</small></label>
+                    <label class="campo" style="align-self:center"><span>Nivel de acceso sugerido</span>
+                      <select name="nivel" [ngModel]="f.nivelAccesoSugerido" (ngModelChange)="campo('nivelAccesoSugerido', $event)">
+                        @for (n of niveles(); track n.codigo) { <option [value]="n.codigo">{{ n.nombre }}</option> }</select>
+                      <small class="tenue">Quien redacta puede cambiarlo si el documento lo requiere.</small></label>
+                  </div>
+                </section>
+                <section class="pl-sec">
+                  <h3>Resumen</h3>
+                  <ul class="pl-resumen">
+                    @for (r of resumen(); track r.texto) {
+                      <li><app-icono [nombre]="r.ok ? 'circle-check' : 'triangle-alert'" [tam]="17" [class]="r.ok ? 'ok' : 'no'" />
+                        <span>{{ r.texto }}@if (!r.ok && r.paso) { · <button type="button" class="enlace-fila" (click)="irA(r.paso)">Revisar</button> }</span></li>
+                    }
+                  </ul>
+                </section>
+              }
             }
-            <label class="interruptor" style="justify-content:flex-start;flex-direction:row-reverse;gap:10px;margin-top:.8rem">
-              <span>Activa (se ofrece al redactar)</span><input type="checkbox" name="activa" [ngModel]="f.activa" (ngModelChange)="campo('activa', $event)" /></label>
             @if (errores()['general']) { <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ errores()['general'] }}</div></div> }
           </div>
-          <div class="dlg-pie"><button class="btn sec" type="button" (click)="dlg.close()">Cancelar</button>
-            <button class="btn" type="submit"><app-icono nombre="save" [tam]="16" />Guardar</button></div>
+
+          <div class="dlg-pie pl-pie">
+            <button class="btn fantasma" type="button" (click)="dlg.close()">Cancelar</button>
+            <div class="der">
+              @if (indice() > 0) { <button class="btn sec" type="button" (click)="anterior()"><app-icono nombre="arrow-left" [tam]="16" />Atrás</button> }
+              @if (indice() < pasos.length - 1) {
+                @if (f.id) { <button class="btn sec" type="submit"><app-icono nombre="save" [tam]="16" />Guardar</button> }
+                <button class="btn" type="button" (click)="siguiente()">Siguiente<app-icono nombre="arrow-right" [tam]="16" /></button>
+              } @else {
+                <button class="btn" type="submit"><app-icono nombre="save" [tam]="16" />{{ f.id ? 'Guardar cambios' : 'Crear plantilla' }}</button>
+              }
+            </div>
+          </div>
         </form>
       }
     </dialog>
@@ -188,6 +533,7 @@ export class Plantillas {
   private readonly catalogos = inject(CatalogosService);
   protected readonly dlg = viewChild.required<ElementRef<HTMLDialogElement>>('dlg');
   protected readonly dlgWord = viewChild.required<ElementRef<HTMLDialogElement>>('dlgWord');
+  private readonly txt = viewChild<ElementRef<HTMLTextAreaElement>>('txt');
   protected readonly oficina = inject(OficinaService);
   protected readonly editorPlantilla = signal<string | null>(null);
   protected readonly lista = signal<Plantilla[]>([]);
@@ -196,10 +542,88 @@ export class Plantillas {
   protected readonly tipos = signal<ElementoCatalogo[]>([]);
   protected readonly niveles = signal<ElementoCatalogo[]>([]);
   protected readonly variables = signal<VariablePlantilla[]>([]);
+  protected readonly pasos = PASOS;
+  protected readonly paso = signal<Paso>('base');
+  protected readonly indice = computed(() => PASOS.findIndex((p) => p.id === this.paso()));
+  protected readonly partida = signal<'modelo' | 'blanco' | 'copia' | null>(null);
   /** Variables del sistema que un dato propio no puede ocupar. */
   private readonly reservadas = computed(() => ['cuerpo', 'bloque_firma', ...this.variables().map((v) => v.nombre)]);
   protected readonly tiposCampo: TipoCampo[] = ['Texto', 'TextoLargo', 'Fecha', 'Numero', 'Lista'];
   protected readonly nombreTipoCampo = NOMBRE_TIPO_CAMPO;
+
+  protected readonly gruposVar = computed(() => {
+    const todas = this.variables();
+    const usadas = new Set(GRUPOS_VAR.flatMap((g) => g.nombres));
+    const grupos = GRUPOS_VAR.map((g) => ({ titulo: g.titulo, vars: g.nombres.map((n) => todas.find((v) => v.nombre === n)).filter((v): v is VariablePlantilla => !!v) }));
+    // «numero» repite a «consecutivo»; cualquier otra variable nueva del servidor cae en «Otras».
+    const otras = todas.filter((v) => !usadas.has(v.nombre) && v.nombre !== 'numero');
+    if (otras.length) grupos.push({ titulo: 'Otras', vars: otras });
+    return grupos.filter((g) => g.vars.length);
+  });
+
+  protected readonly sugerencias = computed(() => {
+    const f = this.form();
+    if (!f) return [];
+    const usadas = new Set(f.campos.map((c) => c.clave));
+    const etiquetas = new Set(f.campos.map((c) => c.etiqueta.trim().toLowerCase()));
+    return SUGERENCIAS.filter((s) => !usadas.has(s.clave) && !etiquetas.has(s.etiqueta.toLowerCase()));
+  });
+
+  /** Lo que hay que corregir o completar en el diseño. */
+  protected readonly problemasDiseno = computed(() => {
+    const f = this.form();
+    if (!f) return null;
+    const usadas = this.usadasEn(f.cuerpo);
+    const conocidas = new Set([...this.reservadas(), ...(f.soloCuerpo ? f.campos.map((c) => c.clave) : [])]);
+    return {
+      faltaCuerpo: f.soloCuerpo && !usadas.has('cuerpo'),
+      desconocidas: [...usadas].filter((v) => !conocidas.has(v)).map((v) => this.llave(v)),
+      sinUbicar: f.soloCuerpo ? f.campos.map((c) => c.clave).filter((c) => !usadas.has(c)) : [],
+    };
+  });
+
+  protected readonly vistaPrevia = computed(() => {
+    const f = this.form();
+    if (!f) return '';
+    const sistema = new Map(this.variables().map((v) => [v.nombre, v.descripcion]));
+    const propios = new Map(f.soloCuerpo ? f.campos.map((c) => [c.clave, c.etiqueta || c.clave]) : []);
+    const enLinea = (t: string) => escapar(t)
+      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      .replace(VARIABLE, (_m, n: string) => {
+        const v = n.toLowerCase();
+        if (v === 'cuerpo') return f.soloCuerpo ? '<span class="v cuerpo">Aquí va el texto que escribe quien redacta</span>' : '<span class="v mal">cuerpo</span>';
+        if (v === 'bloque_firma') return '<span class="v sis">Firma</span>';
+        if (propios.has(v)) return `<span class="v">${escapar(propios.get(v)!)}</span>`;
+        if (sistema.has(v)) return `<span class="v sis">${escapar(sistema.get(v)!)}</span>`;
+        return `<span class="v mal">${escapar(n)}</span>`;
+      });
+    const bloques = f.cuerpo.replace(/\r/g, '').split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean);
+    if (!bloques.length) return '<p style="color:#8a93a6">El documento está vacío.</p>';
+    return bloques.map((b) => {
+      const lineas = b.split('\n');
+      if (lineas.every((l) => /^\s*[-*] /.test(l))) return '<ul>' + lineas.map((l) => `<li>${enLinea(l.replace(/^\s*[-*] /, ''))}</li>`).join('') + '</ul>';
+      return `<p>${lineas.map(enLinea).join('<br>')}</p>`;
+    }).join('');
+  });
+
+  protected readonly resumen = computed(() => {
+    const f = this.form();
+    if (!f) return [];
+    const pr = this.problemasDiseno()!;
+    const r: { ok: boolean; texto: string; paso?: Paso }[] = [
+      { ok: !!f.nombre.trim() && !!f.codigo.trim(), texto: f.nombre.trim() ? `«${f.nombre.trim()}» (${f.codigo || 'sin código'}) para ${this.tipo(f.tipoDocumental)}` : 'Falta el nombre de la plantilla', paso: 'base' },
+      { ok: true, texto: f.soloCuerpo ? 'Formulario guiado: quien redacta llena los datos y escribe el cuerpo' : 'Texto libre: quien redacta edita el texto modelo completo' },
+    ];
+    if (f.soloCuerpo) {
+      const sinNombre = f.campos.some((c) => !c.etiqueta.trim());
+      r.push({ ok: !sinNombre, texto: sinNombre ? 'Hay datos sin nombre' : f.campos.length ? `${f.campos.length} dato(s) propio(s): ${f.campos.map((c) => c.etiqueta).join(', ')}` : 'Sin datos propios (solo título, destinatarios y asunto)', paso: 'datos' });
+    }
+    const disenoOk = !!f.cuerpo.trim() && !pr.faltaCuerpo && !pr.desconocidas.length;
+    r.push({ ok: disenoOk && !pr.sinUbicar.length, texto: !f.cuerpo.trim() ? 'El diseño está vacío' : !disenoOk ? 'El diseño tiene variables por corregir' : pr.sinUbicar.length ? 'Hay datos que no aparecen en el documento' : 'Diseño completo', paso: 'diseno' });
+    if (f.soloCuerpo) r.push({ ok: true, texto: f.requiereFirma ? 'Se firma con firma digital' : 'Se emite sin firma digital' });
+    r.push({ ok: true, texto: f.activa ? 'Se ofrecerá al redactar' : 'Quedará inactiva' });
+    return r;
+  });
 
   constructor() {
     void this.catalogos.lista('tipo_documental').then((l) => this.tipos.set(l));
@@ -209,7 +633,248 @@ export class Plantillas {
     void this.oficina.estado();
   }
 
-  protected esWord = (id: string) => !!this.lista().find((p) => p.id === id)?.word;
+  protected esWord = (id: string | null) => !!id && !!this.lista().find((p) => p.id === id)?.word;
+  protected nombreCampo = (clave: string) => this.form()?.campos.find((c) => c.clave === clave)?.etiqueta || clave;
+
+  protected ejemplo(c: CampoForm): string {
+    switch (c.tipo) {
+      case 'Fecha': return 'dd/mm/aaaa';
+      case 'Numero': return '0';
+      case 'Lista': return (c.opcionesTexto.split('\n').map((o) => o.trim()).filter(Boolean).join(' · ')) || 'Elija una opción';
+      case 'TextoLargo': return 'Texto de varias líneas';
+      default: return 'Texto';
+    }
+  }
+
+  private usadasEn(texto: string): Set<string> {
+    return new Set([...texto.matchAll(VARIABLE)].map((m) => m[1].toLowerCase()));
+  }
+
+  // ---------- Pasos ----------
+
+  protected irA(p: Paso): void {
+    const destino = PASOS.findIndex((x) => x.id === p);
+    // Hacia adelante solo si los pasos intermedios están bien.
+    for (let i = this.indice(); i < destino; i++) if (!this.validarPaso(PASOS[i].id)) return;
+    this.paso.set(p);
+  }
+
+  protected siguiente(): void {
+    if (!this.validarPaso(this.paso())) return;
+    const f = this.form()!;
+    let i = this.indice() + 1;
+    if (PASOS[i]?.id === 'datos' && !f.soloCuerpo) i++;
+    this.paso.set(PASOS[Math.min(i, PASOS.length - 1)].id);
+  }
+
+  protected anterior(): void {
+    const f = this.form()!;
+    let i = this.indice() - 1;
+    if (PASOS[i]?.id === 'datos' && !f.soloCuerpo) i--;
+    this.paso.set(PASOS[Math.max(i, 0)].id);
+  }
+
+  private validarPaso(p: Paso): boolean {
+    const f = this.form();
+    if (!f) return false;
+    const e: Record<string, string> = {};
+    if (p === 'base') {
+      if (!f.nombre.trim()) e['nombre'] = 'Escriba el nombre de la plantilla.';
+      if (!f.codigo.trim()) e['codigo'] = 'Falta el código interno.';
+      else if (!/^[A-Za-z0-9_-]+$/.test(f.codigo)) e['codigo'] = 'El código solo admite letras sin tildes, números, guion y guion bajo.';
+    }
+    if (p === 'datos' && f.soloCuerpo) {
+      if (f.campos.some((c) => !c.etiqueta.trim())) e['campos'] = 'Cada dato necesita un nombre.';
+      else if (f.campos.some((c) => c.tipo === 'Lista' && !c.opcionesTexto.trim())) e['campos'] = 'Las listas necesitan al menos una opción.';
+    }
+    if (p === 'diseno') {
+      const pr = this.problemasDiseno()!;
+      if (!f.cuerpo.trim()) e['cuerpo'] = 'Escriba el texto del documento.';
+      else if (pr.faltaCuerpo || pr.desconocidas.length) e['cuerpo'] = 'Corrija lo señalado antes de seguir.';
+    }
+    this.errores.set(e);
+    return !Object.keys(e).length;
+  }
+
+  // ---------- Paso 1 ----------
+
+  protected cambiarNombre(v: string): void {
+    this.form.update((f) => (f ? { ...f, nombre: v, codigo: f.codigoManual ? f.codigo : codigoDe(v) } : f));
+    if (this.errores()['nombre']) this.errores.update((e) => ({ ...e, nombre: '', codigo: '' }));
+  }
+
+  /** Con el modelo sugerido elegido, cambiar el tipo trae el modelo del nuevo tipo. */
+  protected cambiarTipo(v: string): void {
+    this.campo('tipoDocumental', v);
+    if (this.partida() === 'modelo') this.usarModelo();
+  }
+
+  protected cambiarCodigo(v: string): void {
+    const codigo = String(v).toUpperCase().replace(/\s+/g, '_');
+    this.form.update((f) => (f ? { ...f, codigo, codigoManual: codigo !== '' } : f));
+  }
+
+  /** Al pasar a formulario, el diseño trae los datos y el lugar del cuerpo. */
+  protected modoFormulario(v: boolean): void {
+    this.form.update((f) => {
+      if (!f) return f;
+      let cuerpo = f.cuerpo;
+      if (v && !cuerpo.includes(this.llave('cuerpo'))) cuerpo = cuerpo.trim() ? cuerpo.trimEnd() + '\n\n' + this.llave('cuerpo') : this.cuerpoBase(f.campos);
+      if (!v) cuerpo = cuerpo.replace(/\{\{\s*cuerpo\s*\}\}/g, '[Desarrolle aquí el contenido.]');
+      return { ...f, soloCuerpo: v, cuerpo };
+    });
+  }
+
+  protected usarModelo(): void {
+    const f = this.form();
+    if (!f) return;
+    const m = MODELOS[f.tipoDocumental] ?? MODELO_GENERICO;
+    const campos = f.soloCuerpo ? m.campos.map((c) => this.aCampoForm(c)) : [];
+    let cuerpo = m.cuerpo;
+    if (!f.soloCuerpo) {
+      cuerpo = cuerpo.replace('{{cuerpo}}', '[Desarrolle aquí el contenido.]');
+      // Sin datos propios, las líneas con sus variables no tienen de dónde llenarse.
+      for (const c of m.campos) cuerpo = cuerpo.split('\n').filter((l) => !l.includes(`{{${c.clave}}}`)).join('\n');
+      cuerpo = cuerpo.replace(/\n{3,}/g, '\n\n');
+    }
+    this.form.set({ ...f, campos, cuerpo, asuntoSugerido: m.asunto ?? f.asuntoSugerido });
+    this.partida.set('modelo');
+  }
+
+  protected enBlanco(): void {
+    this.form.update((f) => (f ? { ...f, campos: [], cuerpo: f.soloCuerpo ? this.llave('cuerpo') : '' } : f));
+    this.partida.set('blanco');
+  }
+
+  protected copiarDe(id: string): void {
+    const p = this.lista().find((x) => x.id === id);
+    const f = this.form();
+    if (!p || !f) return;
+    const nombre = f.nombre.trim() || `Copia de ${p.nombre}`;
+    this.form.set({
+      ...f, nombre, codigo: f.codigoManual ? f.codigo : codigoDe(nombre), descripcion: f.descripcion || (p.descripcion ?? ''), tipoDocumental: p.tipoDocumental,
+      nivelAccesoSugerido: p.nivelAccesoSugerido, asuntoSugerido: p.asuntoSugerido ?? '', cuerpo: p.cuerpo, soloCuerpo: !!p.soloCuerpo, requiereFirma: p.requiereFirma ?? true,
+      campos: (p.campos ?? []).map((c) => this.aCampoForm(c)),
+    });
+    this.partida.set('copia');
+  }
+
+  private cuerpoBase(campos: CampoPlantilla[]): string {
+    return campos.map((c) => `**${c.etiqueta}:** ${this.llave(c.clave)}\n\n`).join('') + this.llave('cuerpo');
+  }
+
+  // ---------- Paso 2 ----------
+
+  private aCampoForm(c: CampoPlantilla): CampoForm {
+    return { ...c, ayuda: c.ayuda ?? null, opciones: c.opciones ?? null, opcionesTexto: (c.opciones ?? []).join('\n'), claveManual: c.clave !== claveDe(c.etiqueta) };
+  }
+
+  protected agregarCampo(): void {
+    this.form.update((f) => {
+      if (!f) return f;
+      const usadas = new Set(f.campos.map((c) => c.clave));
+      const n = f.campos.length + 1;
+      return { ...f, campos: [...f.campos, { clave: claveLibre(`dato_${SUFIJOS[n - 1] ?? 'x'}`, usadas, this.reservadas()), etiqueta: '', tipo: 'Texto', obligatorio: false, ayuda: null, opciones: null, opcionesTexto: '' }] };
+    });
+    // Lleva el foco al nombre del nuevo dato.
+    setTimeout(() => {
+      const ins = this.dlg().nativeElement.querySelectorAll<HTMLInputElement>('.pl-campo input[name^="ce"]');
+      ins[ins.length - 1]?.focus();
+    });
+  }
+
+  protected agregarSugerencia(s: CampoPlantilla): void {
+    this.form.update((f) => {
+      if (!f || f.campos.length >= 30) return f;
+      const clave = claveLibre(s.clave, new Set(f.campos.map((c) => c.clave)), this.reservadas());
+      return { ...f, campos: [...f.campos, this.aCampoForm({ ...s, clave })] };
+    });
+  }
+
+  protected cambiarCampo<K extends keyof CampoForm>(i: number, k: K, v: CampoForm[K]): void {
+    this.form.update((f) => {
+      if (!f) return f;
+      let cuerpo = f.cuerpo;
+      const campos = f.campos.map((c, j) => {
+        if (j !== i) return c;
+        const nuevo = { ...c, [k]: v };
+        // La variable sigue al nombre mientras no se haya cambiado a mano.
+        if (k === 'etiqueta' && !c.claveManual)
+          nuevo.clave = claveLibre(claveDe(String(v)), new Set(f.campos.filter((_, x) => x !== i).map((o) => o.clave)), this.reservadas());
+        if (k === 'clave') { nuevo.clave = String(v).toLowerCase().replace(/[^a-z_]/g, ''); nuevo.claveManual = true; }
+        // Si la variable cambia, el diseño la sigue.
+        if (nuevo.clave !== c.clave && nuevo.clave) cuerpo = cuerpo.replace(new RegExp(`\\{\\{\\s*${c.clave}\\s*\\}\\}`, 'gi'), this.llave(nuevo.clave));
+        return nuevo;
+      });
+      return { ...f, campos, cuerpo };
+    });
+    if (this.errores()['campos']) this.errores.update((e) => ({ ...e, campos: '' }));
+  }
+
+  protected moverCampo(i: number, d: number): void {
+    this.form.update((f) => {
+      if (!f) return f;
+      const campos = [...f.campos];
+      [campos[i], campos[i + d]] = [campos[i + d], campos[i]];
+      return { ...f, campos };
+    });
+  }
+
+  protected quitarCampo(i: number): void {
+    this.form.update((f) => {
+      if (!f) return f;
+      const quitado = f.campos[i];
+      // Se quita también la línea del diseño que solo mostraba ese dato.
+      const cuerpo = f.cuerpo.split('\n').filter((l) => !(new RegExp(`\\{\\{\\s*${quitado.clave}\\s*\\}\\}`, 'i').test(l) && l.replace(VARIABLE, '').replace(/[*:\s]/g, '').length <= quitado.etiqueta.replace(/\s/g, '').length + 2)).join('\n').replace(/\n{3,}/g, '\n\n');
+      return { ...f, campos: f.campos.filter((_, j) => j !== i), cuerpo };
+    });
+  }
+
+  // ---------- Paso 3 ----------
+
+  /** Inserta en la posición del cursor (o al final si el editor no tiene foco). */
+  protected insertar(texto: string, envolver?: [string, string]): void {
+    const f = this.form();
+    if (!f) return;
+    const ta = this.txt()?.nativeElement;
+    const ini = ta ? ta.selectionStart : f.cuerpo.length;
+    const fin = ta ? ta.selectionEnd : f.cuerpo.length;
+    const sel = f.cuerpo.slice(ini, fin);
+    const nuevo = envolver ? envolver[0] + (sel || texto) + envolver[1] : texto;
+    this.campo('cuerpo', f.cuerpo.slice(0, ini) + nuevo + f.cuerpo.slice(fin));
+    if (ta) setTimeout(() => {
+      ta.focus();
+      const pos = envolver && !sel ? ini + envolver[0].length : ini + nuevo.length;
+      ta.setSelectionRange(envolver && !sel ? pos : pos, envolver && !sel ? pos + texto.length : pos);
+    });
+  }
+
+  protected parrafo(): void { this.insertar(String.fromCharCode(10, 10)); }
+
+  protected negrita(): void { this.insertar('texto en negrita', ['**', '**']); }
+
+  protected vineta(): void {
+    const f = this.form();
+    const ta = this.txt()?.nativeElement;
+    if (!f || !ta) return;
+    const ini = f.cuerpo.lastIndexOf('\n', ta.selectionStart - 1) + 1;
+    const fin = ta.selectionEnd;
+    const bloque = f.cuerpo.slice(ini, fin).split('\n').map((l) => (l.startsWith('- ') ? l : '- ' + l)).join('\n');
+    this.campo('cuerpo', f.cuerpo.slice(0, ini) + bloque + f.cuerpo.slice(fin));
+    setTimeout(() => { ta.focus(); ta.setSelectionRange(ini + bloque.length, ini + bloque.length); });
+  }
+
+  protected ubicarFaltantes(): void {
+    const f = this.form();
+    const pr = this.problemasDiseno();
+    if (!f || !pr) return;
+    const lineas = pr.sinUbicar.map((c) => `**${this.nombreCampo(c)}:** ${this.llave(c)}\n\n`).join('');
+    const marca = this.llave('cuerpo');
+    const cuerpo = f.cuerpo.includes(marca) ? f.cuerpo.replace(marca, lineas + marca) : f.cuerpo.trimEnd() + '\n\n' + lineas.trimEnd();
+    this.campo('cuerpo', cuerpo);
+  }
+
+  // ---------- Word ----------
 
   protected abrirEditor(id: string): void {
     this.editorPlantilla.set(id);
@@ -224,6 +889,11 @@ export class Plantillas {
     } catch (e) {
       this.avisos.error(mensajeError(e));
     }
+  }
+
+  protected async guardarYDisenar(): Promise<void> {
+    const id = await this.guardar(false);
+    if (id) await this.disenar(id);
   }
 
   protected async subir(id: string, entrada: HTMLInputElement): Promise<void> {
@@ -268,91 +938,58 @@ export class Plantillas {
     this.form.update((f) => (f ? { ...f, [k]: v } : f));
   }
 
-  /** Al pasar a formulario, el cuerpo de respaldo trae los datos y el lugar del cuerpo. */
-  protected modoFormulario(v: boolean): void {
-    this.form.update((f) => {
-      if (!f) return f;
-      const cuerpo = v && !f.cuerpo.includes(this.llave('cuerpo')) ? this.cuerpoBase(f.campos) + (f.cuerpo.trim() ? '\n\n' + f.cuerpo : '') : f.cuerpo;
-      return { ...f, soloCuerpo: v, cuerpo };
-    });
-  }
-
-  private cuerpoBase(campos: CampoPlantilla[]): string {
-    return campos.map((c) => `**${c.etiqueta}:** ${this.llave(c.clave)}\n\n`).join('') + this.llave('cuerpo');
-  }
-
-  protected agregarCampo(): void {
-    this.form.update((f) => {
-      if (!f) return f;
-      const usadas = new Set(f.campos.map((c) => c.clave));
-      const n = f.campos.length + 1;
-      return { ...f, campos: [...f.campos, { clave: claveLibre('dato', usadas, this.reservadas()), etiqueta: `Dato ${n}`, tipo: 'Texto', obligatorio: false, ayuda: null, opciones: null, opcionesTexto: '' }] };
-    });
-  }
-
-  protected cambiarCampo<K extends keyof CampoForm>(i: number, k: K, v: CampoForm[K]): void {
-    this.form.update((f) => {
-      if (!f) return f;
-      const campos = f.campos.map((c, j) => {
-        if (j !== i) return c;
-        const nuevo = { ...c, [k]: v };
-        // La variable sigue al nombre mientras no se haya cambiado a mano.
-        if (k === 'etiqueta' && !c.claveManual)
-          nuevo.clave = claveLibre(claveDe(String(v)), new Set(f.campos.filter((_, x) => x !== i).map((o) => o.clave)), this.reservadas());
-        if (k === 'clave') { nuevo.clave = String(v).toLowerCase().replace(/[^a-z_]/g, ''); nuevo.claveManual = true; }
-        return nuevo;
-      });
-      return { ...f, campos };
-    });
-  }
-
-  protected moverCampo(i: number, d: number): void {
-    this.form.update((f) => {
-      if (!f) return f;
-      const campos = [...f.campos];
-      [campos[i], campos[i + d]] = [campos[i + d], campos[i]];
-      return { ...f, campos };
-    });
-  }
-
-  protected quitarCampo(i: number): void {
-    this.form.update((f) => (f ? { ...f, campos: f.campos.filter((_, j) => j !== i) } : f));
-  }
-
   protected nueva(): void {
-    this.abrir({ id: null, codigo: '', nombre: '', descripcion: '', tipoDocumental: 'OFI', nivelAccesoSugerido: 'INT', asuntoSugerido: '', cuerpo: this.llave('cuerpo'), activa: true,
-      soloCuerpo: true, predeterminada: false, requiereFirma: true, campos: [] });
+    this.abrir({ id: null, codigo: '', nombre: '', descripcion: '', tipoDocumental: 'OFI', nivelAccesoSugerido: 'INT', asuntoSugerido: '', cuerpo: '', activa: true,
+      soloCuerpo: true, predeterminada: false, requiereFirma: true, campos: [], codigoManual: false });
+    this.usarModelo();
   }
 
   protected editar(p: Plantilla): void {
     this.abrir({ id: p.id, codigo: p.codigo, nombre: p.nombre, descripcion: p.descripcion ?? '', tipoDocumental: p.tipoDocumental, nivelAccesoSugerido: p.nivelAccesoSugerido,
       asuntoSugerido: p.asuntoSugerido ?? '', cuerpo: p.cuerpo, activa: p.activa, soloCuerpo: !!p.soloCuerpo, predeterminada: !!p.predeterminada,
-      requiereFirma: p.requiereFirma ?? true, campos: (p.campos ?? []).map((c) => ({ ...c, opcionesTexto: (c.opciones ?? []).join('\n'), claveManual: c.clave !== claveDe(c.etiqueta) })) });
+      requiereFirma: p.requiereFirma ?? true, campos: (p.campos ?? []).map((c) => this.aCampoForm(c)), codigoManual: true });
+    this.partida.set(null);
   }
 
   private abrir(f: Form): void {
     this.errores.set({});
     this.form.set(f);
+    this.paso.set('base');
     this.dlg().nativeElement.showModal();
   }
 
-  protected async guardar(): Promise<void> {
+  /** Guarda; devuelve el id de la plantilla, o null si hubo errores. */
+  protected async guardar(cerrar = true): Promise<string | null> {
     const f = this.form();
-    if (!f) return;
-    const campos = f.campos.map((c) => ({
+    if (!f) return null;
+    for (const p of PASOS) {
+      if (!this.validarPaso(p.id)) { this.paso.set(p.id); return null; }
+    }
+    const campos = f.soloCuerpo ? f.campos.map((c) => ({
       clave: c.clave, etiqueta: c.etiqueta.trim(), tipo: c.tipo, obligatorio: c.obligatorio, ayuda: c.ayuda?.trim() || null,
       opciones: c.tipo === 'Lista' ? c.opcionesTexto.split('\n').map((o) => o.trim()).filter(Boolean) : null,
-    }));
-    const cuerpo = { ...f, id: undefined, descripcion: f.descripcion || null, asuntoSugerido: f.asuntoSugerido || null, campos };
+    })) : [];
+    const { codigoManual: _cm, ...resto } = f;
+    const cuerpo = { ...resto, id: undefined, nombre: f.nombre.trim(), descripcion: f.descripcion.trim() || null, asuntoSugerido: f.asuntoSugerido.trim() || null,
+      predeterminada: f.soloCuerpo && f.predeterminada, campos };
     try {
-      if (f.id) await firstValueFrom(this.http.put(`/api/plantillas/${f.id}`, cuerpo));
-      else await firstValueFrom(this.http.post('/api/plantillas', cuerpo));
-      this.dlg().nativeElement.close();
-      this.avisos.ok('Plantilla guardada.');
+      let id = f.id;
+      if (id) await firstValueFrom(this.http.put(`/api/plantillas/${id}`, cuerpo));
+      else id = (await firstValueFrom(this.http.post<{ id: string }>('/api/plantillas', cuerpo))).id;
+      this.avisos.ok(f.id ? 'Plantilla guardada.' : 'Plantilla creada.');
       await this.cargar();
+      if (cerrar) this.dlg().nativeElement.close();
+      else this.form.update((x) => (x ? { ...x, id } : x));
+      return id;
     } catch (e) {
       const c = erroresCampo(e);
       this.errores.set(Object.keys(c).length ? c : { general: mensajeError(e) });
+      // Lleva al paso donde está el error.
+      const k = Object.keys(c)[0];
+      if (k === 'codigo' || k === 'nombre' || k === 'tipoDocumental') this.paso.set('base');
+      else if (k === 'campos') this.paso.set('datos');
+      else if (k === 'cuerpo') this.paso.set('diseno');
+      return null;
     }
   }
 }
