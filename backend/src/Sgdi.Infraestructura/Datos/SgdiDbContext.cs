@@ -550,6 +550,9 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.Cuerpo).HasMaxLength(50000);
             e.HasIndex(x => x.Codigo).IsUnique();
             e.OwnsOne(x => x.Docx, ArchivoDocx);
+            e.OwnsOne(x => x.Fondo, a => Archivo(a, "fondo_"));
+            e.Property(x => x.FondoNombre).HasMaxLength(200);
+            e.Property(x => x.FondoMargenes).HasMaxLength(60);
             e.Property(x => x.Campos).HasColumnType("jsonb");
         });
 

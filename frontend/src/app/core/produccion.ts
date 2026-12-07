@@ -5,7 +5,10 @@ export interface Plantilla {
   asuntoSugerido: string | null; cuerpo: string; activa: boolean; modificadoEn: string | null; word?: boolean;
   /** De formulario: se llenan los datos y se escribe solo el cuerpo; el sistema arma el documento. */
   soloCuerpo?: boolean; predeterminada?: boolean; requiereFirma?: boolean; campos?: CampoPlantilla[] | null;
+  /** Hoja membretada que va detrás del texto (se sube en Word o PDF); márgenes del área del texto en cm. */
+  fondo?: boolean; fondoNombre?: string | null; margenesFondo?: MargenesFondo | null;
 }
+export interface MargenesFondo { superior: number; derecho: number; inferior: number; izquierdo: number; }
 export type TipoCampo = 'Texto' | 'TextoLargo' | 'Fecha' | 'Numero' | 'Lista';
 export const NOMBRE_TIPO_CAMPO: Record<TipoCampo, string> = { Texto: 'Texto corto', TextoLargo: 'Texto largo', Fecha: 'Fecha', Numero: 'Número', Lista: 'Lista de opciones' };
 export interface CampoPlantilla { clave: string; etiqueta: string; tipo: TipoCampo; obligatorio: boolean; ayuda?: string | null; opciones?: string[] | null; }

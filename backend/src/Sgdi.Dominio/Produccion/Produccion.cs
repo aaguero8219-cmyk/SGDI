@@ -33,6 +33,12 @@ public sealed class Plantilla : Entidad, IAuditable, IConFechas
     public bool RequiereFirma { get; set; } = true;
     /// <summary>Datos propios del tipo documental (JSON: lista de <see cref="CampoPlantilla"/>); cada uno es la variable {{clave}}.</summary>
     public string? Campos { get; set; }
+    /// <summary>Fondo del documento (membrete en PDF, convertido del Word que se subió): va detrás del texto en cada página.</summary>
+    public ArchivoCifrado? Fondo { get; set; }
+    /// <summary>Nombre del archivo que se subió como fondo.</summary>
+    public string? FondoNombre { get; set; }
+    /// <summary>Área del texto sobre el fondo: márgenes en centímetros «superior;derecho;inferior;izquierdo».</summary>
+    public string? FondoMargenes { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }
 }

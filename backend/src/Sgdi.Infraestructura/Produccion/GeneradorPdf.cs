@@ -10,7 +10,8 @@ public sealed record FirmaEnPdf(string Nombre, string? Cargo, string Calidad, Da
 
 public sealed record DatosPdf(
     string Empresa, string? Lema, string ColorPrimario, string Titulo, string? Codigo, string TipoDocumental, string? Destinatario, string? Asunto,
-    string Cuerpo, DateTimeOffset Fecha, string ZonaHoraria, bool EsBorrador, IReadOnlyList<FirmaEnPdf> Firmas, string? UrlVerificacion);
+    string Cuerpo, DateTimeOffset Fecha, string ZonaHoraria, bool EsBorrador, IReadOnlyList<FirmaEnPdf> Firmas, string? UrlVerificacion,
+    string? Remitente = null, MargenesPagina? Fondo = null);
 
 /// <summary>
 /// Genera el PDF de un documento redactado. El cuerpo admite un marcado mínimo: párrafos separados por línea en blanco,
@@ -30,7 +31,14 @@ public static partial class GeneradorPdf
         return Document.Create(doc => doc.Page(p =>
         {
             p.Size(PageSizes.Letter);
-            p.Margin(2.2f, Unit.Centimetre);
+            if (d.Fondo is { } m)
+            {
+                // Sobre una hoja membretada: página transparente y el texto dentro del área que deja el fondo.
+                p.PageColor(Colors.Transparent);
+                p.MarginTop((float)m.Superior, Unit.Centimetre); p.MarginRight((float)m.Derecho, Unit.Centimetre);
+                p.MarginBottom((float)m.Inferior, Unit.Centimetre); p.MarginLeft((float)m.Izquierdo, Unit.Centimetre);
+            }
+            else p.Margin(2.2f, Unit.Centimetre);
             p.DefaultTextStyle(t => t.FontSize(10.5f).LineHeight(1.35f).FontColor("#1f2937"));
 
             if (d.EsBorrador)
@@ -40,8 +48,10 @@ public static partial class GeneradorPdf
             {
                 col.Item().Row(r =>
                 {
+                    // Con fondo, el membrete es el del fondo.
                     r.RelativeItem().Column(x =>
                     {
+                        if (d.Fondo is not null) return;
                         x.Item().Text(d.Empresa).FontSize(14).Bold().FontColor(color);
                         if (!string.IsNullOrWhiteSpace(d.Lema)) x.Item().Text(d.Lema).FontSize(8.5f).FontColor("#6b7280");
                     });
@@ -52,12 +62,14 @@ public static partial class GeneradorPdf
                         x.Item().AlignRight().Text(FechaLarga(d.Fecha)).FontSize(9);
                     });
                 });
-                col.Item().PaddingTop(8).LineHorizontal(1.5f).LineColor(color);
+                if (d.Fondo is null) col.Item().PaddingTop(8).LineHorizontal(1.5f).LineColor(color);
             });
 
             p.Content().Column(col =>
             {
                 col.Spacing(6);
+                if (!string.IsNullOrWhiteSpace(d.Remitente))
+                    col.Item().Text(t => { t.Span("De: ").SemiBold(); t.Span(d.Remitente); });
                 if (!string.IsNullOrWhiteSpace(d.Destinatario))
                     col.Item().Text(t => { t.Span("Para: ").SemiBold(); t.Span(d.Destinatario); });
                 if (!string.IsNullOrWhiteSpace(d.Asunto))
@@ -178,7 +190,7 @@ public static partial class VariablesPlantilla
 {
     public static readonly IReadOnlyList<(string Nombre, string Descripcion)> Disponibles =
     [
-        ("empresa", "Nombre de la empresa"), ("lugar", "Lugar de emisión"), ("fecha", "Fecha de hoy"), ("autor", "Quien redacta"),
+        ("empresa", "Nombre de la empresa"), ("lugar", "Lugar de emisión"), ("fecha", "Fecha de hoy"), ("autor", "Quien redacta"), ("remitente", "Quien remite: nombre, cargo y unidad de quien firma"),
         ("cargo_autor", "Cargo de quien redacta"), ("unidad", "Unidad de quien redacta"), ("destinatario", "Destinatario del borrador"),
         ("asunto", "Asunto del borrador"), ("consecutivo", "Número oficial asignado al emitir (según el tipo y la unidad)"),
         ("numero", "Número oficial asignado al emitir (igual que consecutivo)"), ("codigo_registro", "Código interno de registro"),

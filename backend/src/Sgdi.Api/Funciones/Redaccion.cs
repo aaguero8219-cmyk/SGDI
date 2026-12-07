@@ -22,11 +22,11 @@ namespace Sgdi.Api.Funciones;
 
 public sealed record PlantillaDto(Guid Id, string Codigo, string Nombre, string? Descripcion, string TipoDocumental, string NivelAccesoSugerido, string? AsuntoSugerido,
     string Cuerpo, bool Activa, DateTimeOffset? ModificadoEn, bool Word = false, bool SoloCuerpo = false, bool Predeterminada = false, bool RequiereFirma = true,
-    IReadOnlyList<CampoPlantilla>? Campos = null);
+    IReadOnlyList<CampoPlantilla>? Campos = null, bool Fondo = false, string? FondoNombre = null, MargenesPagina? MargenesFondo = null);
 public sealed record SolicitudPlantilla([Required, MaxLength(40), RegularExpression(@"^[A-Za-z0-9_-]+$")] string Codigo, [Required, MaxLength(160)] string Nombre,
     [MaxLength(500)] string? Descripcion, [Required, MaxLength(60)] string TipoDocumental, [Required, MaxLength(10)] string NivelAccesoSugerido,
     [MaxLength(500)] string? AsuntoSugerido, [Required, MaxLength(50000)] string Cuerpo, bool Activa, bool SoloCuerpo = false, bool Predeterminada = false,
-    bool RequiereFirma = true, IReadOnlyList<CampoPlantilla>? Campos = null);
+    bool RequiereFirma = true, IReadOnlyList<CampoPlantilla>? Campos = null, MargenesPagina? MargenesFondo = null);
 public sealed record BorradorListaDto(Guid Id, string Titulo, string TipoDocumental, string NivelAcceso, EstadoBorrador Estado, string? Autor, string? Revisor,
     string? Plantilla, DateTimeOffset CreadoEn, DateTimeOffset? ModificadoEn, Guid? DocumentoId, string? CodigoDocumento);
 public sealed record BorradorDto(Guid Id, Guid? PlantillaId, string? Plantilla, string Titulo, string TipoDocumental, string NivelAcceso, string? Destinatario, string? Asunto,
@@ -93,10 +93,11 @@ public static class Redaccion
         var lista = await q.OrderByDescending(x => x.Predeterminada).ThenBy(x => x.Nombre).Select(x => new
         {
             x.Id, x.Codigo, x.Nombre, x.Descripcion, x.TipoDocumental, x.NivelAccesoSugerido, x.AsuntoSugerido, x.Cuerpo, x.Activa, x.ModificadoEn, Word = x.Docx != null,
-            x.SoloCuerpo, x.Predeterminada, x.RequiereFirma, x.Campos,
+            x.SoloCuerpo, x.Predeterminada, x.RequiereFirma, x.Campos, Fondo = x.Fondo != null, x.FondoNombre, x.FondoMargenes,
         }).ToListAsync(ct);
         return Results.Ok(lista.Select(x => new PlantillaDto(x.Id, x.Codigo, x.Nombre, x.Descripcion, x.TipoDocumental, x.NivelAccesoSugerido, x.AsuntoSugerido, x.Cuerpo,
-            x.Activa, x.ModificadoEn, x.Word, x.SoloCuerpo, x.Predeterminada, x.RequiereFirma, RedaccionFormulario.Lista<CampoPlantilla>(x.Campos))));
+            x.Activa, x.ModificadoEn, x.Word, x.SoloCuerpo, x.Predeterminada, x.RequiereFirma, RedaccionFormulario.Lista<CampoPlantilla>(x.Campos),
+            x.Fondo, x.Fondo ? x.FondoNombre : null, x.Fondo ? MargenesPagina.Leer(x.FondoMargenes) ?? MargenesPagina.Predeterminados : null)));
     }
 
     private static async Task<IResult?> ValidarPlantillaAsync(SolicitudPlantilla s, Guid? id, SgdiDbContext db, CancellationToken ct)
@@ -106,6 +107,7 @@ public static class Redaccion
         if (!await db.Catalogos.AnyAsync(c => c.Catalogo == "tipo_documental" && c.Codigo == s.TipoDocumental && c.Activo, ct)) return Respuestas.Validacion("tipoDocumental", "Tipo documental no válido.");
         if (!await db.Catalogos.AnyAsync(c => c.Catalogo == "nivel_acceso" && c.Codigo == s.NivelAccesoSugerido && c.Activo, ct)) return Respuestas.Validacion("nivelAccesoSugerido", "Nivel no válido.");
         if (RedaccionFormulario.ValidarDefinicion(s.Campos) is { } ec) return ec;
+        if (s.MargenesFondo is { Validos: false }) return Respuestas.Validacion("margenesFondo", $"Márgenes no válidos: entre 0 y {MargenesPagina.Maximo} cm, dejando espacio para el texto.");
         var propias = (s.Campos ?? []).Select(c => c.Clave.Trim()).Append(CuerpoHtml.Variable).Append(DocumentoWord.VariableFirma).ToHashSet();
         var desconocidas = VariablesPlantilla.Pendientes(s.Cuerpo)
             .Where(v => !propias.Contains(v.ToLowerInvariant()) && VariablesPlantilla.Disponibles.All(d => d.Nombre != v.ToLowerInvariant())).ToList();
@@ -148,6 +150,7 @@ public static class Redaccion
         p.RequiereFirma = s.RequiereFirma;
         var campos = RedaccionFormulario.Normalizar(s.Campos);
         p.Campos = campos.Count > 0 ? RedaccionFormulario.AJson(campos) : null;
+        if (p.Fondo is not null && s.MargenesFondo is { Validos: true } m) p.FondoMargenes = m.ToString();
     }
 
     /// <summary>Solo una plantilla predeterminada por tipo documental.</summary>
@@ -228,7 +231,7 @@ public static class Redaccion
     /// <summary>Documento de Word de un borrador de formulario armado con sus datos (y lo de la emisión, si se pasa).</summary>
     private static async Task<byte[]> ArmadoAsync(Borrador b, SgdiDbContext db, IServicioParametros parametros, ServicioAlmacenamiento almacenamiento, TimeProvider reloj,
         IReadOnlyDictionary<string, string?>? extra, CancellationToken ct)
-        => await RedaccionFormulario.ArmarAsync(b, await CamposDeAsync(b, db, ct), await VariablesAsync(db, parametros, b.AutorId, b.Destinatario, b.Asunto, reloj, ct),
+        => await RedaccionFormulario.ArmarAsync(b, await CamposDeAsync(b, db, ct), await VariablesAsync(db, parametros, b.AutorId, b.Destinatario, b.Asunto, reloj, ct, b.FirmanteId),
             extra, almacenamiento, ct);
 
     /// <summary>El .docx del borrador con sus datos actuales; las líneas «Para:» o «Asunto:» sin dato se quitan.</summary>
@@ -239,7 +242,7 @@ public static class Redaccion
         if (string.IsNullOrWhiteSpace(b.Destinatario)) vacias.Add("destinatario");
         if (string.IsNullOrWhiteSpace(b.Asunto)) vacias.Add("asunto");
         var docx = DocumentoWord.QuitarLineasVacias(await almacenamiento.LeerArchivoAsync(b.Docx!, ct), vacias);
-        return DocumentoWord.Aplicar(docx, await VariablesAsync(db, parametros, b.AutorId, b.Destinatario, b.Asunto, reloj, ct));
+        return DocumentoWord.Aplicar(docx, await VariablesAsync(db, parametros, b.AutorId, b.Destinatario, b.Asunto, reloj, ct, b.FirmanteId));
     }
 
     /// <summary>
@@ -263,19 +266,39 @@ public static class Redaccion
         => await DtoAsync(db, id, http.User.IdObligatorio(), ct) is { } d ? Results.Ok(d) : Respuestas.NoEncontrado("El borrador");
 
     private static async Task<Dictionary<string, string?>> VariablesAsync(SgdiDbContext db, IServicioParametros parametros, Guid autorId, string? destinatario, string? asunto,
-        TimeProvider reloj, CancellationToken ct)
+        TimeProvider reloj, CancellationToken ct, Guid? firmanteId = null)
     {
         var autor = await db.Usuarios.AsNoTracking().Where(u => u.Id == autorId).Select(u => new { u.NombreCompleto, u.Cargo, Unidad = u.Unidad != null ? u.Unidad.Nombre : null }).FirstAsync(ct);
+        var remitente = firmanteId is { } fid && fid != autorId ? await RemitenteAsync(db, fid, ct) : Remitente(autor.NombreCompleto, autor.Cargo, autor.Unidad);
         var zona = await parametros.TextoAsync(ClavesParametro.ZonaHoraria, ct) ?? "UTC";
         return new()
         {
             ["empresa"] = await parametros.TextoAsync(ClavesParametro.NombreEmpresa, ct),
             ["lugar"] = await parametros.TextoAsync(ClavesParametro.LugarEmision, ct),
             ["fecha"] = FechaLarga(reloj.GetUtcNow(), zona),
-            ["autor"] = autor.NombreCompleto, ["cargo_autor"] = autor.Cargo, ["unidad"] = autor.Unidad,
+            ["autor"] = autor.NombreCompleto, ["cargo_autor"] = autor.Cargo, ["unidad"] = autor.Unidad, ["remitente"] = remitente,
             ["destinatario"] = string.IsNullOrWhiteSpace(destinatario) ? null : destinatario, ["asunto"] = string.IsNullOrWhiteSpace(asunto) ? null : asunto,
         };
     }
+
+    /// <summary>Remitente del documento: quien lo firma, con su cargo y unidad.</summary>
+    private static string Remitente(string nombre, string? cargo, string? unidad)
+        => string.Join(", ", new[] { nombre, cargo, unidad }.Where(x => !string.IsNullOrWhiteSpace(x)));
+
+    private static async Task<string?> RemitenteAsync(SgdiDbContext db, Guid usuarioId, CancellationToken ct)
+        => await db.Usuarios.AsNoTracking().Where(u => u.Id == usuarioId).Select(u => new { u.NombreCompleto, u.Cargo, Unidad = u.Unidad != null ? u.Unidad.Nombre : null })
+            .FirstOrDefaultAsync(ct) is { } u ? Remitente(u.NombreCompleto, u.Cargo, u.Unidad) : null;
+
+    /// <summary>Fondo (hoja membretada) de la plantilla del borrador, si tiene.</summary>
+    internal static async Task<(byte[]? Pdf, MargenesPagina? Margenes)> FondoAsync(Guid? plantillaId, SgdiDbContext db, ServicioAlmacenamiento almacenamiento, CancellationToken ct)
+    {
+        if (plantillaId is not { } pid) return (null, null);
+        var p = await db.Plantillas.AsNoTracking().Where(x => x.Id == pid).Select(x => new { x.Fondo, x.FondoMargenes }).FirstOrDefaultAsync(ct);
+        if (p?.Fondo is null) return (null, null);
+        return (await almacenamiento.LeerArchivoAsync(p.Fondo, ct), MargenesPagina.Leer(p.FondoMargenes) ?? MargenesPagina.Predeterminados);
+    }
+
+    internal static byte[] ConFondo(byte[] pdf, byte[]? fondo) => fondo is null ? pdf : FondoDocumento.Aplicar(pdf, fondo);
 
     private static string FechaLarga(DateTimeOffset f, string zona)
     {
@@ -315,7 +338,7 @@ public static class Redaccion
             var campos = RedaccionFormulario.Lista<CampoPlantilla>(p.Campos);
             var plantillaDocx = p.Docx is { } a ? await almacenamiento.LeerArchivoAsync(a, ct)
                 : DocumentoWord.DesdeTexto(await OficinaApi.EncabezadoAsync(db, parametros, p.TipoDocumental, ct),
-                    p.Cuerpo.Contains("{{" + CuerpoHtml.Variable) ? p.Cuerpo : RedaccionFormulario.CuerpoBase(campos));
+                    p.Cuerpo.Contains("{{" + CuerpoHtml.Variable) ? p.Cuerpo : RedaccionFormulario.CuerpoBase(campos), OficinaApi.MargenesFondo(p));
             b.Cuerpo = "";
             b.CuerpoHtml = "";
             b.Campos = RedaccionFormulario.AJson(campos.ToDictionary(c => c.Clave, _ => (string?)null));
@@ -480,10 +503,11 @@ public static class Redaccion
     }
 
     private static async Task<DatosPdf> DatosPdfAsync(Borrador b, string tipo, string? codigo, string cuerpo, DateTimeOffset fecha, bool borrador, IReadOnlyList<FirmaEnPdf> firmas,
-        string? url, IServicioParametros parametros, CancellationToken ct)
+        string? url, IServicioParametros parametros, CancellationToken ct, SgdiDbContext? db = null, MargenesPagina? fondo = null)
         => new(await parametros.TextoAsync(ClavesParametro.NombreEmpresa, ct) ?? "Empresa", await parametros.TextoAsync(ClavesParametro.Lema, ct),
             await parametros.TextoAsync(ClavesParametro.ColorPrimario, ct) ?? "#1e4fd8", b.Titulo, codigo, tipo, b.Destinatario, b.Asunto, cuerpo, fecha,
-            await parametros.TextoAsync(ClavesParametro.ZonaHoraria, ct) ?? "UTC", borrador, firmas, url);
+            await parametros.TextoAsync(ClavesParametro.ZonaHoraria, ct) ?? "UTC", borrador, firmas, url,
+            db is null ? null : await RemitenteAsync(db, b.FirmanteId ?? b.AutorId, ct), fondo);
 
     private static async Task<string> NombreTipoAsync(SgdiDbContext db, string codigo, CancellationToken ct)
         => await db.Catalogos.Where(c => c.Catalogo == "tipo_documental" && c.Codigo == codigo).Select(c => c.Nombre).FirstOrDefaultAsync(ct) ?? codigo;
@@ -493,12 +517,13 @@ public static class Redaccion
     {
         var b = await Accesibles(db, http.User.IdObligatorio()).AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
         if (b is null) return Respuestas.NoEncontrado("El borrador");
+        var (fondo, margenes) = await FondoAsync(b.PlantillaId, db, almacenamiento, ct);
         if (b.CuerpoHtml is not null && !oficina.Configurado)
         {
             // Sin servidor de documentos: el PDF sencillo con los datos y el texto del cuerpo.
             var texto = RedaccionFormulario.TextoPlano(b, await CamposDeAsync(b, db, ct));
             http.Response.Headers.CacheControl = "no-store";
-            return Results.File(GeneradorPdf.Generar(await DatosPdfAsync(b, await NombreTipoAsync(db, b.TipoDocumental, ct), null, texto, reloj.GetUtcNow(), true, [], null, parametros, ct)),
+            return Results.File(ConFondo(GeneradorPdf.Generar(await DatosPdfAsync(b, await NombreTipoAsync(db, b.TipoDocumental, ct), null, texto, reloj.GetUtcNow(), true, [], null, parametros, ct, db, margenes)), fondo),
                 "application/pdf", "vista-previa.pdf");
         }
         if (b.Docx is not null)
@@ -515,11 +540,11 @@ public static class Redaccion
                     [DocumentoWord.VariableFirma] = b.RequiereFirma ? "[Aquí va la firma digital]" : "[Emitido electrónicamente]",
                 }, ct)
                 : await WordConDatosAsync(b, db, parametros, almacenamiento, reloj, ct);
-            var vista = await OficinaApi.PdfDesdeWordAsync(word, b.Titulo, oficina, ct);
+            var vista = ConFondo(await OficinaApi.PdfDesdeWordAsync(word, b.Titulo, oficina, ct), fondo);
             http.Response.Headers.CacheControl = "no-store";
             return Results.File(MarcaAgua.Aplicar(vista, "BORRADOR", "Vista previa sin validez: el consecutivo y la firma se agregan al emitir") ?? vista, "application/pdf", "vista-previa.pdf");
         }
-        var pdf = GeneradorPdf.Generar(await DatosPdfAsync(b, await NombreTipoAsync(db, b.TipoDocumental, ct), null, b.Cuerpo, reloj.GetUtcNow(), true, [], null, parametros, ct));
+        var pdf = ConFondo(GeneradorPdf.Generar(await DatosPdfAsync(b, await NombreTipoAsync(db, b.TipoDocumental, ct), null, b.Cuerpo, reloj.GetUtcNow(), true, [], null, parametros, ct, db, margenes)), fondo);
         http.Response.Headers.CacheControl = "no-store";
         return Results.File(pdf, "application/pdf", "vista-previa.pdf");
     }
@@ -605,6 +630,8 @@ public static class Redaccion
             return Respuestas.Validacion("expedienteId", "El expediente ya no está abierto.");
 
         var firmante = await db.Usuarios.FirstAsync(u => u.Id == yo, ct);
+        var (fondo, margenes) = await FondoAsync(b.PlantillaId, db, almacenamiento, ct);
+        var remitente = await RemitenteAsync(db, yo, ct);
         // El documento emitido queda ligado a su productor (el del expediente, el del borrador o el área de la unidad).
         var prod = await productor.ResolverAsync(b.AreaProductoraId, b.ProcesoProductorId, b.ExpedienteId, b.UnidadId ?? firmante.UnidadId, null, ct);
         if (!prod.Ok) return Respuestas.Validacion(prod.Campo!, prod.Error!);
@@ -648,7 +675,9 @@ public static class Redaccion
             else
                 pdf = GeneradorPdf.Generar(await DatosPdfAsync(b, await NombreTipoAsync(db, b.TipoDocumental, ct), visible,
                     formulario ? VariablesPlantilla.Aplicar(RedaccionFormulario.TextoPlano(b, await CamposDeAsync(b, db, ct)), alEmitir) : cuerpo, fecha, false,
-                    [new FirmaEnPdf(firmante.NombreCompleto, firmante.Cargo, "Firma", fecha, codigoVerif)], url, parametros, ct));
+                    [new FirmaEnPdf(firmante.NombreCompleto, firmante.Cargo, "Firma", fecha, codigoVerif)], url, parametros, ct, null, margenes) with { Remitente = remitente });
+            // La hoja membretada de la plantilla va detrás del texto, antes de la firma digital.
+            pdf = ConFondo(pdf, fondo);
             // Firma digital PAdES incrustada con el certificado de la organización (si está configurado).
             ResultadoPades? conPades = null;
             if (pades.Configurado)

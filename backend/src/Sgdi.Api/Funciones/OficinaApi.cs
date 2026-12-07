@@ -51,7 +51,7 @@ public static class OficinaApi
     internal static string ClaveBorrador(Borrador b) => ServicioOficina.ClaveDocumento("b", b.Id, b.VersionDocx);
     internal static string ClavePlantilla(Plantilla p) => ServicioOficina.ClaveDocumento("p", p.Id, p.VersionDocx);
 
-    private static string NombreArchivo(string titulo)
+    internal static string NombreArchivo(string titulo)
     {
         var limpio = new string(titulo.Select(c => Path.GetInvalidFileNameChars().Contains(c) || c is '/' or '\\' ? '_' : c).ToArray()).Trim();
         return (limpio.Length == 0 ? "documento" : limpio.Length > 120 ? limpio[..120] : limpio) + ".docx";
@@ -76,6 +76,10 @@ public static class OficinaApi
             await db.Catalogos.Where(c => c.Catalogo == "tipo_documental" && c.Codigo == tipoDocumental).Select(c => c.Nombre).FirstOrDefaultAsync(ct) ?? tipoDocumental,
             await parametros.TextoAsync(ClavesParametro.ColorPrimario, ct) ?? "#1e4fd8");
 
+    /// <summary>Con fondo (hoja membretada), el texto va dentro de sus márgenes y sin membrete propio; sin fondo, null.</summary>
+    internal static MargenesPagina? MargenesFondo(Plantilla p)
+        => p.Fondo is null ? null : MargenesPagina.Leer(p.FondoMargenes) ?? MargenesPagina.Predeterminados;
+
     /// <summary>
     /// .docx inicial de un borrador: la plantilla de Word si la tiene, o uno generado con membrete a partir del cuerpo de
     /// texto. Se completan las variables que ya se conocen; consecutivo, fecha de emisión y firma quedan para la emisión.
@@ -84,7 +88,7 @@ public static class OficinaApi
         SgdiDbContext db, IServicioParametros parametros, ServicioAlmacenamiento almacenamiento, CancellationToken ct)
     {
         var docx = p?.Docx is { } a ? await almacenamiento.LeerArchivoAsync(a, ct)
-            : DocumentoWord.DesdeTexto(await EncabezadoAsync(db, parametros, tipoDocumental, ct), cuerpoTexto);
+            : DocumentoWord.DesdeTexto(await EncabezadoAsync(db, parametros, tipoDocumental, ct), cuerpoTexto, p is null ? null : MargenesFondo(p));
         return DocumentoWord.Aplicar(docx, variables);
     }
 
@@ -309,7 +313,7 @@ public static class OficinaApi
     }
 
     /// <summary>Las plantillas no llevan datos de casos concretos: se guardan como uso interno.</summary>
-    private const string NivelesAccesoPlantilla = Dominio.Documentos.NivelesAcceso.Interno;
+    internal const string NivelesAccesoPlantilla = Dominio.Documentos.NivelesAcceso.Interno;
 
     // ---------- Acciones del borrador ----------
 
@@ -325,7 +329,8 @@ public static class OficinaApi
         if (b is null) return Respuestas.NoEncontrado("El borrador");
         if (b.CuerpoHtml is not null) return Respuestas.Error("Este borrador sale de una plantilla de formulario: el cuerpo se escribe en el asistente y el documento se arma solo.", 409);
         if (b.Docx is not null) return Results.Ok(new { b.Revision });
-        var docx = DocumentoWord.DesdeTexto(await EncabezadoAsync(db, parametros, b.TipoDocumental, ct), b.Cuerpo);
+        var plantilla = b.PlantillaId is { } pid ? await db.Plantillas.AsNoTracking().FirstOrDefaultAsync(x => x.Id == pid, ct) : null;
+        var docx = DocumentoWord.DesdeTexto(await EncabezadoAsync(db, parametros, b.TipoDocumental, ct), b.Cuerpo, plantilla is null ? null : MargenesFondo(plantilla));
         await GuardarDocxAsync(b, docx, almacenamiento, reloj, nuevaClave: true, ct);
         b.Revision++;
         await db.SaveChangesAsync(ct);
@@ -367,7 +372,7 @@ public static class OficinaApi
         return Results.Ok(new { b.Revision, guardado = b.DocxGuardadoEn, cambioClave = b.VersionDocx != antes });
     }
 
-    private static async Task<byte[]?> LeerDocxAsync(IFormFile? archivo, CancellationToken ct)
+    internal static async Task<byte[]?> LeerDocxAsync(IFormFile? archivo, CancellationToken ct)
     {
         if (archivo is null || archivo.Length == 0 || archivo.Length > MaximoDocx) return null;
         using var ms = new MemoryStream();
@@ -412,7 +417,7 @@ public static class OficinaApi
         if (p is null) return Respuestas.NoEncontrado("La plantilla");
         if (p.Docx is not null) return Results.NoContent();
         var texto = p.SoloCuerpo && !p.Cuerpo.Contains("{{" + CuerpoHtml.Variable) ? RedaccionFormulario.CuerpoBase(RedaccionFormulario.Lista<CampoPlantilla>(p.Campos)) : p.Cuerpo;
-        p.Docx = await almacenamiento.GuardarArchivoAsync(DocumentoWord.DesdeTexto(await EncabezadoAsync(db, parametros, p.TipoDocumental, ct), texto), NivelesAccesoPlantilla, ct);
+        p.Docx = await almacenamiento.GuardarArchivoAsync(DocumentoWord.DesdeTexto(await EncabezadoAsync(db, parametros, p.TipoDocumental, ct), texto, MargenesFondo(p)), NivelesAccesoPlantilla, ct);
         p.VersionDocx++;
         await db.SaveChangesAsync(ct);
         return Results.NoContent();

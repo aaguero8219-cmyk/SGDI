@@ -17,7 +17,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261207173714_NumeracionPorTipoYUnidad";
+    public override string LastMigrationId => "20261207215109_FondoDePlantilla";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -5274,6 +5274,16 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(500)")
                     .HasColumnName("descripcion");
 
+                b.Property<string>("FondoMargenes")
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("fondo_margenes");
+
+                b.Property<string>("FondoNombre")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("fondo_nombre");
+
                 b.Property<DateTimeOffset?>("ModificadoEn")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("modificado_en");
@@ -6871,7 +6881,58 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                             .HasConstraintName("fk_plantillas_plantillas_id");
                     });
 
+                b.OwnsOne("Sgdi.Dominio.Produccion.ArchivoCifrado", "Fondo", b1 =>
+                    {
+                        b1.Property<Guid>("PlantillaId")
+                            .HasColumnType("uuid")
+                            .HasColumnName("id");
+
+                        b1.Property<string>("DekEnvuelta")
+                            .IsRequired()
+                            .HasMaxLength(200)
+                            .HasColumnType("character varying(200)")
+                            .HasColumnName("fondo_dek");
+
+                        b1.Property<string>("HuellaSha256")
+                            .IsRequired()
+                            .HasMaxLength(64)
+                            .HasColumnType("character varying(64)")
+                            .HasColumnName("fondo_sha256");
+
+                        b1.Property<string>("KekId")
+                            .IsRequired()
+                            .HasMaxLength(60)
+                            .HasColumnType("character varying(60)")
+                            .HasColumnName("fondo_kek");
+
+                        b1.Property<string>("Proveedor")
+                            .IsRequired()
+                            .HasMaxLength(30)
+                            .HasColumnType("character varying(30)")
+                            .HasColumnName("fondo_proveedor");
+
+                        b1.Property<long>("Tamano")
+                            .HasColumnType("bigint")
+                            .HasColumnName("fondo_tamano");
+
+                        b1.Property<string>("Ubicacion")
+                            .IsRequired()
+                            .HasMaxLength(400)
+                            .HasColumnType("character varying(400)")
+                            .HasColumnName("fondo_ubicacion");
+
+                        b1.HasKey("PlantillaId");
+
+                        b1.ToTable("plantillas");
+
+                        b1.WithOwner()
+                            .HasForeignKey("PlantillaId")
+                            .HasConstraintName("fk_plantillas_plantillas_id");
+                    });
+
                 b.Navigation("Docx");
+
+                b.Navigation("Fondo");
             });
 
         modelBuilder.Entity("Sgdi.Dominio.Seguridad.RolPermiso", b =>

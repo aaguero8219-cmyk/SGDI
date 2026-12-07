@@ -186,8 +186,10 @@ public static partial class DocumentoWord
     /// <summary>
     /// Crea un .docx a partir del cuerpo de texto de un borrador (línea en blanco = párrafo; «- » = viñeta; **negrita**),
     /// con membrete, encabezado con variables y numeración de páginas. Se edita después en el editor de oficina.
+    /// Con <paramref name="fondo"/> (la plantilla tiene una hoja membretada de fondo) no lleva membrete ni pie propios y el
+    /// texto queda dentro de los márgenes del fondo.
     /// </summary>
-    public static byte[] DesdeTexto(EncabezadoWord e, string cuerpo)
+    public static byte[] DesdeTexto(EncabezadoWord e, string cuerpo, Produccion.MargenesPagina? fondo = null)
     {
         using var ms = new MemoryStream();
         using (var d = WordprocessingDocument.Create(ms, WordprocessingDocumentType.Document))
@@ -197,14 +199,19 @@ public static partial class DocumentoWord
             var color = e.ColorPrimario.TrimStart('#');
             if (color.Length != 6 || !color.All(Uri.IsHexDigit)) color = "1E4FD8";
 
-            var header = main.AddNewPart<HeaderPart>();
-            header.Header = new Header(
-                Parrafo(e.Empresa, JustificationValues.Center, negrita: true, tam: 28, color: color),
-                e.Lema is { Length: > 0 } lema ? Parrafo(lema, JustificationValues.Center, tam: 18, color: "666666") : new Paragraph());
-            var footer = main.AddNewPart<FooterPart>();
-            footer.Footer = new Footer(new Paragraph(
-                new ParagraphProperties(new Justification { Val = JustificationValues.Center }),
-                Corrido("Página ", 16), Campo("PAGE"), Corrido(" de ", 16), Campo("NUMPAGES")));
+            HeaderPart? header = null;
+            FooterPart? footer = null;
+            if (fondo is null)
+            {
+                header = main.AddNewPart<HeaderPart>();
+                header.Header = new Header(
+                    Parrafo(e.Empresa, JustificationValues.Center, negrita: true, tam: 28, color: color),
+                    e.Lema is { Length: > 0 } lema ? Parrafo(lema, JustificationValues.Center, tam: 18, color: "666666") : new Paragraph());
+                footer = main.AddNewPart<FooterPart>();
+                footer.Footer = new Footer(new Paragraph(
+                    new ParagraphProperties(new Justification { Val = JustificationValues.Center }),
+                    Corrido("Página ", 16), Campo("PAGE"), Corrido(" de ", 16), Campo("NUMPAGES")));
+            }
 
             // Como el PDF de siempre: tipo, consecutivo y fecha a la derecha; «Para» y «Asunto» si el cuerpo no los trae.
             // Las líneas «Para:» o «Asunto:» que queden sin dato se quitan al emitir (QuitarLineasVacias).
@@ -214,9 +221,12 @@ public static partial class DocumentoWord
             if (!usadas.Contains("consecutivo")) body.Append(Parrafo("{{consecutivo}}", JustificationValues.Right, negrita: true));
             if (!usadas.Contains("fecha") && !usadas.Contains("fecha_emision")) body.Append(Parrafo("{{fecha_emision}}", JustificationValues.Right, tam: 18));
             body.Append(new Paragraph());
+            // Remitente, destinatario y asunto: siempre presentes (si el cuerpo no los trae, se agregan aquí).
+            var sinRemitente = !usadas.Contains("remitente") && !usadas.Contains("autor");
+            if (sinRemitente) body.Append(ConEtiqueta("De: ", "{{remitente}}"));
             if (!usadas.Contains("destinatario")) body.Append(ConEtiqueta("Para: ", "{{destinatario}}"));
             if (!usadas.Contains("asunto")) body.Append(ConEtiqueta("Asunto: ", "{{asunto}}"));
-            if (!usadas.Contains("destinatario") || !usadas.Contains("asunto")) body.Append(new Paragraph());
+            if (sinRemitente || !usadas.Contains("destinatario") || !usadas.Contains("asunto")) body.Append(new Paragraph());
             foreach (var bloque in Regex.Split(cuerpo.Replace("\r\n", "\n").Trim(), @"\n\s*\n"))
             {
                 if (string.IsNullOrWhiteSpace(bloque)) continue;
@@ -238,11 +248,17 @@ public static partial class DocumentoWord
             }
             body.Append(new Paragraph());
             body.Append(Parrafo("{{" + VariableFirma + "}}", JustificationValues.Left));
-            body.Append(new SectionProperties(
-                new HeaderReference { Type = HeaderFooterValues.Default, Id = main.GetIdOfPart(header) },
-                new FooterReference { Type = HeaderFooterValues.Default, Id = main.GetIdOfPart(footer) },
-                new PageSize { Width = 12240U, Height = 15840U },
-                new PageMargin { Top = 1440, Bottom = 1440, Left = 1440U, Right = 1440U, Header = 708U, Footer = 708U }));
+            var seccion = new SectionProperties();
+            if (header is not null) seccion.Append(new HeaderReference { Type = HeaderFooterValues.Default, Id = main.GetIdOfPart(header) });
+            if (footer is not null) seccion.Append(new FooterReference { Type = HeaderFooterValues.Default, Id = main.GetIdOfPart(footer) });
+            seccion.Append(new PageSize { Width = 12240U, Height = 15840U });
+            if (fondo is null) seccion.Append(new PageMargin { Top = 1440, Bottom = 1440, Left = 1440U, Right = 1440U, Header = 708U, Footer = 708U });
+            else
+            {
+                var (sup, der, inf, izq) = fondo.Twips();
+                seccion.Append(new PageMargin { Top = sup, Bottom = inf, Left = izq, Right = der, Header = 708U, Footer = 708U });
+            }
+            body.Append(seccion);
             main.Document = new Document(body);
             main.Document.Save();
         }

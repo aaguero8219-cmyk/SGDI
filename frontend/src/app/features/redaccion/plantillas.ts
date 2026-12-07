@@ -6,7 +6,7 @@ import { CatalogosService } from '@core/documentos';
 import { erroresCampo, mensajeError } from '@core/interceptor';
 import { ElementoCatalogo } from '@core/modelos';
 import { NotificacionesService } from '@core/notificaciones.service';
-import { CampoPlantilla, NOMBRE_TIPO_CAMPO, Plantilla, TipoCampo, VariablePlantilla } from '@core/produccion';
+import { CampoPlantilla, MargenesFondo, NOMBRE_TIPO_CAMPO, Plantilla, TipoCampo, VariablePlantilla } from '@core/produccion';
 import { FechaPipe, Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { Nivel } from '@shared/nivel';
@@ -28,7 +28,7 @@ function claveLibre(base: string, usadas: Set<string>, reservadas: readonly stri
 }
 interface Form {
   id: string | null; codigo: string; nombre: string; descripcion: string; tipoDocumental: string; nivelAccesoSugerido: string; asuntoSugerido: string; cuerpo: string; activa: boolean;
-  soloCuerpo: boolean; predeterminada: boolean; requiereFirma: boolean; campos: CampoForm[]; codigoManual: boolean;
+  soloCuerpo: boolean; predeterminada: boolean; requiereFirma: boolean; campos: CampoForm[]; codigoManual: boolean; margenesFondo: MargenesFondo | null;
 }
 
 const sinTildes = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '');
@@ -69,29 +69,38 @@ const sug = (clave: string) => SUGERENCIAS.find((s) => s.clave === clave)!;
 const MODELOS: Record<string, Modelo> = {
   OFI: {
     campos: [sug('referencia'), sug('plazo_respuesta')],
-    cuerpo: '{{lugar}}, {{fecha}}\n\n{{destinatario}}\n\n**Asunto:** {{asunto}}\n\n**Referencia:** {{referencia}}\n\nEstimado(a) señor(a):\n\n{{cuerpo}}\n\n**Plazo de respuesta:** {{plazo_respuesta}}\n\nAtentamente,',
+    cuerpo: '{{consecutivo}}\n\n{{lugar}}, {{fecha}}\n\n**De:** {{remitente}}\n\n**Para:** {{destinatario}}\n\n**Asunto:** {{asunto}}\n\n**Referencia:** {{referencia}}\n\nEstimado(a) señor(a):\n\n{{cuerpo}}\n\n**Plazo de respuesta:** {{plazo_respuesta}}\n\nAtentamente,',
   },
   MEM: {
     campos: [sug('prioridad'), { clave: 'fecha_limite', etiqueta: 'Atender a más tardar', tipo: 'Fecha', obligatorio: false }],
-    cuerpo: 'PARA: {{destinatario}}\nDE: {{autor}}, {{unidad}}\nFECHA: {{fecha}}\nASUNTO: {{asunto}}\nPRIORIDAD: {{prioridad}}\n\n{{cuerpo}}\n\n**Atender a más tardar:** {{fecha_limite}}',
+    cuerpo: '**MEMORANDO {{consecutivo}}**\n\nPARA: {{destinatario}}\nDE: {{remitente}}\nFECHA: {{fecha}}\nASUNTO: {{asunto}}\nPRIORIDAD: {{prioridad}}\n\n{{cuerpo}}\n\n**Atender a más tardar:** {{fecha_limite}}',
   },
   ACT: {
     campos: [sug('fecha_sesion'), { clave: 'hora_inicio', etiqueta: 'Hora de inicio', tipo: 'Texto', obligatorio: false }, sug('lugar_sesion'),
       { clave: 'asistentes', etiqueta: 'Asistentes', tipo: 'TextoLargo', obligatorio: true, ayuda: 'Nombre y cargo, uno por línea.' }],
-    cuerpo: '**Fecha:** {{fecha_sesion}}\n\n**Hora de inicio:** {{hora_inicio}}\n\n**Lugar:** {{lugar_sesion}}\n\n**Asistentes**\n\n{{asistentes}}\n\n**Desarrollo y acuerdos**\n\n{{cuerpo}}',
+    cuerpo: '**ACTA {{consecutivo}}**\n\n{{lugar}}, {{fecha}}\n\n**De:** {{remitente}}\n\n**Para:** {{destinatario}}\n\n**Asunto:** {{asunto}}\n\n**Fecha de la sesión:** {{fecha_sesion}}\n\n**Hora de inicio:** {{hora_inicio}}\n\n**Lugar:** {{lugar_sesion}}\n\n**Asistentes**\n\n{{asistentes}}\n\n**Desarrollo y acuerdos**\n\n{{cuerpo}}',
   },
   INF: {
     campos: [{ clave: 'periodo', etiqueta: 'Período del informe', tipo: 'Texto', obligatorio: false }],
-    cuerpo: 'PARA: {{destinatario}}\nDE: {{autor}}, {{unidad}}\nFECHA: {{fecha}}\nASUNTO: {{asunto}}\n\n**Período:** {{periodo}}\n\n{{cuerpo}}',
+    cuerpo: '**INFORME {{consecutivo}}**\n\nPARA: {{destinatario}}\nDE: {{remitente}}\nFECHA: {{fecha}}\nASUNTO: {{asunto}}\n\n**Período:** {{periodo}}\n\n{{cuerpo}}',
   },
 };
-const MODELO_GENERICO: Modelo = { campos: [], cuerpo: '{{lugar}}, {{fecha}}\n\n{{destinatario}}\n\n**Asunto:** {{asunto}}\n\n{{cuerpo}}\n\nAtentamente,' };
+const MODELO_GENERICO: Modelo = { campos: [], cuerpo: '{{consecutivo}}\n\n{{lugar}}, {{fecha}}\n\n**De:** {{remitente}}\n\n**Para:** {{destinatario}}\n\n**Asunto:** {{asunto}}\n\n{{cuerpo}}\n\nAtentamente,' };
+
+/** Lo que todo documento debe tener; cualquiera de sus variables cuenta. */
+const OBLIGATORIOS: { nombre: string; vars: string[]; texto: string }[] = [
+  { nombre: 'Consecutivo', vars: ['consecutivo', 'numero'], texto: '{{consecutivo}}' },
+  { nombre: 'Fecha', vars: ['fecha', 'fecha_emision'], texto: '{{lugar}}, {{fecha}}' },
+  { nombre: 'Remitente', vars: ['remitente', 'autor'], texto: '**De:** {{remitente}}' },
+  { nombre: 'Destinatario', vars: ['destinatario'], texto: '**Para:** {{destinatario}}' },
+  { nombre: 'Asunto', vars: ['asunto'], texto: '**Asunto:** {{asunto}}' },
+];
 
 /** Variables del sistema agrupadas para el panel de inserción. */
 const GRUPOS_VAR: { titulo: string; nombres: string[] }[] = [
-  { titulo: 'Del documento', nombres: ['destinatario', 'asunto', 'fecha', 'lugar'] },
+  { titulo: 'Encabezado del documento', nombres: ['consecutivo', 'fecha', 'lugar', 'remitente', 'destinatario', 'asunto'] },
   { titulo: 'De quien redacta', nombres: ['autor', 'cargo_autor', 'unidad', 'empresa'] },
-  { titulo: 'Al emitir', nombres: ['consecutivo', 'fecha_emision', 'codigo_registro'] },
+  { titulo: 'Al emitir', nombres: ['fecha_emision', 'codigo_registro'] },
 ];
 
 const VARIABLE = /\{\{\s*([a-zA-Z_]+)\s*\}\}/g;
@@ -189,6 +198,20 @@ function escapar(t: string): string {
     .pl-word { display: flex; gap: 14px; align-items: flex-start; border: 1px solid var(--borde); border-radius: var(--r-lg); padding: .9rem 1rem; }
     .pl-word .ic { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; background: #e8f0fe; color: #1a56db; }
     .pl-word p { margin: 2px 0 8px; font-size: .82rem; color: var(--texto-suave); }
+    .pl-oblig { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: .6rem .8rem; border: 1px solid var(--borde); border-radius: var(--r-md); background: var(--fondo, #f7f8fb); font-size: .8rem; }
+    .pl-oblig > b { font-size: .78rem; margin-right: 2px; }
+    .pl-oblig-i { display: inline-flex; align-items: center; gap: 4px; color: #b42318; font-weight: 600; }
+    .pl-oblig-i.ok { color: var(--ok, #1f7a3a); font-weight: 500; }
+    .pl-oblig .btn { margin-left: auto; }
+    .pl-fondo .ic { background: #fbf3e0; color: #9a7420; }
+    .pl-fondo-act { display: flex; gap: 8px; align-items: center; font-size: .85rem; margin-bottom: .55rem; }
+    .pl-fondo-act .ok { color: var(--ok, #1f7a3a); }
+    .pl-margenes { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: .7rem; }
+    .pl-margenes label { display: inline-flex; align-items: center; gap: 6px; font-size: .78rem; color: var(--texto-suave); }
+    .pl-margenes input { width: 74px; min-height: 32px; padding: .2rem .45rem; font-size: .82rem; }
+    .pl-hoja.con-fondo { background: repeating-linear-gradient(135deg, #fff, #fff 14px, #fbf8ef 14px, #fbf8ef 28px); }
+    .pl-hoja .membrete.fondo { border-bottom-color: #c9a84c; }
+    .pl-hoja .membrete.fondo b { color: #9a7420; }
     .pl-pie { justify-content: space-between !important; align-items: center; }
     .pl-pie .der { display: flex; gap: 8px; flex-wrap: wrap; }
     @media (max-width: 960px) {
@@ -397,6 +420,15 @@ function escapar(t: string): string {
                       <textarea #txt name="cuerpo" rows="16" class="entrada pl-editor" maxlength="50000" spellcheck="true" [ngModel]="f.cuerpo" (ngModelChange)="campo('cuerpo', $event)"></textarea>
                       @if (errores()['cuerpo']) { <small class="error-campo">{{ errores()['cuerpo'] }}</small> }
                     </div>
+                    @if (!esWord(f.id)) {
+                      <div class="pl-oblig" aria-label="Elementos obligatorios del documento">
+                        <b>Obligatorios:</b>
+                        @for (o of obligatorios(); track o.nombre) {
+                          <span class="pl-oblig-i" [class.ok]="o.ok"><app-icono [nombre]="o.ok ? 'circle-check' : 'circle-x'" [tam]="14" />{{ o.nombre }}</span>
+                        }
+                        @if (faltanObligatorios().length) { <button class="btn chico" type="button" (click)="agregarObligatorios()"><app-icono nombre="plus" [tam]="14" />Agregar los que faltan</button> }
+                      </div>
+                    }
                     @if (problemasDiseno(); as pr) {
                       @if (pr.faltaCuerpo) {
                         <div class="pl-alerta error" role="alert"><app-icono nombre="circle-alert" [tam]="16" /><div>Falta indicar dónde va el texto que escribe quien redacta.
@@ -428,14 +460,55 @@ function escapar(t: string): string {
                   </div>
                   <aside class="pl-panel" aria-label="Vista previa">
                     <h4><app-icono nombre="eye" [tam]="14" />Vista previa</h4>
-                    <div class="pl-hoja">
-                      @if (!esWord(f.id)) { <div class="membrete"><b>Membrete institucional</b><span>{{ tipo(f.tipoDocumental) }} · N.º al emitir</span></div> }
+                    <div class="pl-hoja" [class.con-fondo]="!!fondoActual()">
+                      @if (fondoActual(); as fn) { <div class="membrete fondo"><b>Hoja membretada</b><span>{{ fn }} · detrás del texto</span></div> }
+                      @else if (!esWord(f.id)) { <div class="membrete"><b>Membrete institucional</b><span>{{ tipo(f.tipoDocumental) }} · N.º al emitir</span></div> }
                       <div [innerHTML]="vistaPrevia()"></div>
                       <div class="firma">Firma de quien emite</div>
                     </div>
                     <p class="pequeno tenue" style="margin:0"><span class="pastilla info" style="font-size:.68rem">azul</span> datos de la plantilla ·
                       <span class="pastilla ok" style="font-size:.68rem">verde</span> se completan solos</p>
+                    @if (f.id) { <button class="btn sec chico" type="button" (click)="verMuestra()"><app-icono nombre="eye" [tam]="14" />Ver muestra en PDF</button> }
                   </aside>
+                </div>
+
+                <div class="pl-word pl-fondo">
+                  <span class="ic"><app-icono nombre="file-text" [tam]="20" /></span>
+                  <div style="flex:1;min-width:0">
+                    <b>Fondo del documento (hoja membretada)</b>
+                    <p>Suba la hoja membretada en Word (.docx) o en PDF, con logotipo, encabezado, pie o marca de agua. Se pone <b>detrás del texto</b> en cada página;
+                      si trae dos páginas, la segunda se usa desde la segunda hoja. Los márgenes del Word marcan dónde va el texto.</p>
+                    @if (fondoActual(); as fn) {
+                      <div class="pl-fondo-act"><app-icono nombre="circle-check" [tam]="16" class="ok" /><span><b>{{ fn }}</b>@if (fondoPendiente()) { · se cargará al crear la plantilla }</span></div>
+                      @if (f.margenesFondo; as m) {
+                        <div class="pl-margenes">
+                          <span class="pequeno tenue">Área del texto, en cm:</span>
+                          <label>Arriba <input type="number" step="0.1" min="0" max="12" class="entrada" name="mSup" [ngModel]="m.superior" (ngModelChange)="margen('superior', $event)" /></label>
+                          <label>Abajo <input type="number" step="0.1" min="0" max="12" class="entrada" name="mInf" [ngModel]="m.inferior" (ngModelChange)="margen('inferior', $event)" /></label>
+                          <label>Izquierda <input type="number" step="0.1" min="0" max="12" class="entrada" name="mIzq" [ngModel]="m.izquierdo" (ngModelChange)="margen('izquierdo', $event)" /></label>
+                          <label>Derecha <input type="number" step="0.1" min="0" max="12" class="entrada" name="mDer" [ngModel]="m.derecho" (ngModelChange)="margen('derecho', $event)" /></label>
+                        </div>
+                      }
+                      <div class="fila-btn">
+                        @if (f.id && !fondoPendiente()) {
+                          <button class="btn chico" type="button" (click)="verMuestra()"><app-icono nombre="eye" [tam]="14" />Ver muestra con el texto</button>
+                          <button class="btn sec chico" type="button" (click)="verFondo(f.id)"><app-icono nombre="file-text" [tam]="14" />Ver el fondo</button>
+                        }
+                        <label class="btn sec chico"><app-icono nombre="upload" [tam]="14" />Reemplazar
+                          <input type="file" accept=".docx,.pdf" hidden (change)="elegirFondo($any($event.target))" /></label>
+                        <button class="btn fantasma chico" type="button" (click)="quitarFondo()">Quitar el fondo</button>
+                      </div>
+                    } @else {
+                      <div class="fila-btn">
+                        <label class="btn chico" [class.deshabilitado]="subiendoFondo()"><app-icono nombre="upload" [tam]="14" />Subir fondo (.docx o .pdf)
+                          <input type="file" accept=".docx,.pdf" hidden [disabled]="subiendoFondo()" (change)="elegirFondo($any($event.target))" /></label>
+                        <span class="pequeno tenue">Sin fondo, el documento lleva el membrete del sistema.</span>
+                      </div>
+                    }
+                    @if (subiendoFondo()) { <p class="pequeno tenue" style="margin:.4rem 0 0">Convirtiendo el fondo…</p> }
+                    @if (errores()['fondo']) { <small class="error-campo">{{ errores()['fondo'] }}</small> }
+                    @if (errores()['margenesFondo']) { <small class="error-campo">{{ errores()['margenesFondo'] }}</small> }
+                  </div>
                 </div>
 
                 <div class="pl-word">
@@ -546,6 +619,24 @@ export class Plantillas {
   protected readonly paso = signal<Paso>('base');
   protected readonly indice = computed(() => PASOS.findIndex((p) => p.id === this.paso()));
   protected readonly partida = signal<'modelo' | 'blanco' | 'copia' | null>(null);
+  /** Fondo elegido para una plantilla nueva: se sube al crearla. */
+  protected readonly fondoPendiente = signal<File | null>(null);
+  protected readonly subiendoFondo = signal(false);
+  protected readonly fondoActual = computed(() => {
+    const f = this.form();
+    if (!f) return null;
+    const pendiente = this.fondoPendiente();
+    if (pendiente) return pendiente.name;
+    const p = f.id ? this.lista().find((x) => x.id === f.id) : null;
+    return p?.fondo ? p.fondoNombre || 'Fondo' : null;
+  });
+  protected readonly obligatorios = computed(() => {
+    const f = this.form();
+    if (!f) return [];
+    const usadas = this.usadasEn(f.cuerpo);
+    return OBLIGATORIOS.map((o) => ({ nombre: o.nombre, ok: o.vars.some((v) => usadas.has(v)) }));
+  });
+  protected readonly faltanObligatorios = computed(() => this.obligatorios().filter((o) => !o.ok).map((o) => o.nombre));
   /** Variables del sistema que un dato propio no puede ocupar. */
   private readonly reservadas = computed(() => ['cuerpo', 'bloque_firma', ...this.variables().map((v) => v.nombre)]);
   protected readonly tiposCampo: TipoCampo[] = ['Texto', 'TextoLargo', 'Fecha', 'Numero', 'Lista'];
@@ -621,6 +712,12 @@ export class Plantillas {
     const disenoOk = !!f.cuerpo.trim() && !pr.faltaCuerpo && !pr.desconocidas.length;
     r.push({ ok: disenoOk && !pr.sinUbicar.length, texto: !f.cuerpo.trim() ? 'El diseño está vacío' : !disenoOk ? 'El diseño tiene variables por corregir' : pr.sinUbicar.length ? 'Hay datos que no aparecen en el documento' : 'Diseño completo', paso: 'diseno' });
     if (f.soloCuerpo) r.push({ ok: true, texto: f.requiereFirma ? 'Se firma con firma digital' : 'Se emite sin firma digital' });
+    if (!this.esWord(f.id)) {
+      const faltan = this.faltanObligatorios();
+      r.push({ ok: !faltan.length, texto: faltan.length ? `Faltan elementos obligatorios: ${faltan.join(', ')}` : 'Lleva consecutivo, fecha, remitente, destinatario y asunto', paso: 'diseno' });
+    }
+    const fondo = this.fondoActual();
+    r.push({ ok: true, texto: fondo ? `Fondo «${fondo}» detrás del texto` : 'Sin fondo: lleva el membrete del sistema' });
     r.push({ ok: true, texto: f.activa ? 'Se ofrecerá al redactar' : 'Quedará inactiva' });
     return r;
   });
@@ -691,6 +788,7 @@ export class Plantillas {
       const pr = this.problemasDiseno()!;
       if (!f.cuerpo.trim()) e['cuerpo'] = 'Escriba el texto del documento.';
       else if (pr.faltaCuerpo || pr.desconocidas.length) e['cuerpo'] = 'Corrija lo señalado antes de seguir.';
+      else if (!this.esWord(f.id) && this.faltanObligatorios().length) e['cuerpo'] = `Faltan elementos obligatorios: ${this.faltanObligatorios().join(', ')}.`;
     }
     this.errores.set(e);
     return !Object.keys(e).length;
@@ -874,6 +972,78 @@ export class Plantillas {
     this.campo('cuerpo', cuerpo);
   }
 
+  /** Agrega al inicio los elementos obligatorios que falten, en el orden habitual. */
+  protected agregarObligatorios(): void {
+    const f = this.form();
+    if (!f) return;
+    const faltan = new Set(this.faltanObligatorios());
+    const bloque = OBLIGATORIOS.filter((o) => faltan.has(o.nombre)).map((o) => o.texto).join('\n\n');
+    this.campo('cuerpo', bloque + (f.cuerpo.trim() ? '\n\n' + f.cuerpo.trimStart() : ''));
+    if (this.errores()['cuerpo']) this.errores.update((e) => ({ ...e, cuerpo: '' }));
+  }
+
+  // ---------- Fondo ----------
+
+  protected async elegirFondo(entrada: HTMLInputElement): Promise<void> {
+    const archivo = entrada.files?.[0];
+    entrada.value = '';
+    if (!archivo) return;
+    if (!/\.(docx|pdf)$/i.test(archivo.name)) { this.errores.update((e) => ({ ...e, fondo: 'Elija un documento de Word (.docx) o un PDF.' })); return; }
+    if (archivo.size > 20 * 1024 * 1024) { this.errores.update((e) => ({ ...e, fondo: 'El fondo puede pesar hasta 20 MB.' })); return; }
+    this.errores.update((e) => ({ ...e, fondo: '' }));
+    const f = this.form();
+    if (!f?.id) { this.fondoPendiente.set(archivo); return; }
+    await this.subirFondo(f.id, archivo);
+  }
+
+  private async subirFondo(id: string, archivo: File): Promise<boolean> {
+    this.subiendoFondo.set(true);
+    const datos = new FormData();
+    datos.append('archivo', archivo);
+    try {
+      const r = await firstValueFrom(this.http.put<{ nombre: string; margenes: MargenesFondo | null }>(`/api/plantillas/${id}/fondo`, datos));
+      this.form.update((x) => (x ? { ...x, margenesFondo: r.margenes } : x));
+      this.avisos.ok('Fondo cargado: va detrás del texto en cada página.');
+      await this.cargar();
+      return true;
+    } catch (e) {
+      const c = erroresCampo(e);
+      this.errores.update((x) => ({ ...x, fondo: c['fondo'] ?? mensajeError(e) }));
+      return false;
+    } finally {
+      this.subiendoFondo.set(false);
+    }
+  }
+
+  protected async quitarFondo(): Promise<void> {
+    const f = this.form();
+    if (!f) return;
+    if (this.fondoPendiente()) { this.fondoPendiente.set(null); return; }
+    if (!f.id || !confirm('¿Quitar el fondo? Los documentos nuevos saldrán con el membrete del sistema.')) return;
+    try {
+      await firstValueFrom(this.http.delete(`/api/plantillas/${f.id}/fondo`));
+      this.form.update((x) => (x ? { ...x, margenesFondo: null } : x));
+      await this.cargar();
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    }
+  }
+
+  protected margen(k: keyof MargenesFondo, v: number): void {
+    this.form.update((f) => (f?.margenesFondo ? { ...f, margenesFondo: { ...f.margenesFondo, [k]: Number(v) } } : f));
+  }
+
+  protected async verFondo(id: string): Promise<void> {
+    try { await descargarProtegido(this.http, `/api/plantillas/${id}/fondo`, 'fondo.pdf', true); } catch (e) { this.avisos.error(mensajeError(e)); }
+  }
+
+  /** Guarda los cambios y abre la plantilla armada con datos de ejemplo sobre su fondo. */
+  protected async verMuestra(): Promise<void> {
+    const id = await this.guardar(false);
+    if (!id) return;
+    try { await descargarProtegido(this.http, `/api/plantillas/${id}/muestra`, 'muestra.pdf', true); } catch (e) { this.avisos.error(mensajeError(e)); }
+  }
+
   // ---------- Word ----------
 
   protected abrirEditor(id: string): void {
@@ -940,14 +1110,14 @@ export class Plantillas {
 
   protected nueva(): void {
     this.abrir({ id: null, codigo: '', nombre: '', descripcion: '', tipoDocumental: 'OFI', nivelAccesoSugerido: 'INT', asuntoSugerido: '', cuerpo: '', activa: true,
-      soloCuerpo: true, predeterminada: false, requiereFirma: true, campos: [], codigoManual: false });
+      soloCuerpo: true, predeterminada: false, requiereFirma: true, campos: [], codigoManual: false, margenesFondo: null });
     this.usarModelo();
   }
 
   protected editar(p: Plantilla): void {
     this.abrir({ id: p.id, codigo: p.codigo, nombre: p.nombre, descripcion: p.descripcion ?? '', tipoDocumental: p.tipoDocumental, nivelAccesoSugerido: p.nivelAccesoSugerido,
       asuntoSugerido: p.asuntoSugerido ?? '', cuerpo: p.cuerpo, activa: p.activa, soloCuerpo: !!p.soloCuerpo, predeterminada: !!p.predeterminada,
-      requiereFirma: p.requiereFirma ?? true, campos: (p.campos ?? []).map((c) => this.aCampoForm(c)), codigoManual: true });
+      requiereFirma: p.requiereFirma ?? true, campos: (p.campos ?? []).map((c) => this.aCampoForm(c)), codigoManual: true, margenesFondo: p.margenesFondo ?? null });
     this.partida.set(null);
   }
 
@@ -955,6 +1125,7 @@ export class Plantillas {
     this.errores.set({});
     this.form.set(f);
     this.paso.set('base');
+    this.fondoPendiente.set(null);
     this.dlg().nativeElement.showModal();
   }
 
@@ -978,6 +1149,13 @@ export class Plantillas {
       else id = (await firstValueFrom(this.http.post<{ id: string }>('/api/plantillas', cuerpo))).id;
       this.avisos.ok(f.id ? 'Plantilla guardada.' : 'Plantilla creada.');
       await this.cargar();
+      const pendiente = this.fondoPendiente();
+      if (!f.id && pendiente) {
+        this.form.update((x) => (x ? { ...x, id } : x));
+        const ok = await this.subirFondo(id!, pendiente);
+        this.fondoPendiente.set(null);
+        if (!ok) { this.paso.set('diseno'); return id; }
+      }
       if (cerrar) this.dlg().nativeElement.close();
       else this.form.update((x) => (x ? { ...x, id } : x));
       return id;
