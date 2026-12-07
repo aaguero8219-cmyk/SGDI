@@ -35,6 +35,24 @@ const CLASE_ESTADO: Record<EstadoPropuesta, string> = { Borrador: '', EnRevision
   selector: 'app-plazos',
   imports: [FormsModule, RouterLink, Icono, Vacio, FechaPipe, Selector],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  styles: [`
+    .plz { grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); }
+    .plz-lista { position: sticky; top: 1rem; }
+    .plz-lista .fila-boton { align-items: center; }
+    .plz-sub { font-size: .95rem; margin: 1.2rem 0 .6rem; }
+    .plz-just { margin: .2rem 0 1rem; line-height: 1.55; max-width: 75ch; }
+    .plz-motivo { display: block; margin-top: 3px; }
+    .plz-tabla td { vertical-align: middle; }
+    .plz-tabla .num { white-space: nowrap; }
+    .plz-tabla td > b + small, .plz-tabla td > b + .mono { margin-left: 5px; }
+    .plz-v { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0 5px; }
+    .plz-tabla td s { text-decoration-thickness: 1px; }
+    .plz-tabla .num app-icono, .plz-tabla td app-icono { display: inline-flex; vertical-align: -1px; margin: 0; color: var(--icono); }
+    .plz-aval { margin-top: 1rem; border: 1px solid var(--borde-suave); border-radius: var(--r-md); padding: .2rem 1rem; }
+    .plz-aval[open] { padding-bottom: 1rem; }
+    .plz-aval summary { display: flex; align-items: center; gap: 8px; padding: .7rem 0; font-weight: 600; font-size: .9rem; cursor: pointer; color: var(--azul); }
+    @media (max-width: 1000px) { .plz { grid-template-columns: minmax(0, 1fr); } .plz-lista { position: static; } }
+  `],
   template: `
     <div class="pagina-cab">
       <div><div class="ceja">Gestión de archivo</div><h1>Tablas de plazos</h1>
@@ -44,12 +62,13 @@ const CLASE_ESTADO: Record<EstadoPropuesta, string> = { Borrador: '', EnRevision
     @if (colegiado()) {
       <div class="aviso-banda info pequeno" style="margin-bottom:1rem"><app-icono nombre="users" /><div>El comité decide en sesión: las propuestas enviadas se agendan en <b>Archivo › Comité de selección</b>.</div></div>
     }
-    <div class="rejilla r-lateral-izq">
-      <section class="tarjeta">
+    <div class="rejilla r-lateral-izq plz">
+      <section class="tarjeta plz-lista">
+        <h2 class="plz-sub" style="margin-top:0">Propuestas <span class="tenue">({{ lista().length }})</span></h2>
         <ul class="lista">
           @for (p of lista(); track p.id) {
             <li class="con-boton"><button type="button" class="fila-boton" [attr.aria-current]="sel()?.id === p.id" (click)="abrir(p.id)">
-              <span class="txt"><b>{{ p.codigo }}</b><small>{{ p.series }} serie(s) · {{ p.creador }} · {{ p.creadoEn | fecha: false }}</small></span>
+              <span class="txt"><b class="nowrap">{{ p.codigo }}</b><small>{{ p.series }} {{ p.series === 1 ? 'serie' : 'series' }} · {{ p.creadoEn | fecha: false }}</small><small>{{ p.creador }}</small></span>
               <span [class]="'pastilla ' + clase(p.estado)">{{ nombre(p.estado) }}</span></button></li>
           } @empty { <li><app-vacio icono="calendar-clock" titulo="Sin propuestas" texto="Las propuestas de cambio de plazos aparecerán aquí." /></li> }
         </ul>
@@ -71,20 +90,44 @@ const CLASE_ESTADO: Record<EstadoPropuesta, string> = { Borrador: '', EnRevision
               }
             </div>
           </div>
-          <p style="margin-bottom:1rem">{{ p.justificacion }}</p>
+          <p class="plz-just">{{ p.justificacion }}</p>
           @if (p.motivoRechazo) { <div class="aviso-banda error pequeno" style="margin-bottom:1rem"><app-icono nombre="circle-x" /><div>{{ p.motivoRechazo }}</div></div> }
           @if (p.vigenteDesde) { <div class="aviso-banda ok pequeno" style="margin-bottom:1rem"><app-icono nombre="circle-check" /><div>Rige desde {{ p.vigenteDesde | fecha: false }}.</div></div> }
           @if (p.estado === 'PorAval') {
             <div class="aviso-banda aviso pequeno" style="margin-bottom:1rem"><app-icono nombre="hourglass" /><div>Aprobada por el comité. <b>No rige</b> hasta registrar la resolución del ente rector externo.</div></div>
           }
+
+          <h3 class="plz-sub">Series y plazos <span class="tenue">({{ p.cambios.length }})</span></h3>
+          <div class="tabla-envoltura"><table class="tabla apilable plz-tabla">
+            <thead><tr><th>Serie</th><th class="num">Gestión</th><th class="num">Central</th><th class="num">Total</th><th>Disposición final</th></tr></thead>
+            <tbody>
+              @for (c of p.cambios; track c.serieId) {
+                <tr>
+                  <td><b>{{ c.nombreSerie }}</b> <span class="mono tenue pequeno">{{ c.serie }}</span>
+                    @if (c.justificacionNueva) { <small class="tenue plz-motivo">{{ c.justificacionNueva }}</small> }</td>
+                  <td class="num" data-label="Gestión"><span class="plz-v">
+                    @if (c.gestionAntes !== c.gestionNueva) { <s class="tenue">{{ c.gestionAntes }}</s><app-icono nombre="arrow-right" [tam]="12" /> }<b>{{ c.gestionNueva }}</b> <small class="tenue">{{ anios(c.gestionNueva) }}</small></span></td>
+                  <td class="num" data-label="Central"><span class="plz-v">
+                    @if (c.centralAntes !== c.centralNueva) { <s class="tenue">{{ c.centralAntes }}</s><app-icono nombre="arrow-right" [tam]="12" /> }<b>{{ c.centralNueva }}</b> <small class="tenue">{{ anios(c.centralNueva) }}</small></span></td>
+                  <td class="num" data-label="Total"><span class="plz-v">
+                    @if (c.gestionAntes + c.centralAntes !== c.gestionNueva + c.centralNueva) { <s class="tenue">{{ c.gestionAntes + c.centralAntes }}</s><app-icono nombre="arrow-right" [tam]="12" /> }<b>{{ c.gestionNueva + c.centralNueva }}</b> <small class="tenue">{{ anios(c.gestionNueva + c.centralNueva) }}</small></span></td>
+                  <td data-label="Disposición"><span class="plz-v">
+                    @if (c.disposicionAntes !== c.disposicionNueva) { <s class="tenue">{{ disp(c.disposicionAntes) }}</s><app-icono nombre="arrow-right" [tam]="12" /> }
+                    <span [class]="'pastilla ' + claseDisp(c.disposicionNueva)">{{ disp(c.disposicionNueva) }}</span></span></td>
+                </tr>
+              }
+            </tbody>
+          </table></div>
+
           @if (p.avalNumero) {
-            <dl class="dl" style="margin-bottom:1rem"><dt>Aval externo</dt><dd>{{ p.avalEntidad }} · resolución <b>{{ p.avalNumero }}</b> del {{ p.avalFecha | fecha: false }}
+            <dl class="dl" style="margin-top:1.2rem"><dt>Aval externo</dt><dd>{{ p.avalEntidad }} · resolución <b>{{ p.avalNumero }}</b> del {{ p.avalFecha | fecha: false }}
               @if (p.avalDocumentoId) { · <a [routerLink]="['/documentos', p.avalDocumentoId]" class="mono">{{ p.avalDocumento }}</a> }</dd></dl>
           }
           @if ((p.estado === 'PorAval' || p.estado === 'Aprobada') && redacta) {
-            <form class="tarjeta" style="margin-bottom:1rem" (ngSubmit)="registrarAval(p)" novalidate>
-              <div class="tarjeta-cab"><div><h3 style="font-size:.95rem">{{ p.avalNumero ? 'Corregir el aval externo' : 'Aval externo de la tabla' }}</h3>
-                <p class="pequeno tenue">Resolución de la comisión nacional de selección y eliminación (o del ente rector que corresponda).@if (p.estado === 'PorAval') { <b> Al registrarla, los plazos rigen desde hoy.</b> }</p></div></div>
+            <details class="plz-aval" [open]="p.estado === 'PorAval'">
+              <summary><app-icono nombre="stamp" [tam]="15" />{{ p.avalNumero ? 'Corregir el aval externo' : 'Registrar el aval externo de la tabla' }}</summary>
+            <form (ngSubmit)="registrarAval(p)" novalidate>
+              <p class="pequeno tenue" style="margin:0 0 .8rem">Resolución de la comisión nacional de selección y eliminación (o del ente rector que corresponda).@if (p.estado === 'PorAval') { <b> Al registrarla, los plazos rigen desde hoy.</b> }</p>
               <div class="rejilla-campos">
                 <label class="campo"><span>Entidad <em>*</em></span><input name="avalEntidad" maxlength="200" [ngModel]="aval().entidad" (ngModelChange)="campoAval('entidad', $event)" /></label>
                 <label class="campo"><span>Número de resolución <em>*</em></span><input name="avalNumero" maxlength="80" [ngModel]="aval().numero" (ngModelChange)="campoAval('numero', $event)" /></label>
@@ -95,17 +138,8 @@ const CLASE_ESTADO: Record<EstadoPropuesta, string> = { Borrador: '', EnRevision
               @if (errorAval()) { <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ errorAval() }}</div></div> }
               <button class="btn sec chico" type="submit" [disabled]="!aval().entidad.trim() || !aval().numero.trim() || !aval().fecha"><app-icono nombre="save" [tam]="14" />Registrar aval</button>
             </form>
+            </details>
           }
-          <div class="tabla-envoltura"><table class="tabla">
-            <thead><tr><th>Serie</th><th>Gestión</th><th>Central</th><th>Disposición</th></tr></thead>
-            <tbody>
-              @for (c of p.cambios; track c.serieId) {
-                <tr><td><b>{{ c.nombreSerie }}</b><br /><small class="mono tenue">{{ c.serie }}</small>@if (c.justificacionNueva) { <br /><small class="tenue">{{ c.justificacionNueva }}</small> }</td>
-                  <td>{{ c.gestionAntes }} → <b>{{ c.gestionNueva }}</b></td><td>{{ c.centralAntes }} → <b>{{ c.centralNueva }}</b></td>
-                  <td>{{ disp(c.disposicionAntes) }} → <b>{{ disp(c.disposicionNueva) }}</b></td></tr>
-              }
-            </tbody>
-          </table></div>
         } @else { <app-vacio icono="calendar-clock" titulo="Elija una propuesta" texto="Verá los plazos actuales y los propuestos de cada serie." /> }
       </section>
     </div>
@@ -172,6 +206,8 @@ export class Plazos {
 
   protected nombre = (e: EstadoPropuesta) => NOMBRE_ESTADO[e];
   protected clase = (e: EstadoPropuesta) => CLASE_ESTADO[e];
+  protected anios = (n: number) => (n === 1 ? 'año' : 'años');
+  protected claseDisp = (d: DisposicionFinal) => (d === 'Conservacion' ? 'ok' : d === 'Eliminacion' ? 'error' : 'aviso');
   protected disp = (d: DisposicionFinal) => this.etq.nombre('disposicion_final', d, NOMBRE_DISPOSICION[d]);
 
   constructor() {
@@ -181,6 +217,8 @@ export class Plazos {
   private async cargar(): Promise<void> {
     try {
       this.lista.set(await firstValueFrom(this.http.get<PropuestaLista[]>('/api/plazos')));
+      // En pantallas amplias se abre la más reciente para no dejar el panel de detalle vacío.
+      if (!this.sel() && this.lista().length && matchMedia('(min-width: 1001px)').matches) await this.abrir(this.lista()[0].id);
     } catch (e) {
       this.avisos.error(mensajeError(e));
     }

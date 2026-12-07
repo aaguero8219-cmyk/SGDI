@@ -169,7 +169,7 @@ i[data-lucide], svg.lucide { width: 18px; height: 18px; stroke-width: 1.7; flex:
 .kpi.aviso .etq svg { background: var(--aviso-fondo); color: var(--aviso); }
 .kpi.ok .etq svg { background: var(--ok-fondo); color: var(--ok); }
 
-.lista { display: grid; }
+.lista { display: grid; list-style: none; margin: 0; padding: 0; }
 .lista > * { display: flex; gap: 12px; align-items: flex-start; padding: .75rem 0; border-bottom: 1px solid var(--borde-suave); }
 .lista > *:last-child { border-bottom: 0; padding-bottom: 0; }
 .lista > *:first-child { padding-top: 0; }
