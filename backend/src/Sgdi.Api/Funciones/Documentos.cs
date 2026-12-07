@@ -12,6 +12,7 @@ using Sgdi.Infraestructura.Bitacora;
 using Sgdi.Infraestructura.Archivo;
 using Sgdi.Infraestructura.Datos;
 using Sgdi.Infraestructura.Documentos;
+using Sgdi.Infraestructura.FirmaDigital;
 using Sgdi.Infraestructura.Parametrizacion;
 using Sgdi.Infraestructura.Produccion;
 
@@ -61,6 +62,7 @@ public static class Documentos
         g.MapGet("/{id:guid}/historial", Historial).RequierePermiso(Permisos.DocumentosVer);
         // Los formularios llevan token Bearer (no cookies): no aplica la protección antifalsificación de formularios.
         g.MapPost("/", Registrar).RequierePermiso(Permisos.DocumentosCrear).DisableAntiforgery();
+        g.MapPost("/revisar-firmas", RevisarFirmas).RequierePermiso(Permisos.DocumentosCrear).DisableAntiforgery();
         g.MapPost("/{id:guid}/versiones", NuevaVersion).RequierePermiso(Permisos.DocumentosCrear).DisableAntiforgery();
         g.MapGet("/{id:guid}/versiones/{numero:int}/contenido", Descargar).RequierePermiso(Permisos.DocumentosDescargar);
         g.MapPost("/{id:guid}/versiones/{numero:int}/verificar", Verificar).RequierePermiso(Permisos.DocumentosVer);
@@ -183,6 +185,24 @@ public static class Documentos
         return Results.Ok(eventos);
     }
 
+    /// <summary>Revisa las firmas de un archivo antes de subirlo, para avisarle a la persona (sin firma, válidas o no válidas).</summary>
+    private static async Task<IResult> RevisarFirmas(HttpRequest req, IServicioParametros parametros, ClienteFirmaDigital firmas, CancellationToken ct)
+    {
+        if (!req.HasFormContentType) return Respuestas.Error("Envíe el archivo como formulario multipart.");
+        var archivo = (await req.ReadFormAsync(ct)).Files["archivo"];
+        if (await ValidarArchivoAsync(archivo, parametros, ct) is { } err) return err;
+        return Results.Ok(await RevisionFirmas.RevisarAsync(archivo!, firmas, ct));
+    }
+
+    /// <summary>Deja en la bitácora el rechazo de un archivo por sus firmas y devuelve el error.</summary>
+    private static async Task<IResult> RechazoFirmasAsync(IRegistroBitacora bitacora, RevisionFirmasDto r, IFormFile archivo, IResult error, CancellationToken ct, Guid? documentoId = null)
+    {
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "documento.firmas_rechazadas", Resultado: ResultadoEvento.Fallo,
+            Descripcion: $"Se rechazó «{NombreSeguro(archivo.FileName)}»: {r.Mensaje}", EntidadTipo: documentoId is null ? null : "Documento", EntidadId: documentoId?.ToString(),
+            Detalle: new { archivo = NombreSeguro(archivo.FileName), r.Estado, resultado = r.Verificacion?.ResultadoGeneral }), ct);
+        return error;
+    }
+
     /// <summary>Valida el archivo contra el tamaño y las extensiones parametrizadas.</summary>
     private static async Task<IResult?> ValidarArchivoAsync(IFormFile? archivo, IServicioParametros parametros, CancellationToken ct)
     {
@@ -216,7 +236,7 @@ public static class Documentos
     }
 
     private static async Task<IResult> Registrar(HttpRequest req, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, ServicioConsecutivos consecutivos,
-        ServicioAlmacenamiento almacenamiento, IServicioParametros parametros, IRegistroBitacora bitacora, ServicioProductor productor, ILogger<DocumentoListaDto> log, CancellationToken ct)
+        ServicioAlmacenamiento almacenamiento, IServicioParametros parametros, IRegistroBitacora bitacora, ServicioProductor productor, ClienteFirmaDigital firmas, ILogger<DocumentoListaDto> log, CancellationToken ct)
     {
         if (!req.HasFormContentType) return Respuestas.Error("Envíe el documento como formulario multipart.");
         var form = await req.ReadFormAsync(ct);
@@ -230,7 +250,7 @@ public static class Documentos
                 .ToDictionary(g => char.ToLowerInvariant(g.Key[0]) + g.Key[1..], g => g.Select(e => e.ErrorMessage ?? "Dato no válido.").ToArray()), title: "Hay datos por corregir.");
         var archivo = form.Files["archivo"];
         var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
-        var (doc, error) = await RegistrarNucleoAsync(datos, archivo, sol, db, acceso, consecutivos, almacenamiento, parametros, bitacora, productor, log, null, ct);
+        var (doc, error) = await RegistrarNucleoAsync(datos, archivo, sol, db, acceso, consecutivos, almacenamiento, parametros, bitacora, productor, firmas, log, null, ct);
         return error ?? Results.Created($"/api/documentos/{doc!.Id}", new { doc.Id, doc.Codigo });
     }
 
@@ -241,9 +261,11 @@ public static class Documentos
     /// </summary>
     internal static async Task<(Documento? Doc, IResult? Error)> RegistrarNucleoAsync(DatosDocumento datos, IFormFile? archivo, Solicitante sol, SgdiDbContext db,
         ControlAccesoDocumentos acceso, ServicioConsecutivos consecutivos, ServicioAlmacenamiento almacenamiento, IServicioParametros parametros, IRegistroBitacora bitacora,
-        ServicioProductor productor, ILogger log, Action<Documento>? ajustar, CancellationToken ct)
+        ServicioProductor productor, ClienteFirmaDigital firmas, ILogger log, Action<Documento>? ajustar, CancellationToken ct)
     {
         if (await ValidarArchivoAsync(archivo, parametros, ct) is { } errArchivo) return (null, errArchivo);
+        var revision = await RevisionFirmas.RevisarAsync(archivo!, firmas, ct);
+        if (RevisionFirmas.Rechazo(revision) is { } errFirmas) return (null, await RechazoFirmasAsync(bitacora, revision, archivo!, errFirmas, ct));
         if (await ValidarDatosAsync(datos, db, sol, parametros, ct) is { } errDatos) return (null, errDatos);
         if (datos.ExpedienteId is { } expId && await acceso.NivelExpedienteAsync(sol.SinPrestamos(), expId, ct) is var nivelExp && nivelExp < NivelPermiso.Editar)
             return (null, Respuestas.Validacion("expedienteId", "Su acceso a ese expediente no le permite agregarle documentos."));
@@ -281,7 +303,7 @@ public static class Documentos
         }
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "documento.registro", Descripcion: $"Registro de {doc.Codigo} ({archivo.FileName}, {archivo.Length:N0} bytes).",
             EntidadTipo: "Documento", EntidadId: doc.Id.ToString(),
-            Detalle: new { doc.Codigo, archivo = NombreSeguro(archivo.FileName), tamano = archivo.Length, guardado.Proveedor, sha256 = guardado.Cifrado.HuellaSha256, kek = guardado.Cifrado.KekId, referencia = doc.ReferenciaExterna }), ct);
+            Detalle: new { doc.Codigo, archivo = NombreSeguro(archivo.FileName), tamano = archivo.Length, firmas = revision.Estado, guardado.Proveedor, sha256 = guardado.Cifrado.HuellaSha256, kek = guardado.Cifrado.KekId, referencia = doc.ReferenciaExterna }), ct);
         return (doc, null);
     }
 
@@ -315,12 +337,14 @@ public static class Documentos
     };
 
     private static async Task<IResult> NuevaVersion(Guid id, HttpRequest req, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso,
-        ServicioAlmacenamiento almacenamiento, IServicioParametros parametros, IRegistroBitacora bitacora, CancellationToken ct)
+        ServicioAlmacenamiento almacenamiento, IServicioParametros parametros, IRegistroBitacora bitacora, ClienteFirmaDigital firmas, CancellationToken ct)
     {
         if (!req.HasFormContentType) return Respuestas.Error("Envíe la versión como formulario multipart.");
         var form = await req.ReadFormAsync(ct);
         var archivo = form.Files["archivo"];
         if (await ValidarArchivoAsync(archivo, parametros, ct) is { } err) return err;
+        var revision = await RevisionFirmas.RevisarAsync(archivo!, firmas, ct);
+        if (RevisionFirmas.Rechazo(revision) is { } errFirmas) return await RechazoFirmasAsync(bitacora, revision, archivo!, errFirmas, ct, id);
         var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
         var doc = await ControlAccesoDocumentos.Filtrar(db.Documentos, sol).Include(d => d.Expediente).FirstOrDefaultAsync(d => d.Id == id, ct);
         if (doc is null) return await NoVisibleAsync(bitacora, "Documento", id, ct);
@@ -337,7 +361,7 @@ public static class Documentos
         db.Versiones.Add(NuevaVersionEntidad(id, numero, archivo, guardado, sol.UsuarioId, string.IsNullOrWhiteSpace(comentario) ? null : comentario.Trim()[..Math.Min(500, comentario.Trim().Length)]));
         await db.SaveChangesAsync(ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "documento.nueva_version", Descripcion: $"Versión {numero} de {doc.Codigo} ({archivo.FileName}).",
-            EntidadTipo: "Documento", EntidadId: id.ToString(), Detalle: new { numero, sha256 = guardado.Cifrado.HuellaSha256, guardado.Proveedor }), ct);
+            EntidadTipo: "Documento", EntidadId: id.ToString(), Detalle: new { numero, firmas = revision.Estado, sha256 = guardado.Cifrado.HuellaSha256, guardado.Proveedor }), ct);
         return Results.Ok(new { numero });
     }
 

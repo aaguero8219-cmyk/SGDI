@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, model } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, model, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { OpcionProductor, ProductorService, exigeArea, exigeProceso } from '@core/estructura';
 import { Icono } from './icono';
@@ -62,7 +62,20 @@ export class Productor {
   protected readonly verProceso = computed(() => this.op()?.modelo !== 'Organico' || this.procesos().length > 0);
 
   constructor() {
-    void this.srv.cargar().then((o) => {
+    this.recargar();
+    // Si el servidor dice que el área o el proceso elegido ya no existe, la lista quedó vieja: se vuelve a pedir.
+    effect(() => {
+      const e = this.errores();
+      if (/no existe/.test(e['areaProductoraId'] ?? '') || /no existe/.test(e['procesoProductorId'] ?? '')) untracked(() => this.recargar());
+    });
+  }
+
+  /** Pide las opciones al día y descarta una selección que ya no está en la lista (se propone de nuevo la del área de la persona). */
+  private recargar(): void {
+    void this.srv.cargar(true).then((o) => {
+      const existe = (id: string, lista: OpcionProductor[]) => !id || lista.some((x) => x.id === id) || this.actuales().some((x) => x.id === id);
+      if (!existe(this.area(), o.areas)) this.area.set('');
+      if (!existe(this.proceso(), o.procesos)) this.proceso.set('');
       if (this.sugerir() && !this.area() && o.areaSugerida && o.modelo !== 'Procesos') this.area.set(o.areaSugerida);
     }).catch(() => null);
   }

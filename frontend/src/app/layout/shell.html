@@ -4,6 +4,11 @@
           [attr.aria-expanded]="menuAbierto()" aria-controls="menu" aria-label="Menú principal">
     <app-icono nombre="menu" />
   </button>
+  <button class="btn-icono btn-compacto" type="button" (click)="alternarCompacto()" aria-controls="menu"
+          [attr.aria-label]="menuCompacto() ? 'Mostrar el menú completo' : 'Reducir el menú a íconos'"
+          [title]="menuCompacto() ? 'Mostrar el menú completo' : 'Reducir el menú a íconos'">
+    <app-icono [nombre]="menuCompacto() ? 'panel-left-open' : 'panel-left-close'" />
+  </button>
   <a class="marca" routerLink="/inicio" [attr.aria-label]="config.nombreSistema() + ', ir al inicio'">
     @if (config.logo(); as logo) {
       <img class="marca-logo" [src]="logo" alt="" />
@@ -68,7 +73,7 @@
       <h2 class="grupo" [id]="'grupo-menu-' + i">{{ g.grupo }}</h2>
       <ul class="grupo-menu" [attr.aria-labelledby]="'grupo-menu-' + i">
         @for (o of g.opciones; track o.codigo) {
-          <li><a [routerLink]="o.ruta" routerLinkActive #rla="routerLinkActive" [attr.aria-current]="rla.isActive ? 'page' : null">
+          <li><a [routerLink]="o.ruta" routerLinkActive #rla="routerLinkActive" [attr.aria-current]="rla.isActive ? 'page' : null" [attr.title]="o.titulo">
             <app-icono [nombre]="o.icono" [tam]="18" />
             <span>{{ o.titulo }}</span>
             @if (o.enConstruccion) { <span class="pronto" title="Módulo en desarrollo"></span><span class="sr">(en desarrollo)</span> }
@@ -83,6 +88,11 @@
   @if (menuAbierto()) { <div class="menu-fondo" (click)="menuAbierto.set(false)"></div> }
 
   <main class="contenido" id="contenido-principal" tabindex="-1">
+    @if (version.nueva()) {
+      <div class="aviso-banda aviso" role="alert" style="margin-bottom:1rem;align-items:center"><app-icono nombre="refresh-cw" />
+        <div style="flex:1"><strong>Hay una versión nueva del sistema.</strong> Recargue la página para usarla; lo que tenga sin guardar en esta pantalla se pierde.</div>
+        <button class="btn" type="button" (click)="version.recargar()">Recargar</button></div>
+    }
     <router-outlet />
   </main>
 

@@ -56,7 +56,7 @@ export interface FilaProductor {
 }
 
 export const NOMBRE_ESTADO_BORRADOR: Record<EstadoBorrador, string> = {
-  Borrador: 'En redacción', EnRevision: 'En revisión', Devuelto: 'Devuelto', Aprobado: 'Aprobado', Emitido: 'Emitido', Descartado: 'Descartado',
+  Borrador: 'En redacción', EnRevision: 'En revisión', Devuelto: 'Devuelto', Aprobado: 'Por firmar', Emitido: 'Emitido', Descartado: 'Descartado',
 };
 export const CLASE_ESTADO_BORRADOR: Record<EstadoBorrador, string> = {
   Borrador: '', EnRevision: 'info', Devuelto: 'aviso', Aprobado: 'ok', Emitido: 'ok', Descartado: 'error',

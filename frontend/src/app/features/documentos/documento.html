@@ -258,9 +258,19 @@
               <input maxlength="500" placeholder="Qué cambió" [ngModel]="comentario()" (ngModelChange)="comentario.set($event)" /></label>
             <label class="btn sec" [class.deshabilitado]="subiendo()">
               <input type="file" class="sr" [disabled]="subiendo()" (change)="nuevaVersion($any($event.target).files?.[0]); $any($event.target).value = ''" />
-              <app-icono [nombre]="subiendo() ? 'refresh-cw' : 'file-plus-2'" [tam]="16" [class.giro]="subiendo()" />{{ subiendo() ? 'Cifrando…' : 'Subir nueva versión' }}
+              <app-icono [nombre]="subiendo() ? 'refresh-cw' : 'file-plus-2'" [tam]="16" [class.giro]="subiendo()" />{{ subiendo() ? 'Procesando…' : 'Subir nueva versión' }}
             </label>
           </div>
+          @if (versionSinFirma(); as f) {
+            <div class="aviso-firmas alerta" role="alert"><app-icono nombre="triangle-alert" [tam]="18" />
+              <div><b>«{{ f.name }}» no trae firma digital.</b>
+                <small>Puede subirla igual como nueva versión, pero no tendrá el valor de un documento firmado digitalmente. ¿La acepta?</small>
+                <div class="acciones-aviso">
+                  <button class="btn chico" type="button" (click)="aceptarVersionSinFirma()" [disabled]="subiendo()"><app-icono nombre="check" [tam]="14" />Aceptar sin firma</button>
+                  <button class="btn sec chico" type="button" (click)="versionSinFirma.set(null)"><app-icono nombre="x" [tam]="14" />Rechazar</button>
+                </div>
+              </div></div>
+          }
         }
       </section>
     </div>

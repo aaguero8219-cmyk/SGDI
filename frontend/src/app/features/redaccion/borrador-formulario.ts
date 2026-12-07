@@ -35,8 +35,10 @@ interface Form {
 interface EnteCorreo { id: string; nombre: string; correo: string | null; contacto: string | null; activo: boolean; }
 
 /**
- * Redacción con plantilla de formulario: datos del tipo documental, cuerpo con formato, destinos, documento armado para
- * revisar, aprobación, firma digital certificada (agente o RÚBRICA) y envío automático a los destinos.
+ * Redacción con plantilla de formulario, en una sola columna: datos del tipo documental, cuerpo con formato, destinos y
+ * documento armado. Sin revisión aparte: quien firma lo emite y firma (agente o RÚBRICA), y si firma otra persona se le
+ * envía directamente; ella lo emite y firma o lo devuelve. Al firmarse sale solo a sus destinos. Las acciones van en una
+ * barra fija al pie.
  */
 @Component({
   selector: 'app-borrador-formulario',
@@ -52,16 +54,19 @@ interface EnteCorreo { id: string; nombre: string; correo: string | null; contac
           <h1>{{ f().titulo || 'Sin título' }}</h1>
           <div class="fila-btn" style="margin-top:6px"><span [class]="'pastilla ' + clase()">{{ nombreEstado() }}</span>
             @if (b.requiereFirma) { <span class="pastilla info"><app-icono nombre="signature" [tam]="12" /> Firma digital</span> }
-            @if (editable()) { <small class="tenue">{{ guardando() ? 'Guardando…' : sucio() ? 'Cambios sin guardar' : 'Guardado' }}</small> }</div>
-        </div>
-        <div class="fila-btn">
-          @if (editable()) { <button class="btn sec" type="button" (click)="guardar()" [disabled]="!sucio() || guardando()"><app-icono nombre="save" [tam]="16" />Guardar</button> }
-          <button class="btn" type="button" (click)="ir('revision')"><app-icono nombre="eye" [tam]="16" />Ver documento armado</button>
+            <small class="tenue">{{ quienFirma() }}</small>
+            @if (editable()) { <small class="tenue">· {{ guardando() ? 'Guardando…' : sucio() ? 'Cambios sin guardar' : 'Guardado' }}</small> }</div>
         </div>
       </div>
 
       @if (b.estado === 'Devuelto' && b.observacionRevision) {
-        <div class="aviso-banda aviso" style="margin-bottom:1rem"><app-icono nombre="undo-2" /><div><b>Devuelto por {{ b.revisor }}:</b> {{ b.observacionRevision }}</div></div> }
+        <div class="aviso-banda aviso" style="margin-bottom:1rem"><app-icono nombre="undo-2" /><div><b>Devuelto por {{ b.firmante ?? b.revisor }}:</b> {{ b.observacionRevision }}</div></div> }
+      @if (b.estado === 'Aprobado') {
+        <div class="aviso-banda info" style="margin-bottom:1rem"><app-icono nombre="signature" />
+          <div>@if (soyFirmante()) { <b>{{ b.autor }} le envió este documento para firmar.</b> Revíselo y emítalo con su firma, o devuélvalo con lo que debe corregirse. }
+            @else { <b>Enviado a firma de {{ b.firmante }}</b>@if (b.enviadoEn) { el {{ b.enviadoEn | fecha }}}. Si se lo devuelve, podrá corregirlo. }</div></div> }
+      @if (b.estado === 'EnRevision') {
+        <div class="aviso-banda info" style="margin-bottom:1rem"><app-icono nombre="eye" /><div>En revisión por {{ b.revisor }} desde {{ b.enviadoEn | fecha }} (circuito anterior).</div></div> }
       @if (b.estado === 'Emitido') {
         <div class="aviso-banda" [class.ok]="listoEnvio()" [class.aviso]="!listoEnvio()" style="margin-bottom:1rem">
           <app-icono [nombre]="listoEnvio() ? 'circle-check' : 'signature'" />
@@ -70,6 +75,14 @@ interface EnteCorreo { id: string; nombre: string; correo: string | null; contac
             @else if (b.enviadoDestinosEn) { Enviado a sus destinos el {{ b.enviadoDestinosEn | fecha }}. }
             @else if (destinosTotales() > 0) { El envío tiene destinos pendientes. }
             <a [routerLink]="['/documentos', b.documentoId]">Ver el documento</a></div></div>
+      }
+      @if (rubrica(); as r) {
+        <div class="aviso-banda info pequeno" style="margin-bottom:1rem"><app-icono nombre="refresh-cw" [class.giro]="r.estado === 'Pendiente'" />
+          <div>Firma en RÚBRICA {{ r.codigo }}: {{ r.estado === 'Pendiente' ? 'esperando que firme en la otra pestaña…' : r.estado }}
+            <div class="fila-btn" style="margin-top:.4rem">
+              @if (r.urlFirma && r.estado === 'Pendiente') { <a class="btn sec chico" [href]="r.urlFirma" target="_blank" rel="noopener">Abrir RÚBRICA</a> }
+              <button class="btn sec chico" type="button" (click)="consultarRubrica()">Comprobar</button>
+              @if (r.estado === 'Pendiente') { <button class="btn fantasma chico" type="button" (click)="cancelarRubrica()">Cancelar</button> }</div></div></div>
       }
 
       <nav aria-label="Pasos de la redacción">
@@ -81,213 +94,190 @@ interface EnteCorreo { id: string; nombre: string; correo: string | null; contac
         </ol>
       </nav>
 
-      <div class="rejilla r-principal">
-        <section class="tarjeta pila" [attr.aria-label]="nombrePaso()">
-          @switch (paso()) {
-            @case ('datos') {
-              <div class="tarjeta-cab"><div><h2>Datos del documento</h2><p>Lo que la plantilla de {{ tipo(b.tipoDocumental) }} pone en su lugar: destinatarios, asunto y sus datos propios.</p></div></div>
+      <section class="tarjeta pila redaccion-unica" [attr.aria-label]="nombrePaso()">
+        @switch (paso()) {
+          @case ('datos') {
+            <div class="tarjeta-cab"><div><h2>Datos del documento</h2><p>Lo que la plantilla de {{ tipo(b.tipoDocumental) }} pone en su lugar: destinatarios, asunto y sus datos propios.</p></div></div>
+            <div class="rejilla-campos">
+              <label class="campo" style="grid-column:1/-1"><span>Título <em>*</em></span>
+                <input name="titulo" maxlength="300" [ngModel]="f().titulo" (ngModelChange)="campo('titulo', $event)" [disabled]="!editable()" /></label>
+              <div class="campo" style="grid-column:1/-1"><span id="et-dest">Destinatarios</span>
+                <app-corresponsales name="dest" multiple aria-labelledby="et-dest" [ngModel]="f().destinatario" (ngModelChange)="campo('destinatario', $event)" [disabled]="!editable()" /></div>
+              <label class="campo" style="grid-column:1/-1"><span>Asunto</span>
+                <input name="asunto" maxlength="500" [ngModel]="f().asunto" (ngModelChange)="campo('asunto', $event)" [disabled]="!editable()" /></label>
+            </div>
+            @if (defs().length) {
+              <h3 class="subtitulo-seccion">Datos de {{ tipo(b.tipoDocumental) }}</h3>
               <div class="rejilla-campos">
-                <label class="campo" style="grid-column:1/-1"><span>Título <em>*</em></span>
-                  <input name="titulo" maxlength="300" [ngModel]="f().titulo" (ngModelChange)="campo('titulo', $event)" [disabled]="!editable()" /></label>
-                <div class="campo" style="grid-column:1/-1"><span id="et-dest">Destinatarios</span>
-                  <app-corresponsales name="dest" multiple aria-labelledby="et-dest" [ngModel]="f().destinatario" (ngModelChange)="campo('destinatario', $event)" [disabled]="!editable()" /></div>
-                <label class="campo" style="grid-column:1/-1"><span>Asunto</span>
-                  <input name="asunto" maxlength="500" [ngModel]="f().asunto" (ngModelChange)="campo('asunto', $event)" [disabled]="!editable()" /></label>
-                <label class="campo"><span>Nivel de acceso</span>
-                  <select name="nivel" [ngModel]="f().nivelAcceso" (ngModelChange)="campo('nivelAcceso', $event)" [disabled]="!editable()">
-                    @for (n of niveles(); track n.codigo) { <option [value]="n.codigo">{{ n.nombre }}</option> }</select>
-                  @if (errores()['nivelAcceso']) { <small class="error-campo">{{ errores()['nivelAcceso'] }}</small> }</label>
-              </div>
-              @if (defs().length) {
-                <div class="tarjeta-cab" style="margin-top:.6rem"><h2>Datos de {{ tipo(b.tipoDocumental) }}</h2></div>
-                <div class="rejilla-campos">
-                  @for (c of defs(); track c.clave) {
-                    <label class="campo" [style.grid-column]="c.tipo === 'TextoLargo' ? '1/-1' : null"><span>{{ c.etiqueta }} @if (c.obligatorio) { <em>*</em> }</span>
-                      @switch (c.tipo) {
-                        @case ('TextoLargo') { <textarea [name]="'c-' + c.clave" rows="3" maxlength="4000" [ngModel]="valor(c)" (ngModelChange)="dato(c, $event)" [disabled]="!editable()"></textarea> }
-                        @case ('Fecha') { <input [name]="'c-' + c.clave" type="date" [ngModel]="valor(c)" (ngModelChange)="dato(c, $event)" [disabled]="!editable()" /> }
-                        @case ('Numero') { <input [name]="'c-' + c.clave" type="number" step="any" [ngModel]="valor(c)" (ngModelChange)="dato(c, $event === null ? '' : '' + $event)" [disabled]="!editable()" /> }
-                        @case ('Lista') {
-                          <select [name]="'c-' + c.clave" [ngModel]="valor(c)" (ngModelChange)="dato(c, $event)" [disabled]="!editable()">
-                            <option value="">Elija…</option>
-                            @for (o of c.opciones ?? []; track o) { <option [value]="o">{{ o }}</option> }</select> }
-                        @default { <input [name]="'c-' + c.clave" maxlength="500" [ngModel]="valor(c)" (ngModelChange)="dato(c, $event)" [disabled]="!editable()" /> }
-                      }
-                      @if (errores()['campos.' + c.clave]) { <small class="error-campo">{{ errores()['campos.' + c.clave] }}</small> }
-                      @else if (c.ayuda) { <small class="ayuda">{{ c.ayuda }}</small> }
-                    </label>
-                  }
-                </div>
-              }
-              <div class="fila-btn" style="justify-content:flex-end"><button class="btn" type="button" (click)="ir('cuerpo')">Siguiente: cuerpo<app-icono nombre="chevron-right" [tam]="16" /></button></div>
-            }
-            @case ('cuerpo') {
-              <div class="tarjeta-cab"><div><h2>Cuerpo del documento</h2><p>Escriba solo el contenido. El encabezado, los datos, la firma y el pie los pone la plantilla; el formato que dé aquí se respeta.</p></div></div>
-              <app-editor-texto [valor]="f().cuerpoHtml" (cambio)="campo('cuerpoHtml', $event)" [deshabilitado]="!editable()" />
-              @if (errores()['cuerpoHtml'] || errores()['cuerpo']) { <small class="error-campo">{{ errores()['cuerpoHtml'] || errores()['cuerpo'] }}</small> }
-              <div class="fila-btn" style="justify-content:space-between">
-                <button class="btn fantasma" type="button" (click)="ir('datos')"><app-icono nombre="chevron-left" [tam]="16" />Datos</button>
-                <button class="btn" type="button" (click)="ir('envio')">Siguiente: envío<app-icono nombre="chevron-right" [tam]="16" /></button></div>
-            }
-            @case ('envio') {
-              <div class="tarjeta-cab"><div><h2>A dónde se envía</h2>
-                <p>{{ b.requiereFirma ? 'Al completarse la firma digital, el sistema lo envía solo a estos destinos.' : 'Al emitirse, el sistema lo envía solo a estos destinos.' }}</p></div></div>
-              <h3 class="pequeno" style="margin:0">Dentro de la organización</h3>
-              @if (editable()) {
-                <label class="campo"><span>Agregar unidades o personas</span>
-                  <app-selector name="rapido" multiple [opciones]="optRapido()" placeholder="Busque y elija varias de una vez" [ngModel]="rapido()" (ngModelChange)="agregarDestinos($event)" /></label>
-              }
-              @for (d of f().destinos; track $index; let i = $index) {
-                <div class="campo-def" style="grid-template-columns:minmax(160px,2fr) minmax(120px,1fr) auto">
-                  <div><b class="pequeno">{{ nombreDestino(d) }}</b></div>
-                  <label class="campo"><span>Para</span>
-                    <select [name]="'dt' + i" [ngModel]="d.tipo" (ngModelChange)="cambiarDestino(i, { tipo: $event })" [disabled]="!editable()">
-                      <option value="Tramite">Trámite</option><option value="Copia">Copia informativa</option></select></label>
-                  @if (editable()) { <button class="btn fantasma chico" type="button" (click)="quitarDestino(i)" [attr.aria-label]="'Quitar ' + nombreDestino(d)"><app-icono nombre="trash-2" [tam]="14" /></button> } @else { <span></span> }
-                  <label class="campo ancho"><span class="sr">Instrucción</span>
-                    <input [name]="'di' + i" maxlength="1000" placeholder="Instrucción (opcional): qué se espera de quien lo recibe" [ngModel]="d.instruccion ?? ''"
-                      (ngModelChange)="cambiarDestino(i, { instruccion: $event || null })" [disabled]="!editable()" /></label>
-                </div>
-              } @empty { <p class="pequeno tenue" style="margin:0">Sin destinos internos.</p> }
-
-              <h3 class="pequeno" style="margin:.8rem 0 0">Por correo, con el PDF firmado</h3>
-              @if (f().nivelAcceso === 'CON' || f().nivelAcceso === 'RES') {
-                <div class="aviso-banda info pequeno"><app-icono nombre="lock" /><div>Un documento confidencial o restringido no sale por correo: distribúyalo dentro de la organización.</div></div>
-              } @else {
-                @if (editable()) {
-                  <div class="rejilla-campos">
-                    <label class="campo"><span>Ente externo registrado</span>
-                      <app-selector name="ente" [opciones]="optEntes()" placeholder="Busque el ente (con correo)" [ngModel]="''" (ngModelChange)="agregarEnte($event)" vacio="No hay entes externos con correo." /></label>
-                    <label class="campo"><span>Nombre</span><input name="cn" maxlength="200" [ngModel]="nuevoNombre()" (ngModelChange)="nuevoNombre.set($event)" /></label>
-                    <label class="campo"><span>Correo</span><input name="cc" type="email" maxlength="200" [ngModel]="nuevoCorreo()" (ngModelChange)="nuevoCorreo.set($event)" (keydown.enter)="$event.preventDefault(); agregarCorreo()" /></label>
-                    <div class="campo"><span>&nbsp;</span><button class="btn sec" type="button" (click)="agregarCorreo()" [disabled]="!nuevoCorreo().trim()"><app-icono nombre="plus" [tam]="14" />Agregar</button></div>
-                  </div>
-                }
-                <ul class="lista">
-                  @for (c of f().correos; track c.correo; let i = $index) {
-                    <li class="con-boton"><span class="fila-boton"><span class="ico-c"><app-icono nombre="mail" /></span><span class="txt"><b>{{ c.nombre }}</b><small>{{ c.correo }}</small></span>
-                      @if (editable()) { <button class="btn fantasma chico" type="button" (click)="quitarCorreo(i)" [attr.aria-label]="'Quitar ' + c.correo"><app-icono nombre="trash-2" [tam]="14" /></button> }</span></li>
-                  } @empty { <li><small class="tenue">Sin destinatarios por correo.</small></li> }
-                </ul>
-              }
-              @if (errores()['destinos'] || errores()['correos']) { <small class="error-campo">{{ errores()['destinos'] || errores()['correos'] }}</small> }
-              <div class="fila-btn" style="justify-content:space-between">
-                <button class="btn fantasma" type="button" (click)="ir('cuerpo')"><app-icono nombre="chevron-left" [tam]="16" />Cuerpo</button>
-                <button class="btn" type="button" (click)="ir('revision')">Siguiente: revisar el documento<app-icono nombre="chevron-right" [tam]="16" /></button></div>
-            }
-            @case ('revision') {
-              <div class="tarjeta-cab"><div><h2>{{ b.estado === 'Emitido' ? 'Documento emitido' : 'Documento armado' }}</h2>
-                <p>{{ b.estado === 'Emitido' ? 'El PDF registrado, con su consecutivo y firmas.' : 'Así queda con la plantilla: revíselo antes de enviarlo a revisión o de aprobarlo. Sin validez hasta emitirse.' }}</p></div>
-                @if (b.estado !== 'Emitido') { <button class="btn sec chico" type="button" (click)="armar()" [disabled]="armando()"><app-icono nombre="refresh-cw" [tam]="14" [class.giro]="armando()" />Volver a armar</button> }</div>
-              @if (faltan().length && b.estado !== 'Emitido') {
-                <div class="aviso-banda aviso pequeno"><app-icono nombre="triangle-alert" /><div><b>Falta completar:</b> {{ faltan().join(', ') }}.</div></div> }
-              @if (b.estado === 'Emitido' && b.documentoId) {
-                <app-visor [url]="'/api/documentos/' + b.documentoId + '/versiones/' + (b.versionDocumento ?? 1) + '/contenido'" tipo="application/pdf" [nombre]="(b.codigoDocumento ?? '') + '.pdf'" />
-              } @else if (urlArmado()) {
-                <app-visor [url]="urlArmado()!" tipo="application/pdf" nombre="Documento armado (vista previa)" textoCarga="Armando el documento con la plantilla…" />
-              } @else {
-                <p class="tenue pequeno">Guardando y armando el documento…</p>
-              }
-              @if (b.estado === 'Emitido') {
-                <div class="tarjeta-cab" style="margin-top:.6rem"><h2>Envío</h2>
-                  @if (puedeReenviar()) { <button class="btn sec chico" type="button" (click)="despachar()" [disabled]="ocupado()"><app-icono nombre="send" [tam]="14" />{{ (b.envio?.length ?? 0) ? 'Reintentar lo pendiente' : 'Enviar ahora' }}</button> }</div>
-                @if (b.envio?.length) {
-                  <div class="resultado-envio" role="list">
-                    @for (r of b.envio!; track r.clave) {
-                      <span role="listitem" class="contents" style="display:contents">
-                        <span [class]="'pastilla ' + (r.ok ? 'ok' : 'error')">{{ r.ok ? 'Enviado' : 'Pendiente' }}</span>
-                        <span><b>{{ r.destino }}</b><br /><small class="tenue">{{ r.via === 'Correo' ? 'Correo' : 'Bandeja interna' }} · {{ r.detalle }}</small></span>
-                        <small class="tenue">{{ r.fecha | fecha }}</small></span>
+                @for (c of defs(); track c.clave) {
+                  <label class="campo" [style.grid-column]="c.tipo === 'TextoLargo' ? '1/-1' : null"><span>{{ c.etiqueta }} @if (c.obligatorio) { <em>*</em> }</span>
+                    @switch (c.tipo) {
+                      @case ('TextoLargo') { <textarea [name]="'c-' + c.clave" rows="3" maxlength="4000" [ngModel]="valor(c)" (ngModelChange)="dato(c, $event)" [disabled]="!editable()"></textarea> }
+                      @case ('Fecha') { <input [name]="'c-' + c.clave" type="date" [ngModel]="valor(c)" (ngModelChange)="dato(c, $event)" [disabled]="!editable()" /> }
+                      @case ('Numero') { <input [name]="'c-' + c.clave" type="number" step="any" [ngModel]="valor(c)" (ngModelChange)="dato(c, $event === null ? '' : '' + $event)" [disabled]="!editable()" /> }
+                      @case ('Lista') {
+                        <select [name]="'c-' + c.clave" [ngModel]="valor(c)" (ngModelChange)="dato(c, $event)" [disabled]="!editable()">
+                          <option value="">Elija…</option>
+                          @for (o of c.opciones ?? []; track o) { <option [value]="o">{{ o }}</option> }</select> }
+                      @default { <input [name]="'c-' + c.clave" maxlength="500" [ngModel]="valor(c)" (ngModelChange)="dato(c, $event)" [disabled]="!editable()" /> }
                     }
-                  </div>
-                } @else if (destinosTotales() === 0) { <p class="tenue pequeno">Este documento no tiene destinos: quedó registrado y puede distribuirlo desde su ficha.</p> }
-                @else if (b.requiereFirma && !b.firmadoDigitalmente) { <p class="tenue pequeno">Se enviará a {{ destinosTotales() }} destino(s) al completarse la firma digital.</p> }
-              }
+                    @if (errores()['campos.' + c.clave]) { <small class="error-campo">{{ errores()['campos.' + c.clave] }}</small> }
+                    @else if (c.ayuda) { <small class="ayuda">{{ c.ayuda }}</small> }
+                  </label>
+                }
+              </div>
             }
-          }
-        </section>
-
-        <div class="pila">
-          <section class="tarjeta pila">
-            <div class="tarjeta-cab"><h2>Circuito</h2></div>
-            <ol class="pasos">
-              <li [class.hecho]="b.estado !== 'Borrador' && b.estado !== 'Devuelto'" [class.actual]="b.estado === 'Borrador' || b.estado === 'Devuelto'"><b>Redacción</b><small>{{ b.autor }} · {{ b.creadoEn | fecha }}</small></li>
-              @if (exigeRevision() || b.revisor) {
-                <li [class.hecho]="b.estado === 'Aprobado' || b.estado === 'Emitido'" [class.actual]="b.estado === 'EnRevision'">
-                  <b>Revisión y aprobación</b><small>{{ b.revisor ?? 'Sin asignar' }}@if (b.revisadoEn) { · {{ b.revisadoEn | fecha }} }</small></li> }
-              <li [class.hecho]="b.estado === 'Emitido'" [class.actual]="b.estado === 'Aprobado'"><b>Emisión</b><small>Consecutivo y PDF · {{ b.firmante ?? b.autor }}</small></li>
-              @if (b.requiereFirma) {
-                <li [class.hecho]="!!b.firmadoDigitalmente" [class.actual]="b.estado === 'Emitido' && !b.firmadoDigitalmente"><b>Firma digital</b><small>{{ b.firmante ?? b.autor }}</small></li> }
-              <li [class.hecho]="!!b.enviadoDestinosEn" [class.actual]="listoEnvio() && !b.enviadoDestinosEn && destinosTotales() > 0"><b>Envío</b>
-                <small>{{ destinosTotales() ? destinosTotales() + ' destino(s)' : 'Sin destinos' }}</small></li>
-            </ol>
-            <label class="campo"><span>Firma</span>
-              <app-selector name="firmante" [opciones]="optFirmantes()" [placeholder]="esAutor() ? 'Yo (' + b.autor + ')' : (b.autor ?? '')"
-                [disabled]="!editable()" [ngModel]="f().firmanteId" (ngModelChange)="campo('firmanteId', $event)" vacio="Nadie más tiene permiso de firma." />
-              @if (errores()['firmanteId']) { <small class="error-campo">{{ errores()['firmanteId'] }}</small> }</label>
-            <label class="campo"><span>Expediente</span>
-              <app-selector name="exp" [fuente]="expAbiertos" placeholder="Sin expediente" [disabled]="!editable()"
-                [ngModel]="f().expedienteId" (ngModelChange)="campo('expedienteId', $event)" />
-              @if (errores()['expedienteId']) { <small class="error-campo">{{ errores()['expedienteId'] }}</small> }</label>
+            <h3 class="subtitulo-seccion">Firma y archivo</h3>
+            <div class="rejilla-campos">
+              <label class="campo"><span>Quién firma @if (!puedoFirmar()) { <em>*</em> }</span>
+                <app-selector name="firmante" [opciones]="optFirmantes()" [placeholder]="puedoFirmar() ? 'Yo (' + b.autor + ')' : 'Elija quién firma'"
+                  [disabled]="!editable()" [ngModel]="f().firmanteId" (ngModelChange)="campo('firmanteId', $event)" vacio="Nadie más tiene permiso de firma." />
+                @if (errores()['firmanteId']) { <small class="error-campo">{{ errores()['firmanteId'] }}</small> }
+                @else if (editable()) { <small class="ayuda">{{ firmaOtro() ? 'Se lo enviará para que lo emita y firme.' : puedoFirmar() ? 'Usted lo emite y lo firma.' : 'Usted no tiene permiso de firma: elija a quién se lo envía.' }}</small> }</label>
+              <label class="campo"><span>Nivel de acceso</span>
+                <select name="nivel" [ngModel]="f().nivelAcceso" (ngModelChange)="campo('nivelAcceso', $event)" [disabled]="!editable()">
+                  @for (n of niveles(); track n.codigo) { <option [value]="n.codigo">{{ n.nombre }}</option> }</select>
+                @if (errores()['nivelAcceso']) { <small class="error-campo">{{ errores()['nivelAcceso'] }}</small> }</label>
+              <label class="campo" style="grid-column:1/-1"><span>Expediente</span>
+                <app-selector name="exp" [fuente]="expAbiertos" placeholder="Sin expediente" [disabled]="!editable()"
+                  [ngModel]="f().expedienteId" (ngModelChange)="campo('expedienteId', $event)" />
+                @if (errores()['expedienteId']) { <small class="error-campo">{{ errores()['expedienteId'] }}</small> }</label>
+            </div>
             @if (editable()) {
               <app-productor [heredado]="!!f().expedienteId" [sugerir]="false" [errores]="errores()"
                 [area]="f().areaProductoraId" (areaChange)="campo('areaProductoraId', $event)"
                 [proceso]="f().procesoProductorId" (procesoChange)="campo('procesoProductorId', $event)" />
             }
-
-            @if (esAutor() && editable()) {
-              @if (exigeRevision()) {
-                <label class="campo"><span>Revisor</span>
-                  <app-selector name="rev" [opciones]="optRevisores()" placeholder="Busque quién revisa y aprueba"
-                    [ngModel]="revisorId()" (ngModelChange)="revisorId.set($event)" vacio="Nadie más tiene permiso de revisión." /></label>
-              }
-              <div class="fila-btn">
-                @if (exigeRevision()) {
-                  <button class="btn" type="button" (click)="enviar()" [disabled]="!revisorId() || ocupado() || faltan().length > 0"><app-icono nombre="send" [tam]="16" />Enviar a revisión</button>
-                } @else if (soyFirmante()) {
-                  <button class="btn" type="button" (click)="emitir()" [disabled]="ocupado() || faltan().length > 0"><app-icono nombre="signature" [tam]="16" />Aprobar, emitir y firmar</button>
-                }
-                <button class="btn fantasma" type="button" (click)="descartar()">Descartar</button>
-              </div>
-              @if (faltan().length) { <small class="tenue">Falta: {{ faltan().join(', ') }}.</small> }
+          }
+          @case ('cuerpo') {
+            <div class="tarjeta-cab"><div><h2>Cuerpo del documento</h2><p>Escriba solo el contenido. El encabezado, los datos, la firma y el pie los pone la plantilla; el formato que dé aquí se respeta.</p></div></div>
+            <app-editor-texto [valor]="f().cuerpoHtml" (cambio)="campo('cuerpoHtml', $event)" [deshabilitado]="!editable()" />
+            @if (errores()['cuerpoHtml'] || errores()['cuerpo']) { <small class="error-campo">{{ errores()['cuerpoHtml'] || errores()['cuerpo'] }}</small> }
+          }
+          @case ('envio') {
+            <div class="tarjeta-cab"><div><h2>A dónde se envía</h2>
+              <p>{{ b.requiereFirma ? 'Al completarse la firma digital, el sistema lo envía solo a estos destinos.' : 'Al emitirse, el sistema lo envía solo a estos destinos.' }}</p></div></div>
+            <h3 class="pequeno" style="margin:0">Dentro de la organización</h3>
+            @if (editable()) {
+              <label class="campo"><span>Agregar unidades o personas</span>
+                <app-selector name="rapido" multiple [opciones]="optRapido()" placeholder="Busque y elija varias de una vez" [ngModel]="rapido()" (ngModelChange)="agregarDestinos($event)" /></label>
             }
-            @if (b.estado === 'EnRevision' && soyRevisor()) {
-              <p class="pequeno" style="margin:0">Revise el documento armado y apruébelo o devuélvalo con sus observaciones.</p>
-              <label class="campo"><span>Observación</span>
-                <textarea name="obs" rows="3" maxlength="1000" [ngModel]="observacion()" (ngModelChange)="observacion.set($event)" aria-describedby="ayuda-obs"></textarea>
-                <small class="ayuda" id="ayuda-obs">Obligatoria si lo devuelve.</small></label>
-              <div class="fila-btn">
-                <button class="btn" type="button" (click)="revisar(true)" [disabled]="ocupado()"><app-icono nombre="circle-check" [tam]="16" />Aprobar</button>
-                <button class="btn sec" type="button" (click)="revisar(false)" [disabled]="ocupado() || !observacion().trim()"><app-icono nombre="undo-2" [tam]="16" />Devolver</button>
+            @for (d of f().destinos; track $index; let i = $index) {
+              <div class="campo-def" style="grid-template-columns:minmax(160px,2fr) minmax(120px,1fr) auto">
+                <div><b class="pequeno">{{ nombreDestino(d) }}</b></div>
+                <label class="campo"><span>Para</span>
+                  <select [name]="'dt' + i" [ngModel]="d.tipo" (ngModelChange)="cambiarDestino(i, { tipo: $event })" [disabled]="!editable()">
+                    <option value="Tramite">Trámite</option><option value="Copia">Copia informativa</option></select></label>
+                @if (editable()) { <button class="btn fantasma chico" type="button" (click)="quitarDestino(i)" [attr.aria-label]="'Quitar ' + nombreDestino(d)"><app-icono nombre="trash-2" [tam]="14" /></button> } @else { <span></span> }
+                <label class="campo ancho"><span class="sr">Instrucción</span>
+                  <input [name]="'di' + i" maxlength="1000" placeholder="Instrucción (opcional): qué se espera de quien lo recibe" [ngModel]="d.instruccion ?? ''"
+                    (ngModelChange)="cambiarDestino(i, { instruccion: $event || null })" [disabled]="!editable()" /></label>
               </div>
-            }
-            @if (b.estado === 'Aprobado' && soyFirmante()) {
-              <button class="btn" type="button" (click)="emitir()" [disabled]="ocupado()"><app-icono nombre="signature" [tam]="16" />{{ b.requiereFirma ? 'Emitir y firmar digitalmente' : 'Emitir y enviar' }}</button>
-            } @else if (b.estado === 'Aprobado') { <small class="tenue">Aprobado: queda pendiente la firma de {{ b.firmante ?? b.autor }}.</small> }
-            @if (b.estado === 'EnRevision' && !soyRevisor()) { <small class="tenue">En revisión por {{ b.revisor }} desde {{ b.enviadoEn | fecha }}.</small> }
+            } @empty { <p class="pequeno tenue" style="margin:0">Sin destinos internos.</p> }
 
-            @if (b.estado === 'Emitido' && b.requiereFirma && !b.firmadoDigitalmente) {
-              @if (soyFirmante()) {
-                @if (rubrica(); as r) {
-                  <div class="aviso-banda info pequeno"><app-icono nombre="refresh-cw" [class.giro]="r.estado === 'Pendiente'" />
-                    <div>Firma en RÚBRICA {{ r.codigo }}: {{ r.estado === 'Pendiente' ? 'esperando que firme en la otra pestaña…' : r.estado }}
-                      <div class="fila-btn" style="margin-top:.4rem">
-                        @if (r.urlFirma && r.estado === 'Pendiente') { <a class="btn sec chico" [href]="r.urlFirma" target="_blank" rel="noopener">Abrir RÚBRICA</a> }
-                        <button class="btn sec chico" type="button" (click)="consultarRubrica()">Comprobar</button>
-                        @if (r.estado === 'Pendiente') { <button class="btn fantasma chico" type="button" (click)="cancelarRubrica()">Cancelar</button> }</div></div></div>
-                }
-                <p class="pequeno" style="margin:0">Firme con su certificado de firma digital para que el documento salga a sus destinos.</p>
-                <div class="fila-btn">
-                  @if (config.firmaDigital()) { <button class="btn" type="button" (click)="firmarAgente()" [disabled]="ocupado()"><app-icono nombre="key-round" [tam]="16" />Firmar con mi tarjeta</button> }
-                  @if (config.firmaRubrica()) { <button class="btn sec" type="button" (click)="firmarRubrica()" [disabled]="iniciandoRubrica() || rubrica()?.estado === 'Pendiente' || rubrica()?.estado === 'Completada'"><app-icono nombre="signature" [tam]="16" />Firmar con RÚBRICA</button> }
+            <h3 class="pequeno" style="margin:.8rem 0 0">Por correo, con el PDF firmado</h3>
+            @if (f().nivelAcceso === 'CON' || f().nivelAcceso === 'RES') {
+              <div class="aviso-banda info pequeno"><app-icono nombre="lock" /><div>Un documento confidencial o restringido no sale por correo: distribúyalo dentro de la organización.</div></div>
+            } @else {
+              @if (editable()) {
+                <div class="rejilla-campos">
+                  <label class="campo"><span>Ente externo registrado</span>
+                    <app-selector name="ente" [opciones]="optEntes()" placeholder="Busque el ente (con correo)" [ngModel]="''" (ngModelChange)="agregarEnte($event)" vacio="No hay entes externos con correo." /></label>
+                  <label class="campo"><span>Nombre</span><input name="cn" maxlength="200" [ngModel]="nuevoNombre()" (ngModelChange)="nuevoNombre.set($event)" /></label>
+                  <label class="campo"><span>Correo</span><input name="cc" type="email" maxlength="200" [ngModel]="nuevoCorreo()" (ngModelChange)="nuevoCorreo.set($event)" (keydown.enter)="$event.preventDefault(); agregarCorreo()" /></label>
+                  <div class="campo"><span>&nbsp;</span><button class="btn sec" type="button" (click)="agregarCorreo()" [disabled]="!nuevoCorreo().trim()"><app-icono nombre="plus" [tam]="14" />Agregar</button></div>
                 </div>
-                @if (!config.firmaDigital() && !config.firmaRubrica()) {
-                  <small class="error-campo">La firma digital no está habilitada en Parámetros. Pida a la administración que la active o fírmelo desde la ficha del documento.</small> }
-              } @else { <small class="tenue">Pendiente de la firma digital de {{ b.firmante ?? b.autor }}.</small> }
+              }
+              <ul class="lista">
+                @for (c of f().correos; track c.correo; let i = $index) {
+                  <li class="con-boton"><span class="fila-boton"><span class="ico-c"><app-icono nombre="mail" /></span><span class="txt"><b>{{ c.nombre }}</b><small>{{ c.correo }}</small></span>
+                    @if (editable()) { <button class="btn fantasma chico" type="button" (click)="quitarCorreo(i)" [attr.aria-label]="'Quitar ' + c.correo"><app-icono nombre="trash-2" [tam]="14" /></button> }</span></li>
+                } @empty { <li><small class="tenue">Sin destinatarios por correo.</small></li> }
+              </ul>
             }
-          </section>
+            @if (errores()['destinos'] || errores()['correos']) { <small class="error-campo">{{ errores()['destinos'] || errores()['correos'] }}</small> }
+          }
+          @case ('revision') {
+            <div class="tarjeta-cab"><div><h2>{{ b.estado === 'Emitido' ? 'Documento emitido' : 'Documento armado' }}</h2>
+              <p>{{ b.estado === 'Emitido' ? 'El PDF registrado, con su consecutivo y firmas.' : 'Así queda con la plantilla. Sin validez hasta emitirse: el consecutivo y la firma se agregan al emitir.' }}</p></div>
+              @if (b.estado !== 'Emitido') { <button class="btn sec chico" type="button" (click)="armar()" [disabled]="armando()"><app-icono nombre="refresh-cw" [tam]="14" [class.giro]="armando()" />Volver a armar</button> }</div>
+            @if (b.estado === 'Emitido' && b.documentoId) {
+              <app-visor [url]="'/api/documentos/' + b.documentoId + '/versiones/' + (b.versionDocumento ?? 1) + '/contenido'" tipo="application/pdf" [nombre]="(b.codigoDocumento ?? '') + '.pdf'" />
+            } @else if (urlArmado()) {
+              <app-visor [url]="urlArmado()!" tipo="application/pdf" nombre="Documento armado (vista previa)" textoCarga="Armando el documento con la plantilla…" />
+            } @else {
+              <p class="tenue pequeno">Guardando y armando el documento…</p>
+            }
+            @if (devuelve() || (b.estado === 'EnRevision' && soyRevisor())) {
+              <label class="campo"><span>Qué debe corregirse <em>*</em></span>
+                <textarea name="obs" rows="3" maxlength="1000" [ngModel]="observacion()" (ngModelChange)="observacion.set($event)"></textarea>
+                <small class="ayuda">Se le devuelve a {{ b.autor }} con esta observación.</small></label>
+            }
+            @if (b.estado === 'Emitido') {
+              <div class="tarjeta-cab" style="margin-top:.6rem"><h2>Envío</h2></div>
+              @if (b.envio?.length) {
+                <div class="resultado-envio" role="list">
+                  @for (r of b.envio!; track r.clave) {
+                    <span role="listitem" class="contents" style="display:contents">
+                      <span [class]="'pastilla ' + (r.ok ? 'ok' : 'error')">{{ r.ok ? 'Enviado' : 'Pendiente' }}</span>
+                      <span><b>{{ r.destino }}</b><br /><small class="tenue">{{ r.via === 'Correo' ? 'Correo' : 'Bandeja interna' }} · {{ r.detalle }}</small></span>
+                      <small class="tenue">{{ r.fecha | fecha }}</small></span>
+                  }
+                </div>
+              } @else if (destinosTotales() === 0) { <p class="tenue pequeno">Este documento no tiene destinos: quedó registrado y puede distribuirlo desde su ficha.</p> }
+              @else if (b.requiereFirma && !b.firmadoDigitalmente) { <p class="tenue pequeno">Se enviará a {{ destinosTotales() }} destino(s) al completarse la firma digital.</p> }
+            }
+          }
+        }
+
+        <div class="barra-guardar barra-redaccion">
+          <div class="barra-izq">
+            @if (anterior(); as p) { <button class="btn fantasma" type="button" (click)="ir(p.v)"><app-icono nombre="chevron-left" [tam]="16" />{{ p.t }}</button> }
+            @if (faltan().length && editable()) { <small class="tenue">Falta: {{ faltan().join(', ') }}.</small> }
+          </div>
+          <div class="fila-btn">
+            @if (editable()) {
+              <button class="btn fantasma" type="button" (click)="descartar()">Descartar</button>
+              <button class="btn sec" type="button" (click)="guardar()" [disabled]="!sucio() || guardando()"><app-icono nombre="save" [tam]="16" />Guardar</button>
+            }
+            @if (siguiente(); as p) {
+              <button class="btn" [class.sec]="!!accion()" type="button" (click)="ir(p.v)">{{ p.v === 'revision' ? 'Ver documento armado' : 'Siguiente: ' + p.t.toLowerCase() }}<app-icono nombre="chevron-right" [tam]="16" /></button>
+            }
+            @switch (accion()) {
+              @case ('emitir') {
+                <button class="btn" type="button" (click)="emitir()" [disabled]="ocupado() || faltan().length > 0"><app-icono nombre="signature" [tam]="16" />{{ b.requiereFirma ? 'Emitir y firmar' : 'Emitir y enviar' }}</button>
+              }
+              @case ('enviar-firma') {
+                <button class="btn" type="button" (click)="enviarAFirma()" [disabled]="ocupado() || faltan().length > 0"><app-icono nombre="send" [tam]="16" />Enviar a firma</button>
+              }
+              @case ('elegir-firmante') {
+                <button class="btn" type="button" (click)="ir('datos')"><app-icono nombre="user-round" [tam]="16" />Elegir quién firma</button>
+              }
+              @case ('firmar-recibido') {
+                @if (devuelve()) {
+                  <button class="btn fantasma" type="button" (click)="devuelve.set(false)">Cancelar</button>
+                  <button class="btn sec" type="button" (click)="devolver()" [disabled]="ocupado() || !observacion().trim()"><app-icono nombre="undo-2" [tam]="16" />Devolver a {{ b.autor }}</button>
+                } @else {
+                  @if (!esAutor()) { <button class="btn sec" type="button" (click)="devuelve.set(true); ir('revision')"><app-icono nombre="undo-2" [tam]="16" />Devolver</button> }
+                  <button class="btn" type="button" (click)="emitir()" [disabled]="ocupado()"><app-icono nombre="signature" [tam]="16" />{{ b.requiereFirma ? 'Emitir y firmar' : 'Emitir y enviar' }}</button>
+                }
+              }
+              @case ('firma-digital') {
+                @if (config.firmaRubrica()) { <button class="btn" [class.sec]="config.firmaDigital()" type="button" (click)="firmarRubrica()" [disabled]="iniciandoRubrica() || rubrica()?.estado === 'Pendiente' || rubrica()?.estado === 'Completada'"><app-icono nombre="signature" [tam]="16" />Firmar con RÚBRICA</button> }
+                @if (config.firmaDigital()) { <button class="btn" type="button" (click)="firmarAgente()" [disabled]="ocupado()"><app-icono nombre="key-round" [tam]="16" />Firmar con mi tarjeta</button> }
+                @if (!config.firmaDigital() && !config.firmaRubrica()) { <small class="error-campo">La firma digital no está habilitada en Parámetros: fírmelo desde la ficha del documento.</small> }
+              }
+              @case ('reenviar') {
+                <button class="btn" type="button" (click)="despachar()" [disabled]="ocupado()"><app-icono nombre="send" [tam]="16" />{{ (b.envio?.length ?? 0) ? 'Reintentar lo pendiente' : 'Enviar ahora' }}</button>
+              }
+              @case ('revisar-anterior') {
+                <button class="btn sec" type="button" (click)="revisar(false)" [disabled]="ocupado() || !observacion().trim()"><app-icono nombre="undo-2" [tam]="16" />Devolver</button>
+                <button class="btn" type="button" (click)="revisar(true)" [disabled]="ocupado()"><app-icono nombre="circle-check" [tam]="16" />Aprobar</button>
+              }
+            }
+          </div>
         </div>
-      </div>
+      </section>
       <app-reautenticar titulo="Emitir el documento" accion="Emitir" />
       <app-agente-firma />
     } @else if (error()) {
@@ -308,7 +298,7 @@ export class BorradorFormulario {
   private readonly agente = viewChild(AgenteFirma);
 
   protected readonly pasos: { v: Paso; t: string }[] = [
-    { v: 'datos', t: 'Datos' }, { v: 'cuerpo', t: 'Cuerpo' }, { v: 'envio', t: 'Envío' }, { v: 'revision', t: 'Revisión y firma' },
+    { v: 'datos', t: 'Datos' }, { v: 'cuerpo', t: 'Cuerpo' }, { v: 'envio', t: 'Envío' }, { v: 'revision', t: 'Documento' },
   ];
   protected readonly paso = signal<Paso>('datos');
   protected readonly b = signal<ModeloBorrador | null>(null);
@@ -322,7 +312,6 @@ export class BorradorFormulario {
   protected readonly guardando = signal(false);
   protected readonly ocupado = signal(false);
   protected readonly armando = signal(false);
-  protected readonly revisorId = signal('');
   protected readonly observacion = signal('');
   protected readonly urlArmado = signal<string | null>(null);
   private armados = 0;
@@ -330,7 +319,6 @@ export class BorradorFormulario {
 
   private readonly tipos = signal<Record<string, ElementoCatalogo>>({});
   protected readonly niveles = signal<ElementoCatalogo[]>([]);
-  private readonly revisores = signal<PersonaOpcion[]>([]);
   private readonly firmantes = signal<PersonaOpcion[]>([]);
   private readonly unidades = signal<Unidad[]>([]);
   private readonly personas = signal<Destinatario[]>([]);
@@ -344,13 +332,38 @@ export class BorradorFormulario {
   protected readonly soyRevisor = computed(() => this.b()?.revisorId === this.yo());
   protected readonly soyFirmante = computed(() => (this.b()?.firmanteId ?? this.b()?.autorId) === this.yo() && this.sesion.tiene('documentos.firmar'));
   protected readonly editable = computed(() => this.esAutor() && (this.b()?.estado === 'Borrador' || this.b()?.estado === 'Devuelto'));
-  protected readonly exigeRevision = computed(() => this.config.parametro('redaccion.exigir_revision') !== 'false');
+  protected readonly puedoFirmar = computed(() => this.sesion.tiene('documentos.firmar'));
+  /** Lo firma otra persona (según lo que hay en pantalla): se le envía en lugar de emitirlo. */
+  protected readonly firmaOtro = computed(() => !!this.f().firmanteId && this.f().firmanteId !== this.b()?.autorId);
+  /** Quien firma devuelve el documento: se pide la observación en el paso Documento. */
+  protected readonly devuelve = signal(false);
+  protected readonly quienFirma = computed(() => {
+    const b = this.b();
+    if (!b) return '';
+    if (this.editable()) {
+      const otro = this.firmantes().find((p) => p.id === this.f().firmanteId)?.nombre;
+      return otro ? `Firma: ${otro}` : this.puedoFirmar() ? 'Firma: usted' : 'Falta elegir quién firma';
+    }
+    return `Firma: ${b.firmante ?? b.autor}`;
+  });
+  protected readonly anterior = computed(() => { const i = this.pasos.findIndex((p) => p.v === this.paso()); return i > 0 ? this.pasos[i - 1] : null; });
+  protected readonly siguiente = computed(() => { const i = this.pasos.findIndex((p) => p.v === this.paso()); return i < this.pasos.length - 1 ? this.pasos[i + 1] : null; });
+  /** La acción principal de la barra, según el estado y quién mira. */
+  protected readonly accion = computed<'emitir' | 'enviar-firma' | 'elegir-firmante' | 'firmar-recibido' | 'firma-digital' | 'reenviar' | 'revisar-anterior' | null>(() => {
+    const b = this.b();
+    if (!b) return null;
+    if (this.editable()) return this.firmaOtro() ? 'enviar-firma' : this.puedoFirmar() ? 'emitir' : 'elegir-firmante';
+    if (b.estado === 'Aprobado' && this.soyFirmante()) return 'firmar-recibido';
+    if (b.estado === 'EnRevision' && this.soyRevisor()) return 'revisar-anterior';
+    if (b.estado === 'Emitido' && b.requiereFirma && !b.firmadoDigitalmente && this.soyFirmante()) return 'firma-digital';
+    if (this.puedeReenviar()) return 'reenviar';
+    return null;
+  });
   protected readonly nombreEstado = computed(() => (this.b() ? NOMBRE_ESTADO_BORRADOR[this.b()!.estado] : ''));
   protected readonly clase = computed(() => (this.b() ? CLASE_ESTADO_BORRADOR[this.b()!.estado] : ''));
   protected readonly nombrePaso = computed(() => this.pasos.find((p) => p.v === this.paso())?.t ?? '');
   protected readonly defs = computed<CampoPlantilla[]>(() => this.b()?.camposPlantilla ?? []);
   protected readonly optFirmantes = computed(() => this.firmantes().filter((p) => p.id !== this.b()?.autorId).map(opcionDe.persona));
-  protected readonly optRevisores = computed(() => this.revisores().filter((p) => p.id !== this.b()?.autorId).map(opcionDe.persona));
   protected readonly destinosTotales = computed(() => (this.b()?.destinos?.length ?? 0) + (this.b()?.correos?.length ?? 0));
   protected readonly listoEnvio = computed(() => this.b()?.estado === 'Emitido' && (!this.b()!.requiereFirma || !!this.b()!.firmadoDigitalmente));
   protected readonly puedeReenviar = computed(() => {
@@ -380,7 +393,6 @@ export class BorradorFormulario {
     void cat.lista('nivel_acceso').then((l) => this.niveles.set(l.filter((n) => n.codigo !== 'RES' || this.sesion.tiene('documentos.restringidos'))));
     const lista = <T>(url: string, params: Record<string, string>, fijar: (v: T) => void) =>
       void firstValueFrom(this.http.get<T>(url, { params })).then(fijar).catch(() => undefined);
-    lista<PersonaOpcion[]>('/api/borradores/personas', { permiso: 'documentos.revisar' }, (l) => this.revisores.set(l));
     lista<PersonaOpcion[]>('/api/borradores/personas', { permiso: 'documentos.firmar' }, (l) => this.firmantes.set(l));
     lista<Unidad[]>('/api/unidades', {}, (u) => this.unidades.set(u.filter((x) => x.activa)));
     lista<Destinatario[]>('/api/recepcion/destinatarios', {}, (p) => this.personas.set(p));
@@ -413,7 +425,7 @@ export class BorradorFormulario {
         expedienteId: b.expedienteId ?? '', firmanteId: b.firmanteId ?? '', areaProductoraId: b.areaProductoraId ?? '', procesoProductorId: b.procesoProductorId ?? '',
         campos, destinos: b.destinos ?? [], correos: b.correos ?? [],
       });
-      this.revisorId.set(b.revisorId ?? '');
+      this.devuelve.set(false);
       this.sucio.set(false);
       // Quien revisa, firma o vuelve a un documento emitido empieza viendo el documento armado.
       if (inicial && !this.editable()) this.ir('revision');
@@ -558,7 +570,7 @@ export class BorradorFormulario {
 
   // ───────────── circuito ─────────────
 
-  private async accion(fn: () => Promise<unknown>, ok: string): Promise<boolean> {
+  private async ejecutar(fn: () => Promise<unknown>, ok: string): Promise<boolean> {
     this.ocupado.set(true);
     try {
       await fn();
@@ -575,19 +587,27 @@ export class BorradorFormulario {
     }
   }
 
-  protected async enviar(): Promise<void> {
+  /** Lo firma otra persona: se le envía directamente, sin revisión aparte. */
+  protected async enviarAFirma(): Promise<void> {
     if (!(await this.guardar())) return;
-    await this.accion(() => firstValueFrom(this.http.post(`/api/borradores/${this.id()}/enviar`, { revisorId: this.revisorId() })), 'Enviado a revisión.');
+    const nombre = this.firmantes().find((p) => p.id === this.f().firmanteId)?.nombre ?? 'quien firma';
+    await this.ejecutar(() => firstValueFrom(this.http.post(`/api/borradores/${this.id()}/enviar-firma`, {})), `Enviado a firma de ${nombre}.`);
+  }
+
+  /** Quien firma lo devuelve a quien lo redactó, con la observación. */
+  protected async devolver(): Promise<void> {
+    await this.ejecutar(() => firstValueFrom(this.http.post(`/api/borradores/${this.id()}/devolver-firma`, { observacion: this.observacion().trim() })),
+      'Devuelto a quien lo redactó.');
   }
 
   protected async revisar(aprobar: boolean): Promise<void> {
-    await this.accion(() => firstValueFrom(this.http.post(`/api/borradores/${this.id()}/${aprobar ? 'aprobar' : 'devolver'}`, { observacion: this.observacion().trim() || null })),
+    await this.ejecutar(() => firstValueFrom(this.http.post(`/api/borradores/${this.id()}/${aprobar ? 'aprobar' : 'devolver'}`, { observacion: this.observacion().trim() || null })),
       aprobar ? 'Documento aprobado.' : 'Devuelto a quien lo redactó.');
   }
 
   protected async descartar(): Promise<void> {
     if (!confirm('¿Descartar este borrador?')) return;
-    if (await this.accion(() => firstValueFrom(this.http.post(`/api/borradores/${this.id()}/descartar`, {})), 'Borrador descartado.')) void this.router.navigate(['/redactar']);
+    if (await this.ejecutar(() => firstValueFrom(this.http.post(`/api/borradores/${this.id()}/descartar`, {})), 'Borrador descartado.')) void this.router.navigate(['/redactar']);
   }
 
   /** Emite (consecutivo y PDF) y, si la plantilla lo pide, sigue con la firma digital; sin firma digital sale de una vez a sus destinos. */
@@ -608,7 +628,7 @@ export class BorradorFormulario {
   }
 
   protected async despachar(): Promise<void> {
-    await this.accion(() => firstValueFrom(this.http.post(`/api/borradores/${this.id()}/despachar`, {})), 'Envío realizado.');
+    await this.ejecutar(() => firstValueFrom(this.http.post(`/api/borradores/${this.id()}/despachar`, {})), 'Envío realizado.');
   }
 
   // ───────────── firma digital ─────────────

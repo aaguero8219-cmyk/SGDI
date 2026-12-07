@@ -8,6 +8,7 @@ import {
   ScanLine, MapPin, GitCompare, Pencil, Boxes, ListOrdered, FolderInput, Maximize2, Minimize2, Upload, Workflow, ListTree, ChevronUp, MessageSquareText, Eraser, BadgeCheck, CircleHelp, Compass, Play, Pause, Sparkles, Bot, Captions, SquarePlay, Volume2, Cloud, CloudUpload, Files, Printer, Split, ScanText,
   Bold, Italic, Underline, Strikethrough, List, AlignLeft, AlignCenter, AlignRight, AlignJustify, IndentIncrease, IndentDecrease, Table, Link, Image, Undo, Redo,
   Highlighter, Baseline, SeparatorHorizontal, Superscript, Subscript, Signature, Mails, Type,
+  PanelLeftClose, PanelLeftOpen,
   createElement, type IconNode,
 } from 'lucide';
 
@@ -38,6 +39,7 @@ export const ICONOS: Record<string, IconNode> = {
   'align-center': AlignCenter, 'align-right': AlignRight, 'align-justify': AlignJustify, 'indent-increase': IndentIncrease, 'indent-decrease': IndentDecrease,
   table: Table, link: Link, image: Image, undo: Undo, redo: Redo, highlighter: Highlighter, baseline: Baseline, 'separator-horizontal': SeparatorHorizontal,
   superscript: Superscript, subscript: Subscript, signature: Signature, mails: Mails, type: Type,
+  'panel-left-close': PanelLeftClose, 'panel-left-open': PanelLeftOpen,
 };
 
 export const NOMBRES_ICONOS = Object.keys(ICONOS).sort();

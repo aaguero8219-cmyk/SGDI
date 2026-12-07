@@ -58,7 +58,7 @@ public final class Servicio {
         srv.createContext("/firma/completar", x -> protegido(x, clave, j -> motor.completar(texto(j, "formato"), b64(j, "documento"), b64(j, "certificado"), lista(j, "cadena"),
                 j.path("fechaFirma").asLong(), texto(j, "motivo"), texto(j, "lugar"), texto(j, "nombre"), b64(j, "valorFirma"))));
         srv.createContext("/firma/extender", x -> protegido(x, clave, j -> motor.extender(texto(j, "formato"), b64(j, "documento"))));
-        srv.createContext("/validar", x -> protegido(x, clave, j -> motor.validar(b64(j, "documento"), politica)));
+        srv.createContext("/validar", x -> protegido(x, clave, j -> motor.validar(b64(j, "documento"), politica, j.path("completa").asBoolean(true))));
         srv.createContext("/certificado/validar", x -> protegido(x, clave, j -> motor.validarCertificado(b64(j, "certificado"), lista(j, "cadena"))));
         if (pkiFinal != null) {
             // Proveedor CSC simulado (firma remota) solo en modo pruebas.
@@ -67,9 +67,21 @@ public final class Servicio {
         }
         srv.start();
         System.out.println("[firma] escuchando en el puerto " + puerto);
+        // Calentamiento: la primera validación carga y compila buena parte de DSS y PDFBox (varios segundos); se hace ahora con
+        // un PDF mínimo sin firmas, en segundo plano, para que no la pague la primera persona que sube un archivo.
+        Thread calentar = new Thread(() -> {
+            try { motor.validar(PDF_MINIMO.getBytes(StandardCharsets.US_ASCII), null, false); System.out.println("[firma] listo (calentamiento hecho)."); }
+            catch (Exception e) { System.out.println("[firma] calentamiento omitido: " + e.getMessage()); }
+        }, "calentamiento");
+        calentar.setDaemon(true);
+        calentar.start();
     }
 
     interface Operacion { Object ejecutar(JsonNode j) throws Exception; }
+
+    private static final String PDF_MINIMO = String.join(String.valueOf((char) 10), "%PDF-1.4",
+            "1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj", "2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj",
+            "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj", "trailer<</Root 1 0 R>>", "%%EOF");
 
     private static void protegido(HttpExchange x, String clave, Operacion op) throws IOException {
         try {

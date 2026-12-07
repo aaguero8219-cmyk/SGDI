@@ -172,7 +172,7 @@ public static class FirmaDigitalApi
             mostrarId ? id : Identificaciones.Enmascarar(id), f.FechaFirma, f.Nivel, ExplicarNivel(f.Nivel), f.CertificadoVence, detalles, f.Sellos, usoFirma);
     }
 
-    private static VerificacionPdfDto Resumen(ResultadoValidacion r, bool mostrarId)
+    internal static VerificacionPdfDto Resumen(ResultadoValidacion r, bool mostrarId)
     {
         var detalle = r.Firmas.Select(f => Verificada(f, mostrarId)).ToList();
         var general = detalle.Count == 0 ? "Sin firmas" : detalle.Any(x => x.Resultado == "No válida") ? "No válida"

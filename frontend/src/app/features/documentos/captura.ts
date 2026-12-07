@@ -1,5 +1,6 @@
 import { HttpClient, HttpEventType } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, signal, viewChild } from '@angular/core';
+import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -18,6 +19,7 @@ import { IaService, SugerenciaIa } from '@core/ia.service';
 import { Selector } from '@shared/selector';
 import { Corresponsales } from '@shared/corresponsales';
 import { FuentesService, opcionDe, opcionesSeries } from '@core/fuentes';
+import { RevisionFirmas, rechazaArchivo, revisarFirmas } from '@core/revision-firmas';
 
 interface Datos {
   titulo: string; asunto: string; tipoDocumental: string; nivelAcceso: string; soporte: string; canalRecepcion: string;
@@ -27,7 +29,7 @@ interface Datos {
 
 @Component({
   selector: 'app-captura',
-  imports: [FormsModule, RouterLink, Icono, Destinos, Productor, Selector, Corresponsales],
+  imports: [FormsModule, RouterLink, Icono, Destinos, Productor, Selector, Corresponsales, DatePipe],
   templateUrl: './captura.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -58,6 +60,11 @@ export class Captura {
     areaProductoraId: '', procesoProductorId: '',
   });
   protected readonly archivo = signal<File | null>(null);
+  /** Revisión automática de las firmas del archivo elegido. */
+  protected readonly revision = signal<RevisionFirmas | null>(null);
+  protected readonly revisando = signal(false);
+  /** La persona aceptó registrar un documento que no trae firma digital. */
+  protected readonly sinFirmaAceptado = signal(false);
   protected readonly ia = inject(IaService);
   protected readonly sugiriendo = signal(false);
   protected readonly sugerencia = signal<SugerenciaIa | null>(null);
@@ -135,7 +142,39 @@ export class Captura {
     }
     this.errores.update((e) => ({ ...e, archivo: '' }));
     this.archivo.set(f);
+    this.revision.set(null);
+    this.sinFirmaAceptado.set(false);
     if (!this.datos().titulo) this.campo('titulo', f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' '));
+    void this.revisar(f);
+  }
+
+  /** Valida las firmas en cuanto se elige el archivo: una firma no válida lo rechaza; sin firma, la persona decide. */
+  private async revisar(f: File): Promise<void> {
+    this.revisando.set(true);
+    try {
+      const r = await revisarFirmas(this.http, f);
+      if (this.archivo() !== f) return;
+      if (rechazaArchivo(r)) {
+        this.archivo.set(null);
+        this.revision.set(null);
+        this.errores.update((e) => ({ ...e, archivo: r.mensaje }));
+        this.avisos.error(r.estado === 'invalida' ? 'Documento rechazado: tiene firmas digitales no válidas.' : r.mensaje);
+      } else this.revision.set(r);
+    } catch (e) {
+      if (this.archivo() !== f) return;
+      this.archivo.set(null);
+      this.errores.update((x) => ({ ...x, archivo: mensajeError(e) }));
+    } finally {
+      if (this.archivo() === f || !this.archivo()) this.revisando.set(false);
+    }
+  }
+
+  /** La persona rechaza ahí mismo el documento sin firma digital. */
+  protected rechazarSinFirma(): void {
+    this.archivo.set(null);
+    this.revision.set(null);
+    this.sinFirmaAceptado.set(false);
+    this.avisos.ok('Documento rechazado: no se registró.');
   }
 
   protected registrar(): void {
@@ -143,6 +182,8 @@ export class Captura {
     const f = this.archivo();
     const errores: Record<string, string> = {};
     if (!f) errores['archivo'] = 'Adjunte el archivo del documento.';
+    else if (this.revisando()) errores['archivo'] = 'Espere: se están revisando las firmas del documento.';
+    else if (this.revision()?.estado === 'sin_firma' && !this.sinFirmaAceptado()) errores['archivo'] = 'El documento no trae firma digital: acéptelo o recházelo antes de registrarlo.';
     if (!d.titulo.trim()) errores['titulo'] = 'Escriba el título.';
     if (!d.tipoDocumental) errores['tipoDocumental'] = 'Elija el tipo documental.';
     if (this.exigirExpediente() && !d.expedienteId) errores['expedienteId'] = 'La empresa exige asociar el documento a un expediente.';

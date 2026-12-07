@@ -1,3 +1,4 @@
+import { rechazaArchivo, revisarFirmas } from '@core/revision-firmas';
 import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, inject, input, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -288,8 +289,34 @@ export class Documento {
     }
   }
 
+  /** Nueva versión sin firma digital que espera que la persona la acepte o la rechace. */
+  protected readonly versionSinFirma = signal<File | null>(null);
+
+  /** Revisa las firmas antes de subir la versión: firmas no válidas la rechazan; sin firma, la persona decide. */
   async nuevaVersion(archivo: File | undefined): Promise<void> {
     if (!archivo) return;
+    this.versionSinFirma.set(null);
+    this.subiendo.set(true);
+    try {
+      const r = await revisarFirmas(this.http, archivo);
+      if (rechazaArchivo(r)) { this.avisos.error(r.mensaje); return; }
+      if (r.estado === 'sin_firma') { this.versionSinFirma.set(archivo); return; }
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+      return;
+    } finally {
+      this.subiendo.set(false);
+    }
+    await this.subirVersion(archivo);
+  }
+
+  protected async aceptarVersionSinFirma(): Promise<void> {
+    const f = this.versionSinFirma();
+    this.versionSinFirma.set(null);
+    if (f) await this.subirVersion(f);
+  }
+
+  private async subirVersion(archivo: File): Promise<void> {
     const form = new FormData();
     form.append('archivo', archivo, archivo.name);
     if (this.comentario().trim()) form.append('comentario', this.comentario().trim());

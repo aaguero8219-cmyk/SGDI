@@ -15,4 +15,6 @@ USER firma
 VOLUME ["/datos"]
 EXPOSE 8095
 ENV SGDI_FIRMA_PUERTO=8095 SGDI_FIRMA_DATOS=/datos
-ENTRYPOINT ["java", "-XX:MaxRAMPercentage=70", "-jar", "/app/firma-servicio.jar"]
+# Las direcciones de OCSP, CRL y TSA del BCCR se recuerdan 10 minutos y solo por IPv4: el DNS de Docker falla de vez en
+# cuando y cada consulta fallida dejaba la validación esperando varios segundos.
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=70", "-Dsun.net.inetaddr.ttl=600", "-Dsun.net.inetaddr.negative.ttl=2", "-Djava.net.preferIPv4Stack=true", "-jar", "/app/firma-servicio.jar"]

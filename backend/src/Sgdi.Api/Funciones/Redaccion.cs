@@ -74,6 +74,9 @@ public static class Redaccion
             => Revisar(id, true, s, h, db, bit, r, h.RequestServices.GetRequiredService<ServicioNotificaciones>(), h.RequestServices.GetRequiredService<ServicioOficina>(), ct)).RequierePermiso(Permisos.DocumentosRevisar);
         b.MapPost("/{id:guid}/devolver", (Guid id, SolicitudObservacionRevision s, HttpContext h, SgdiDbContext db, IRegistroBitacora bit, TimeProvider r, CancellationToken ct)
             => Revisar(id, false, s, h, db, bit, r, h.RequestServices.GetRequiredService<ServicioNotificaciones>(), h.RequestServices.GetRequiredService<ServicioOficina>(), ct)).RequierePermiso(Permisos.DocumentosRevisar);
+        // Plantillas de formulario: sin revisor aparte. El autor lo envía a quien firma, que lo emite y firma o se lo devuelve.
+        b.MapPost("/{id:guid}/enviar-firma", EnviarAFirma).RequierePermiso(Permisos.DocumentosCrear);
+        b.MapPost("/{id:guid}/devolver-firma", DevolverDeFirma).RequierePermiso(Permisos.DocumentosFirmar);
         b.MapPost("/{id:guid}/descartar", Descartar).RequierePermiso(Permisos.DocumentosCrear);
         b.MapPost("/{id:guid}/emitir", Emitir).RequierePermiso(Permisos.DocumentosFirmar);
         b.MapPost("/{id:guid}/despachar", Despachar).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.DocumentosFirmar);
@@ -394,6 +397,48 @@ public static class Redaccion
         return Results.NoContent();
     }
 
+    /// <summary>
+    /// Plantilla de formulario firmada por otra persona: el autor se la envía directamente (sin revisión aparte). Queda
+    /// «Aprobado», que en este circuito significa «por firmar»: la persona firmante lo emite y firma, o lo devuelve.
+    /// </summary>
+    private static async Task<IResult> EnviarAFirma(Guid id, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora, TimeProvider reloj,
+        ServicioNotificaciones avisos, CancellationToken ct)
+    {
+        var yo = http.User.IdObligatorio();
+        var b = await db.Borradores.FirstOrDefaultAsync(x => x.Id == id && x.AutorId == yo, ct);
+        if (b is null) return Respuestas.NoEncontrado("El borrador");
+        if (b.CuerpoHtml is null) return Respuestas.Error("Este borrador sigue el circuito con revisión.", 409);
+        if (b.Estado is not (EstadoBorrador.Borrador or EstadoBorrador.Devuelto)) return Respuestas.Error("Solo se envían borradores en redacción.", 409);
+        if (b.FirmanteId is not { } firmante || firmante == yo) return Respuestas.Validacion("firmanteId", "Elija quién firma: si lo firma usted, emítalo y fírmelo directamente.");
+        if ((await ConPermisoAsync(db, Permisos.DocumentosFirmar, ct)).All(p => p.Id != firmante)) return Respuestas.Validacion("firmanteId", "Esa persona no puede firmar documentos.");
+        if (RedaccionFormulario.Faltantes(await CamposDeAsync(b, db, ct), RedaccionFormulario.Valores(b.Campos), b.Cuerpo) is { Count: > 0 } faltan)
+            return Respuestas.Validacion("cuerpo", $"Complete antes de enviar: {string.Join(", ", faltan)}.");
+        b.RevisorId = null; b.Estado = EstadoBorrador.Aprobado; b.EnviadoEn = reloj.GetUtcNow(); b.ObservacionRevision = null; b.RevisadoEn = null; b.Revision++;
+        await db.SaveChangesAsync(ct);
+        var autor = await db.Usuarios.Where(u => u.Id == yo).Select(u => u.NombreCompleto).FirstAsync(ct);
+        await avisos.AUsuariosAsync([firmante], new Aviso("borrador.firma", $"Pendiente de su firma: «{b.Titulo}»", $"{autor} le envió un documento para firmar.", $"/redactar/{id}"), yo, ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "borrador.envio_firma", Descripcion: $"Envío a firma del borrador «{b.Titulo}».",
+            EntidadTipo: "Borrador", EntidadId: id.ToString()), ct);
+        return Results.NoContent();
+    }
+
+    /// <summary>Quien firma devuelve al autor un documento por firmar, con lo que debe corregirse.</summary>
+    private static async Task<IResult> DevolverDeFirma(Guid id, SolicitudObservacionRevision s, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora,
+        TimeProvider reloj, ServicioNotificaciones avisos, CancellationToken ct)
+    {
+        var yo = http.User.IdObligatorio();
+        var b = await db.Borradores.FirstOrDefaultAsync(x => x.Id == id && x.FirmanteId == yo && x.AutorId != yo, ct);
+        if (b is null) return Respuestas.NoEncontrado("El borrador");
+        if (b.CuerpoHtml is null || b.Estado != EstadoBorrador.Aprobado) return Respuestas.Error("El borrador no está pendiente de su firma.", 409);
+        if (string.IsNullOrWhiteSpace(s.Observacion)) return Respuestas.Validacion("observacion", "Indique qué debe corregirse.");
+        b.Estado = EstadoBorrador.Devuelto; b.ObservacionRevision = s.Observacion.Trim(); b.RevisadoEn = reloj.GetUtcNow(); b.Revision++;
+        await db.SaveChangesAsync(ct);
+        await avisos.AUsuariosAsync([b.AutorId], new Aviso("borrador.devuelto", $"Devuelto para corregir: «{b.Titulo}»", b.ObservacionRevision, $"/redactar/{id}"), yo, ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "borrador.devolucion", Descripcion: $"Devolución del borrador «{b.Titulo}» por quien firma.",
+            EntidadTipo: "Borrador", EntidadId: id.ToString()), ct);
+        return Results.NoContent();
+    }
+
     private static async Task<IResult> Revisar(Guid id, bool aprobar, SolicitudObservacionRevision s, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora,
         TimeProvider reloj, ServicioNotificaciones avisos, ServicioOficina oficina, CancellationToken ct)
     {
@@ -518,11 +563,15 @@ public static class Redaccion
         if (b is null || (b.FirmanteId ?? b.AutorId) != yo) return Respuestas.NoEncontrado("El borrador");
         if (!firmas.Configurado) return Respuestas.Error("No hay clave de firma configurada en el servidor (Firma:Claves).", 503);
         var exigeRevision = await parametros.BooleanoAsync(ClavesParametro.ExigirRevision, true, ct);
-        var listo = b.Estado == EstadoBorrador.Aprobado || (!exigeRevision && b.Estado is EstadoBorrador.Borrador or EstadoBorrador.Devuelto);
-        if (!listo) return Respuestas.Error(exigeRevision ? "El borrador debe estar aprobado por un revisor antes de emitirse." : "Este borrador no se puede emitir.", 409);
+        var formulario = b.CuerpoHtml is not null;
+        // Plantilla de formulario: sin revisión aparte; el autor que firma lo emite directamente, y si firma otra persona
+        // debe habérselo enviado («Aprobado» = por firmar). Las demás siguen la regla de revisión de la empresa.
+        var enRedaccion = b.Estado is EstadoBorrador.Borrador or EstadoBorrador.Devuelto;
+        var listo = b.Estado == EstadoBorrador.Aprobado || (enRedaccion && (formulario ? b.AutorId == yo : !exigeRevision));
+        if (!listo) return Respuestas.Error(formulario ? "Quien redacta debe enviarle el documento a firma antes de emitirlo."
+            : exigeRevision ? "El borrador debe estar aprobado por un revisor antes de emitirse." : "Este borrador no se puede emitir.", 409);
         // En Word: el editor entrega sus cambios y se completan las variables con los datos actuales del borrador.
         byte[]? word = null;
-        var formulario = b.CuerpoHtml is not null;
         if (formulario)
         {
             if (RedaccionFormulario.Faltantes(await CamposDeAsync(b, db, ct), RedaccionFormulario.Valores(b.Campos), b.Cuerpo) is { Count: > 0 } faltan)

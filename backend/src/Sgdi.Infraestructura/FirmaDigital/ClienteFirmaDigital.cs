@@ -85,8 +85,10 @@ public sealed class ClienteFirmaDigital(HttpClient http, IConfiguration config)
     public async Task<byte[]> ExtenderAsync(string formato, byte[] pdf, CancellationToken ct)
         => Convert.FromBase64String((await PostAsync<RespuestaDocumento>("/firma/extender", new { formato, documento = Convert.ToBase64String(pdf) }, ct)).Documento);
 
-    public Task<ResultadoValidacion> ValidarAsync(byte[] pdf, CancellationToken ct)
-        => PostAsync<ResultadoValidacion>("/validar", new { documento = Convert.ToBase64String(pdf) }, ct);
+    /// <param name="completa">false hace la validación rápida: sin PDF/A ni comparación visual de páginas (lo más lento), que no
+    /// cambian la validez de las firmas. La usa la revisión al subir un archivo.</param>
+    public Task<ResultadoValidacion> ValidarAsync(byte[] pdf, CancellationToken ct, bool completa = true)
+        => PostAsync<ResultadoValidacion>("/validar", new { documento = Convert.ToBase64String(pdf), completa }, ct);
 
     public Task<CertificadoValidado> ValidarCertificadoAsync(string certificado, IReadOnlyList<string> cadena, CancellationToken ct)
         => PostAsync<CertificadoValidado>("/certificado/validar", new { certificado, cadena }, ct);

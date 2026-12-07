@@ -49,7 +49,9 @@ export class ProductorService {
   private pendiente: Promise<OpcionesProductor> | null = null;
   readonly opciones = signal<OpcionesProductor | null>(null);
 
-  cargar(): Promise<OpcionesProductor> {
+  /** Con «fresco» vuelve a pedirlas al servidor (las áreas pudieron cambiar o la base reiniciarse) sin vaciar la lista mientras llega. */
+  cargar(fresco = false): Promise<OpcionesProductor> {
+    if (fresco) this.pendiente = null;
     this.pendiente ??= firstValueFrom(this.http.get<OpcionesProductor>('/api/estructura/opciones')).then(
       (o) => {
         this.opciones.set(o);

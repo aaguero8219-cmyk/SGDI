@@ -16,11 +16,14 @@ import { SesionService } from '@core/sesion.service';
 import { Icono } from '@shared/icono';
 import { Productor } from '@shared/productor';
 import { Selector } from '@shared/selector';
+import { rechazaArchivo, revisarFirmas } from '@core/revision-firmas';
 
 type EstadoFila = 'listo' | 'analizando' | 'subiendo' | 'registrado' | 'error';
 interface Fila {
   id: number; archivo: File; titulo: string; tipoDocumental: string; fechaDocumento: string; asunto: string; remitente: string; palabrasClave: string;
   estado: EstadoFila; progreso: number; mensaje: string; ia: boolean; documentoId: string | null; codigo: string | null;
+  /** Revisión automática de firmas: «revisando», «valida» o «sin_firma» (los de firmas no válidas no se agregan). */
+  firmas: 'revisando' | 'valida' | 'sin_firma'; sinFirmaAceptada: boolean;
 }
 const MAX_ARCHIVOS = 200;
 
@@ -69,6 +72,23 @@ const MAX_ARCHIVOS = 200;
             }
           </div>
           @if (ia.estado()?.configurado && !ia.permite(comunes().nivelAcceso)) { <p class="tenue pequeno">La IA solo analiza documentos públicos o de uso interno.</p> }
+          @if (firmasRechazadas().length) {
+            <div class="aviso-firmas alerta" role="alert"><app-icono nombre="shield-alert" [tam]="18" />
+              <div><b>Documentos rechazados por firmas no válidas</b>
+                @for (m of firmasRechazadas(); track $index) { <small>{{ m }}</small> }
+                <div class="acciones-aviso"><button class="btn fantasma chico" type="button" (click)="firmasRechazadas.set([])">Cerrar</button></div>
+              </div></div>
+          }
+          @if (sinFirmaPendientes().length) {
+            <div class="aviso-firmas alerta" role="status"><app-icono nombre="triangle-alert" [tam]="18" />
+              <div><b>{{ sinFirmaPendientes().length }} archivo(s) no traen firma digital.</b>
+                <small>Puede registrarlos igual, pero no tendrán el valor de un documento firmado digitalmente. Acéptelos o recházelos.</small>
+                <div class="acciones-aviso">
+                  <button class="btn chico" type="button" (click)="aceptarSinFirma()" [disabled]="trabajando()"><app-icono nombre="check" [tam]="14" />Aceptar todos sin firma</button>
+                  <button class="btn sec chico" type="button" (click)="rechazarSinFirma()" [disabled]="trabajando()"><app-icono nombre="x" [tam]="14" />Rechazar los sin firma</button>
+                </div>
+              </div></div>
+          }
           <div class="lote-items">
             @for (f of filas(); track f.id) {
               <div [class]="'item-lote fila-varios ' + f.estado">
@@ -100,6 +120,18 @@ const MAX_ARCHIVOS = 200;
                     <small class="tenue" style="display:block">{{ f.archivo.name }} · {{ tamano(f.archivo.size) }}</small>
                     <div class="alertas-qc">
                       @if (f.ia) { <span class="pastilla info"><app-icono nombre="compass" [tam]="12" />Sugerido por IA: revíselo</span> }
+                      @switch (f.firmas) {
+                        @case ('revisando') { <span class="pastilla"><app-icono nombre="refresh-cw" [tam]="12" class="giro" />Revisando firmas…</span> }
+                        @case ('valida') { <span class="pastilla ok"><app-icono nombre="shield-check" [tam]="12" />Firma digital válida</span> }
+                        @case ('sin_firma') {
+                          @if (f.sinFirmaAceptada) { <span class="pastilla"><app-icono nombre="shield-off" [tam]="12" />Sin firma digital (aceptado)</span> }
+                          @else {
+                            <span class="pastilla aviso"><app-icono nombre="triangle-alert" [tam]="12" />Sin firma digital</span>
+                            <button class="btn fantasma chico" type="button" (click)="aceptarSinFirma(f)" [disabled]="ocupada(f)">Aceptar</button>
+                            <button class="btn fantasma chico" type="button" (click)="quitar(f)" [disabled]="ocupada(f)">Rechazar</button>
+                          }
+                        }
+                      }
                       @if (f.estado === 'analizando') { <span class="pastilla"><app-icono nombre="refresh-cw" [tam]="12" class="giro" />Analizando…</span> }
                       @if (f.estado === 'error') { <span class="pastilla error"><app-icono nombre="circle-x" [tam]="12" />{{ f.mensaje }}</span> }
                     </div>
@@ -191,6 +223,8 @@ export class CapturaVarios {
   });
   protected readonly filas = signal<Fila[]>([]);
   protected readonly rechazados = signal<string[]>([]);
+  /** Archivos rechazados por la revisión automática de firmas. */
+  protected readonly firmasRechazadas = signal<string[]>([]);
   protected readonly errores = signal<Record<string, string>>({});
   protected readonly encima = signal(false);
   protected readonly subiendo = signal(false);
@@ -271,10 +305,47 @@ export class CapturaVarios {
       nuevas.push({
         id: this.siguiente++, archivo: a, titulo: a.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 300), tipoDocumental: '',
         fechaDocumento: hoy, asunto: '', remitente: '', palabrasClave: '', estado: 'listo', progreso: 0, mensaje: '', ia: false, documentoId: null, codigo: null,
+        firmas: 'revisando', sinFirmaAceptada: false,
       });
     }
     this.rechazados.set(rechazados);
     this.filas.update((l) => [...l, ...nuevas]);
+    void this.revisarFirmasDe(nuevas.map((f) => f.id));
+  }
+
+  /** Valida las firmas de cada archivo nuevo: los que traen firmas no válidas se rechazan y se quitan de la lista. */
+  private async revisarFirmasDe(ids: number[]): Promise<void> {
+    const rechazadas: string[] = [];
+    for (const id of ids) {
+      const f = this.fila(id);
+      if (!f) continue;
+      try {
+        const r = await revisarFirmas(this.http, f.archivo);
+        if (rechazaArchivo(r)) { rechazadas.push(`${f.archivo.name}: ${r.mensaje}`); this.filas.update((l) => l.filter((x) => x.id !== id)); }
+        else this.actualizar(id, { firmas: r.estado === 'valida' ? 'valida' : 'sin_firma' });
+      } catch (e) {
+        rechazadas.push(`${f.archivo.name}: ${mensajeError(e)}`);
+        this.filas.update((l) => l.filter((x) => x.id !== id));
+      }
+    }
+    if (rechazadas.length) {
+      this.firmasRechazadas.update((l) => [...l, ...rechazadas]);
+      this.avisos.error(`Se rechazaron ${rechazadas.length} documento(s) por tener firmas digitales no válidas.`);
+    }
+  }
+
+  /** Archivos sin firma digital que la persona todavía no aceptó. */
+  protected readonly sinFirmaPendientes = computed(() => this.filas().filter((f) => f.estado !== 'registrado' && f.firmas === 'sin_firma' && !f.sinFirmaAceptada));
+
+  protected aceptarSinFirma(f?: Fila): void {
+    const ids = new Set((f ? [f] : this.sinFirmaPendientes()).map((x) => x.id));
+    this.filas.update((l) => l.map((x) => (ids.has(x.id) ? { ...x, sinFirmaAceptada: true } : x)));
+    if (this.errores()['general']?.includes('sin firma')) this.errores.update((e) => ({ ...e, general: '' }));
+  }
+
+  protected rechazarSinFirma(): void {
+    const ids = new Set(this.sinFirmaPendientes().map((x) => x.id));
+    this.filas.update((l) => l.filter((x) => !ids.has(x.id)));
   }
 
   protected quitar(f: Fila): void {
@@ -351,6 +422,8 @@ export class CapturaVarios {
       else if (f.estado === 'error' && (f.mensaje === 'Falta el título.' || f.mensaje === 'Falta el tipo documental.')) this.actualizar(f.id, { estado: 'listo', mensaje: '' });
     }
     if (invalidas) errores['general'] = `Complete los datos de ${invalidas} archivo(s) marcados.`;
+    else if (this.filas().some((f) => f.estado !== 'registrado' && f.firmas === 'revisando')) errores['general'] = 'Espere: se están revisando las firmas digitales de los archivos.';
+    else if (this.sinFirmaPendientes().length) errores['general'] = `${this.sinFirmaPendientes().length} archivo(s) no traen firma digital: acéptelos o recházelos antes de registrar.`;
     this.errores.set(errores);
     if (Object.keys(errores).length) return;
 

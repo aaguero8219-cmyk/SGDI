@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { NavigationEnd, NavigationError, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter } from 'rxjs';
 import { ConfiguracionService, Tema } from '@core/configuracion.service';
 import { SesionService } from '@core/sesion.service';
@@ -9,6 +9,7 @@ import { Tostadas } from './tostadas';
 import { ConfirmacionTarjeta } from '@shared/confirmacion-tarjeta';
 import { Campana } from './campana';
 import { Recorrido, RecorridoService } from '@shared/recorrido';
+import { VersionService } from '@core/version';
 
 /** Segundos antes del cierre por inactividad en que se avisa y se ofrece seguir conectado (WCAG 2.2.1). */
 const AVISO_SESION = 120;
@@ -20,6 +21,7 @@ const AVISO_SESION = 120;
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     class: 'app',
+    '[class.menu-compacto]': 'menuCompacto()',
     '(document:pointerdown)': 'actividad()',
     '(document:keydown)': 'actividad()',
     '(document:keydown.escape)': 'escape()',
@@ -32,7 +34,10 @@ export class Shell {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   protected readonly recorrido = inject(RecorridoService);
+  protected readonly version = inject(VersionService);
   protected readonly menuAbierto = signal(false);
+  /** Menú lateral reducido a íconos (pantallas de escritorio); la preferencia se recuerda en este navegador. */
+  protected readonly menuCompacto = signal(Shell.leerCompacto());
   protected readonly accesibilidad = signal(false);
   protected readonly escala = signal(1);
   protected readonly titulo = signal('');
@@ -72,6 +77,7 @@ export class Shell {
     let rutaAnterior = this.router.url.split('?')[0];
     this.router.events.pipe(filter((e) => e instanceof NavigationEnd), takeUntilDestroyed()).subscribe(() => {
       this.menuAbierto.set(false);
+      void this.version.revisar();
       this.titulo.set(this.tituloActual());
       // Al cambiar de pantalla (no solo de filtros), el foco pasa al contenido para que el lector anuncie la nueva página.
       const ruta = this.router.url.split('?')[0];
@@ -86,6 +92,13 @@ export class Shell {
       if (this.restante() === 0 && this.sesion.autenticado()) void this.sesion.salir('inactividad');
     }, 1000);
     destruir.onDestroy(() => clearInterval(intervalo));
+    // Una pestaña abierta antes de publicar pide pantallas que ya no existen en el servidor: se carga la página completa.
+    this.router.events.pipe(filter((e) => e instanceof NavigationError), takeUntilDestroyed()).subscribe((e) => {
+      if (/dynamically imported module|Loading chunk|Importing a module script failed/i.test(String(e.error?.message ?? e.error))) location.assign(e.url);
+    });
+    // Si se publicó una versión nueva con la pestaña abierta, se ofrece recargar (al navegar y cada cinco minutos).
+    const vigilarVersion = setInterval(() => void this.version.revisar(), 300_000);
+    destruir.onDestroy(() => clearInterval(vigilarVersion));
     try { this.cambiarEscala(Number(localStorage.getItem('sgdi.escala') ?? 1)); } catch { /* sin almacenamiento */ }
 
     // Aviso modal de cierre de sesión: se abre a los dos minutos del cierre y se cierra al haber actividad.
@@ -105,6 +118,15 @@ export class Shell {
   protected seguirConectado(): void {
     this.actividad();
     this.dlgSesion()?.nativeElement.close();
+  }
+
+  private static leerCompacto(): boolean {
+    try { return localStorage.getItem('sgdi.menu') === 'compacto'; } catch { return false; }
+  }
+
+  protected alternarCompacto(): void {
+    this.menuCompacto.update((v) => !v);
+    try { localStorage.setItem('sgdi.menu', this.menuCompacto() ? 'compacto' : 'amplio'); } catch { /* sin almacenamiento */ }
   }
 
   protected alternarMenu(): void {
@@ -135,7 +157,8 @@ export class Shell {
 
   protected cambiarEscala(e: number): void {
     this.escala.set(e);
-    document.documentElement.style.fontSize = `${e * 100}%`;
+    // La escala multiplica el tamaño fluido de la raíz (styles.css), en lugar de fijarlo con un porcentaje.
+    document.documentElement.style.setProperty('--escala', String(e));
     try { localStorage.setItem('sgdi.escala', String(e)); } catch { /* sin almacenamiento */ }
   }
 

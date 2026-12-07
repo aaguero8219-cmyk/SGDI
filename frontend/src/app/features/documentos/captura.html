@@ -96,6 +96,33 @@
         }
       </label>
       @if (errores()['archivo']) { <small class="error-campo" id="err-archivo">{{ errores()['archivo'] }}</small> }
+      @if (archivo()) {
+        @if (revisando()) {
+          <p class="tenue pequeno" role="status" style="margin:.6rem 0 0"><app-icono nombre="refresh-cw" [tam]="14" class="giro" /> Revisando las firmas digitales del documento…</p>
+        } @else if (revision(); as r) {
+          @if (r.estado === 'valida') {
+            <div class="aviso-firmas ok" role="status"><app-icono nombre="shield-check" [tam]="18" />
+              <div><b>{{ r.mensaje }}</b>
+                @for (d of r.verificacion?.detalle ?? []; track $index) { <small>{{ d.firmante }} · {{ d.fechaFirma | date: 'd/M/yyyy HH:mm' }}</small> }
+              </div></div>
+          } @else if (r.estado === 'sin_firma') {
+            <div class="aviso-firmas alerta" role="alert"><app-icono nombre="triangle-alert" [tam]="18" />
+              <div>
+                <b>El documento no trae firma digital.</b>
+                @if (sinFirmaAceptado()) {
+                  <small>Usted aceptó registrarlo sin firma digital.</small>
+                  <div class="acciones-aviso"><button class="btn fantasma chico" type="button" (click)="sinFirmaAceptado.set(false)">Deshacer</button></div>
+                } @else {
+                  <small>Puede registrarlo igual, pero no tendrá el valor de un documento firmado digitalmente. ¿Lo acepta?</small>
+                  <div class="acciones-aviso">
+                    <button class="btn chico" type="button" (click)="sinFirmaAceptado.set(true); errores.update(e => ({ ...e, archivo: '' }))"><app-icono nombre="check" [tam]="14" />Aceptar sin firma</button>
+                    <button class="btn sec chico" type="button" (click)="rechazarSinFirma()"><app-icono nombre="x" [tam]="14" />Rechazar</button>
+                  </div>
+                }
+              </div></div>
+          }
+        }
+      }
       @if (ia.estado()?.configurado) {
         <div class="pila" style="gap:.4rem;margin-top:.8rem">
           <button class="btn sec" type="button" (click)="sugerir()" [disabled]="!archivo() || sugiriendo() || !ia.permite(datos().nivelAcceso)">

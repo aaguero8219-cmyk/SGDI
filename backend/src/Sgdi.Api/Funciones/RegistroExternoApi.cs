@@ -249,7 +249,7 @@ public static class RegistroExternoApi
     private sealed record Contenido(byte[] Bytes, string Nombre);
 
     private static async Task<IResult> Registrar(HttpRequest req, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, ServicioConsecutivos consecutivos,
-        ServicioAlmacenamiento almacenamiento, IServicioParametros parametros, IRegistroBitacora bitacora, ServicioProductor productor, ServicioNotificaciones avisos,
+        ServicioAlmacenamiento almacenamiento, IServicioParametros parametros, IRegistroBitacora bitacora, ServicioProductor productor, Sgdi.Infraestructura.FirmaDigital.ClienteFirmaDigital validadorFirmas, ServicioNotificaciones avisos,
         ILogger<SolicitudRegistroExterno> log, CancellationToken ct)
     {
         if (Cliente(http) is not { } cliente) return SoloSistemas();
@@ -462,7 +462,7 @@ public static class RegistroExternoApi
         IResult? error;
         try
         {
-            (doc, error) = await Documentos.RegistrarNucleoAsync(datos, formFile, sol, db, acceso, consecutivos, almacenamiento, parametros, bitacora, productor, log,
+            (doc, error) = await Documentos.RegistrarNucleoAsync(datos, formFile, sol, db, acceso, consecutivos, almacenamiento, parametros, bitacora, productor, validadorFirmas, log,
                 d => { d.SistemaOrigenId = cliente; d.ReferenciaExterna = referencia; }, ct);
         }
         catch (DbUpdateException)

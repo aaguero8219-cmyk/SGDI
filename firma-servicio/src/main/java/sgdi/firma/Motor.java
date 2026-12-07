@@ -1,6 +1,7 @@
 package sgdi.firma;
 
 import java.nio.file.Files;
+import java.io.File;
 import java.nio.file.Path;
 import java.security.cert.X509Certificate;
 import java.util.ArrayList;
@@ -37,8 +38,12 @@ import eu.europa.esig.dss.xades.signature.XAdESService;
 import eu.europa.esig.dss.enumerations.SignaturePackaging;
 import eu.europa.esig.dss.signature.AbstractSignatureParameters;
 import eu.europa.esig.dss.pdfa.validation.PDFADocumentValidator;
+import eu.europa.esig.dss.pades.validation.PDFDocumentValidator;
+import eu.europa.esig.dss.pdf.modifications.DefaultPdfDifferencesFinder;
+import eu.europa.esig.dss.pdf.pdfbox.PdfBoxNativeObjectFactory;
 import eu.europa.esig.dss.service.crl.OnlineCRLSource;
 import eu.europa.esig.dss.service.http.commons.CommonsDataLoader;
+import eu.europa.esig.dss.service.http.commons.FileCacheDataLoader;
 import eu.europa.esig.dss.service.http.commons.OCSPDataLoader;
 import eu.europa.esig.dss.service.ocsp.OnlineOCSPSource;
 import eu.europa.esig.dss.service.tsp.OnlineTSPSource;
@@ -65,6 +70,22 @@ final class Motor {
     private final CommonTrustedCertificateSource anclas = new CommonTrustedCertificateSource();
     private final List<String> huellasAnclas = new ArrayList<>();
     private final CommonsDataLoader cargador = new HostsPermitidos.Cargador();
+    /**
+     * Copias locales de lo que se descarga de la jerarquía nacional, para no bajarlo en cada validación: los certificados
+     * emisores (AIA) cambian casi nunca y se guardan un día; las CRL, media hora. El OCSP del firmante se consulta siempre
+     * en línea. Lo que no está en caché pasa por el cargador restringido a los hosts permitidos.
+     */
+    private final FileCacheDataLoader cacheAia = enCache(cargador, "aia", 24 * 60 * 60_000L);
+    private final FileCacheDataLoader cacheCrl = enCache(cargador, "crl", 30 * 60_000L);
+
+    private static FileCacheDataLoader enCache(CommonsDataLoader origen, String carpeta, long vigenciaMs) {
+        File dir = Path.of(System.getenv().getOrDefault("SGDI_FIRMA_DATOS", "/datos"), "cache", carpeta).toFile();
+        dir.mkdirs();
+        FileCacheDataLoader c = new FileCacheDataLoader(origen);
+        c.setFileCacheDirectory(dir);
+        c.setCacheExpirationTime(vigenciaMs);
+        return c;
+    }
     private final OCSPDataLoader cargadorOcsp = new HostsPermitidos.CargadorOcsp();
     private final TSPSource tsp;
     private final int reservaFirma;
@@ -112,11 +133,11 @@ final class Motor {
     private CommonCertificateVerifier verificador(List<CertificateToken> adjuntos) {
         CommonCertificateVerifier v = new CommonCertificateVerifier();
         v.setTrustedCertSources(anclas);
-        v.setCrlSource(new OnlineCRLSource(cargador));
+        v.setCrlSource(new OnlineCRLSource(cacheCrl));
         OnlineOCSPSource ocsp = new OnlineOCSPSource();
         ocsp.setDataLoader(cargadorOcsp);
         v.setOcspSource(ocsp);
-        v.setAIASource(new DefaultAIASource(cargador));
+        v.setAIASource(new DefaultAIASource(cacheAia));
         // Ante la duda, se cierra: sin datos de revocación no se firma en B-LT/LTA.
         v.setAlertOnMissingRevocationData(new ExceptionOnStatusAlert());
         v.setAlertOnRevokedCertificate(new ExceptionOnStatusAlert());
@@ -322,10 +343,26 @@ final class Motor {
     /** Valida todas las firmas de un PDF con la política de validación (por omisión, la de DSS; configurable). */
     private static boolean esPdf(byte[] b) { return b.length > 4 && b[0] == 0x25 && b[1] == 0x50 && b[2] == 0x44 && b[3] == 0x46; }
 
-    Map<String, Object> validar(byte[] pdf, Path politica) throws Exception {
+    /**
+     * Valida las firmas. Completa: además revisa la conformidad PDF/A (conservación a largo plazo) y compara visualmente las
+     * páginas entre revisiones. Rápida (la revisión al subir un archivo): omite esas dos, que son lo más lento y no cambian la
+     * validez de las firmas; se mantienen integridad, cadena, vigencia, revocación y la detección de cambios en la estructura
+     * del PDF después de firmar.
+     */
+    Map<String, Object> validar(byte[] pdf, Path politica, boolean completa) throws Exception {
         InMemoryDocument documento = new InMemoryDocument(pdf, esPdf(pdf) ? "documento.pdf" : "documento");
-        // Los PDF se validan además contra PDF/A (conformidad para conservación a largo plazo).
-        SignedDocumentValidator v = esPdf(pdf) ? new PDFADocumentValidator(documento) : SignedDocumentValidator.fromDocument(documento);
+        SignedDocumentValidator v;
+        if (!esPdf(pdf)) v = SignedDocumentValidator.fromDocument(documento);
+        else if (completa) v = new PDFADocumentValidator(documento);
+        else {
+            PDFDocumentValidator rapido = new PDFDocumentValidator(documento);
+            PdfBoxNativeObjectFactory fabrica = new PdfBoxNativeObjectFactory();
+            DefaultPdfDifferencesFinder diferencias = new DefaultPdfDifferencesFinder();
+            diferencias.setMaximalPagesAmountForVisualComparison(0);
+            fabrica.setPdfDifferencesFinder(diferencias);
+            rapido.setPdfObjFactory(fabrica);
+            v = rapido;
+        }
         CommonCertificateVerifier cv = verificador(List.of());
         cv.setAlertOnMissingRevocationData(new eu.europa.esig.dss.alert.SilentOnStatusAlert());
         cv.setAlertOnRevokedCertificate(new eu.europa.esig.dss.alert.SilentOnStatusAlert());
