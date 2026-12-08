@@ -148,6 +148,14 @@ services:
     volumes:
       - sgdi-oficina:/var/lib/onlyoffice
 
+# Subred fija: la que Docker elige por defecto (192.168.32.0/20) tapa la red de la oficina (192.168.40.x) y desde los
+# contenedores de este equipo deja de verse el equipo remoto 192.168.40.7.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 10.78.0.0/16
+
 volumes:
   sgdi-oficina:
   sgdi-datos:
