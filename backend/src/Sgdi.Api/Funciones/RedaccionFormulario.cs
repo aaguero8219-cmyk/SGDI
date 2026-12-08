@@ -136,7 +136,8 @@ public static partial class RedaccionFormulario
         var docx = DocumentoWord.QuitarLineasVacias(await almacenamiento.LeerArchivoAsync(b.Docx!, ct), vacias);
         var todo = new Dictionary<string, string?>(variables);
         foreach (var c in defs) todo[c.Clave] = valores.GetValueOrDefault(c.Clave) is { Length: > 0 } v ? Visible(c, v) : "";
-        todo["destinatario"] = b.Destinatario ?? "";
+        // Los destinatarios llegan ya en bloques (nombre, abajo el área) en las variables; si no, el texto tal cual.
+        todo["destinatario"] = variables.GetValueOrDefault("destinatario") ?? b.Destinatario ?? "";
         todo["asunto"] = b.Asunto ?? "";
         if (extra is not null) foreach (var (k, v) in extra) todo[k] = v;
         docx = DocumentoWord.Aplicar(docx, todo);

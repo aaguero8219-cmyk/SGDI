@@ -22,8 +22,9 @@ import { opcionDe } from '@core/fuentes';
         @if (verArea()) {
           <label class="campo"><span>Área productora @if (pideArea()) { <em>*</em> }</span>
             <app-selector name="areaProductora" [opciones]="optAreas()" [placeholder]="pideArea() ? 'Busque el área por nombre o código' : 'Sin área'"
-              [ngModel]="area()" (ngModelChange)="area.set($event)" [invalido]="!!errores()['areaProductoraId']" vacio="No hay áreas vigentes." />
+              [ngModel]="area()" (ngModelChange)="area.set($event)" [invalido]="!!errores()['areaProductoraId']" vacio="No hay áreas vigentes." [disabled]="!!fija()" />
             @if (errores()['areaProductoraId']) { <small class="error-campo">{{ errores()['areaProductoraId'] }}</small> }
+            @else if (fija()) { <small class="ayuda"><app-icono nombre="lock" /> {{ fija() }}</small> }
             @else if (pideArea() && !area() && o.areaSugerida) { <small class="ayuda">Si la deja vacía se usa el área de su unidad.</small> }
           </label>
         }
@@ -50,6 +51,8 @@ export class Productor {
   readonly sugerir = input(true);
   /** Nodos ya asignados que quizá cerraron su vigencia: se siguen mostrando para no perderlos al editar. */
   readonly actuales = input<OpcionProductor[]>([]);
+  /** Si el área la fija el sistema (p. ej. la unidad del remitente), el motivo: el área no se puede cambiar a mano. */
+  readonly fija = input<string | null>(null);
 
   protected readonly op = this.srv.opciones;
   protected readonly areas = computed(() => this.unir(this.op()?.areas ?? [], this.area()));

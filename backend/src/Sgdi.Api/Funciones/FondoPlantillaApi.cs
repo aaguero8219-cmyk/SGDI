@@ -122,7 +122,7 @@ public static class FondoPlantillaApi
             ["lugar"] = await parametros.TextoAsync(ClavesParametro.LugarEmision, ct) ?? "Lugar",
             ["fecha"] = FechaLarga(reloj.GetUtcNow(), zona), ["fecha_emision"] = FechaLarga(reloj.GetUtcNow(), zona),
             ["autor"] = "Nombre de quien redacta", ["cargo_autor"] = "Cargo de quien redacta", ["unidad"] = "Unidad de los remitentes",
-            ["remitente"] = "Nombre de quien firma, Cargo, Unidad", ["destinatario"] = "Nombre de la persona o entidad destinataria",
+            ["remitente"] = "Nombre y apellidos del remitente\nÁrea del remitente", ["destinatario"] = "Nombre y apellidos del destinatario\nÁrea o entidad del destinatario",
             ["asunto"] = string.IsNullOrWhiteSpace(p.AsuntoSugerido) ? "Asunto del documento" : p.AsuntoSugerido,
             ["consecutivo"] = $"{tipo.ToUpperInvariant()}-0001-{reloj.GetUtcNow().Year}", ["codigo_registro"] = "[código de registro]",
             [DocumentoWord.VariableFirma] = p.RequiereFirma || !p.SoloCuerpo ? "[Aquí va la firma]" : "[Emitido electrónicamente]",

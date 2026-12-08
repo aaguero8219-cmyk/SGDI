@@ -240,7 +240,7 @@ public static class Redaccion
     /// <summary>Documento de Word de un borrador de formulario armado con sus datos (y lo de la emisión, si se pasa).</summary>
     private static async Task<byte[]> ArmadoAsync(Borrador b, SgdiDbContext db, IServicioParametros parametros, ServicioAlmacenamiento almacenamiento, TimeProvider reloj,
         IReadOnlyDictionary<string, string?>? extra, CancellationToken ct)
-        => await RedaccionFormulario.ArmarAsync(b, await CamposDeAsync(b, db, ct), await VariablesAsync(db, parametros, b.AutorId, b.Destinatario, b.Asunto, reloj, ct, b.FirmanteId, RedaccionFormulario.RemitentesDe(b)),
+        => await RedaccionFormulario.ArmarAsync(b, await CamposDeAsync(b, db, ct), await VariablesAsync(db, parametros, b.AutorId, b.Destinatario, b.Asunto, reloj, ct, b.FirmanteId, RedaccionFormulario.RemitentesDe(b), enBloques: true),
             extra, almacenamiento, ct);
 
     /// <summary>El .docx del borrador con sus datos actuales; las líneas «Para:» o «Asunto:» sin dato se quitan.</summary>
@@ -251,7 +251,7 @@ public static class Redaccion
         if (string.IsNullOrWhiteSpace(b.Destinatario)) vacias.Add("destinatario");
         if (string.IsNullOrWhiteSpace(b.Asunto)) vacias.Add("asunto");
         var docx = DocumentoWord.QuitarLineasVacias(await almacenamiento.LeerArchivoAsync(b.Docx!, ct), vacias);
-        return DocumentoWord.Aplicar(docx, await VariablesAsync(db, parametros, b.AutorId, b.Destinatario, b.Asunto, reloj, ct, b.FirmanteId, RedaccionFormulario.RemitentesDe(b)));
+        return DocumentoWord.Aplicar(docx, await VariablesAsync(db, parametros, b.AutorId, b.Destinatario, b.Asunto, reloj, ct, b.FirmanteId, RedaccionFormulario.RemitentesDe(b), enBloques: true));
     }
 
     /// <summary>
@@ -275,10 +275,10 @@ public static class Redaccion
         => await DtoAsync(db, id, http.User.IdObligatorio(), ct) is { } d ? Results.Ok(d) : Respuestas.NoEncontrado("El borrador");
 
     private static async Task<Dictionary<string, string?>> VariablesAsync(SgdiDbContext db, IServicioParametros parametros, Guid autorId, string? destinatario, string? asunto,
-        TimeProvider reloj, CancellationToken ct, Guid? firmanteId = null, IReadOnlyList<Guid>? remitentes = null)
+        TimeProvider reloj, CancellationToken ct, Guid? firmanteId = null, IReadOnlyList<Guid>? remitentes = null, bool enBloques = false)
     {
         var autor = await db.Usuarios.AsNoTracking().Where(u => u.Id == autorId).Select(u => new { u.NombreCompleto, u.Cargo, Unidad = u.Unidad != null ? u.Unidad.Nombre : null }).FirstAsync(ct);
-        var remitente = remitentes is { Count: > 0 } ? await RemitentesTextoAsync(db, remitentes, ct)
+        var remitente = remitentes is { Count: > 0 } ? await RemitentesBloqueAsync(db, remitentes, ct)
             : firmanteId is { } fid && fid != autorId ? await RemitenteAsync(db, fid, ct) : Remitente(autor.NombreCompleto, autor.Cargo, autor.Unidad);
         var unidad = remitentes is { Count: > 0 } ? await UnidadesTextoAsync(db, remitentes, ct) ?? autor.Unidad : autor.Unidad;
         var zona = await parametros.TextoAsync(ClavesParametro.ZonaHoraria, ct) ?? "UTC";
@@ -288,7 +288,7 @@ public static class Redaccion
             ["lugar"] = await parametros.TextoAsync(ClavesParametro.LugarEmision, ct),
             ["fecha"] = FechaLarga(reloj.GetUtcNow(), zona),
             ["autor"] = autor.NombreCompleto, ["cargo_autor"] = autor.Cargo, ["unidad"] = unidad, ["remitente"] = remitente,
-            ["destinatario"] = string.IsNullOrWhiteSpace(destinatario) ? null : destinatario, ["asunto"] = string.IsNullOrWhiteSpace(asunto) ? null : asunto,
+            ["destinatario"] = string.IsNullOrWhiteSpace(destinatario) ? null : enBloques ? await DestinatariosBloqueAsync(db, destinatario, ct) : destinatario, ["asunto"] = string.IsNullOrWhiteSpace(asunto) ? null : asunto,
         };
     }
 
@@ -307,6 +307,37 @@ public static class Redaccion
             .Select(u => new { u.Id, u.NombreCompleto, u.Cargo, Unidad = u.Unidad != null ? u.Unidad.Nombre : null }).ToListAsync(ct);
         var textos = ids.Select(id => datos.FirstOrDefault(d => d.Id == id)).Where(d => d is not null).Select(d => Remitente(d!.NombreCompleto, d.Cargo, d.Unidad)).ToList();
         return textos.Count == 0 ? null : string.Join("; ", textos);
+    }
+
+    /// <summary>
+    /// Remitentes para la plantilla, en su orden: nombre y apellidos en un renglón, abajo su área (unidad) y una línea en
+    /// blanco antes del siguiente.
+    /// </summary>
+    internal static async Task<string?> RemitentesBloqueAsync(SgdiDbContext db, IReadOnlyList<Guid> ids, CancellationToken ct)
+    {
+        var datos = await db.Usuarios.AsNoTracking().Where(u => ids.Contains(u.Id))
+            .Select(u => new { u.Id, u.NombreCompleto, Unidad = u.Unidad != null ? u.Unidad.Nombre : null }).ToListAsync(ct);
+        var bloques = ids.Select(id => datos.FirstOrDefault(d => d.Id == id)).Where(d => d is not null).Select(d => Bloque(d!.NombreCompleto, d.Unidad)).ToList();
+        return bloques.Count == 0 ? null : string.Join("\n\n", bloques);
+    }
+
+    /// <summary>Destinatarios para la plantilla con la misma forma que los remitentes: nombre, abajo el área, línea en blanco.</summary>
+    internal static async Task<string?> DestinatariosBloqueAsync(SgdiDbContext db, string? texto, CancellationToken ct)
+    {
+        var lista = await Destinatarios.ResolverAsync(db, texto, ct);
+        if (lista.Count == 0) return null;
+        return string.Join("\n\n", lista.Select(d => d.Tipo == "libre" ? BloqueLibre(d.Texto) : Bloque(d.Nombre, d.Unidad)));
+    }
+
+    /// <summary>«Nombre» y, en el renglón de abajo, el área (si la hay y no repite el nombre).</summary>
+    internal static string Bloque(string nombre, string? area)
+        => string.IsNullOrWhiteSpace(area) || string.Equals(area.Trim(), nombre.Trim(), StringComparison.OrdinalIgnoreCase) ? nombre.Trim() : $"{nombre.Trim()}\n{area.Trim()}";
+
+    /// <summary>Texto libre «Nombre, Cargo, Área»: el primer tramo es el nombre y el último, el área.</summary>
+    internal static string BloqueLibre(string texto)
+    {
+        var p = texto.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return p.Length <= 1 ? texto.Trim() : Bloque(p[0], p[^1]);
     }
 
     /// <summary>Unidades de los remitentes, sin repetir y en su orden, separadas por « / ».</summary>
@@ -452,7 +483,9 @@ public static class Redaccion
             var principal = remitentes.Count > 0 ? remitentes[0] : b.AutorId;
             b.UnidadId = await db.Usuarios.Where(u => u.Id == principal).Select(u => u.UnidadId).FirstAsync(ct);
         }
-        b.AreaProductoraId = s.ExpedienteId is null ? s.AreaProductoraId : null; b.ProcesoProductorId = s.ExpedienteId is null ? s.ProcesoProductorId : null;
+        // El área productora sale de la unidad del remitente principal: se carga sola (si esa unidad tiene área en la estructura).
+        var areaRemitente = s.ExpedienteId is null && RedaccionFormulario.Lista<Guid>(b.Remitentes).Count > 0 ? await productor.AreaDeUnidadAsync(b.UnidadId, ct) : null;
+        b.AreaProductoraId = s.ExpedienteId is null ? areaRemitente ?? s.AreaProductoraId : null; b.ProcesoProductorId = s.ExpedienteId is null ? s.ProcesoProductorId : null;
         await db.SaveChangesAsync(ct);
         return Results.Ok(new { b.Revision });
     }

@@ -165,7 +165,7 @@ interface EnteCorreo { id: string; nombre: string; correo: string | null; contac
                 @if (errores()['expedienteId']) { <small class="error-campo">{{ errores()['expedienteId'] }}</small> }</label>
             </div>
             @if (editable()) {
-              <app-productor [heredado]="!!f().expedienteId" [sugerir]="false" [errores]="errores()"
+              <app-productor [heredado]="!!f().expedienteId" [sugerir]="false" [errores]="errores()" [fija]="areaFija()"
                 [area]="f().areaProductoraId" (areaChange)="campo('areaProductoraId', $event)"
                 [proceso]="f().procesoProductorId" (procesoChange)="campo('procesoProductorId', $event)" />
             }
@@ -431,6 +431,14 @@ export class BorradorFormulario {
     if (this.firmaOtro()) return r.length > 1 ? 'Usted no es remitente: se lo enviará; uno lo emite y los demás lo firman digitalmente.' : 'Usted no es remitente: se lo enviará para que lo emita y firme.';
     return r.length > 1 ? 'Usted lo emite y lo firma; los demás remitentes lo firman digitalmente después.' : 'Usted lo emite y lo firma.';
   });
+  /** Área productora tomada de la unidad del remitente principal (null si no hay remitentes o su unidad no tiene área). */
+  private readonly areaRemitente = signal<string | null>(null);
+  private readonly principalSinExpediente = computed(() => (this.f().expedienteId ? null : (this.remitentesEf()[0] ?? null)));
+  protected readonly areaFija = computed(() => {
+    if (!this.areaRemitente()) return null;
+    const p = this.firmantes().find((x) => x.id === this.remitentesEf()[0]);
+    return `Se toma de la unidad del remitente${p?.unidad ? ' (' + p.unidad + ')' : ''}.`;
+  });
   /** Unidades de remitentes y de personas destinatarias: se asocian solas al documento y no se pueden quitar. */
   protected readonly unidadesAsociadas = computed(() => {
     const r: { nombre: string; rol: 'Remite' | 'Recibe' }[] = [];
@@ -510,6 +518,15 @@ export class BorradorFormulario {
       const t = setTimeout(() => void firstValueFrom(this.http.post<DestinatarioResuelto[]>('/api/corresponsales/resolver', { texto }))
         .then((l) => this.automaticos.set(l)).catch(() => this.automaticos.set([])), 200);
       alLimpiar(() => clearTimeout(t));
+    });
+    // El área productora sale de la unidad del remitente principal: se carga sola al elegirlo o cambiarlo.
+    effect(() => {
+      const principal = this.principalSinExpediente();
+      if (!principal) { this.areaRemitente.set(null); return; }
+      void firstValueFrom(this.http.get<{ areaId: string | null }>(`/api/estructura/area-de-persona/${principal}`)).then((r) => {
+        this.areaRemitente.set(r.areaId);
+        if (r.areaId && r.areaId !== untracked(() => this.f().areaProductoraId) && untracked(() => this.editable())) this.campo('areaProductoraId', r.areaId);
+      }).catch(() => this.areaRemitente.set(null));
     });
     const cat = inject(CatalogosService);
     void cat.mapa('tipo_documental').then((m) => this.tipos.set(m));

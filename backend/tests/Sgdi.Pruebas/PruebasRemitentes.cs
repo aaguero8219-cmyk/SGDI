@@ -26,6 +26,42 @@ public class PruebasRemitentes
     }
 
     [Fact]
+    public void Cada_remitente_o_destinatario_va_con_su_nombre_y_abajo_el_area()
+    {
+        Assert.Equal("Ana Mora Solís\nFinanzas", Redaccion.Bloque("Ana Mora Solís", "Finanzas"));
+        Assert.Equal("Ana Mora Solís", Redaccion.Bloque("Ana Mora Solís", null));
+        Assert.Equal("Municipalidad de Cartago", Redaccion.Bloque("Municipalidad de Cartago", "municipalidad de cartago"));
+        // Texto libre «Nombre, Cargo, Área»: el nombre y, abajo, el último tramo.
+        Assert.Equal("Luis Rojas\nProveeduría", Redaccion.BloqueLibre("Luis Rojas, Jefe, Proveeduría"));
+        Assert.Equal("Público en general", Redaccion.BloqueLibre("Público en general"));
+    }
+
+    [Fact]
+    public void Varios_remitentes_quedan_uno_tras_otro_con_un_renglon_en_blanco_en_el_Word()
+    {
+        var docx = Sgdi.Infraestructura.Oficina.DocumentoWord.Aplicar(PlantillaWord("De: {{remitente}}"),
+            new Dictionary<string, string?> { ["remitente"] = "Ana Mora\nFinanzas\n\nLuis Rojas\nAsesoría Legal" });
+        using var ms = new MemoryStream(docx);
+        using var d = DocumentFormat.OpenXml.Packaging.WordprocessingDocument.Open(ms, false);
+        var p = d.MainDocumentPart!.Document.Body!.Elements<DocumentFormat.OpenXml.Wordprocessing.Paragraph>().First();
+        var textos = p.Descendants<DocumentFormat.OpenXml.Wordprocessing.Text>().Select(t => t.Text).ToList();
+        Assert.Equal(["De: Ana Mora", "Finanzas", "", "Luis Rojas", "Asesoría Legal"], textos);
+        Assert.Equal(4, p.Descendants<DocumentFormat.OpenXml.Wordprocessing.Break>().Count());
+    }
+
+    private static byte[] PlantillaWord(string texto)
+    {
+        using var ms = new MemoryStream();
+        using (var d = DocumentFormat.OpenXml.Packaging.WordprocessingDocument.Create(ms, DocumentFormat.OpenXml.WordprocessingDocumentType.Document))
+        {
+            var main = d.AddMainDocumentPart();
+            main.Document = new DocumentFormat.OpenXml.Wordprocessing.Document(new DocumentFormat.OpenXml.Wordprocessing.Body(
+                new DocumentFormat.OpenXml.Wordprocessing.Paragraph(new DocumentFormat.OpenXml.Wordprocessing.Run(new DocumentFormat.OpenXml.Wordprocessing.Text(texto)))));
+        }
+        return ms.ToArray();
+    }
+
+    [Fact]
     public void El_texto_de_una_plantilla_libre_pasa_al_cuerpo_sin_las_lineas_del_encabezado()
     {
         const string modelo = "{{consecutivo}}\n\n{{lugar}}, {{fecha}}\n\n**Para:** {{destinatario}}\n\n**Asunto:** {{asunto}}\n\n"

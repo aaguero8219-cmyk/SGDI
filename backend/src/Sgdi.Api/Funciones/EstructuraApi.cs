@@ -33,6 +33,10 @@ public static class EstructuraApi
         var g = app.MapGroup("/api/estructura").WithTags("Estructura archivística");
         g.MapGet("/", Obtener).RequierePermiso(Permisos.ExpedientesVer);
         g.MapGet("/opciones", Opciones).RequireAuthorization();
+        // Área productora de una persona (la de su unidad): el área de un documento sale de su remitente principal.
+        g.MapGet("/area-de-persona/{id:guid}", async (Guid id, SgdiDbContext db, ServicioProductor productor, CancellationToken ct) =>
+            Results.Ok(new { areaId = await productor.AreaDeUnidadAsync(await db.Usuarios.AsNoTracking().Where(u => u.Id == id).Select(u => u.UnidadId).FirstOrDefaultAsync(ct), ct) }))
+            .RequireAuthorization();
         g.MapPut("/niveles/{dimension}", GuardarNiveles).RequierePermiso(Permisos.EstructuraGestionar);
         g.MapPost("/nodos", Crear).RequierePermiso(Permisos.EstructuraGestionar);
         g.MapPut("/nodos/{id:guid}", Editar).RequierePermiso(Permisos.EstructuraGestionar);
