@@ -141,7 +141,7 @@ interface EnteCorreo { id: string; nombre: string; correo: string | null; contac
             <h3 class="subtitulo-seccion">Firma y archivo</h3>
             <div class="rejilla-campos">
               <div class="campo" style="grid-column:1/-1"><span id="et-rem">Remitentes <em>*</em></span>
-                <app-selector name="remitentes" multiple aria-labelledby="et-rem" [opciones]="optFirmantes()" placeholder="Elija quién firma el documento (uno o varios)"
+                <app-selector name="remitentes" multiple sinTodos aria-labelledby="et-rem" [opciones]="optFirmantes()" placeholder="Elija quién firma el documento (uno o varios)"
                   [disabled]="!editable()" [ngModel]="f().remitentes" (ngModelChange)="campo('remitentes', $event)" vacio="Nadie tiene permiso de firma." />
                 @if (errores()['remitentes'] || errores()['firmanteId']) { <small class="error-campo">{{ errores()['remitentes'] || errores()['firmanteId'] }}</small> }
                 @else if (editable()) { <small class="ayuda">{{ ayudaRemitentes() }}</small> }</div>

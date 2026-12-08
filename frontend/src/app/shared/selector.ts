@@ -120,9 +120,9 @@ let siguienteId = 0;
         @if (multiple() && hayValor()) {
           <div class="sel-barra"><span>{{ valores().length }} elegido{{ valores().length === 1 ? '' : 's' }}</span>
             <span class="fila-btn">
-              @if (resultados().length > 1) { <button type="button" class="btn fantasma chico" (mousedown)="$event.preventDefault()" (click)="todos()">Agregar los {{ resultados().length }} resultados</button> }
+              @if (!sinTodos() && resultados().length > 1) { <button type="button" class="btn fantasma chico" (mousedown)="$event.preventDefault()" (click)="todos()">Agregar los {{ resultados().length }} resultados</button> }
               <button type="button" class="btn fantasma chico" (mousedown)="$event.preventDefault()" (click)="limpiar()">Quitar todos</button></span></div>
-        } @else if (multiple() && resultados().length > 1) {
+        } @else if (multiple() && !sinTodos() && resultados().length > 1) {
           <div class="sel-barra"><span>Puede elegir varios</span>
             <button type="button" class="btn fantasma chico" (mousedown)="$event.preventDefault()" (click)="todos()">Elegir los {{ resultados().length }} resultados</button></div>
         }
@@ -156,6 +156,8 @@ export class Selector implements ControlValueAccessor {
   /** Lista fija (catálogos, unidades, personas ya cargadas): se filtra en el navegador. */
   readonly opciones = input<readonly OpcionSel[] | null>(null);
   readonly multiple = input(false, { transform: booleanAttribute });
+  /** Con `multiple`, oculta los botones para agregar todos los resultados de una vez (listas con tope, como remitentes). */
+  readonly sinTodos = input(false, { transform: booleanAttribute });
   readonly placeholder = input('');
   /** Nombre accesible cuando no hay un <label> alrededor. */
   readonly etiqueta = input('');
