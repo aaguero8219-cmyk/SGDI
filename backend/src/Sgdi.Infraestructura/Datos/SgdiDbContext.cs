@@ -573,6 +573,8 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.Destinos).HasColumnType("jsonb");
             e.Property(x => x.Correos).HasColumnType("jsonb");
             e.Property(x => x.Envio).HasColumnType("jsonb");
+            // Texto y no jsonb: se busca con LIKE quién es remitente (bandejas y acceso al borrador).
+            e.Property(x => x.Remitentes).HasMaxLength(2000);
             e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(12);
             e.Property(x => x.Revision).IsConcurrencyToken();
             e.HasIndex(x => new { x.AutorId, x.Estado });

@@ -170,6 +170,56 @@ public static partial class RedaccionFormulario
         return null;
     }
 
+    /// <summary>Remitentes del borrador, en orden: los elegidos o, en los de antes, quien firma (o el autor).</summary>
+    public static List<Guid> RemitentesDe(Borrador b)
+    {
+        var lista = Lista<Guid>(b.Remitentes);
+        return lista.Count > 0 ? lista : [b.FirmanteId ?? b.AutorId];
+    }
+
+    /// <summary>De los remitentes, quiénes ya firmaron digitalmente el documento (agente, firma remota o RÚBRICA).</summary>
+    public static async Task<List<Guid>> FirmaronDigitalAsync(SgdiDbContext db, Guid documentoId, IReadOnlyList<Guid> remitentes, CancellationToken ct)
+    {
+        var ids = await db.Usuarios.AsNoTracking().Where(u => remitentes.Contains(u.Id)).Select(u => new { u.Id, u.Identificacion }).ToListAsync(ct);
+        var firmaron = new List<Guid>();
+        foreach (var r in remitentes)
+            if (await FirmasPrevias.YaFirmoAsync(db, documentoId, r, ids.FirstOrDefault(x => x.Id == r)?.Identificacion, ct)) firmaron.Add(r);
+        return firmaron;
+    }
+
+    /// <summary>¿Lo firmaron digitalmente todos sus remitentes? Hasta entonces no sale a sus destinos.</summary>
+    public static async Task<bool> FirmadoPorTodosAsync(SgdiDbContext db, Borrador b, Guid documentoId, CancellationToken ct)
+    {
+        var remitentes = RemitentesDe(b);
+        return (await FirmaronDigitalAsync(db, documentoId, remitentes, ct)).Count == remitentes.Count;
+    }
+
+    /// <summary>
+    /// Cuerpo inicial (HTML) desde una plantilla de texto completo: su texto con las variables completadas, sin las líneas
+    /// del encabezado (consecutivo, fecha, remitente, destinatario, asunto), que ya las pone el documento.
+    /// </summary>
+    public static string CuerpoDesdeModelo(string modelo, IReadOnlyDictionary<string, string?> variables)
+    {
+        string[] encabezado = ["consecutivo", "numero", "fecha", "fecha_emision", "lugar", "remitente", "destinatario", "asunto", "codigo_registro"];
+        var lineas = modelo.Replace("\r\n", "\n").Split('\n')
+            .Where(l => !encabezado.Any(v => l.Contains("{{" + v + "}}", StringComparison.OrdinalIgnoreCase)));
+        var texto = VariablesPlantilla.Aplicar(string.Join("\n", lineas), variables.ToDictionary()).Trim();
+        var html = new System.Text.StringBuilder();
+        foreach (var parrafo in System.Text.RegularExpressions.Regex.Split(texto, @"\n\s*\n").Where(p => !string.IsNullOrWhiteSpace(p)))
+        {
+            var filas = parrafo.Split('\n').Select(f => f.TrimEnd()).ToList();
+            if (filas.All(f => f.StartsWith("- ")))
+                html.Append("<ul>").Append(string.Concat(filas.Select(f => $"<li>{Negritas(f[2..])}</li>"))).Append("</ul>");
+            else
+                html.Append("<p>").Append(string.Join("<br>", filas.Select(Negritas))).Append("</p>");
+        }
+        return CuerpoHtml.Depurar(html.ToString());
+
+        // Solo se escapan los caracteres de HTML: las tildes y la ñ quedan tal cual, como las deja el editor.
+        static string Negritas(string t) => System.Text.RegularExpressions.Regex.Replace(
+            t.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;"), @"\*\*(.+?)\*\*", "<strong>$1</strong>");
+    }
+
     /// <summary>¿El documento ya tiene una firma digital certificada (con el agente o con RÚBRICA)?</summary>
     public static async Task<bool> FirmadoDigitalmenteAsync(SgdiDbContext db, Guid documentoId, CancellationToken ct)
         => await db.FirmasCertificadas.AnyAsync(f => f.DocumentoId == documentoId, ct)
@@ -181,9 +231,9 @@ public static partial class RedaccionFormulario
         try
         {
             var db = sp.GetRequiredService<SgdiDbContext>();
-            var b = await db.Borradores.AsNoTracking().Where(x => x.DocumentoId == documentoId && x.CuerpoHtml != null && x.EnviadoDestinosEn == null)
-                .Select(x => new { x.Id, x.FirmanteId, x.AutorId }).FirstOrDefaultAsync(ct);
-            if (b is null) return;
+            var b = await db.Borradores.AsNoTracking().Where(x => x.DocumentoId == documentoId && x.CuerpoHtml != null && x.EnviadoDestinosEn == null).FirstOrDefaultAsync(ct);
+            // Con varios remitentes, sale cuando firma el último.
+            if (b is null || !await FirmadoPorTodosAsync(db, b, documentoId, ct)) return;
             await DespacharAsync(b.Id, b.FirmanteId ?? b.AutorId, sp, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -202,7 +252,7 @@ public static partial class RedaccionFormulario
         var reloj = sp.GetRequiredService<TimeProvider>();
         var b = await db.Borradores.FirstOrDefaultAsync(x => x.Id == borradorId, ct);
         if (b is null || b.DocumentoId is not { } docId || b.Estado != EstadoBorrador.Emitido) return ([], "El documento todavía no se ha emitido.");
-        if (b.RequiereFirma && !await FirmadoDigitalmenteAsync(db, docId, ct)) return ([], "Falta la firma digital: fírmelo antes de enviarlo.");
+        if (b.RequiereFirma && !await FirmadoPorTodosAsync(db, b, docId, ct)) return ([], "Falta la firma digital de los remitentes: se envía cuando todos lo hayan firmado.");
         var doc = await db.Documentos.AsNoTracking().Where(d => d.Id == docId).Select(d => new { d.Codigo, d.NumeroOficial, d.Titulo, d.NivelAcceso, d.Estado }).FirstAsync(ct);
         if (doc.Estado != EstadoDocumento.Registrado) return ([], "El documento ya no está vigente.");
         var numeroDoc = doc.NumeroOficial ?? doc.Codigo;

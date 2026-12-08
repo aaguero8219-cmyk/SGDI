@@ -34,6 +34,8 @@ export interface Borrador {
   firmadoDigitalmente?: boolean; faltantes?: string[] | null; versionDocumento?: number | null;
   /** El cuerpo se trabaja en Word de escritorio (manda sobre el del navegador). */
   cuerpoEnWord?: boolean; cuerpoWordGuardadoEn?: string | null;
+  /** Remitentes (todos firman; el primero es el principal) y quiénes ya lo firmaron digitalmente. */
+  remitentes?: string[] | null; firmaronDigital?: string[] | null;
 }
 export interface PersonaOpcion { id: string; nombre: string; cargo: string | null; unidad: string | null; }
 export interface Firma {

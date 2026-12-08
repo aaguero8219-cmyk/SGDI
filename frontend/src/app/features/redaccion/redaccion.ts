@@ -72,9 +72,9 @@ type Bandeja = 'mios' | 'revisar' | 'firmar' | 'emitidos';
           <div class="accesos" style="margin-top:.6rem">
             @for (p of plantillasDelTipo(); track p.id) {
               <button type="button" class="acceso" (click)="crear(p.id)" [disabled]="creando()">
-                <span class="ico-c"><app-icono [nombre]="p.soloCuerpo ? 'pen-line' : 'file-text'" /></span>
+                <span class="ico-c"><app-icono [nombre]="p.word && !p.soloCuerpo ? 'file-text' : 'pen-line'" /></span>
                 <span><b>{{ p.nombre }}@if (p.predeterminada) { <span class="pastilla ok" style="margin-left:.4rem">Predeterminada</span> }</b>
-                  <small class="tenue">{{ p.descripcion ?? (p.soloCuerpo ? 'Formulario: datos y cuerpo' : 'Redacción libre') }}@if (p.soloCuerpo && p.requiereFirma) { · firma digital }</small></span>
+                  <small class="tenue">{{ p.descripcion ?? (p.word && !p.soloCuerpo ? 'Documento completo en Word' : 'Datos, remitentes y cuerpo') }}@if (p.requiereFirma) { · firma digital }</small></span>
               </button>
             }
           </div>

@@ -22,7 +22,6 @@ import { Corresponsales } from '@shared/corresponsales';
 import { EditorTexto, htmlConContenido } from '@shared/editor-texto';
 import { Icono } from '@shared/icono';
 import { Productor } from '@shared/productor';
-import { CredencialFirma, Reautenticar } from '@shared/reautenticar';
 import { OpcionSel, Selector } from '@shared/selector';
 import { Visor } from '@shared/visor';
 
@@ -33,7 +32,7 @@ interface DestinatarioResuelto {
 type Paso = 'datos' | 'cuerpo' | 'envio' | 'revision';
 
 interface Form {
-  titulo: string; nivelAcceso: string; destinatario: string; asunto: string; cuerpoHtml: string; expedienteId: string; firmanteId: string;
+  titulo: string; nivelAcceso: string; destinatario: string; asunto: string; cuerpoHtml: string; expedienteId: string; remitentes: string[];
   areaProductoraId: string; procesoProductorId: string; campos: Record<string, string>; destinos: DestinoEnvio[]; correos: CorreoEnvio[];
 }
 
@@ -53,7 +52,7 @@ interface EnteCorreo { id: string; nombre: string; correo: string | null; contac
  */
 @Component({
   selector: 'app-borrador-formulario',
-  imports: [FormsModule, RouterLink, Icono, FechaPipe, Reautenticar, Productor, Selector, Corresponsales, EditorTexto, Visor, AgenteFirma],
+  imports: [FormsModule, RouterLink, Icono, FechaPipe, Productor, Selector, Corresponsales, EditorTexto, Visor, AgenteFirma],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(document:keydown.control.s)': 'atajoGuardar($event)' },
   template: `
@@ -74,15 +73,16 @@ interface EnteCorreo { id: string; nombre: string; correo: string | null; contac
         <div class="aviso-banda aviso" style="margin-bottom:1rem"><app-icono nombre="undo-2" /><div><b>Devuelto por {{ b.firmante ?? b.revisor }}:</b> {{ b.observacionRevision }}</div></div> }
       @if (b.estado === 'Aprobado') {
         <div class="aviso-banda info" style="margin-bottom:1rem"><app-icono nombre="signature" />
-          <div>@if (soyFirmante()) { <b>{{ b.autor }} le envió este documento para firmar.</b> Revíselo y emítalo con su firma, o devuélvalo con lo que debe corregirse. }
-            @else { <b>Enviado a firma de {{ b.firmante }}</b>@if (b.enviadoEn) { el {{ b.enviadoEn | fecha }}}. Si se lo devuelve, podrá corregirlo. }</div></div> }
+          <div>@if (soyFirmante()) { <b>{{ b.autor }} le envió este documento para firmar.</b> Revíselo y emítalo con su firma, o devuélvalo con lo que debe corregirse.
+              @if (remitentesEf().length > 1) { Al emitirlo, los demás remitentes ({{ nombres(remitentesEf(), yo()) }}) lo firman digitalmente después. } }
+            @else { <b>Enviado a firma de {{ nombres(remitentesEf()) }}</b>@if (b.enviadoEn) { el {{ b.enviadoEn | fecha }}}. Si se lo devuelven, podrá corregirlo. }</div></div> }
       @if (b.estado === 'EnRevision') {
         <div class="aviso-banda info" style="margin-bottom:1rem"><app-icono nombre="eye" /><div>En revisión por {{ b.revisor }} desde {{ b.enviadoEn | fecha }} (circuito anterior).</div></div> }
       @if (b.estado === 'Emitido') {
         <div class="aviso-banda" [class.ok]="listoEnvio()" [class.aviso]="!listoEnvio()" style="margin-bottom:1rem">
           <app-icono [nombre]="listoEnvio() ? 'circle-check' : 'signature'" />
           <div><b>Emitido como <span class="mono">{{ b.codigoDocumento }}</span>.</b>
-            @if (b.requiereFirma && !b.firmadoDigitalmente) { Falta la firma digital de {{ b.firmante ?? b.autor }}: hasta entonces no se envía. }
+            @if (b.requiereFirma && !b.firmadoDigitalmente) { Falta la firma digital de {{ nombres(faltanFirmar()) }}: se envía cuando hayan firmado todos los remitentes. }
             @else if (b.enviadoDestinosEn) { Enviado a sus destinos el {{ b.enviadoDestinosEn | fecha }}. }
             @else if (destinosTotales() > 0) { El envío tiene destinos pendientes. }
             <a [routerLink]="['/documentos', b.documentoId]">Ver el documento</a></div></div>
@@ -140,11 +140,21 @@ interface EnteCorreo { id: string; nombre: string; correo: string | null; contac
             }
             <h3 class="subtitulo-seccion">Firma y archivo</h3>
             <div class="rejilla-campos">
-              <label class="campo"><span>Quién firma @if (!puedoFirmar()) { <em>*</em> }</span>
-                <app-selector name="firmante" [opciones]="optFirmantes()" [placeholder]="puedoFirmar() ? 'Yo (' + b.autor + ')' : 'Elija quién firma'"
-                  [disabled]="!editable()" [ngModel]="f().firmanteId" (ngModelChange)="campo('firmanteId', $event)" vacio="Nadie más tiene permiso de firma." />
-                @if (errores()['firmanteId']) { <small class="error-campo">{{ errores()['firmanteId'] }}</small> }
-                @else if (editable()) { <small class="ayuda">{{ firmaOtro() ? 'Se lo enviará para que lo emita y firme.' : puedoFirmar() ? 'Usted lo emite y lo firma.' : 'Usted no tiene permiso de firma: elija a quién se lo envía.' }}</small> }</label>
+              <div class="campo" style="grid-column:1/-1"><span id="et-rem">Remitentes <em>*</em></span>
+                <app-selector name="remitentes" multiple aria-labelledby="et-rem" [opciones]="optFirmantes()" placeholder="Elija quién firma el documento (uno o varios)"
+                  [disabled]="!editable()" [ngModel]="f().remitentes" (ngModelChange)="campo('remitentes', $event)" vacio="Nadie tiene permiso de firma." />
+                @if (errores()['remitentes'] || errores()['firmanteId']) { <small class="error-campo">{{ errores()['remitentes'] || errores()['firmanteId'] }}</small> }
+                @else if (editable()) { <small class="ayuda">{{ ayudaRemitentes() }}</small> }</div>
+              @if (unidadesAsociadas().length) {
+                <div class="campo" style="grid-column:1/-1"><span>Unidades asociadas</span>
+                  <div class="unidades-fijas" style="display:flex;flex-wrap:wrap;gap:.35rem;margin:.2rem 0" aria-label="Unidades que quedan asociadas al documento">
+                    @for (u of unidadesAsociadas(); track u.nombre) {
+                      <span class="pastilla" [class.info]="u.rol === 'Remite'" [title]="'Se asocia sola por ' + (u.rol === 'Remite' ? 'un remitente' : 'un destinatario') + '; no se puede quitar'">
+                        <app-icono nombre="lock" [tam]="11" /> {{ u.nombre }} · {{ u.rol }}</span>
+                    }
+                  </div>
+                  <small class="ayuda">Se asocian solas con las unidades de remitentes y destinatarios: no se pueden quitar.</small></div>
+              }
               <label class="campo"><span>Nivel de acceso</span>
                 <select name="nivel" [ngModel]="f().nivelAcceso" (ngModelChange)="campo('nivelAcceso', $event)" [disabled]="!editable()">
                   @for (n of niveles(); track n.codigo) { <option [value]="n.codigo">{{ n.nombre }}</option> }</select>
@@ -341,7 +351,6 @@ interface EnteCorreo { id: string; nombre: string; correo: string | null; contac
           </div>
         </div>
       </section>
-      <app-reautenticar titulo="Emitir el documento" accion="Emitir" />
       <app-agente-firma />
     } @else if (error()) {
       <section class="tarjeta vacio grande"><span class="ico-c error"><app-icono nombre="pen-line" [tam]="26" /></span><h1>{{ error() }}</h1>
@@ -358,7 +367,6 @@ export class BorradorFormulario {
   protected readonly config = inject(ConfiguracionService);
   protected readonly oficina = inject(OficinaService);
   protected readonly sesion = inject(SesionService);
-  private readonly reaut = viewChild(Reautenticar);
   private readonly agente = viewChild(AgenteFirma);
 
   protected readonly pasos: { v: Paso; t: string }[] = [
@@ -375,7 +383,7 @@ export class BorradorFormulario {
     [...new Set(this.automaticos().filter((a) => a.tipo === 'interno' && a.unidad).map((a) => a.unidad!))]);
   protected readonly b = signal<ModeloBorrador | null>(null);
   protected readonly f = signal<Form>({
-    titulo: '', nivelAcceso: 'INT', destinatario: '', asunto: '', cuerpoHtml: '', expedienteId: '', firmanteId: '', areaProductoraId: '', procesoProductorId: '',
+    titulo: '', nivelAcceso: 'INT', destinatario: '', asunto: '', cuerpoHtml: '', expedienteId: '', remitentes: [], areaProductoraId: '', procesoProductorId: '',
     campos: {}, destinos: [], correos: [],
   });
   protected readonly error = signal('');
@@ -399,24 +407,50 @@ export class BorradorFormulario {
   protected readonly nuevoNombre = signal('');
   protected readonly nuevoCorreo = signal('');
 
-  private readonly yo = computed(() => this.sesion.usuario()?.id);
+  protected readonly yo = computed(() => this.sesion.usuario()?.id);
   protected readonly esAutor = computed(() => this.b()?.autorId === this.yo());
   protected readonly soyRevisor = computed(() => this.b()?.revisorId === this.yo());
-  protected readonly soyFirmante = computed(() => (this.b()?.firmanteId ?? this.b()?.autorId) === this.yo() && this.sesion.tiene('documentos.firmar'));
+  /** Remitentes vigentes: los de pantalla mientras se redacta; si no, los guardados (los de antes: quien firma o el autor). */
+  protected readonly remitentesEf = computed(() => {
+    const b = this.b();
+    if (!b) return [] as string[];
+    if (this.editable()) return this.f().remitentes;
+    return b.remitentes?.length ? b.remitentes : [b.firmanteId ?? b.autorId];
+  });
+  /** Soy uno de los remitentes (y puedo firmar). */
+  protected readonly soyFirmante = computed(() => !!this.yo() && this.remitentesEf().includes(this.yo()!) && this.sesion.tiene('documentos.firmar'));
+  /** Remitentes que todavía no firman digitalmente el documento emitido. */
+  protected readonly faltanFirmar = computed(() => this.remitentesEf().filter((r) => !(this.b()?.firmaronDigital ?? []).includes(r)));
   protected readonly editable = computed(() => this.esAutor() && (this.b()?.estado === 'Borrador' || this.b()?.estado === 'Devuelto'));
   protected readonly puedoFirmar = computed(() => this.sesion.tiene('documentos.firmar'));
-  /** Lo firma otra persona (según lo que hay en pantalla): se le envía en lugar de emitirlo. */
-  protected readonly firmaOtro = computed(() => !!this.f().firmanteId && this.f().firmanteId !== this.b()?.autorId);
+  /** Quien redacta no es remitente: no lo emite, se lo envía a los remitentes. */
+  protected readonly firmaOtro = computed(() => this.f().remitentes.length > 0 && !this.f().remitentes.includes(this.b()?.autorId ?? ''));
+  protected readonly ayudaRemitentes = computed(() => {
+    const r = this.f().remitentes;
+    if (!r.length) return this.puedoFirmar() ? 'Agréguese usted si lo firma; puede agregar a otras personas.' : 'Usted no tiene permiso de firma: elija a quién se lo envía.';
+    if (this.firmaOtro()) return r.length > 1 ? 'Usted no es remitente: se lo enviará; uno lo emite y los demás lo firman digitalmente.' : 'Usted no es remitente: se lo enviará para que lo emita y firme.';
+    return r.length > 1 ? 'Usted lo emite y lo firma; los demás remitentes lo firman digitalmente después.' : 'Usted lo emite y lo firma.';
+  });
+  /** Unidades de remitentes y de personas destinatarias: se asocian solas al documento y no se pueden quitar. */
+  protected readonly unidadesAsociadas = computed(() => {
+    const r: { nombre: string; rol: 'Remite' | 'Recibe' }[] = [];
+    for (const id of this.remitentesEf()) {
+      const u = this.firmantes().find((p) => p.id === id)?.unidad;
+      if (u && !r.some((x) => x.nombre === u && x.rol === 'Remite')) r.push({ nombre: u, rol: 'Remite' });
+    }
+    for (const u of this.unidadesAutomaticas()) if (!r.some((x) => x.nombre === u && x.rol === 'Recibe')) r.push({ nombre: u, rol: 'Recibe' });
+    return r;
+  });
   /** Quien firma devuelve el documento: se pide la observación en el paso Documento. */
   protected readonly devuelve = signal(false);
   protected readonly quienFirma = computed(() => {
     const b = this.b();
     if (!b) return '';
     if (this.editable()) {
-      const otro = this.firmantes().find((p) => p.id === this.f().firmanteId)?.nombre;
-      return otro ? `Firma: ${otro}` : this.puedoFirmar() ? 'Firma: usted' : 'Falta elegir quién firma';
+      const r = this.f().remitentes;
+      return r.length ? `Remite: ${this.nombres(r)}` : 'Faltan los remitentes';
     }
-    return `Firma: ${b.firmante ?? b.autor}`;
+    return `Remite: ${this.nombres(this.remitentesEf())}`;
   });
   protected readonly anterior = computed(() => { const i = this.pasos.findIndex((p) => p.v === this.paso()); return i > 0 ? this.pasos[i - 1] : null; });
   protected readonly siguiente = computed(() => { const i = this.pasos.findIndex((p) => p.v === this.paso()); return i < this.pasos.length - 1 ? this.pasos[i + 1] : null; });
@@ -424,10 +458,10 @@ export class BorradorFormulario {
   protected readonly accion = computed<'emitir' | 'enviar-firma' | 'elegir-firmante' | 'firmar-recibido' | 'firma-digital' | 'reenviar' | 'revisar-anterior' | null>(() => {
     const b = this.b();
     if (!b) return null;
-    if (this.editable()) return this.firmaOtro() ? 'enviar-firma' : this.puedoFirmar() ? 'emitir' : 'elegir-firmante';
+    if (this.editable()) return !this.f().remitentes.length ? 'elegir-firmante' : this.firmaOtro() ? 'enviar-firma' : 'emitir';
     if (b.estado === 'Aprobado' && this.soyFirmante()) return 'firmar-recibido';
     if (b.estado === 'EnRevision' && this.soyRevisor()) return 'revisar-anterior';
-    if (b.estado === 'Emitido' && b.requiereFirma && !b.firmadoDigitalmente && this.soyFirmante()) return 'firma-digital';
+    if (b.estado === 'Emitido' && b.requiereFirma && !b.firmadoDigitalmente && this.soyFirmante() && this.faltanFirmar().includes(this.yo()!)) return 'firma-digital';
     if (this.puedeReenviar()) return 'reenviar';
     return null;
   });
@@ -435,7 +469,10 @@ export class BorradorFormulario {
   protected readonly clase = computed(() => (this.b() ? CLASE_ESTADO_BORRADOR[this.b()!.estado] : ''));
   protected readonly nombrePaso = computed(() => this.pasos.find((p) => p.v === this.paso())?.t ?? '');
   protected readonly defs = computed<CampoPlantilla[]>(() => this.b()?.camposPlantilla ?? []);
-  protected readonly optFirmantes = computed(() => this.firmantes().filter((p) => p.id !== this.b()?.autorId).map(opcionDe.persona));
+  protected readonly optFirmantes = computed(() => this.firmantes().map((p) => {
+    const o = opcionDe.persona(p);
+    return p.id === this.yo() ? { ...o, etiqueta: `${o.etiqueta} (usted)` } : o;
+  }));
   protected readonly destinosTotales = computed(() => (this.b()?.destinos?.length ?? 0) + (this.b()?.correos?.length ?? 0));
   protected readonly listoEnvio = computed(() => this.b()?.estado === 'Emitido' && (!this.b()!.requiereFirma || !!this.b()!.firmadoDigitalmente));
   protected readonly puedeReenviar = computed(() => {
@@ -468,7 +505,8 @@ export class BorradorFormulario {
     // Al llegar al paso de envío (o cambiar los destinatarios estando ahí) se identifica a quién le llegará solo.
     effect((alLimpiar) => {
       const texto = this.f().destinatario;
-      if (this.paso() !== 'envio' || !texto.trim()) { this.automaticos.set([]); return; }
+      if (this.paso() === 'cuerpo' || this.paso() === 'revision') return;
+      if (!texto.trim()) { this.automaticos.set([]); return; }
       const t = setTimeout(() => void firstValueFrom(this.http.post<DestinatarioResuelto[]>('/api/corresponsales/resolver', { texto }))
         .then((l) => this.automaticos.set(l)).catch(() => this.automaticos.set([])), 200);
       alLimpiar(() => clearTimeout(t));
@@ -513,7 +551,9 @@ export class BorradorFormulario {
       for (const [k, v] of Object.entries(b.campos ?? {})) campos[k] = v ?? '';
       this.f.set({
         titulo: b.titulo, nivelAcceso: b.nivelAcceso, destinatario: b.destinatario ?? '', asunto: b.asunto ?? '', cuerpoHtml: b.cuerpoHtml ?? '',
-        expedienteId: b.expedienteId ?? '', firmanteId: b.firmanteId ?? '', areaProductoraId: b.areaProductoraId ?? '', procesoProductorId: b.procesoProductorId ?? '',
+        expedienteId: b.expedienteId ?? '',
+        // Quien no puede firmar no queda como remitente por omisión (en los borradores de antes el autor era el firmante).
+        remitentes: (b.remitentes ?? []).filter((r) => r !== b.autorId || this.puedoFirmar()), areaProductoraId: b.areaProductoraId ?? '', procesoProductorId: b.procesoProductorId ?? '',
         campos, destinos: b.destinos ?? [], correos: b.correos ?? [],
       });
       this.devuelve.set(false);
@@ -581,7 +621,7 @@ export class BorradorFormulario {
     try {
       const r = await firstValueFrom(this.http.put<{ revision: number }>(`/api/borradores/${b.id}`, {
         titulo: f.titulo.trim() || 'Sin título', tipoDocumental: b.tipoDocumental, nivelAcceso: f.nivelAcceso, destinatario: f.destinatario || null,
-        asunto: f.asunto || null, cuerpo: '', expedienteId: f.expedienteId || null, firmanteId: f.firmanteId || null, revision: b.revision,
+        asunto: f.asunto || null, cuerpo: '', expedienteId: f.expedienteId || null, firmanteId: f.remitentes[0] || null, remitentes: f.remitentes, revision: b.revision,
         areaProductoraId: f.expedienteId ? null : f.areaProductoraId || null, procesoProductorId: f.expedienteId ? null : f.procesoProductorId || null,
         cuerpoHtml: f.cuerpoHtml, campos: f.campos, destinos: f.destinos, correos: f.correos,
       }));
@@ -597,7 +637,7 @@ export class BorradorFormulario {
       this.avisos.error(Object.values(c)[0] ?? mensajeError(e));
       // Lleva al paso donde está el problema.
       const k = Object.keys(c)[0] ?? '';
-      if (k.startsWith('campos.') || k === 'nivelAcceso') this.paso.set('datos');
+      if (k.startsWith('campos.') || k === 'nivelAcceso' || k === 'remitentes' || k === 'firmanteId') this.paso.set('datos');
       else if (k === 'cuerpoHtml') this.paso.set('cuerpo');
       else if (k === 'destinos' || k === 'correos') this.paso.set('envio');
       return false;
@@ -763,8 +803,7 @@ export class BorradorFormulario {
   /** Lo firma otra persona: se le envía directamente, sin revisión aparte. */
   protected async enviarAFirma(): Promise<void> {
     if (!(await this.guardar())) return;
-    const nombre = this.firmantes().find((p) => p.id === this.f().firmanteId)?.nombre ?? 'quien firma';
-    await this.ejecutar(() => firstValueFrom(this.http.post(`/api/borradores/${this.id()}/enviar-firma`, {})), `Enviado a firma de ${nombre}.`);
+    await this.ejecutar(() => firstValueFrom(this.http.post(`/api/borradores/${this.id()}/enviar-firma`, {})), `Enviado a firma de ${this.nombres(this.f().remitentes)}.`);
   }
 
   /** Quien firma lo devuelve a quien lo redactó, con la observación. */
@@ -792,21 +831,36 @@ export class BorradorFormulario {
     return 'No está registrado en el sistema: solo aparece en el texto del documento';
   }
 
+  /** Emite sin pedir contraseña: asigna el número oficial y genera el PDF; la firma digital (PIN de la tarjeta) va después. */
   protected async emitir(): Promise<void> {
     if (!(await this.guardar())) return;
     const b = this.b()!;
-    this.reaut()?.pedir(b.requiereFirma
-      ? 'Se asignará el número oficial y se generará el PDF. Después lo firmará con su firma digital y el sistema lo enviará a sus destinatarios.'
-      : 'Se asignará el número oficial, se generará el PDF y se enviará a sus destinatarios. No se podrá modificar después.',
-      async (c: CredencialFirma) => {
-        const r = await firstValueFrom(this.http.post<{ documentoId: string; codigo: string; numeroOficial: string | null; requiereFirmaDigital: boolean; envio: ResultadoEnvio[] | null }>(
-          `/api/borradores/${this.id()}/emitir`, c));
-        const numero = r.numeroOficial ?? r.codigo;
-        this.avisos.ok(r.requiereFirmaDigital ? `Emitido ${numero}. Ahora fírmelo digitalmente.` : `Emitido ${numero}${r.envio?.length ? ' y enviado a sus destinatarios' : ''}.`);
-        this.paso.set('revision');
-        await this.cargar();
-        if (r.requiereFirmaDigital && this.config.firmaDigital() && !this.config.firmaRubrica()) void this.firmarAgente();
-      });
+    const otros = this.remitentesEf().filter((r) => r !== this.yo());
+    if (!confirm(b.requiereFirma
+      ? `Se asignará el número oficial y se generará el PDF. Después lo firma digitalmente${otros.length ? ' usted y luego ' + this.nombres(otros) : ''}, y el sistema lo envía a sus destinatarios.`
+      : 'Se asignará el número oficial, se generará el PDF y se enviará a sus destinatarios. No se podrá modificar después.')) return;
+    this.ocupado.set(true);
+    try {
+      const r = await firstValueFrom(this.http.post<{ documentoId: string; codigo: string; numeroOficial: string | null; requiereFirmaDigital: boolean; envio: ResultadoEnvio[] | null }>(
+        `/api/borradores/${this.id()}/emitir`, {}));
+      const numero = r.numeroOficial ?? r.codigo;
+      this.avisos.ok(r.requiereFirmaDigital ? `Emitido ${numero}. Ahora fírmelo digitalmente.` : `Emitido ${numero}${r.envio?.length ? ' y enviado a sus destinatarios' : ''}.`);
+      this.paso.set('revision');
+      await this.cargar();
+      if (r.requiereFirmaDigital && this.config.firmaDigital() && !this.config.firmaRubrica()) void this.firmarAgente();
+    } catch (e) {
+      const c = erroresCampo(e);
+      this.errores.set(c);
+      this.avisos.error(Object.values(c)[0] ?? mensajeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  /** «Ana, Luis y Marta»: nombres de personas con permiso de firma (sin la persona indicada en «sin»). */
+  protected nombres(ids: readonly string[], sin?: string): string {
+    const n = ids.filter((i) => i !== sin).map((i) => (i === this.yo() ? 'usted' : this.firmantes().find((p) => p.id === i)?.nombre ?? (i === this.b()?.autorId ? this.b()!.autor : null) ?? 'otra persona'));
+    return n.length <= 1 ? (n[0] ?? '') : `${n.slice(0, -1).join(', ')} y ${n[n.length - 1]}`;
   }
 
   protected async despachar(): Promise<void> {

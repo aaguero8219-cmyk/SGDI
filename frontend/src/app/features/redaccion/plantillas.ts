@@ -43,12 +43,12 @@ export function codigoDe(nombre: string): string {
   return sinTildes(nombre).toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40);
 }
 
-type Paso = 'base' | 'datos' | 'diseno' | 'opciones';
+// Tres pasos y todo con valores listos: con el nombre basta para crearla (el modelo del tipo ya trae los elementos obligatorios).
+type Paso = 'base' | 'datos' | 'diseno';
 const PASOS: { id: Paso; titulo: string; sub: string }[] = [
-  { id: 'base', titulo: 'Lo básico', sub: 'Nombre, tipo y forma de redactar' },
-  { id: 'datos', titulo: 'Datos a pedir', sub: 'Lo que llena quien redacta' },
-  { id: 'diseno', titulo: 'Diseño', sub: 'Texto del documento' },
-  { id: 'opciones', titulo: 'Opciones y revisión', sub: 'Firma, acceso y resumen' },
+  { id: 'base', titulo: 'Lo básico', sub: 'Nombre, tipo y firma' },
+  { id: 'datos', titulo: 'Datos a pedir', sub: 'Opcional' },
+  { id: 'diseno', titulo: 'Diseño y fondo', sub: 'Texto y hoja membretada' },
 ];
 
 /** Datos frecuentes que se agregan con un clic. */
@@ -279,25 +279,6 @@ function escapar(t: string): string {
             @switch (paso()) {
               @case ('base') {
                 <section class="pl-sec">
-                  <h3>¿Cómo se va a redactar con esta plantilla?</h3>
-                  <div class="pl-modos" role="radiogroup" aria-label="Forma de redactar">
-                    <label class="pl-modo">
-                      <input type="radio" name="modo" [checked]="f.soloCuerpo" (change)="modoFormulario(true)" />
-                      <span class="ic"><app-icono nombre="list-checks" [tam]="20" /></span>
-                      <b>Formulario guiado</b>
-                      <small>Quien redacta llena unos datos y escribe solo el cuerpo. El sistema arma el documento con el encabezado y el cierre, listo para firmar.</small>
-                      <span class="pastilla ok">Recomendado</span>
-                    </label>
-                    <label class="pl-modo">
-                      <input type="radio" name="modo" [checked]="!f.soloCuerpo" (change)="modoFormulario(false)" />
-                      <span class="ic"><app-icono nombre="file-text" [tam]="20" /></span>
-                      <b>Texto libre</b>
-                      <small>Quien redacta recibe un texto modelo completo y lo edita a su gusto. Útil para documentos sin estructura fija.</small>
-                    </label>
-                  </div>
-                </section>
-
-                <section class="pl-sec">
                   <h3>Identificación</h3>
                   <div class="rejilla-campos">
                     <label class="campo"><span>Nombre de la plantilla <em>*</em></span>
@@ -309,12 +290,27 @@ function escapar(t: string): string {
                   </div>
                   <label class="campo"><span>Para qué sirve <small class="tenue">(opcional, se muestra al elegir la plantilla)</small></span>
                     <input name="desc" maxlength="500" placeholder="Por ejemplo: Respuesta formal a solicitudes de información de otras instituciones" [ngModel]="f.descripcion" (ngModelChange)="campo('descripcion', $event)" /></label>
-                  <div class="pl-codigo">
-                    <span>Código interno:</span>
-                    <input name="codigo" class="mono entrada" maxlength="40" aria-label="Código interno de la plantilla" [ngModel]="f.codigo" (ngModelChange)="cambiarCodigo($event)" />
-                    <span>{{ f.codigoManual ? 'Escrito a mano.' : 'Se arma solo con el nombre; puede cambiarlo.' }}</span>
+                  <div class="pl-opciones">
+                    <label class="pl-opcion"><input type="checkbox" name="firma" [ngModel]="f.requiereFirma" (ngModelChange)="campo('requiereFirma', $event)" />
+                      <b>Lleva firma digital</b><small>Los remitentes lo firman con su certificado (tarjeta o RÚBRICA) antes de enviarse.</small></label>
+                    <label class="pl-opcion"><input type="checkbox" name="pred" [ngModel]="f.predeterminada" (ngModelChange)="campo('predeterminada', $event)" />
+                      <b>Predeterminada para {{ tipo(f.tipoDocumental) }}</b><small>Se usa sola al elegir ese tipo documental.</small></label>
                   </div>
-                  @if (errores()['codigo']) { <small class="error-campo">{{ errores()['codigo'] }}</small> }
+                  <details class="pequeno" [open]="!!errores()['codigo']">
+                    <summary class="tenue" style="cursor:pointer">Más opciones (código, nivel de acceso, activa)</summary>
+                    <div class="pl-codigo" style="margin-top:.5rem">
+                      <span>Código interno:</span>
+                      <input name="codigo" class="mono entrada" maxlength="40" aria-label="Código interno de la plantilla" [ngModel]="f.codigo" (ngModelChange)="cambiarCodigo($event)" />
+                      <span>{{ f.codigoManual ? 'Escrito a mano.' : 'Se arma solo con el nombre.' }}</span>
+                    </div>
+                    @if (errores()['codigo']) { <small class="error-campo">{{ errores()['codigo'] }}</small> }
+                    <div class="rejilla-campos" style="margin-top:.5rem">
+                      <label class="campo"><span>Nivel de acceso sugerido</span>
+                        <select name="nivel" [ngModel]="f.nivelAccesoSugerido" (ngModelChange)="campo('nivelAccesoSugerido', $event)">
+                          @for (n of niveles(); track n.codigo) { <option [value]="n.codigo">{{ n.nombre }}</option> }</select></label>
+                      <label class="interruptor-linea" style="align-self:end;padding-bottom:.55rem"><input type="checkbox" name="activa" [ngModel]="f.activa" (ngModelChange)="campo('activa', $event)" /> Activa (se ofrece al redactar)</label>
+                    </div>
+                  </details>
                 </section>
 
                 @if (!f.id) {
@@ -543,34 +539,6 @@ function escapar(t: string): string {
                 </div>
               }
 
-              @case ('opciones') {
-                <section class="pl-sec">
-                  <h3>Opciones</h3>
-                  <div class="pl-opciones">
-                    @if (f.soloCuerpo) {
-                      <label class="pl-opcion"><input type="checkbox" name="firma" [ngModel]="f.requiereFirma" (ngModelChange)="campo('requiereFirma', $event)" />
-                        <b>Lleva firma digital</b><small>Se firma con el certificado de firma digital (tarjeta o RÚBRICA) antes de enviarse a sus destinos.</small></label>
-                      <label class="pl-opcion"><input type="checkbox" name="pred" [ngModel]="f.predeterminada" (ngModelChange)="campo('predeterminada', $event)" />
-                        <b>Predeterminada para {{ tipo(f.tipoDocumental) }}</b><small>Es la que se usa al elegir ese tipo documental. Reemplaza a la predeterminada anterior.</small></label>
-                    }
-                    <label class="pl-opcion"><input type="checkbox" name="activa" [ngModel]="f.activa" (ngModelChange)="campo('activa', $event)" />
-                      <b>Activa</b><small>Se ofrece al redactar. Desactívela para retirarla sin perder los documentos ya hechos.</small></label>
-                    <label class="campo" style="align-self:center"><span>Nivel de acceso sugerido</span>
-                      <select name="nivel" [ngModel]="f.nivelAccesoSugerido" (ngModelChange)="campo('nivelAccesoSugerido', $event)">
-                        @for (n of niveles(); track n.codigo) { <option [value]="n.codigo">{{ n.nombre }}</option> }</select>
-                      <small class="tenue">Quien redacta puede cambiarlo si el documento lo requiere.</small></label>
-                  </div>
-                </section>
-                <section class="pl-sec">
-                  <h3>Resumen</h3>
-                  <ul class="pl-resumen">
-                    @for (r of resumen(); track r.texto) {
-                      <li><app-icono [nombre]="r.ok ? 'circle-check' : 'triangle-alert'" [tam]="17" [class]="r.ok ? 'ok' : 'no'" />
-                        <span>{{ r.texto }}@if (!r.ok && r.paso) { · <button type="button" class="enlace-fila" (click)="irA(r.paso)">Revisar</button> }</span></li>
-                    }
-                  </ul>
-                </section>
-              }
             }
             @if (errores()['general']) { <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ errores()['general'] }}</div></div> }
           </div>
@@ -580,7 +548,7 @@ function escapar(t: string): string {
             <div class="der">
               @if (indice() > 0) { <button class="btn sec" type="button" (click)="anterior()"><app-icono nombre="arrow-left" [tam]="16" />Atrás</button> }
               @if (indice() < pasos.length - 1) {
-                @if (f.id) { <button class="btn sec" type="submit"><app-icono nombre="save" [tam]="16" />Guardar</button> }
+                <button class="btn sec" type="submit"><app-icono nombre="save" [tam]="16" />{{ f.id ? 'Guardar' : 'Crear ya' }}</button>
                 <button class="btn" type="button" (click)="siguiente()">Siguiente<app-icono nombre="arrow-right" [tam]="16" /></button>
               } @else {
                 <button class="btn" type="submit"><app-icono nombre="save" [tam]="16" />{{ f.id ? 'Guardar cambios' : 'Crear plantilla' }}</button>
@@ -1119,6 +1087,7 @@ export class Plantillas {
       asuntoSugerido: p.asuntoSugerido ?? '', cuerpo: p.cuerpo, activa: p.activa, soloCuerpo: !!p.soloCuerpo, predeterminada: !!p.predeterminada,
       requiereFirma: p.requiereFirma ?? true, campos: (p.campos ?? []).map((c) => this.aCampoForm(c)), codigoManual: true, margenesFondo: p.margenesFondo ?? null });
     this.partida.set(null);
+    if (!p.word && !p.soloCuerpo) this.modoFormulario(true);
   }
 
   private abrir(f: Form): void {

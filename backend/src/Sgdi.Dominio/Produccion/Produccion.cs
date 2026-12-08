@@ -91,6 +91,11 @@ public sealed class Borrador : Entidad, IAuditable, IConFechas
     /// <summary>Quien firma al emitir (vacío = el autor).</summary>
     public Guid? FirmanteId { get; set; }
     public Usuario? Firmante { get; set; }
+    /// <summary>
+    /// Remitentes del documento (JSON: lista de ids de usuario), en orden; el primero es el principal y queda también en
+    /// <see cref="FirmanteId"/>. Todos firman: uno lo emite y los demás lo firman digitalmente después. Vacío = el firmante o el autor.
+    /// </summary>
+    public string? Remitentes { get; set; }
     public EstadoBorrador Estado { get; set; } = EstadoBorrador.Borrador;
     public string? ObservacionRevision { get; set; }
     public DateTimeOffset? EnviadoEn { get; set; }
