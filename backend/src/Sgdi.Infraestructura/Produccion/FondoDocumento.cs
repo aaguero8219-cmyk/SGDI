@@ -1,9 +1,13 @@
 using System.Globalization;
+using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Wordprocessing;
 using PdfSharp.Drawing;
 using PdfSharp.Pdf;
 using PdfSharp.Pdf.IO;
+using QuestPDF.Fluent;
+using QuestPDF.Helpers;
+using Dw = DocumentFormat.OpenXml.Drawing.Wordprocessing;
 
 namespace Sgdi.Infraestructura.Produccion;
 
@@ -87,6 +91,76 @@ public static class FondoDocumento
         doc.Save(salida, closeStream: false);
         return salida.ToArray();
     }
+
+    /// <summary>¿Es una imagen PNG o JPEG (por ejemplo, la hoja membretada escaneada o exportada como imagen)?</summary>
+    public static bool EsImagen(byte[] datos)
+        => datos.Length > 8 && (datos.AsSpan(0, 8).SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A })
+            || datos.AsSpan(0, 3).SequenceEqual(new byte[] { 0xFF, 0xD8, 0xFF }));
+
+    /// <summary>La imagen de la hoja membretada como fondo: ocupa la hoja carta completa.</summary>
+    public static byte[] DesdeImagen(byte[] imagen)
+        => QuestPDF.Fluent.Document.Create(c => c.Page(p =>
+        {
+            p.Size(PageSizes.Letter);
+            p.Margin(0);
+            p.Content().Image(imagen).FitUnproportionally();
+        })).GeneratePdf();
+
+    /// <summary>
+    /// Toma solo el membrete de un Word que ya lo trae (por ejemplo, un oficio anterior): encabezados, pies, logotipos y
+    /// formas flotantes. El texto del cuerpo se quita. Si el Word tiene la primera página distinta, el resultado trae dos
+    /// páginas (primera hoja y demás hojas) para que cada una lleve su encabezado.
+    /// </summary>
+    public static byte[] SoloMembrete(byte[] docx)
+    {
+        try
+        {
+            using var ms = new MemoryStream();
+            ms.Write(docx);
+            ms.Position = 0;
+            using (var d = WordprocessingDocument.Open(ms, true))
+            {
+                var cuerpo = d.MainDocumentPart?.Document?.Body;
+                if (cuerpo is null) return docx;
+                // La primera sección manda en la primera hoja: sus encabezados y márgenes son los del membrete.
+                var seccion = (SectionProperties?)cuerpo.Descendants<SectionProperties>().FirstOrDefault()?.CloneNode(true);
+                // Logotipos, marcas de agua y formas en posición fija (no las imágenes que van dentro del texto).
+                var flotantes = cuerpo.Descendants<Drawing>().Where(x => x.Descendants<Dw.Anchor>().Any())
+                    .Select(x => (OpenXmlElement)x.CloneNode(true))
+                    .Concat(cuerpo.Descendants<Picture>().Select(x => (OpenXmlElement)x.CloneNode(true))).ToList();
+                cuerpo.RemoveAllChildren();
+                var parrafo = new Paragraph();
+                foreach (var f in flotantes) parrafo.AppendChild(new Run(f));
+                cuerpo.AppendChild(parrafo);
+                if (seccion?.GetFirstChild<TitlePage>() is { } tp && (tp.Val is null || tp.Val.Value))
+                    cuerpo.AppendChild(new Paragraph(new Run(new Break { Type = BreakValues.Page })));
+                if (seccion is not null) cuerpo.AppendChild(seccion);
+                d.MainDocumentPart!.Document!.Save();
+                // La numeración de páginas del encabezado o del pie quedaría fija en el fondo («Página 1 de 1» en todas las
+                // hojas): se quita y la pone el documento.
+                var partes = d.MainDocumentPart.HeaderParts.Select(h => (OpenXmlPartRootElement?)h.Header)
+                    .Concat(d.MainDocumentPart.FooterParts.Select(f => (OpenXmlPartRootElement?)f.Footer)).OfType<OpenXmlPartRootElement>();
+                foreach (var raiz in partes)
+                {
+                    var conNumero = raiz.Descendants<Paragraph>().Where(p => p.Descendants<SimpleField>().Any(f => EsNumeroPagina(f.Instruction?.Value))
+                        || p.Descendants<FieldCode>().Any(f => EsNumeroPagina(f.Text))).ToList();
+                    if (conNumero.Count == 0) continue;
+                    // Se vacía el párrafo (no se borra: una celda de tabla necesita al menos uno).
+                    foreach (var p in conNumero)
+                        foreach (var hijo in p.ChildElements.Where(x => x is not ParagraphProperties).ToList()) hijo.Remove();
+                    raiz.Save();
+                }
+            }
+            return ms.ToArray();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return docx;
+        }
+    }
+
+    private static bool EsNumeroPagina(string? instruccion)
+        => instruccion is not null && System.Text.RegularExpressions.Regex.IsMatch(instruccion, @"\b(PAGE|NUMPAGES|SECTIONPAGES)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
     /// <summary>Márgenes de la primera sección del Word: el área donde debe ir el texto.</summary>
     public static MargenesPagina? MargenesDeWord(byte[] docx)

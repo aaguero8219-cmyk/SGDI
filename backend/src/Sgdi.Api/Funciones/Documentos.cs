@@ -6,6 +6,7 @@ using Sgdi.Api.Web;
 using Sgdi.Dominio.Archivo;
 using Sgdi.Dominio.Bitacora;
 using Sgdi.Dominio.Documentos;
+using Sgdi.Dominio.Produccion;
 using Sgdi.Dominio.Seguridad;
 using Sgdi.Infraestructura.Almacenamiento;
 using Sgdi.Infraestructura.Bitacora;
@@ -28,7 +29,9 @@ public sealed record DocumentoDetalleDto(Guid Id, string Codigo, string Titulo, 
     int? Folio, string? Serie, FaseArchivo Fase, bool BloqueoLegal, string? MotivoBloqueo,
     Guid? UnidadId, string? Unidad, EstadoDocumento Estado, string? MotivoAnulacion, string? CreadoPor, DateTimeOffset CreadoEn, IReadOnlyList<VersionDto> Versiones,
     NivelPermiso MiNivel, bool HeredaPermisos, Guid? AreaProductoraId = null, string? AreaProductora = null, Guid? ProcesoProductorId = null, string? ProcesoProductor = null,
-    ValoracionDto? Valoracion = null, string? NumeroOficial = null);
+    ValoracionDto? Valoracion = null, string? NumeroOficial = null, IReadOnlyList<UnidadAsociadaDto>? Unidades = null);
+/// <summary>Unidad asociada a un documento redactado: la de un remitente (remite) o la de un destinatario (recibe).</summary>
+public sealed record UnidadAsociadaDto(Guid Id, string Nombre, bool Remite, bool Recibe);
 /// <summary>Valoración y transparencia: declaratoria, datos personales de la serie y, si es versión pública, su origen.</summary>
 public sealed record ValoracionDto(bool DeclaratoriaValor, string? DeclaratoriaNumero, DateOnly? DeclaratoriaFecha, bool SerieDeclarada, string? SerieDeclaratoria,
     Dominio.Archivo.DatosPersonales DatosPersonales, Guid? OrigenId = null, string? Origen = null, int? VersionOrigen = null, string? Fundamento = null, int? Marcas = null,
@@ -165,10 +168,32 @@ public static class Documentos
         var publicas = await db.Documentos.CountAsync(x => x.DocumentoOrigenId == id && x.Estado == EstadoDocumento.Registrado, ct);
         var valoracion = new ValoracionDto(extra.DeclaratoriaValor, extra.DeclaratoriaNumero, extra.DeclaratoriaFecha, serieDoc?.DeclaratoriaValor == true, serieDoc?.DeclaratoriaNumero,
             serieDoc?.DatosPersonales ?? Dominio.Archivo.DatosPersonales.Ninguno, extra.DocumentoOrigenId, origen, extra.VersionOrigen, extra.FundamentoTachado, extra.MarcasTachado, publicas);
-        d = d with { MiNivel = await acceso.NivelDocumentoAsync(s, id, ct), AreaProductora = Ruta(d.AreaProductoraId), ProcesoProductor = Ruta(d.ProcesoProductorId), Valoracion = valoracion };
+        d = d with { MiNivel = await acceso.NivelDocumentoAsync(s, id, ct), AreaProductora = Ruta(d.AreaProductoraId), ProcesoProductor = Ruta(d.ProcesoProductorId), Valoracion = valoracion,
+            Unidades = await UnidadesAsociadasAsync(db, id, d.UnidadId, ct) };
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "documento.consulta", Descripcion: $"Consulta de la ficha de {d.Codigo}.",
             EntidadTipo: "Documento", EntidadId: id.ToString()), ct);
         return Results.Ok(d);
+    }
+
+    /// <summary>
+    /// Unidades asociadas a un documento redactado en el sistema: las de sus remitentes (empezando por la que lo numera) y
+    /// las de sus destinatarios internos. Se toman solas del borrador; un documento registrado sin borrador no trae ninguna.
+    /// </summary>
+    internal static async Task<IReadOnlyList<UnidadAsociadaDto>?> UnidadesAsociadasAsync(SgdiDbContext db, Guid documentoId, Guid? unidadDocumento, CancellationToken ct)
+    {
+        var b = await db.Borradores.AsNoTracking().Where(x => x.DocumentoId == documentoId).OrderByDescending(x => x.CreadoEn).FirstOrDefaultAsync(ct);
+        if (b is null) return null;
+        var remitentes = RedaccionFormulario.RemitentesDe(b);
+        var deRemitentes = await db.Usuarios.AsNoTracking().Where(u => remitentes.Contains(u.Id) && u.UnidadId != null).Select(u => new { u.Id, Unidad = u.UnidadId!.Value }).ToListAsync(ct);
+        var remite = new List<Guid>();
+        if (unidadDocumento is { } ud) remite.Add(ud);
+        remite.AddRange(remitentes.Select(r => deRemitentes.FirstOrDefault(x => x.Id == r)?.Unidad).OfType<Guid>());
+        remite = remite.Distinct().ToList();
+        var recibe = RedaccionFormulario.Lista<DestinoEnvio>(b.Destinos).Select(x => x.UnidadId).Distinct().ToList();
+        var ids = remite.Concat(recibe).Distinct().ToList();
+        if (ids.Count == 0) return null;
+        var nombres = await db.Unidades.AsNoTracking().Where(u => ids.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Nombre, ct);
+        return ids.Where(nombres.ContainsKey).Select(i => new UnidadAsociadaDto(i, nombres[i], remite.Contains(i), recibe.Contains(i))).ToList();
     }
 
     private static async Task<IResult> Historial(Guid id, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, CancellationToken ct)

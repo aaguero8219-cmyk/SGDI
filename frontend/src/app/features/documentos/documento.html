@@ -109,6 +109,14 @@
           <dt>Área productora</dt><dd>{{ d.areaProductora ?? '—' }}</dd>
           @if (d.procesoProductor) { <dt>Proceso productor</dt><dd>{{ d.procesoProductor }}</dd> }
           <dt>Unidad</dt><dd>{{ d.unidad ?? '—' }}</dd>
+          @if (d.unidades?.length) {
+            <dt>Unidades asociadas</dt>
+            <dd><span style="display:flex;flex-wrap:wrap;gap:6px">
+              @for (u of d.unidades; track u.id) {
+                <span class="pastilla" title="Asociada sola por un remitente o un destinatario; no se puede quitar"><app-icono nombre="lock" [tam]="11" />{{ u.nombre }} · {{ u.remite && u.recibe ? 'Remite y recibe' : u.remite ? 'Remite' : 'Recibe' }}</span>
+              }
+            </span></dd>
+          }
           @if (d.palabrasClave) { <dt>Palabras clave</dt><dd>{{ d.palabrasClave }}</dd> }
           <dt>Registró</dt><dd>{{ d.creadoPor }} · {{ d.creadoEn | fecha }}</dd>
           @if (publicas().length) {

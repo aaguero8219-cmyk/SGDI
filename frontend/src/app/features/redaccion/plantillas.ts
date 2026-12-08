@@ -472,8 +472,9 @@ function escapar(t: string): string {
                   <span class="ic"><app-icono nombre="file-text" [tam]="20" /></span>
                   <div style="flex:1;min-width:0">
                     <b>Fondo del documento (hoja membretada)</b>
-                    <p>Suba la hoja membretada en Word (.docx) o en PDF, con logotipo, encabezado, pie o marca de agua. Se pone <b>detrás del texto</b> en cada página;
-                      si trae dos páginas, la segunda se usa desde la segunda hoja. Los márgenes del Word marcan dónde va el texto.</p>
+                    <p>Suba <b>cualquier archivo que ya tenga el membrete</b>: un oficio anterior en Word, la hoja en blanco en PDF o una imagen (PNG o JPG) de la hoja.
+                      Del Word se toman solo el encabezado, el pie, los logotipos y la marca de agua: <b>el texto que traiga se quita</b>. El membrete va detrás del texto en cada
+                      página (si la primera página es distinta, las demás hojas llevan el suyo) y los márgenes del Word marcan dónde va el texto.</p>
                     @if (fondoActual(); as fn) {
                       <div class="pl-fondo-act"><app-icono nombre="circle-check" [tam]="16" class="ok" /><span><b>{{ fn }}</b>@if (fondoPendiente()) { · se cargará al crear la plantilla }</span></div>
                       @if (f.margenesFondo; as m) {
@@ -491,17 +492,17 @@ function escapar(t: string): string {
                           <button class="btn sec chico" type="button" (click)="verFondo(f.id)"><app-icono nombre="file-text" [tam]="14" />Ver el fondo</button>
                         }
                         <label class="btn sec chico"><app-icono nombre="upload" [tam]="14" />Reemplazar
-                          <input type="file" accept=".docx,.pdf" hidden (change)="elegirFondo($any($event.target))" /></label>
+                          <input type="file" accept=".docx,.pdf,.png,.jpg,.jpeg" hidden (change)="elegirFondo($any($event.target))" /></label>
                         <button class="btn fantasma chico" type="button" (click)="quitarFondo()">Quitar el fondo</button>
                       </div>
                     } @else {
                       <div class="fila-btn">
-                        <label class="btn chico" [class.deshabilitado]="subiendoFondo()"><app-icono nombre="upload" [tam]="14" />Subir fondo (.docx o .pdf)
-                          <input type="file" accept=".docx,.pdf" hidden [disabled]="subiendoFondo()" (change)="elegirFondo($any($event.target))" /></label>
+                        <label class="btn chico" [class.deshabilitado]="subiendoFondo()"><app-icono nombre="upload" [tam]="14" />Subir archivo con el membrete
+                          <input type="file" accept=".docx,.pdf,.png,.jpg,.jpeg" hidden [disabled]="subiendoFondo()" (change)="elegirFondo($any($event.target))" /></label>
                         <span class="pequeno tenue">Sin fondo, el documento lleva el membrete del sistema.</span>
                       </div>
                     }
-                    @if (subiendoFondo()) { <p class="pequeno tenue" style="margin:.4rem 0 0">Convirtiendo el fondo…</p> }
+                    @if (subiendoFondo()) { <p class="pequeno tenue" style="margin:.4rem 0 0">Tomando el membrete del archivo…</p> }
                     @if (errores()['fondo']) { <small class="error-campo">{{ errores()['fondo'] }}</small> }
                     @if (errores()['margenesFondo']) { <small class="error-campo">{{ errores()['margenesFondo'] }}</small> }
                   </div>
@@ -956,7 +957,7 @@ export class Plantillas {
     const archivo = entrada.files?.[0];
     entrada.value = '';
     if (!archivo) return;
-    if (!/\.(docx|pdf)$/i.test(archivo.name)) { this.errores.update((e) => ({ ...e, fondo: 'Elija un documento de Word (.docx) o un PDF.' })); return; }
+    if (!/\.(docx|pdf|png|jpe?g)$/i.test(archivo.name)) { this.errores.update((e) => ({ ...e, fondo: 'Elija un Word (.docx), un PDF o una imagen (PNG o JPG) que tenga el membrete.' })); return; }
     if (archivo.size > 20 * 1024 * 1024) { this.errores.update((e) => ({ ...e, fondo: 'El fondo puede pesar hasta 20 MB.' })); return; }
     this.errores.update((e) => ({ ...e, fondo: '' }));
     const f = this.form();

@@ -191,7 +191,7 @@ public static partial class VariablesPlantilla
     public static readonly IReadOnlyList<(string Nombre, string Descripcion)> Disponibles =
     [
         ("empresa", "Nombre de la empresa"), ("lugar", "Lugar de emisión"), ("fecha", "Fecha de hoy"), ("autor", "Quien redacta"), ("remitente", "Quien remite: nombre, cargo y unidad de quien firma"),
-        ("cargo_autor", "Cargo de quien redacta"), ("unidad", "Unidad de quien redacta"), ("destinatario", "Destinatario del borrador"),
+        ("cargo_autor", "Cargo de quien redacta"), ("unidad", "Unidad de los remitentes"), ("destinatario", "Destinatario del borrador"),
         ("asunto", "Asunto del borrador"), ("consecutivo", "Número oficial asignado al emitir (según el tipo y la unidad)"),
         ("numero", "Número oficial asignado al emitir (igual que consecutivo)"), ("codigo_registro", "Código interno de registro"),
         ("fecha_emision", "Fecha de emisión"),

@@ -280,13 +280,14 @@ public static class Redaccion
         var autor = await db.Usuarios.AsNoTracking().Where(u => u.Id == autorId).Select(u => new { u.NombreCompleto, u.Cargo, Unidad = u.Unidad != null ? u.Unidad.Nombre : null }).FirstAsync(ct);
         var remitente = remitentes is { Count: > 0 } ? await RemitentesTextoAsync(db, remitentes, ct)
             : firmanteId is { } fid && fid != autorId ? await RemitenteAsync(db, fid, ct) : Remitente(autor.NombreCompleto, autor.Cargo, autor.Unidad);
+        var unidad = remitentes is { Count: > 0 } ? await UnidadesTextoAsync(db, remitentes, ct) ?? autor.Unidad : autor.Unidad;
         var zona = await parametros.TextoAsync(ClavesParametro.ZonaHoraria, ct) ?? "UTC";
         return new()
         {
             ["empresa"] = await parametros.TextoAsync(ClavesParametro.NombreEmpresa, ct),
             ["lugar"] = await parametros.TextoAsync(ClavesParametro.LugarEmision, ct),
             ["fecha"] = FechaLarga(reloj.GetUtcNow(), zona),
-            ["autor"] = autor.NombreCompleto, ["cargo_autor"] = autor.Cargo, ["unidad"] = autor.Unidad, ["remitente"] = remitente,
+            ["autor"] = autor.NombreCompleto, ["cargo_autor"] = autor.Cargo, ["unidad"] = unidad, ["remitente"] = remitente,
             ["destinatario"] = string.IsNullOrWhiteSpace(destinatario) ? null : destinatario, ["asunto"] = string.IsNullOrWhiteSpace(asunto) ? null : asunto,
         };
     }
@@ -306,6 +307,14 @@ public static class Redaccion
             .Select(u => new { u.Id, u.NombreCompleto, u.Cargo, Unidad = u.Unidad != null ? u.Unidad.Nombre : null }).ToListAsync(ct);
         var textos = ids.Select(id => datos.FirstOrDefault(d => d.Id == id)).Where(d => d is not null).Select(d => Remitente(d!.NombreCompleto, d.Cargo, d.Unidad)).ToList();
         return textos.Count == 0 ? null : string.Join("; ", textos);
+    }
+
+    /// <summary>Unidades de los remitentes, sin repetir y en su orden, separadas por « / ».</summary>
+    internal static async Task<string?> UnidadesTextoAsync(SgdiDbContext db, IReadOnlyList<Guid> ids, CancellationToken ct)
+    {
+        var datos = await db.Usuarios.AsNoTracking().Where(u => ids.Contains(u.Id) && u.Unidad != null).Select(u => new { u.Id, Unidad = u.Unidad!.Nombre }).ToListAsync(ct);
+        var nombres = ids.Select(id => datos.FirstOrDefault(d => d.Id == id)?.Unidad).Where(n => !string.IsNullOrWhiteSpace(n)).Distinct().ToList();
+        return nombres.Count == 0 ? null : string.Join(" / ", nombres);
     }
 
     /// <summary>Fondo (hoja membretada) de la plantilla del borrador, si tiene.</summary>

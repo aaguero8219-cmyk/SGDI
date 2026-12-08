@@ -14,9 +14,10 @@ using Sgdi.Infraestructura.Produccion;
 namespace Sgdi.Api.Funciones;
 
 /// <summary>
-/// Fondo de la plantilla: una hoja membretada diseñada en Word (logotipo, encabezado, pie, marca institucional) que va
-/// detrás del texto en cada página del documento. El Word se convierte a PDF al subirlo y sus márgenes marcan el área
-/// del texto. También se acepta el fondo ya en PDF. La muestra arma la plantilla con datos de ejemplo sobre el fondo.
+/// Fondo de la plantilla: la hoja membretada (logotipo, encabezado, pie, marca institucional) que va detrás del texto en
+/// cada página del documento. Se toma de un archivo que ya la tenga: un Word (por ejemplo, un oficio anterior; se queda solo
+/// con el membrete y quita el texto), un PDF de la hoja en blanco o una imagen PNG/JPEG de la hoja. Los márgenes del Word
+/// marcan el área del texto. La muestra arma la plantilla con datos de ejemplo sobre el fondo.
 /// </summary>
 public static class FondoPlantillaApi
 {
@@ -45,7 +46,7 @@ public static class FondoPlantillaApi
         var p = await db.Plantillas.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (p is null) return Respuestas.NoEncontrado("La plantilla");
         if (archivo is null || archivo.Length == 0 || archivo.Length > MaximoFondo)
-            return Respuestas.Validacion("fondo", "Elija un documento de Word (.docx) o un PDF de hasta 20 MB.");
+            return Respuestas.Validacion("fondo", "Elija un Word (.docx), un PDF o una imagen (PNG o JPG) de hasta 20 MB.");
         using var ms = new MemoryStream();
         await archivo.CopyToAsync(ms, ct);
         var datos = ms.ToArray();
@@ -54,7 +55,8 @@ public static class FondoPlantillaApi
         if (DocumentoWord.EsDocx(datos))
         {
             if (!oficina.Configurado) return Respuestas.Validacion("fondo", "Para convertir el Word hace falta el editor de oficina. Guárdelo como PDF en Word y súbalo así.");
-            try { pdf = await OficinaApi.PdfDesdeWordAsync(datos, $"Fondo {p.Nombre}", oficina, ct); }
+            // Del Word se toma solo el membrete (encabezado, pie, logotipos y formas fijas): el texto que traiga se quita.
+            try { pdf = await OficinaApi.PdfDesdeWordAsync(FondoDocumento.SoloMembrete(datos), $"Fondo {p.Nombre}", oficina, ct); }
             catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException)
             {
                 return Respuestas.Validacion("fondo", "No se pudo convertir el Word. Revise que abra bien en Word o súbalo como PDF.");
@@ -62,12 +64,18 @@ public static class FondoPlantillaApi
             // El área del texto es la que deja el Word: sus márgenes.
             margenes = FondoDocumento.MargenesDeWord(datos);
         }
+        else if (FondoDocumento.EsImagen(datos))
+        {
+            try { pdf = FondoDocumento.DesdeImagen(datos); }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { return Respuestas.Validacion("fondo", "No se pudo leer la imagen. Súbala en PNG o JPG."); }
+            margenes = MargenesPagina.Leer(p.FondoMargenes);
+        }
         else
         {
             pdf = datos;
             margenes = MargenesPagina.Leer(p.FondoMargenes);
         }
-        if (FondoDocumento.Paginas(pdf) == 0) return Respuestas.Validacion("fondo", "El archivo no es un Word ni un PDF válido (o está protegido con contraseña).");
+        if (FondoDocumento.Paginas(pdf) == 0) return Respuestas.Validacion("fondo", "El archivo no es un Word, un PDF ni una imagen válidos (o está protegido con contraseña).");
         pdf = FondoDocumento.Recortar(pdf);
 
         var anterior = p.Fondo;
@@ -113,7 +121,7 @@ public static class FondoPlantillaApi
             ["empresa"] = await parametros.TextoAsync(ClavesParametro.NombreEmpresa, ct) ?? "Empresa",
             ["lugar"] = await parametros.TextoAsync(ClavesParametro.LugarEmision, ct) ?? "Lugar",
             ["fecha"] = FechaLarga(reloj.GetUtcNow(), zona), ["fecha_emision"] = FechaLarga(reloj.GetUtcNow(), zona),
-            ["autor"] = "Nombre de quien redacta", ["cargo_autor"] = "Cargo de quien redacta", ["unidad"] = "Unidad de quien redacta",
+            ["autor"] = "Nombre de quien redacta", ["cargo_autor"] = "Cargo de quien redacta", ["unidad"] = "Unidad de los remitentes",
             ["remitente"] = "Nombre de quien firma, Cargo, Unidad", ["destinatario"] = "Nombre de la persona o entidad destinataria",
             ["asunto"] = string.IsNullOrWhiteSpace(p.AsuntoSugerido) ? "Asunto del documento" : p.AsuntoSugerido,
             ["consecutivo"] = $"{tipo.ToUpperInvariant()}-0001-{reloj.GetUtcNow().Year}", ["codigo_registro"] = "[código de registro]",

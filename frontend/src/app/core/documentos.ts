@@ -46,7 +46,10 @@ export interface DocumentoDetalle {
   miNivel: 'Ninguno' | 'Ver' | 'Descargar' | 'Editar' | 'Administrar'; heredaPermisos: boolean;
   areaProductoraId?: string | null; areaProductora?: string | null; procesoProductorId?: string | null; procesoProductor?: string | null;
   valoracion?: Valoracion | null;
+  /** Unidades asociadas a un documento redactado: las de sus remitentes y las de sus destinatarios internos. */
+  unidades?: UnidadAsociada[] | null;
 }
+export interface UnidadAsociada { id: string; nombre: string; remite: boolean; recibe: boolean; }
 export interface VersionPublicaResumen { id: string; codigo: string; titulo: string; versionOrigen: number | null; fundamentoTachado: string | null; marcasTachado: number | null; creadoEn: string; creador: string | null; }
 export interface OpcionExpediente { id: string; codigo: string; titulo: string; nivelAcceso: string; }
 export interface EventoHistorial { id: number; fecha: string; accion: string; resultado: string; usuario: string | null; descripcion: string | null; ip: string | null; }
