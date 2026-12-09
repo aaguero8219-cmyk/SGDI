@@ -147,7 +147,8 @@ public static class FondoDocumento
                     if (conNumero.Count == 0) continue;
                     // Se vacía el párrafo (no se borra: una celda de tabla necesita al menos uno).
                     foreach (var p in conNumero)
-                        foreach (var hijo in p.ChildElements.Where(x => x is not ParagraphProperties).ToList()) hijo.Remove();
+                        // Los logotipos que compartan el párrafo con el número de página se conservan.
+                        foreach (var hijo in p.ChildElements.Where(x => x is not ParagraphProperties && !x.Descendants<Drawing>().Any() && !x.Descendants<Picture>().Any()).ToList()) hijo.Remove();
                     raiz.Save();
                 }
             }

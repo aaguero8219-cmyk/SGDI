@@ -51,6 +51,15 @@ const PASOS: { id: Paso; titulo: string; sub: string }[] = [
   { id: 'diseno', titulo: 'Diseño y fondo', sub: 'Texto y hoja membretada' },
 ];
 
+/** Lo que se reconoce en un oficio modelo (respuesta del servidor). */
+interface ElementoModelo { elemento: string; variable: string; original: string; }
+/** Partes que se esperan en un oficio modelo, para avisar las que no se encontraron. */
+const ESPERADOS_MODELO = [
+  { variable: 'consecutivo', nombre: 'el número del oficio' }, { variable: 'fecha', nombre: 'la fecha' },
+  { variable: 'destinatario', nombre: 'el destinatario (Para)' }, { variable: 'asunto', nombre: 'el asunto' },
+  { variable: 'bloque_firma', nombre: 'la firma' },
+];
+
 /** Datos frecuentes que se agregan con un clic. */
 const SUGERENCIAS: CampoPlantilla[] = [
   { clave: 'referencia', etiqueta: 'Referencia', tipo: 'Texto', obligatorio: false, ayuda: 'Oficio o expediente al que responde.' },
@@ -227,12 +236,20 @@ function escapar(t: string): string {
       .dlg-pl .dlg-cuerpo { padding: 1rem; }
       .pl-campo-fila { grid-template-columns: 1fr; }
     }
+    .pl-modelo { border-color: var(--azul); background: var(--realce, #eef3ff); }
+    .pl-reconocidos { list-style: none; margin: .5rem 0; padding: 0; display: grid; gap: 4px; font-size: .84rem; }
+    .pl-reconocidos li { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+    .pl-reconocidos li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   `,
   template: `
     <div class="pagina-cab">
       <div><div class="ceja">Administración</div><h1>Plantillas de redacción</h1>
         <p>Modelos de oficios, memorandos y actas. Las variables entre llaves dobles se completan solas al redactar o al emitir.</p></div>
-      <button class="btn" type="button" (click)="nueva()"><app-icono nombre="plus" [tam]="16" />Nueva plantilla</button>
+      <div class="fila-btn">
+        <label class="btn" title="Suba un oficio que ya haya enviado: se conserva su membrete y su acomodo"><app-icono nombre="upload" [tam]="16" />Crear desde un oficio en Word
+          <input type="file" accept=".docx" hidden (change)="desdeOficio($any($event.target))" /></label>
+        <button class="btn sec" type="button" (click)="nueva()"><app-icono nombre="plus" [tam]="16" />Nueva plantilla</button>
+      </div>
     </div>
     <section class="tarjeta">
       <div class="tabla-envoltura">
@@ -320,6 +337,8 @@ function escapar(t: string): string {
                     <div class="pl-partida">
                       <button class="chip" type="button" [attr.aria-pressed]="partida() === 'modelo'" (click)="usarModelo()"><app-icono nombre="sparkles" [tam]="13" />Modelo sugerido de {{ tipo(f.tipoDocumental) }}</button>
                       <button class="chip" type="button" [attr.aria-pressed]="partida() === 'blanco'" (click)="enBlanco()"><app-icono nombre="file-plus-2" [tam]="13" />En blanco</button>
+                      <label class="chip" [attr.aria-pressed]="!!modeloPendiente()"><app-icono nombre="upload" [tam]="13" />Desde un oficio en Word
+                        <input type="file" accept=".docx" hidden (change)="elegirModelo($any($event.target))" /></label>
                       @if (lista().length) {
                         <select name="copiar" class="entrada" style="width:auto;min-height:34px;padding:.3rem .6rem;font-size:.8rem" aria-label="Copiar de una plantilla existente" [ngModel]="''" (ngModelChange)="copiarDe($event)">
                           <option value="">Copiar de una plantilla existente…</option>
@@ -328,6 +347,7 @@ function escapar(t: string): string {
                       }
                     </div>
                     @if (partida() === 'copia') { <p class="pequeno tenue" style="margin:0">Se copiaron los datos y el texto. El documento de Word, si lo tiene, no se copia.</p> }
+                    @if (modeloPendiente(); as mp) { <p class="pequeno" style="margin:0"><app-icono nombre="circle-check" [tam]="14" class="ok" /> <b>{{ mp.name }}</b>: se convierte en la plantilla al crearla, con su membrete y su acomodo.</p> }
                   </section>
                 }
               }
@@ -400,6 +420,39 @@ function escapar(t: string): string {
               }
 
               @case ('diseno') {
+                <div class="pl-word pl-modelo">
+                  <span class="ic"><app-icono nombre="upload" [tam]="20" /></span>
+                  <div style="flex:1;min-width:0">
+                    <b>Oficio modelo en Word (lo más fácil)</b>
+                    <p>Suba un oficio que ya haya enviado, tal como está en Word. <b>Se conserva todo</b>: membrete, logotipos, tablas, márgenes, letra y acomodo.
+                      El sistema reconoce solo dónde van el número, la fecha, De, Para, Asunto, el texto y la firma, y los cambia por los datos de cada documento.</p>
+                    @if (reconocidos(); as rs) {
+                      <ul class="pl-reconocidos" aria-label="Lo que se reconoció en el oficio">
+                        @for (r of rs; track $index) {
+                          <li><app-icono [nombre]="r.variable ? 'circle-check' : 'circle'" [tam]="14" [class.ok]="!!r.variable" />
+                            <b>{{ r.elemento }}</b>@if (r.original) { <span class="tenue"> · «{{ r.original }}»</span> }</li>
+                        }
+                      </ul>
+                      @if (faltantesModelo().length) {
+                        <div class="pl-alerta"><app-icono nombre="triangle-alert" [tam]="16" /><div>No se encontró: <b>{{ faltantesModelo().join(', ') }}</b>.
+                          Si su oficio lo lleva, revise que tenga su etiqueta (por ejemplo «De:» o «Asunto:») o escríbalo en el Word con llaves dobles.</div></div>
+                      }
+                    }
+                    <div class="fila-btn">
+                      <label class="btn chico" [class.deshabilitado]="subiendoModelo()"><app-icono nombre="upload" [tam]="14" />{{ esWord(f.id) ? 'Subir otro oficio modelo' : 'Subir oficio modelo (.docx)' }}
+                        <input type="file" accept=".docx" hidden [disabled]="subiendoModelo()" (change)="elegirModelo($any($event.target))" /></label>
+                      @if (f.id && esWord(f.id)) { <button class="btn sec chico" type="button" (click)="verMuestra()"><app-icono nombre="eye" [tam]="14" />Ver cómo queda (PDF)</button> }
+                      @if (modeloPendiente(); as mp) { <span class="pequeno tenue">{{ mp.name }} · se carga al crear la plantilla</span> }
+                    </div>
+                    @if (subiendoModelo()) { <p class="pequeno tenue" style="margin:.4rem 0 0">Leyendo el oficio y reconociendo sus partes…</p> }
+                    @if (errores()['modelo']) { <small class="error-campo">{{ errores()['modelo'] }}</small> }
+                  </div>
+                </div>
+
+                @if (esWord(f.id)) {
+                <label class="campo"><span>Asunto sugerido <small class="tenue">(opcional)</small></span>
+                  <input name="asunto" maxlength="500" placeholder="Se propone al redactar; quien redacta puede cambiarlo" [ngModel]="f.asuntoSugerido" (ngModelChange)="campo('asuntoSugerido', $event)" /></label>
+                } @else {
                 <div class="pl-dos">
                   <div class="pl-col">
                     <label class="campo"><span>Asunto sugerido <small class="tenue">(opcional)</small></span>
@@ -467,7 +520,9 @@ function escapar(t: string): string {
                     @if (f.id) { <button class="btn sec chico" type="button" (click)="verMuestra()"><app-icono nombre="eye" [tam]="14" />Ver muestra en PDF</button> }
                   </aside>
                 </div>
+                }
 
+                @if (!esWord(f.id)) {
                 <div class="pl-word pl-fondo">
                   <span class="ic"><app-icono nombre="file-text" [tam]="20" /></span>
                   <div style="flex:1;min-width:0">
@@ -507,13 +562,14 @@ function escapar(t: string): string {
                     @if (errores()['margenesFondo']) { <small class="error-campo">{{ errores()['margenesFondo'] }}</small> }
                   </div>
                 </div>
+                }
 
                 <div class="pl-word">
                   <span class="ic"><app-icono nombre="file-text" [tam]="20" /></span>
                   <div style="flex:1;min-width:0">
                     <b>Documento de Word (opcional)</b>
                     @if (f.id && esWord(f.id)) {
-                      <p>Los borradores nuevos parten de su documento de Word, con membrete, estilos y variables. El texto de arriba queda como respaldo.</p>
+                      <p>Los borradores nuevos parten de este documento de Word, con su membrete, estilos y acomodo. Si quiere retocarlo, edítelo en el navegador o descárguelo y vuelva a subirlo.</p>
                       <div class="fila-btn">
                         @if (oficina.disponible()) { <button class="btn chico" type="button" (click)="abrirEditor(f.id)"><app-icono nombre="pen-line" [tam]="14" />Editar en el navegador</button> }
                         <button class="btn sec chico" type="button" (click)="descargar(f.id, f.nombre)"><app-icono nombre="download" [tam]="14" />Descargar .docx</button>
@@ -588,6 +644,17 @@ export class Plantillas {
   protected readonly paso = signal<Paso>('base');
   protected readonly indice = computed(() => PASOS.findIndex((p) => p.id === this.paso()));
   protected readonly partida = signal<'modelo' | 'blanco' | 'copia' | null>(null);
+  /** Oficio modelo elegido para una plantilla nueva: se convierte al crearla. */
+  protected readonly modeloPendiente = signal<File | null>(null);
+  protected readonly subiendoModelo = signal(false);
+  /** Lo que se reconoció en el último oficio modelo subido. */
+  protected readonly reconocidos = signal<ElementoModelo[] | null>(null);
+  protected readonly faltantesModelo = computed(() => {
+    const rs = this.reconocidos();
+    if (!rs) return [];
+    const hay = new Set(rs.map((r) => r.variable));
+    return ESPERADOS_MODELO.filter((e) => !hay.has(e.variable)).map((e) => e.nombre);
+  });
   /** Fondo elegido para una plantilla nueva: se sube al crearla. */
   protected readonly fondoPendiente = signal<File | null>(null);
   protected readonly subiendoFondo = signal(false);
@@ -1002,6 +1069,61 @@ export class Plantillas {
     this.form.update((f) => (f?.margenesFondo ? { ...f, margenesFondo: { ...f.margenesFondo, [k]: Number(v) } } : f));
   }
 
+  // ---------- Oficio modelo ----------
+
+  /** Desde la lista: un clic y el archivo. Se crea la plantilla con el nombre del archivo y se convierte el oficio. */
+  protected async desdeOficio(entrada: HTMLInputElement): Promise<void> {
+    const archivo = this.archivoModelo(entrada);
+    if (!archivo) return;
+    this.nueva();
+    this.cambiarNombre(archivo.name.replace(/\.docx$/i, '').replace(/[_]+/g, ' ').trim().slice(0, 160) || 'Oficio');
+    // Del oficio sale todo: no se piden datos de un modelo sugerido que el Word no tiene.
+    this.campo('campos', []);
+    this.modeloPendiente.set(archivo);
+    await this.guardar(false);
+  }
+
+  protected async elegirModelo(entrada: HTMLInputElement): Promise<void> {
+    const archivo = this.archivoModelo(entrada);
+    if (!archivo) return;
+    const f = this.form();
+    if (!f?.id) { this.modeloPendiente.set(archivo); return; }
+    await this.subirModelo(f.id, archivo);
+  }
+
+  private archivoModelo(entrada: HTMLInputElement): File | null {
+    const archivo = entrada.files?.[0] ?? null;
+    entrada.value = '';
+    if (!archivo) return null;
+    if (!/\.docx$/i.test(archivo.name)) { this.avisos.error('Elija el oficio en Word (.docx). Si lo tiene en .doc, ábralo en Word y guárdelo como .docx.'); return null; }
+    if (archivo.size > 50 * 1024 * 1024) { this.avisos.error('El oficio puede pesar hasta 50 MB.'); return null; }
+    this.errores.update((e) => ({ ...e, modelo: '' }));
+    return archivo;
+  }
+
+  private async subirModelo(id: string, archivo: File): Promise<boolean> {
+    this.subiendoModelo.set(true);
+    const datos = new FormData();
+    datos.append('archivo', archivo);
+    try {
+      const r = await firstValueFrom(this.http.put<{ elementos: ElementoModelo[] }>(`/api/plantillas/${id}/modelo`, datos));
+      this.reconocidos.set(r.elementos);
+      this.avisos.ok('Oficio modelo cargado: se conserva su membrete y su acomodo.');
+      await this.cargar();
+      // Los datos que el oficio no muestra se quitaron en el servidor.
+      const p = this.lista().find((x) => x.id === id);
+      this.form.update((x) => (x ? { ...x, soloCuerpo: true, margenesFondo: null, campos: (p?.campos ?? []).map((c) => this.aCampoForm(c)) } : x));
+      return true;
+    } catch (e) {
+      const c = erroresCampo(e);
+      this.errores.update((x) => ({ ...x, modelo: c['archivo'] ?? mensajeError(e) }));
+      this.paso.set('diseno');
+      return false;
+    } finally {
+      this.subiendoModelo.set(false);
+    }
+  }
+
   protected async verFondo(id: string): Promise<void> {
     try { await descargarProtegido(this.http, `/api/plantillas/${id}/fondo`, 'fondo.pdf', true); } catch (e) { this.avisos.error(mensajeError(e)); }
   }
@@ -1096,6 +1218,8 @@ export class Plantillas {
     this.form.set(f);
     this.paso.set('base');
     this.fondoPendiente.set(null);
+    this.modeloPendiente.set(null);
+    this.reconocidos.set(null);
     this.dlg().nativeElement.showModal();
   }
 
@@ -1125,6 +1249,15 @@ export class Plantillas {
         const ok = await this.subirFondo(id!, pendiente);
         this.fondoPendiente.set(null);
         if (!ok) { this.paso.set('diseno'); return id; }
+      }
+      const modelo = this.modeloPendiente();
+      if (!f.id && modelo) {
+        // Con un oficio modelo se queda abierta en el diseño, para ver lo que se reconoció.
+        this.form.update((x) => (x ? { ...x, id } : x));
+        this.modeloPendiente.set(null);
+        await this.subirModelo(id!, modelo);
+        this.paso.set('diseno');
+        return id;
       }
       if (cerrar) this.dlg().nativeElement.close();
       else this.form.update((x) => (x ? { ...x, id } : x));

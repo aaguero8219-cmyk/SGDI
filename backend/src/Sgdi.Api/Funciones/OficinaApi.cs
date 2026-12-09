@@ -46,6 +46,8 @@ public static class OficinaApi
         p.MapPost("/", CrearWordPlantilla);
         p.MapDelete("/", QuitarWordPlantilla);
         p.MapGet("/editor", EditorPlantilla);
+        // Oficio modelo: un oficio real en Word se convierte en plantilla conservando su membrete y su acomodo.
+        app.MapPut("/api/plantillas/{id:guid}/modelo", SubirModelo).WithTags("Redacción").RequierePermiso(Permisos.PlantillasGestionar).DisableAntiforgery();
     }
 
     internal static string ClaveBorrador(Borrador b) => ServicioOficina.ClaveDocumento("b", b.Id, b.VersionDocx);
@@ -408,6 +410,46 @@ public static class OficinaApi
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Configuracion, "plantilla.word_cargado", Descripcion: $"Documento de Word de la plantilla «{p.Nombre}».",
             EntidadTipo: "Plantilla", EntidadId: id.ToString()), ct);
         return Results.NoContent();
+    }
+
+    /// <summary>
+    /// Convierte un oficio real (Word) en la plantilla: se conserva todo su diseño (membrete, logotipos, tablas, márgenes,
+    /// estilos) y se reconocen número, fecha, De, Para, Asunto, cuerpo y firma. El membrete viene en el propio Word, así
+    /// que se quita el fondo aparte si lo tenía. La plantilla queda como formulario.
+    /// </summary>
+    private static async Task<IResult> SubirModelo(Guid id, IFormFile? archivo, SgdiDbContext db, ServicioAlmacenamiento almacenamiento, IRegistroBitacora bitacora, CancellationToken ct)
+    {
+        var p = await db.Plantillas.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (p is null) return Respuestas.NoEncontrado("La plantilla");
+        if (await LeerDocxAsync(archivo, ct) is not { } docx) return Respuestas.Validacion("archivo", "Elija el oficio modelo en Word (.docx) de hasta 50 MB.");
+        ResultadoModelo r;
+        try { r = ModeloOficio.Convertir(docx); }
+        catch (Exception ex) when (ex is InvalidDataException or DocumentFormat.OpenXml.Packaging.OpenXmlPackageException or FileFormatException or InvalidOperationException)
+        {
+            return Respuestas.Validacion("archivo", "No se pudo leer el documento de Word. Ábralo en Word, guárdelo como .docx y súbalo de nuevo.");
+        }
+        if (!r.TieneCuerpo)
+            return Respuestas.Validacion("archivo", "No se encontró dónde va el texto del oficio. El modelo debe tener los datos (Para, Asunto o el saludo), el texto y la despedida (Atentamente, Cordialmente…).");
+        if (ValidarVariables(r.Docx, p) is { } error) return error;
+        // Los datos propios que el oficio no muestra en ninguna parte ya no se piden (no saldrían en el documento).
+        var enDocumento = DocumentoWord.Variables(r.Docx).Select(v => v.ToLowerInvariant()).ToHashSet();
+        var campos = RedaccionFormulario.Lista<CampoPlantilla>(p.Campos);
+        if (campos.Count > 0) p.Campos = RedaccionFormulario.AJson(campos.Where(c => enDocumento.Contains(c.Clave.ToLowerInvariant())).ToList());
+        var anterior = p.Docx;
+        var fondo = p.Fondo;
+        p.Docx = await almacenamiento.GuardarArchivoAsync(r.Docx, NivelesAccesoPlantilla, ct);
+        p.VersionDocx++;
+        p.SoloCuerpo = true;
+        p.Fondo = null; p.FondoNombre = null; p.FondoMargenes = null;
+        var texto = DocumentoWord.Texto(r.Docx);
+        p.Cuerpo = texto.Length > 100000 ? texto[..100000] : texto;
+        await db.SaveChangesAsync(ct);
+        if (anterior is not null) await almacenamiento.EliminarArchivoAsync(anterior, ct);
+        if (fondo is not null) await almacenamiento.EliminarArchivoAsync(fondo, ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Configuracion, "plantilla.modelo_cargado",
+            Descripcion: $"Oficio modelo de la plantilla «{p.Nombre}» ({string.Join(", ", r.Elementos.Where(e => e.Variable.Length > 0).Select(e => e.Elemento))}).",
+            EntidadTipo: "Plantilla", EntidadId: id.ToString()), ct);
+        return Results.Ok(new { elementos = r.Elementos.Select(e => new { e.Elemento, e.Variable, e.Original }) });
     }
 
     /// <summary>Crea el documento de Word de la plantilla a partir de su cuerpo de texto (para diseñarla en el editor).</summary>
