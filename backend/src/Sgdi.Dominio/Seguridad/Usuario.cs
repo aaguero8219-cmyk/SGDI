@@ -22,6 +22,8 @@ public sealed class Usuario : Entidad, IAuditable, IConFechas
     public bool Activo { get; set; } = true;
     /// <summary>Preferencia personal: recibir los avisos también por correo.</summary>
     public bool NotificarPorCorreo { get; set; } = true;
+    /// <summary>Categorías de avisos (CatalogoAvisos) que la persona no quiere recibir por correo; siguen llegando a la campana.</summary>
+    public List<string> CorreoCategoriasDesactivadas { get; set; } = [];
     /// <summary>Identificación normalizada (cédula, DIMEX…). La usa el ingreso con firma digital y la firma certificada.</summary>
     public string? Identificacion { get; set; }
     public int IntentosFallidos { get; set; }

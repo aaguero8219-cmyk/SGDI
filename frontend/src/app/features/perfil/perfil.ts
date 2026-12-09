@@ -14,6 +14,9 @@ import { Icono } from '@shared/icono';
 
 interface InicioMfa { token: string; secreto: string; uri: string; qrSvg: string; }
 
+interface CategoriaAviso { codigo: string; nombre: string; descripcion: string; obligatoria: boolean; activa: boolean; }
+interface Preferencias { notificarPorCorreo: boolean; correo: string; categorias: CategoriaAviso[]; }
+
 @Component({
   selector: 'app-perfil',
   imports: [FormsModule, Icono, FechaPipe, HacePipe],
@@ -58,20 +61,41 @@ export class Perfil {
   protected readonly sesiones = signal<Sesion[]>([]);
 
   protected readonly correo = signal(true);
+  protected readonly correoDestino = signal('');
+  protected readonly categorias = signal<CategoriaAviso[]>([]);
 
   constructor() {
     void this.cargarSesiones();
-    void firstValueFrom(this.http.get<{ notificarPorCorreo: boolean }>('/api/perfil/preferencias')).then((p) => this.correo.set(p.notificarPorCorreo)).catch(() => undefined);
+    void firstValueFrom(this.http.get<Preferencias>('/api/perfil/preferencias')).then((p) => {
+      this.correo.set(p.notificarPorCorreo);
+      this.correoDestino.set(p.correo ?? '');
+      this.categorias.set(p.categorias ?? []);
+    }).catch(() => undefined);
   }
 
-  async cambiarCorreo(valor: boolean): Promise<void> {
+  private async guardarPreferencias(correo: boolean, categorias: CategoriaAviso[], mensaje: string): Promise<void> {
     try {
-      await firstValueFrom(this.http.put('/api/perfil/preferencias', { notificarPorCorreo: valor }));
-      this.correo.set(valor);
-      this.avisos.ok(valor ? 'Recibirá sus avisos también por correo.' : 'Sus avisos quedarán solo en la aplicación.');
+      await firstValueFrom(this.http.put('/api/perfil/preferencias', {
+        notificarPorCorreo: correo,
+        categoriasDesactivadas: categorias.filter((c) => !c.obligatoria && !c.activa).map((c) => c.codigo),
+      }));
+      this.correo.set(correo);
+      this.categorias.set(categorias);
+      this.avisos.ok(mensaje);
     } catch (e) {
       this.avisos.error(mensajeError(e));
     }
+  }
+
+  async cambiarCorreo(valor: boolean): Promise<void> {
+    await this.guardarPreferencias(valor, this.categorias(),
+      valor ? 'Recibirá sus avisos también por correo.' : 'Sus avisos quedarán solo en la aplicación (salvo los de seguridad).');
+  }
+
+  async cambiarCategoria(c: CategoriaAviso, activa: boolean): Promise<void> {
+    if (c.obligatoria) return;
+    await this.guardarPreferencias(this.correo(), this.categorias().map((x) => (x.codigo === c.codigo ? { ...x, activa } : x)),
+      activa ? `Recibirá por correo los avisos de «${c.nombre}».` : `Los avisos de «${c.nombre}» quedarán solo en la aplicación.`);
   }
 
   async cambiarContrasena(): Promise<void> {

@@ -114,7 +114,7 @@ public sealed class PruebasIntegraciones
     private sealed class CorreoFalso(bool configurado) : IProveedorCorreo
     {
         public bool Configurado => configurado;
-        public Task EnviarAsync(MensajeCorreo m, string nombreRemitente, CancellationToken ct) => Task.CompletedTask;
+        public Task<string?> EnviarAsync(MensajeCorreo m, string nombreRemitente, CancellationToken ct) => Task.FromResult<string?>(null);
     }
 
     [Fact]

@@ -30,6 +30,9 @@ const NOMBRES_CATALOGO: Record<string, string> = {
   nivel_acceso: 'Niveles de acceso', tipo_documental: 'Tipos documentales', soporte: 'Soportes', canal_recepcion: 'Canales de recepción',
 };
 
+interface ErrorCorreo { id: string; tipo: string; titulo: string; para: string; error: string | null; intentos: number; creadoEn: string; }
+interface EstadoCorreo { habilitado: boolean; servidorConfigurado: boolean; pendientes: number; enviados24h: number; errores24h: number; proveedor: string; ultimosErrores: ErrorCorreo[] | null; }
+
 @Component({
   selector: 'app-parametros',
   imports: [Pestanas, FormsModule, Icono, FechaPipe, Selector, NumeracionDocumental],
@@ -108,6 +111,7 @@ export class Parametros {
   constructor() {
     const primera = this.pestanas()[0]?.id ?? 'catalogos';
     void this.ir(primera);
+    if (this.puedeParam()) void this.cargarEstadoCorreo();
   }
 
   async ir(p: Pestana): Promise<void> {
@@ -317,10 +321,27 @@ export class Parametros {
     }
   }
 
+  protected readonly estadoCorreo = signal<EstadoCorreo | null>(null);
+
+  protected async cargarEstadoCorreo(): Promise<void> {
+    try { this.estadoCorreo.set(await firstValueFrom(this.http.get<EstadoCorreo>('/api/correo/estado'))); } catch { this.estadoCorreo.set(null); }
+  }
+
   protected async probarCorreo(): Promise<void> {
     try {
-      const r = await firstValueFrom(this.http.post<{ enviadoA: string }>('/api/correo/prueba', {}));
-      this.avisos.ok(`Correo de prueba enviado a ${r.enviadoA}.`);
+      const r = await firstValueFrom(this.http.post<{ enviadoA: string; proveedor?: string }>('/api/correo/prueba', {}));
+      this.avisos.ok(`Correo de prueba enviado a ${r.enviadoA}${r.proveedor ? ` por ${r.proveedor}` : ''}.`);
+      void this.cargarEstadoCorreo();
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    }
+  }
+
+  protected async reintentarCorreos(): Promise<void> {
+    try {
+      const r = await firstValueFrom(this.http.post<{ encolados: number }>('/api/correo/reintentar', {}));
+      this.avisos.ok(r.encolados ? `${r.encolados} correo(s) vuelven a la cola.` : 'No hay correos con error para reintentar.');
+      void this.cargarEstadoCorreo();
     } catch (e) {
       this.avisos.error(mensajeError(e));
     }

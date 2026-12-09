@@ -158,6 +158,7 @@ public static class Usuarios
             && await confirmacion.RequerirAsync(http, "usuario.roles", new { id, roles }, $"dar a {u.NombreUsuario} un rol que administra el sistema", ct) is { } pendiente)
             return pendiente;
         var notas = new List<(string Accion, string Descripcion)>();
+        var antes = u.Roles.Select(r => r.RolId).Distinct().ToList();
         var error = await AplicarRolesAsync(db, u, roles, actor, reloj.GetUtcNow(), ct, notas);
         if (error is not null) return error;
         await db.SaveChangesAsync(ct);
@@ -165,6 +166,13 @@ public static class Usuarios
         foreach (var (accion, descripcion) in notas)
             await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Seguridad, accion, Severidad: SeveridadEvento.Alta,
                 Descripcion: $"{u.NombreUsuario}: {descripcion}", EntidadTipo: "Usuario", EntidadId: id.ToString()), ct);
+        var despues = roles.Select(r => r.RolId).Distinct().ToList();
+        if (!antes.Order().SequenceEqual(despues.Order()))
+        {
+            var nombres = await db.Roles.AsNoTracking().Where(r => despues.Contains(r.Id)).Select(r => r.Nombre).OrderBy(n => n).ToListAsync(ct);
+            await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Seguridad, "usuario.roles_cambiados", Severidad: SeveridadEvento.Media,
+                Descripcion: $"{u.NombreUsuario}: roles {(nombres.Count == 0 ? "(ninguno)" : string.Join(", ", nombres))}.", EntidadTipo: "Usuario", EntidadId: id.ToString()), ct);
+        }
         return Results.NoContent();
     }
 

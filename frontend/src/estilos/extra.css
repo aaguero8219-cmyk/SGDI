@@ -135,3 +135,25 @@ kbd { font-family: var(--mono); font-size: .78em; padding: 1px 5px; border: 1px 
 .areas-rem-tit { display: inline-flex; align-items: center; gap: .4rem; font-weight: 600; }
 .areas-rem-lista { margin: .3rem 0 0; padding-left: 1.3rem; display: grid; gap: .25rem; }
 .areas-rem-lista .pastilla { margin-left: .4rem; }
+
+/* Avisos por correo (Mi perfil) */
+.avisos-maestro { padding: .8rem .95rem; border: 1px solid var(--borde); border-radius: var(--r-md); background: var(--sup-2); font-weight: 600; }
+.avisos-maestro small { font-weight: 400; }
+.avisos-categorias { list-style: none; margin: .6rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: .5rem; }
+.avisos-categorias li { padding: .7rem .9rem; border: 1px solid var(--borde); border-radius: var(--r-md); }
+.avisos-categorias.apagado li { opacity: .55; }
+.avisos-categorias input:disabled { cursor: not-allowed; opacity: .7; }
+
+/* Estado del servicio de correo (Parámetros › Notificaciones) */
+.correo-estado { margin: 0 0 1rem; padding: .85rem 1rem; border: 1px solid var(--borde); border-radius: var(--r-md); background: var(--sup-2); display: grid; gap: .75rem; }
+.correo-estado-cab { display: flex; align-items: center; gap: .7rem; }
+.correo-estado-cab > div { display: grid; flex: 1; min-width: 0; }
+.correo-estado .punto { width: 10px; height: 10px; border-radius: 50%; background: var(--aviso, #b45309); flex: none; }
+.correo-estado .punto.ok { background: var(--ok, #126f50); }
+.correo-estado .punto.mal { background: var(--peligro, #b03030); }
+.correo-cifras { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+.correo-cifras > div { display: grid; gap: .1rem; padding: .55rem .75rem; border-radius: 10px; background: var(--sup, #fff); border: 1px solid var(--borde); }
+.correo-cifras b { font-size: 1.25rem; }
+.correo-cifras .alerta b { color: var(--peligro, #b03030); }
+.correo-errores summary { cursor: pointer; font-weight: 600; font-size: .86rem; }
+.correo-errores ul { margin: .5rem 0; padding-left: 1.1rem; display: grid; gap: .4rem; font-size: .84rem; }

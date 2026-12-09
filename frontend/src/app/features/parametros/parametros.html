@@ -35,6 +35,40 @@
               </span>
             }
           </div>
+          @if (g.grupo === 'Notificaciones') {
+            @if (estadoCorreo(); as ec) {
+              <div class="correo-estado">
+                <div class="correo-estado-cab">
+                  <span class="punto" [class.ok]="ec.habilitado && ec.servidorConfigurado" [class.mal]="!ec.servidorConfigurado"></span>
+                  <div>
+                    <b>{{ ec.proveedor }}</b>
+                    <small class="tenue">
+                      @if (!ec.servidorConfigurado) { El servicio no está configurado: defina Correo:InnovaSoft:Url y Llave en el servidor. }
+                      @else if (!ec.habilitado) { Configurado, pero el envío está apagado: active «correo.habilitado». }
+                      @else { Conectado y enviando. }
+                    </small>
+                  </div>
+                  <button class="btn fantasma chico" type="button" (click)="cargarEstadoCorreo()">Actualizar</button>
+                </div>
+                <div class="correo-cifras">
+                  <div><span class="tenue">En cola</span><b>{{ ec.pendientes }}</b></div>
+                  <div><span class="tenue">Enviados (24 h)</span><b>{{ ec.enviados24h }}</b></div>
+                  <div [class.alerta]="ec.errores24h > 0"><span class="tenue">Con error (24 h)</span><b>{{ ec.errores24h }}</b></div>
+                </div>
+                @if (ec.ultimosErrores?.length) {
+                  <details class="correo-errores">
+                    <summary>Últimos errores ({{ ec.ultimosErrores!.length }})</summary>
+                    <ul>
+                      @for (x of ec.ultimosErrores; track x.id) {
+                        <li><b>{{ x.titulo }}</b> · {{ x.para }} · {{ x.creadoEn | fecha }}<br><small class="tenue">{{ x.error }}</small></li>
+                      }
+                    </ul>
+                    @if (puedeParam()) { <button class="btn sec chico" type="button" (click)="reintentarCorreos()">Reintentar los de las últimas 72 h</button> }
+                  </details>
+                }
+              </div>
+            }
+          }
           <div class="lista-parametros">
             @for (p of g.lista; track p.clave) {
               <div class="parametro" [class.modificado]="modificado(p)">

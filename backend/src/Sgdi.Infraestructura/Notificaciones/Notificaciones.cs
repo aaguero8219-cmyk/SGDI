@@ -15,15 +15,25 @@ using Sgdi.Infraestructura.Parametrizacion;
 
 namespace Sgdi.Infraestructura.Notificaciones;
 
-public sealed record MensajeCorreo(string Para, string NombrePara, string Asunto, string Html, string Texto, IReadOnlyList<AdjuntoCorreo>? Adjuntos = null);
+/// <summary>
+/// Un correo. <paramref name="IdExterno"/> es la clave de idempotencia: el servicio de envío no duplica un correo que ya recibió
+/// con la misma clave (los reintentos son seguros).
+/// </summary>
+public sealed record MensajeCorreo(string Para, string NombrePara, string Asunto, string Html, string Texto, IReadOnlyList<AdjuntoCorreo>? Adjuntos = null,
+    string? IdExterno = null, IReadOnlyList<string>? Etiquetas = null, string? Prioridad = null);
 
 public sealed record AdjuntoCorreo(string Nombre, string TipoContenido, byte[] Datos);
 
-/// <summary>Envío de correo. Implementación por defecto: SMTP (Correo:Smtp). Se puede sustituir por Graph, ACS, etc.</summary>
+/// <summary>
+/// Envío de correo: Correo InnovaSoft (servicio central, recomendado) o SMTP. Lo elige <see cref="SelectorProveedorCorreo"/>.
+/// Devuelve el identificador del correo en el proveedor, si lo hay. Lanza <see cref="CorreoRechazadoException"/> ante un rechazo
+/// definitivo y <see cref="CorreoLimitadoException"/> si hay que esperar.
+/// </summary>
 public interface IProveedorCorreo
 {
+    string Nombre => "SMTP";
     bool Configurado { get; }
-    Task EnviarAsync(MensajeCorreo m, string nombreRemitente, CancellationToken ct);
+    Task<string?> EnviarAsync(MensajeCorreo m, string nombreRemitente, CancellationToken ct);
 }
 
 /// <summary>
@@ -35,7 +45,7 @@ public sealed class CorreoSmtp(IConfiguration config) : IProveedorCorreo
     private readonly IConfigurationSection _s = config.GetSection("Correo:Smtp");
     public bool Configurado => !string.IsNullOrWhiteSpace(_s["Servidor"]) && !string.IsNullOrWhiteSpace(_s["Remitente"]);
 
-    public async Task EnviarAsync(MensajeCorreo m, string nombreRemitente, CancellationToken ct)
+    public async Task<string?> EnviarAsync(MensajeCorreo m, string nombreRemitente, CancellationToken ct)
     {
         var msg = new MimeMessage();
         msg.From.Add(new MailboxAddress(nombreRemitente, _s["Remitente"]!));
@@ -56,6 +66,7 @@ public sealed class CorreoSmtp(IConfiguration config) : IProveedorCorreo
         if (!string.IsNullOrWhiteSpace(_s["Usuario"])) await smtp.AuthenticateAsync(_s["Usuario"]!, _s["Contrasena"] ?? "", ct);
         await smtp.SendAsync(FormatOptions.Default, new MailKit.SendRequest(msg), ct);
         await smtp.DisconnectAsync(true, ct);
+        return msg.MessageId;
     }
 }
 
@@ -64,37 +75,38 @@ public sealed record Aviso(string Tipo, string Titulo, string? Mensaje, string? 
 /// <summary>Crea avisos para personas, unidades o quienes tengan un permiso. Excluye a quien provoca el evento.</summary>
 public sealed class ServicioNotificaciones(SgdiDbContext db, IServicioParametros parametros, IProveedorCorreo correo)
 {
+    /// <summary>
+    /// Avisa a las personas indicadas (activas). Cada aviso queda en la campana; además va a la cola de correo si el envío está
+    /// habilitado y la persona no desactivó el correo o esa categoría (los de seguridad van siempre).
+    /// </summary>
     public async Task AUsuariosAsync(IEnumerable<Guid> usuarios, Aviso aviso, Guid? excepto, CancellationToken ct)
     {
         var ids = usuarios.Where(u => u != excepto).Distinct().ToArray();
         if (ids.Length == 0) return;
         var conCorreo = await parametros.BooleanoAsync(ClavesParametro.CorreoHabilitado, false, ct);
-        var destinos = await db.Usuarios.AsNoTracking().Where(u => ids.Contains(u.Id) && u.Activo).Select(u => new { u.Id, u.NotificarPorCorreo }).ToListAsync(ct);
+        var destinos = await db.Usuarios.AsNoTracking().Where(u => ids.Contains(u.Id) && u.Activo)
+            .Select(u => new { u.Id, u.NotificarPorCorreo, u.CorreoCategoriasDesactivadas }).ToListAsync(ct);
         foreach (var d in destinos)
+        {
+            var porCorreo = conCorreo && CatalogoAvisos.VaPorCorreo(aviso.Tipo, d.NotificarPorCorreo, d.CorreoCategoriasDesactivadas);
             db.Notificaciones.Add(new Notificacion
             {
                 UsuarioId = d.Id, Tipo = aviso.Tipo, Titulo = Recortar(aviso.Titulo, 300), Mensaje = aviso.Mensaje is null ? null : Recortar(aviso.Mensaje, 1000), Enlace = aviso.Enlace,
-                Correo = conCorreo && d.NotificarPorCorreo ? (correo.Configurado ? EstadoCorreo.Pendiente : EstadoCorreo.Error) : EstadoCorreo.NoAplica,
-                ErrorCorreo = conCorreo && d.NotificarPorCorreo && !correo.Configurado ? "El servidor de correo no está configurado." : null,
+                Correo = porCorreo ? (correo.Configurado ? EstadoCorreo.Pendiente : EstadoCorreo.Error) : EstadoCorreo.NoAplica,
+                ErrorCorreo = porCorreo && !correo.Configurado ? "El servicio de correo no está configurado." : null,
             });
+        }
         await db.SaveChangesAsync(ct);
     }
 
     /// <summary>
-    /// Aviso de seguridad a una persona (por ejemplo, un ingreso con su firma digital). Va por correo siempre que el envío
-    /// esté habilitado, aunque la persona haya desactivado los avisos por correo: es su forma de enterarse si no fue ella.
+    /// Aviso de seguridad a una persona (ingreso con firma digital, cambio de contraseña, bloqueo…). Va por correo siempre que el
+    /// envío esté habilitado, aunque la persona haya desactivado los avisos por correo: es su forma de enterarse si no fue ella.
     /// </summary>
-    public async Task SeguridadAsync(Guid usuarioId, Aviso aviso, CancellationToken ct)
+    public Task SeguridadAsync(Guid usuarioId, Aviso aviso, CancellationToken ct)
     {
-        var conCorreo = await parametros.BooleanoAsync(ClavesParametro.CorreoHabilitado, false, ct);
-        if (!await db.Usuarios.AsNoTracking().AnyAsync(u => u.Id == usuarioId && u.Activo, ct)) return;
-        db.Notificaciones.Add(new Notificacion
-        {
-            UsuarioId = usuarioId, Tipo = aviso.Tipo, Titulo = Recortar(aviso.Titulo, 300), Mensaje = aviso.Mensaje is null ? null : Recortar(aviso.Mensaje, 1000), Enlace = aviso.Enlace,
-            Correo = conCorreo ? (correo.Configurado ? EstadoCorreo.Pendiente : EstadoCorreo.Error) : EstadoCorreo.NoAplica,
-            ErrorCorreo = conCorreo && !correo.Configurado ? "El servidor de correo no está configurado." : null,
-        });
-        await db.SaveChangesAsync(ct);
+        if (!aviso.Tipo.StartsWith(CatalogoAvisos.Seguridad + ".", StringComparison.Ordinal)) aviso = aviso with { Tipo = CatalogoAvisos.Seguridad + "." + aviso.Tipo };
+        return AUsuariosAsync([usuarioId], aviso, null, ct);
     }
 
     /// <summary>La persona indicada o, si no hay, todos los integrantes activos de la unidad.</summary>
@@ -115,33 +127,77 @@ public sealed class ServicioNotificaciones(SgdiDbContext db, IServicioParametros
     private static string Recortar(string t, int n) => t.Length <= n ? t : t[..(n - 1)] + "…";
 }
 
-/// <summary>Plantilla HTML sobria de los correos, con los colores y el nombre parametrizados.</summary>
+/// <summary>
+/// Plantilla HTML de los avisos: compatible con los clientes de correo (tablas y estilos en línea), con texto de vista previa,
+/// la categoría del aviso, botón al sistema y pie con la forma de administrar los avisos. El contenido de los documentos nunca viaja:
+/// solo el aviso y el enlace.
+/// </summary>
 public static class PlantillaCorreo
 {
     public static MensajeCorreo Componer(string para, string nombre, string empresa, string sistema, string color, string? urlBase, Notificacion n)
     {
-        var enlace = urlBase is null || n.Enlace is null ? null : urlBase.TrimEnd('/') + n.Enlace;
+        var base_ = string.IsNullOrWhiteSpace(urlBase) ? null : urlBase.TrimEnd('/');
+        var enlace = base_ is null || n.Enlace is null ? null : base_ + n.Enlace;
+        var categoria = CatalogoAvisos.De(n.Tipo);
+        var seguridad = categoria.Obligatoria;
         string E(string? s) => WebUtility.HtmlEncode(s ?? "");
-        var html = $"""
-            <!doctype html><html lang="es"><body style="margin:0;background:#f4f6fb;font-family:Segoe UI,Arial,sans-serif;color:#1f2937">
-            <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">
-            <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;background:#fff;border-radius:12px;overflow:hidden;border:1px solid #e5e7eb">
-              <tr><td style="background:{E(color)};padding:16px 24px;color:#fff;font-weight:700">{E(sistema)} · {E(empresa)}</td></tr>
-              <tr><td style="padding:24px">
-                <p style="margin:0 0 6px;font-size:13px;color:#6b7280">Hola, {E(nombre)}:</p>
-                <h1 style="margin:0 0 12px;font-size:18px;line-height:1.35">{E(n.Titulo)}</h1>
-                {(string.IsNullOrWhiteSpace(n.Mensaje) ? "" : $"<p style=\"margin:0 0 18px;font-size:14px;line-height:1.55\">{E(n.Mensaje)}</p>")}
-                {(enlace is null ? "" : $"<a href=\"{E(enlace)}\" style=\"display:inline-block;background:{E(color)};color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600;font-size:14px\">Abrir en {E(sistema)}</a>")}
-              </td></tr>
-              <tr><td style="padding:14px 24px;border-top:1px solid #e5e7eb;font-size:11px;color:#9ca3af">{(n.Tipo.StartsWith("seguridad.", StringComparison.Ordinal) ? "Aviso de seguridad: se envía aunque haya desactivado los correos." : "Aviso automático. Puede desactivar los correos en «Mi perfil».")} No responda a este mensaje.</td></tr>
-            </table></td></tr></table></body></html>
+        var vista = string.IsNullOrWhiteSpace(n.Mensaje) ? n.Titulo : n.Mensaje;
+        var pie = seguridad
+            ? "Aviso de seguridad: se envía aunque haya desactivado los correos. Si no reconoce esta actividad, cambie su contraseña y avise a soporte."
+            : $"Recibe este correo porque tiene activados los avisos de «{categoria.Nombre}».";
+        var preferencias = base_ is null || seguridad ? "" :
+            $" <a href=\"{E(base_ + "/perfil")}\" style=\"color:#64748b;text-decoration:underline\">Elegir qué avisos recibo por correo</a>.";
+        var boton = enlace is null ? "" : $"""
+            <tr><td style="padding:4px 30px 26px">
+              <table role="presentation" cellpadding="0" cellspacing="0"><tr><td style="border-radius:9px;background:{E(color)}">
+                <a href="{E(enlace)}" style="display:inline-block;padding:12px 22px;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;border-radius:9px">Abrir en {E(sistema)}</a>
+              </td></tr></table>
+              <p style="margin:14px 0 0;font-size:12px;color:#94a3b8;word-break:break-all">O copie este enlace: {E(enlace)}</p>
+            </td></tr>
             """;
-        var texto = $"Hola, {nombre}:\n\n{n.Titulo}\n{n.Mensaje}\n{(enlace is null ? "" : "\n" + enlace)}\n\n— {sistema} · {empresa}";
-        return new MensajeCorreo(para, nombre, $"[{sistema}] {n.Titulo}", html, texto);
+        var html = $"""
+            <!doctype html>
+            <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+            <meta name="color-scheme" content="light"><title>{E(n.Titulo)}</title></head>
+            <body style="margin:0;padding:0;background:#eef2f9;font-family:'Segoe UI',Roboto,Arial,sans-serif;color:#1f2937;-webkit-text-size-adjust:100%">
+            <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent">{E(vista)}</div>
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef2f9"><tr><td align="center" style="padding:28px 12px">
+              <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px">
+                <tr><td style="padding:0 4px 12px;font-size:13px;color:#475569">
+                  <span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:{E(color)};vertical-align:middle"></span>
+                  <strong style="color:#0f172a;vertical-align:middle">&nbsp;{E(sistema)}</strong><span style="vertical-align:middle"> · {E(empresa)}</span>
+                </td></tr>
+                <tr><td style="background:#ffffff;border:1px solid #dfe5f0;border-radius:14px;overflow:hidden">
+                  <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                    <tr><td style="height:4px;background:{E(categoria.Color)};font-size:0;line-height:0">&nbsp;</td></tr>
+                    <tr><td style="padding:26px 30px 8px">
+                      <span style="display:inline-block;padding:3px 10px;border-radius:999px;background:#f1f5f9;color:{E(categoria.Color)};font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase">{E(categoria.Nombre)}</span>
+                      <p style="margin:16px 0 6px;font-size:14px;color:#64748b">Hola, {E(nombre)}:</p>
+                      <h1 style="margin:0 0 12px;font-size:21px;line-height:1.35;color:#0f172a;font-weight:700">{E(n.Titulo)}</h1>
+                      {(string.IsNullOrWhiteSpace(n.Mensaje) ? "" : $"<p style=\"margin:0 0 20px;font-size:15px;line-height:1.6;color:#334155\">{E(n.Mensaje)}</p>")}
+                    </td></tr>
+                    {boton}
+                  </table>
+                </td></tr>
+                <tr><td style="padding:16px 8px 0;font-size:11.5px;line-height:1.55;color:#64748b">
+                  {E(pie)}{preferencias}<br>Este es un mensaje automático de {E(sistema)}; por favor no lo responda.
+                </td></tr>
+              </table>
+            </td></tr></table>
+            </body></html>
+            """;
+        var texto = $"Hola, {nombre}:\n\n{n.Titulo}\n{(string.IsNullOrWhiteSpace(n.Mensaje) ? "" : n.Mensaje + "\n")}{(enlace is null ? "" : "\nAbrir en " + sistema + ": " + enlace + "\n")}" +
+                    $"\n—\n{pie}{(base_ is null || seguridad ? "" : " Preferencias: " + base_ + "/perfil")}\n{sistema} · {empresa}. Mensaje automático, no lo responda.";
+        return new MensajeCorreo(para, nombre, $"[{sistema}] {n.Titulo}", html, texto,
+            IdExterno: $"sgdi-aviso-{n.Id:N}", Etiquetas: ["sgdi", categoria.Codigo, n.Tipo],
+            Prioridad: seguridad ? "alta" : categoria.Codigo == "resumen" ? "baja" : null);
     }
 }
 
-/// <summary>Despacha la cola de correos con reintentos (1, 5, 15, 60 min). Varias instancias no envían dos veces.</summary>
+/// <summary>
+/// Despacha la cola de correos con reintentos (1, 5, 15, 60 min). Varias instancias no envían dos veces: el lote se reserva y
+/// cada correo viaja con su clave de idempotencia. Un rechazo definitivo no se reintenta y una cuota excedida solo pospone.
+/// </summary>
 public sealed class EnviadorCorreos(IServiceScopeFactory fabrica, IProveedorCorreo correo, ILogger<EnviadorCorreos> log) : BackgroundService
 {
     private static readonly int[] Esperas = [1, 5, 15, 60];
@@ -182,13 +238,28 @@ public sealed class EnviadorCorreos(IServiceScopeFactory fabrica, IProveedorCorr
         {
             try
             {
-                await correo.EnviarAsync(PlantillaCorreo.Componer(n.Usuario!.Correo, n.Usuario.NombreCompleto, empresa, sistema, color, url, n), remitente, ct);
+                if (string.IsNullOrWhiteSpace(n.Usuario!.Correo)) throw new CorreoRechazadoException("La persona no tiene correo registrado.");
+                n.IdCorreoExterno = await correo.EnviarAsync(PlantillaCorreo.Componer(n.Usuario.Correo, n.Usuario.NombreCompleto, empresa, sistema, color, url, n), remitente, ct);
                 n.Correo = EstadoCorreo.Enviado; n.CorreoEnviadoEn = DateTimeOffset.UtcNow; n.ErrorCorreo = null; n.ProximoIntento = null;
+            }
+            catch (CorreoLimitadoException ex)
+            {
+                // Cuota del servicio: se espera lo que pide, sin gastar intentos, y se deja el resto del lote para después.
+                n.ErrorCorreo = Recortar(ex.Message);
+                foreach (var resto in lote.Where(x => x.Correo == EstadoCorreo.Pendiente)) resto.ProximoIntento = DateTimeOffset.UtcNow.Add(ex.Espera);
+                log.LogInformation("El servicio de correo pidió esperar {Segundos} s.", ex.Espera.TotalSeconds);
+                break;
+            }
+            catch (CorreoRechazadoException ex)
+            {
+                n.IntentosCorreo++;
+                n.Correo = EstadoCorreo.Error; n.ProximoIntento = null; n.ErrorCorreo = Recortar(ex.Message);
+                log.LogWarning("Correo {Id} rechazado: {Error}", n.Id, n.ErrorCorreo);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 n.IntentosCorreo++;
-                n.ErrorCorreo = ex.Message.Length > 500 ? ex.Message[..500] : ex.Message;
+                n.ErrorCorreo = Recortar(ex.Message);
                 if (n.IntentosCorreo >= MaximoIntentos) { n.Correo = EstadoCorreo.Error; n.ProximoIntento = null; }
                 else n.ProximoIntento = DateTimeOffset.UtcNow.AddMinutes(Esperas[Math.Min(n.IntentosCorreo - 1, Esperas.Length - 1)]);
                 log.LogWarning("No se pudo enviar el correo {Id} (intento {N}): {Error}", n.Id, n.IntentosCorreo, n.ErrorCorreo);
@@ -197,6 +268,8 @@ public sealed class EnviadorCorreos(IServiceScopeFactory fabrica, IProveedorCorr
         await db.SaveChangesAsync(ct);
         return lote.Count;
     }
+
+    private static string Recortar(string m) => m.Length > 500 ? m[..500] : m;
 }
 
 /// <summary>

@@ -77,7 +77,9 @@ public static class DependencyInjection
         s.AddSingleton<IndexadorContenido>();
 
         // Notificaciones: avisos en la aplicación, cola de correo y resumen diario.
-        s.AddSingleton<IProveedorCorreo, CorreoSmtp>();
+        // Correo: Correo InnovaSoft (servicio central) o SMTP, según Correo:Proveedor. Reintentos y cola propios en EnviadorCorreos.
+        s.AddHttpClient(CorreoInnovaSoft.ClienteHttp, c => c.Timeout = TimeSpan.FromSeconds(config.GetValue("Correo:InnovaSoft:SegundosEspera", 30)));
+        s.AddSingleton<IProveedorCorreo>(SelectorProveedorCorreo.Crear);
         s.AddScoped<ServicioNotificaciones>();
         s.AddSingleton<EnviadorCorreos>();
         s.AddSingleton<ResumenDiario>();

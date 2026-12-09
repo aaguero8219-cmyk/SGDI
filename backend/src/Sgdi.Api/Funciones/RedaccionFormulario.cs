@@ -351,7 +351,7 @@ public static partial class RedaccionFormulario
                             : $"Estimado(a) {persona.NombreCompleto}:\n\nSe le remite {tramite} el documento {numeroDoc} «{doc.Titulo}»{(b.RequiereFirma ? ", firmado digitalmente" : "")}. " +
                               $"Lo encontrará adjunto en PDF y también en su bandeja del sistema.\n\n{verificar}\n\nAtentamente,\n{empresa}";
                         await proveedor.EnviarAsync(new MensajeCorreo(persona.Correo.Trim(), persona.NombreCompleto, reservado ? $"{numeroDoc}: documento remitido" : $"{numeroDoc}: {doc.Titulo}",
-                            html, texto, reservado ? [] : [adjunto]), empresa, ct);
+                            html, texto, reservado ? [] : [adjunto], IdExterno: IdEnvio(docId, clave), Etiquetas: ["sgdi", "documento.envio"]), empresa, ct);
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
@@ -367,7 +367,7 @@ public static partial class RedaccionFormulario
         if (correos.Count > 0)
         {
             string? motivo = reservado ? "Un documento confidencial o restringido no se envía por correo."
-                : !proveedor.Configurado ? "El servidor de correo no está configurado (Correo:Smtp)." : null;
+                : !proveedor.Configurado ? "El servicio de correo no está configurado (Correo:InnovaSoft o Correo:Smtp)." : null;
             foreach (var c in correos)
             {
                 string? error = motivo;
@@ -381,7 +381,8 @@ public static partial class RedaccionFormulario
                                    $"{(b.RequiereFirma ? ", firmado digitalmente" : "")}. Lo encontrará adjunto en PDF.</p><p>{E(verificar)}</p><p>Atentamente,<br>{E(empresa)}</p>";
                         var texto = $"Estimado(a) {c.Nombre}:\n\nSe le remite el documento {numeroDoc} «{doc.Titulo}»{(b.RequiereFirma ? ", firmado digitalmente" : "")}. " +
                                     $"Lo encontrará adjunto en PDF.\n\n{verificar}\n\nAtentamente,\n{empresa}";
-                        await proveedor.EnviarAsync(new MensajeCorreo(c.Correo.Trim(), c.Nombre.Trim(), $"{numeroDoc}: {doc.Titulo}", html, texto, [adjunto]), empresa, ct);
+                        await proveedor.EnviarAsync(new MensajeCorreo(c.Correo.Trim(), c.Nombre.Trim(), $"{numeroDoc}: {doc.Titulo}", html, texto, [adjunto],
+                            IdExterno: IdEnvio(docId, ClaveCorreo(c)), Etiquetas: ["sgdi", "documento.envio"]), empresa, ct);
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
@@ -440,5 +441,9 @@ public static partial class RedaccionFormulario
     }
 
     private static string ClaveInterna(DestinoEnvio d) => $"interno:{d.UnidadId}:{d.UsuarioId}";
+    /// <summary>Clave de idempotencia del envío de un documento a un destino: si se reintenta, el servicio de correo no lo duplica.</summary>
+    private static string IdEnvio(Guid docId, string clave) =>
+        $"sgdi-doc-{docId:N}-{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(clave)))[..16].ToLowerInvariant()}";
+
     private static string ClaveCorreo(CorreoEnvio c) => $"correo:{c.Correo.Trim().ToLowerInvariant()}";
 }

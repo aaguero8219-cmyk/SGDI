@@ -165,7 +165,7 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
 
         P(ClavesParametro.UrlPublica, "General", 5, "Dirección pública del sistema", TipoParametro.Url, null, "Se usa en los enlaces de los correos (ej.: https://sgdi.empresa.com).", publico: true),
 
-        P(ClavesParametro.CorreoHabilitado, "Notificaciones", 1, "Enviar avisos por correo", TipoParametro.Booleano, "false", "Requiere el servidor SMTP configurado (Correo:Smtp). Cada persona puede desactivarlos en su perfil."),
+        P(ClavesParametro.CorreoHabilitado, "Notificaciones", 1, "Enviar avisos por correo", TipoParametro.Booleano, "false", "Envía los avisos por el servicio Correo InnovaSoft (o SMTP), con cola y reintentos. Cada persona elige en su perfil qué categorías recibe; los avisos de seguridad se envían siempre."),
         P(ClavesParametro.CorreoRemitenteNombre, "Notificaciones", 2, "Nombre del remitente", TipoParametro.Texto, "SGDI", max: 80),
         P(ClavesParametro.CorreoResumenDiario, "Notificaciones", 3, "Resumen diario de pendientes", TipoParametro.Booleano, "true", "Un aviso por persona con lo vencido o por vencer en su bandeja, préstamos y revisiones."),
         P(ClavesParametro.CorreoHoraResumen, "Notificaciones", 4, "Hora del resumen diario", TipoParametro.Entero, "7", "Hora local (0 a 23).", min: 0, max: 23),

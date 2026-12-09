@@ -36,10 +36,30 @@
         <button type="button" [attr.aria-pressed]="config.tema() === 'oscuro'" (click)="cambiarTema('oscuro')">Oscuro</button>
       </div>
     </div>
-    <label class="interruptor" style="margin-top:1rem;justify-content:flex-start;flex-direction:row-reverse;gap:12px">
-      <span style="display:grid">Recibir mis avisos también por correo<small class="tenue">Trámites recibidos, revisiones, préstamos y el resumen diario. En la aplicación los verá siempre.</small></span>
+  </section>
+
+  <section class="tarjeta" id="avisos-correo">
+    <div class="tarjeta-cab"><h2>Avisos por correo</h2></div>
+    <p class="tenue" style="margin:0 0 12px">En la campana de la aplicación verá siempre todos sus avisos. Aquí elige cuáles le llegan además
+      por correo@if (correoDestino()) { a <b>{{ correoDestino() }}</b>}.</p>
+    <label class="interruptor avisos-maestro">
+      <span style="display:grid">Recibir mis avisos también por correo<small class="tenue">Si lo desactiva, solo le llegarán por correo los avisos de seguridad de su cuenta.</small></span>
       <input type="checkbox" [checked]="correo()" (change)="cambiarCorreo($any($event.target).checked)" />
     </label>
+    <ul class="avisos-categorias" [class.apagado]="!correo()">
+      @for (c of categorias(); track c.codigo) {
+        <li>
+          <label class="interruptor">
+            <span style="display:grid">
+              <span>{{ c.nombre }} @if (c.obligatoria) { <span class="pastilla aviso" style="margin-left:6px">Siempre</span> }</span>
+              <small class="tenue">{{ c.descripcion }}</small>
+            </span>
+            <input type="checkbox" [checked]="c.obligatoria || (correo() && c.activa)" [disabled]="c.obligatoria || !correo()"
+              (change)="cambiarCategoria(c, $any($event.target).checked)" [attr.aria-label]="'Correo: ' + c.nombre" />
+          </label>
+        </li>
+      }
+    </ul>
   </section>
 
   <section class="tarjeta" id="contrasena">

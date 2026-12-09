@@ -759,6 +759,8 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.Mensaje).HasMaxLength(1000);
             e.Property(x => x.Enlace).HasMaxLength(300);
             e.Property(x => x.ErrorCorreo).HasMaxLength(500);
+            e.Property(x => x.IdCorreoExterno).HasMaxLength(60);
+            e.HasIndex(x => x.IdCorreoExterno).HasFilter("id_correo_externo IS NOT NULL");
             e.Property(x => x.Correo).HasConversion<string>().HasMaxLength(10);
             e.HasIndex(x => new { x.UsuarioId, x.Leida, x.CreadoEn });
             e.HasIndex(x => new { x.Correo, x.ProximoIntento }).HasFilter("correo = 'Pendiente'");

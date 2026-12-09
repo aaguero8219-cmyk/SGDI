@@ -18,7 +18,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261209020159_VariasAreasProductoras";
+    public override string LastMigrationId => "20261209033539_AvisosPorCorreo";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -4608,6 +4608,11 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(500)")
                     .HasColumnName("error_correo");
 
+                b.Property<string>("IdCorreoExterno")
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("id_correo_externo");
+
                 b.Property<int>("IntentosCorreo")
                     .HasColumnType("integer")
                     .HasColumnName("intentos_correo");
@@ -4647,6 +4652,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id")
                     .HasName("pk_notificaciones");
+
+                b.HasIndex("IdCorreoExterno")
+                    .HasDatabaseName("ix_notificaciones_id_correo_externo")
+                    .HasFilter("id_correo_externo IS NOT NULL");
 
                 b.HasIndex("Correo", "ProximoIntento")
                     .HasDatabaseName("ix_notificaciones_correo_proximo_intento")
@@ -5683,6 +5692,11 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(200)
                     .HasColumnType("character varying(200)")
                     .HasColumnName("correo");
+
+                b.PrimitiveCollection<List<string>>("CorreoCategoriasDesactivadas")
+                    .IsRequired()
+                    .HasColumnType("text[]")
+                    .HasColumnName("correo_categorias_desactivadas");
 
                 b.Property<DateTimeOffset>("CreadoEn")
                     .HasColumnType("timestamp with time zone")

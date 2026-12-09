@@ -42,6 +42,19 @@ public sealed class RegistroBitacora(IServiceScopeFactory fabrica, IContextoUsua
         catch (Exception ex) when (ex is not OperationCanceledException) { log.LogWarning(ex, "No se pudieron encolar los webhooks de {Accion}.", e.Accion); }
     }
 
+    /// <summary>Avisos derivados del evento (seguridad de la cuenta o procesos). Un fallo aquí no afecta la operación ni la bitácora.</summary>
+    private async Task AvisarAsync(IServiceProvider sp, EventoBitacora e)
+    {
+        var seguridad = e.EntidadTipo == "Usuario" && Notificaciones.AvisosSeguridad.Acciones.Contains(e.Accion);
+        if (!seguridad && !Notificaciones.AvisosProcesos.Acciones.Contains(e.Accion)) return;
+        try
+        {
+            if (seguridad) await Notificaciones.AvisosSeguridad.AvisarAsync(sp, e, CancellationToken.None);
+            else await Notificaciones.AvisosProcesos.AvisarAsync(sp, e, CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { log.LogWarning(ex, "No se pudo crear el aviso de seguridad de {Accion}.", e.Accion); }
+    }
+
     public async Task RegistrarAsync(NuevoEvento ev, CancellationToken ct = default)
     {
         var entidad = new EventoBitacora
@@ -70,6 +83,7 @@ public sealed class RegistroBitacora(IServiceScopeFactory fabrica, IContextoUsua
             db.Bitacora.Add(entidad);
             await db.SaveChangesAsync(CancellationToken.None);
             if (ev.Resultado == ResultadoEvento.Exito) await PublicarAsync(db, entidad);
+            await AvisarAsync(alcance.ServiceProvider, entidad);
         }
         catch (Exception ex)
         {
