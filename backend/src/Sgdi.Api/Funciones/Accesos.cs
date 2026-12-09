@@ -48,7 +48,7 @@ public static class Accesos
         e.MapDelete("/accesos/{accesoId:guid}", (Guid id, Guid accesoId, HttpContext h, SgdiDbContext db, ControlAccesoDocumentos a, IRegistroBitacora b, CancellationToken ct)
             => Revocar("Expediente", id, accesoId, h, db, a, b, ct)).RequierePermiso(Permisos.ExpedientesVer);
 
-        app.MapGet("/api/accesos/sujetos", Sujetos).WithTags("Accesos").RequierePermiso(Permisos.DocumentosVer);
+        app.MapGet("/api/accesos/sujetos", Sujetos).WithTags("Accesos").RequiereAlgunPermiso(Permisos.DocumentosVer, Permisos.RolesGestionar);
     }
 
     private static Task<NivelPermiso> NivelAsync(string tipo, Guid id, Solicitante s, ControlAccesoDocumentos a, CancellationToken ct)

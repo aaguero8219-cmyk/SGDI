@@ -25,7 +25,7 @@ public static class ReglasAccesoTipoApi
 {
     public static void Mapear(IEndpointRouteBuilder app)
     {
-        var g = app.MapGroup("/api/accesos/por-tipo").WithTags("Accesos").RequierePermiso(Permisos.AccesosGestionarTodos);
+        var g = app.MapGroup("/api/accesos/por-tipo").WithTags("Accesos").RequiereAlgunPermiso(Permisos.AccesosGestionarTodos, Permisos.RolesGestionar);
         g.MapGet("", Listar);
         g.MapPost("", Guardar);
         g.MapDelete("/{id:guid}", Quitar);
