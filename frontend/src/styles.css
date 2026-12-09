@@ -863,15 +863,22 @@ dialog[open] .dlg-cuerpo { flex: 1 1 auto; min-height: 0; overflow-y: auto; over
 
 /* Parametrización: índice de secciones, parámetros en dos columnas cuando hay espacio y guardado en línea. */
 .param-diseno { display: grid; gap: 1rem; }
-.param-indice { display: none; }
+/* Pantallas angostas: el índice pasa a una barra de grupos desplazable, fija arriba, para llegar a cualquier sección. */
+.param-indice { display: flex; gap: 6px; overflow-x: auto; position: sticky; top: 0; z-index: 5; margin: 0 -2px; padding: .5rem 2px; background: color-mix(in srgb, var(--fondo, #f4f6fb) 92%, transparent); backdrop-filter: blur(8px); scrollbar-width: thin; }
+.param-indice a { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: .35rem .7rem; border-radius: 999px; font-size: .8rem; font-weight: 500; color: var(--texto-suave); text-decoration: none; background: var(--blanco); box-shadow: inset 0 0 0 1px var(--borde-suave); white-space: nowrap; }
+.param-indice a:hover { color: var(--texto); }
+.param-indice a span { font-size: .7rem; }
 @media (min-width: 1280px) {
   .param-diseno { grid-template-columns: 13.5rem minmax(0, 1fr); align-items: start; }
   .param-indice { display: grid; gap: 2px; position: sticky; top: 1rem; padding: .5rem; border-radius: var(--r-lg, 12px); background: var(--blanco); box-shadow: inset 0 0 0 1px var(--borde-suave); }
   .param-indice a { display: flex; justify-content: space-between; gap: 8px; padding: .45rem .65rem; border-radius: 8px; font-size: .82rem; font-weight: 500; color: var(--texto-suave); text-decoration: none; }
   .param-indice a:hover { background: var(--sup-2); color: var(--texto); }
   .param-indice a span { font-size: .72rem; }
+  .param-indice { overflow: visible; z-index: auto; margin: 0; backdrop-filter: none; }
+  .param-indice a { flex: initial; white-space: normal; background: none; box-shadow: none; }
 }
-.param-diseno section.tarjeta { scroll-margin-top: 1rem; }
+.param-diseno section.tarjeta { scroll-margin-top: 4rem; }
+@media (min-width: 1280px) { .param-diseno section.tarjeta { scroll-margin-top: 1rem; } }
 .param-diseno section.tarjeta:focus { outline: none; }
 .param-diseno section.tarjeta { container-type: inline-size; }
 .param-valor { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
