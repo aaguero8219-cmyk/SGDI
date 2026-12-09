@@ -119,6 +119,8 @@ public sealed class Documento : Entidad, IAuditable, IConFechas
     /// <summary>Área productora (estructura orgánica) y proceso productor, según el modelo que eligió la organización.</summary>
     public Guid? AreaProductoraId { get; set; }
     public Sgdi.Dominio.Archivo.NodoProductor? AreaProductora { get; set; }
+    /// <summary>Otras áreas productoras (documentos con varios remitentes de distintas áreas); la principal es <see cref="AreaProductoraId"/>.</summary>
+    public List<Guid> AreasProductorasAdicionales { get; set; } = [];
     public Guid? ProcesoProductorId { get; set; }
     public Sgdi.Dominio.Archivo.NodoProductor? ProcesoProductor { get; set; }
     public Guid? UnidadId { get; set; }

@@ -29,7 +29,8 @@ public sealed record DocumentoDetalleDto(Guid Id, string Codigo, string Titulo, 
     int? Folio, string? Serie, FaseArchivo Fase, bool BloqueoLegal, string? MotivoBloqueo,
     Guid? UnidadId, string? Unidad, EstadoDocumento Estado, string? MotivoAnulacion, string? CreadoPor, DateTimeOffset CreadoEn, IReadOnlyList<VersionDto> Versiones,
     NivelPermiso MiNivel, bool HeredaPermisos, Guid? AreaProductoraId = null, string? AreaProductora = null, Guid? ProcesoProductorId = null, string? ProcesoProductor = null,
-    ValoracionDto? Valoracion = null, string? NumeroOficial = null, IReadOnlyList<UnidadAsociadaDto>? Unidades = null);
+    ValoracionDto? Valoracion = null, string? NumeroOficial = null, IReadOnlyList<UnidadAsociadaDto>? Unidades = null,
+    IReadOnlyList<string>? AreasProductorasAdicionales = null);
 /// <summary>Unidad asociada a un documento redactado: la de un remitente (remite) o la de un destinatario (recibe).</summary>
 public sealed record UnidadAsociadaDto(Guid Id, string Nombre, bool Remite, bool Recibe);
 /// <summary>Valoración y transparencia: declaratoria, datos personales de la serie y, si es versión pública, su origen.</summary>
@@ -158,7 +159,8 @@ public static class Documentos
             NivelPermiso.Ninguno, x.HeredaPermisos, x.AreaProductoraId, null, x.ProcesoProductorId, null, null, x.NumeroOficial))
             .FirstOrDefaultAsync(ct);
         if (d is null) return await NoVisibleAsync(bitacora, "Documento", id, ct);
-        var rutas = d.AreaProductoraId is null && d.ProcesoProductorId is null ? null : await productor.ResumenesAsync(ct);
+        var adicionales = await db.Documentos.AsNoTracking().Where(x => x.Id == id).Select(x => x.AreasProductorasAdicionales).FirstAsync(ct);
+        var rutas = d.AreaProductoraId is null && d.ProcesoProductorId is null && adicionales.Count == 0 ? null : await productor.ResumenesAsync(ct);
         string? Ruta(Guid? n) => n is { } v && rutas is not null && rutas.TryGetValue(v, out var r) ? r.Ruta : null;
         var extra = await db.Documentos.AsNoTracking().Where(x => x.Id == id).Select(x => new { x.DeclaratoriaValor, x.DeclaratoriaNumero, x.DeclaratoriaFecha,
             SerieCodigo = x.Serie ?? (x.Expediente != null ? x.Expediente.Serie : null), x.DocumentoOrigenId, x.VersionOrigen, x.FundamentoTachado, x.MarcasTachado }).FirstAsync(ct);
@@ -169,7 +171,8 @@ public static class Documentos
         var valoracion = new ValoracionDto(extra.DeclaratoriaValor, extra.DeclaratoriaNumero, extra.DeclaratoriaFecha, serieDoc?.DeclaratoriaValor == true, serieDoc?.DeclaratoriaNumero,
             serieDoc?.DatosPersonales ?? Dominio.Archivo.DatosPersonales.Ninguno, extra.DocumentoOrigenId, origen, extra.VersionOrigen, extra.FundamentoTachado, extra.MarcasTachado, publicas);
         d = d with { MiNivel = await acceso.NivelDocumentoAsync(s, id, ct), AreaProductora = Ruta(d.AreaProductoraId), ProcesoProductor = Ruta(d.ProcesoProductorId), Valoracion = valoracion,
-            Unidades = await UnidadesAsociadasAsync(db, id, d.UnidadId, ct) };
+            Unidades = await UnidadesAsociadasAsync(db, id, d.UnidadId, ct),
+            AreasProductorasAdicionales = adicionales.Select(a => Ruta(a)).OfType<string>().ToList() };
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "documento.consulta", Descripcion: $"Consulta de la ficha de {d.Codigo}.",
             EntidadTipo: "Documento", EntidadId: id.ToString()), ct);
         return Results.Ok(d);

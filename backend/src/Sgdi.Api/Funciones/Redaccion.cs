@@ -41,12 +41,15 @@ public sealed record BorradorDto(Guid Id, Guid? PlantillaId, string? Plantilla, 
     // Cuerpo trabajado en Word de escritorio (manda sobre el del navegador).
     bool CuerpoEnWord = false, DateTimeOffset? CuerpoWordGuardadoEn = null,
     // Remitentes (todos firman; el primero es el principal) y quiénes ya lo firmaron digitalmente.
-    IReadOnlyList<Guid>? Remitentes = null, IReadOnlyList<Guid>? FirmaronDigital = null);
+    IReadOnlyList<Guid>? Remitentes = null, IReadOnlyList<Guid>? FirmaronDigital = null,
+    // Áreas productoras: la principal va en AreaProductoraId; estas son las de los demás remitentes.
+    IReadOnlyList<Guid>? AreasProductorasAdicionales = null, bool UnaSolaArea = false);
 public sealed record SolicitudNuevoBorrador(Guid? PlantillaId, [MaxLength(300)] string? Titulo, Guid? ExpedienteId);
 public sealed record SolicitudBorrador([Required, MaxLength(300)] string Titulo, [Required, MaxLength(60)] string TipoDocumental, [Required, MaxLength(10)] string NivelAcceso,
     [MaxLength(1000)] string? Destinatario, [MaxLength(500)] string? Asunto, [MaxLength(100000)] string Cuerpo, Guid? ExpedienteId, Guid? FirmanteId, int Revision,
     Guid? AreaProductoraId = null, Guid? ProcesoProductorId = null, [MaxLength(RedaccionFormulario.MaximoHtml)] string? CuerpoHtml = null,
-    Dictionary<string, string?>? Campos = null, List<DestinoEnvio>? Destinos = null, List<CorreoEnvio>? Correos = null, List<Guid>? Remitentes = null);
+    Dictionary<string, string?>? Campos = null, List<DestinoEnvio>? Destinos = null, List<CorreoEnvio>? Correos = null, List<Guid>? Remitentes = null,
+    bool UnaSolaArea = false);
 public sealed record SolicitudEnviar(Guid RevisorId);
 public sealed record SolicitudObservacionRevision([MaxLength(1000)] string? Observacion);
 public sealed record SolicitudReautenticar([MaxLength(10)] string? Codigo, [MaxLength(200)] string? Contrasena);
@@ -218,7 +221,8 @@ public static class Redaccion
         if (b.CuerpoHtml is null)
             return new BorradorDto(b.Id, b.PlantillaId, x.Plantilla, b.Titulo, b.TipoDocumental, b.NivelAcceso, b.Destinatario, b.Asunto, b.Cuerpo, b.ExpedienteId, x.Expediente,
                 b.AutorId, x.Autor, b.RevisorId, x.Revisor, b.FirmanteId, x.Firmante, b.Estado, b.ObservacionRevision, b.EnviadoEn, b.RevisadoEn, b.DocumentoId, x.Codigo,
-                b.Revision, b.CreadoEn, b.ModificadoEn, pendientes, b.AreaProductoraId, b.ProcesoProductorId, b.Docx != null);
+                b.Revision, b.CreadoEn, b.ModificadoEn, pendientes, b.AreaProductoraId, b.ProcesoProductorId, b.Docx != null,
+                AreasProductorasAdicionales: b.AreasProductorasAdicionales, UnaSolaArea: b.UnaSolaArea);
         var defs = RedaccionFormulario.Lista<CampoPlantilla>(x.CamposPlantilla);
         var valores = RedaccionFormulario.Valores(b.Campos);
         var remitentes = RedaccionFormulario.RemitentesDe(b);
@@ -231,7 +235,7 @@ public static class Redaccion
             b.Revision, b.CreadoEn, b.ModificadoEn, [], b.AreaProductoraId, b.ProcesoProductorId, false,
             b.CuerpoHtml, valores, defs, b.RequiereFirma, RedaccionFormulario.Lista<DestinoEnvio>(b.Destinos), RedaccionFormulario.Lista<CorreoEnvio>(b.Correos),
             RedaccionFormulario.Lista<ResultadoEnvio>(b.Envio), b.EnviadoDestinosEn, firmado, RedaccionFormulario.Faltantes(defs, valores, b.Cuerpo), version,
-            b.CuerpoWord != null, b.CuerpoWordGuardadoEn, remitentes, firmaron);
+            b.CuerpoWord != null, b.CuerpoWordGuardadoEn, remitentes, firmaron, b.AreasProductorasAdicionales, b.UnaSolaArea);
     }
 
     private static async Task<IReadOnlyList<CampoPlantilla>> CamposDeAsync(Borrador b, SgdiDbContext db, CancellationToken ct)
@@ -483,11 +487,39 @@ public static class Redaccion
             var principal = remitentes.Count > 0 ? remitentes[0] : b.AutorId;
             b.UnidadId = await db.Usuarios.Where(u => u.Id == principal).Select(u => u.UnidadId).FirstAsync(ct);
         }
-        // El área productora sale de la unidad del remitente principal: se carga sola (si esa unidad tiene área en la estructura).
-        var areaRemitente = s.ExpedienteId is null && RedaccionFormulario.Lista<Guid>(b.Remitentes).Count > 0 ? await productor.AreaDeUnidadAsync(b.UnidadId, ct) : null;
-        b.AreaProductoraId = s.ExpedienteId is null ? areaRemitente ?? s.AreaProductoraId : null; b.ProcesoProductorId = s.ExpedienteId is null ? s.ProcesoProductorId : null;
+        // Áreas productoras: una por remitente (la de su unidad), en el mismo orden y sin repetir; la del principal es la principal.
+        // Con varias, quien redacta puede dejar una sola (la que elija de entre ellas).
+        var areas = s.ExpedienteId is null ? await AreasDeRemitentesAsync(db, productor, RedaccionFormulario.Lista<Guid>(b.Remitentes), ct) : [];
+        if (s.ExpedienteId is not null)
+        {
+            b.AreaProductoraId = null; b.AreasProductorasAdicionales = []; b.UnaSolaArea = false;
+        }
+        else if (areas.Count == 0)
+        {
+            b.AreaProductoraId = s.AreaProductoraId; b.AreasProductorasAdicionales = []; b.UnaSolaArea = false;
+        }
+        else if (s.UnaSolaArea && areas.Count > 1)
+        {
+            b.AreaProductoraId = s.AreaProductoraId is { } elegida && areas.Contains(elegida) ? elegida : areas[0];
+            b.AreasProductorasAdicionales = []; b.UnaSolaArea = true;
+        }
+        else
+        {
+            b.AreaProductoraId = areas[0]; b.AreasProductorasAdicionales = areas.Skip(1).ToList(); b.UnaSolaArea = false;
+        }
+        b.ProcesoProductorId = s.ExpedienteId is null ? s.ProcesoProductorId : null;
         await db.SaveChangesAsync(ct);
         return Results.Ok(new { b.Revision });
+    }
+
+    /// <summary>Área de la unidad de cada remitente, en orden y sin repetir (los que no tienen área se omiten).</summary>
+    internal static async Task<List<Guid>> AreasDeRemitentesAsync(SgdiDbContext db, ServicioProductor productor, IReadOnlyList<Guid> remitentes, CancellationToken ct)
+    {
+        var unidades = await db.Usuarios.AsNoTracking().Where(u => remitentes.Contains(u.Id)).Select(u => new { u.Id, u.UnidadId }).ToDictionaryAsync(u => u.Id, u => u.UnidadId, ct);
+        var areas = new List<Guid>();
+        foreach (var r in remitentes)
+            if (await productor.AreaDeUnidadAsync(unidades.GetValueOrDefault(r), ct) is { } a && !areas.Contains(a)) areas.Add(a);
+        return areas;
     }
 
     private static async Task<IResult> Enviar(Guid id, SolicitudEnviar s, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora, TimeProvider reloj,
@@ -793,6 +825,8 @@ public static class Redaccion
                 Remitente = await RemitentesDocumentoAsync(db, remitentesIds, ct), Destinatario = b.Destinatario,
                 FechaDocumento = FechaLocal(fecha, zona), ExpedienteId = b.ExpedienteId, UnidadId = b.UnidadId ?? firmante.UnidadId, CreadoPor = b.AutorId,
                 AreaProductoraId = prod.AreaId, ProcesoProductorId = prod.ProcesoId,
+                // Las demás áreas de los remitentes acompañan a la principal (si el área no vino del expediente).
+                AreasProductorasAdicionales = b.ExpedienteId is null && prod.AreaId == b.AreaProductoraId ? b.AreasProductorasAdicionales.Where(a => a != prod.AreaId).ToList() : [],
                 Folio = b.ExpedienteId is { } expFolio ? await consecutivos.SiguienteFolioAsync(expFolio, ct) : null,
             };
             doc.Versiones.Add(new VersionDocumento

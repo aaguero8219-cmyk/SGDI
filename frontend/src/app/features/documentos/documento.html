@@ -106,7 +106,7 @@
           <dt>Expediente</dt><dd>@if (d.expedienteId) { <a [routerLink]="['/expedientes', d.expedienteId]">{{ d.expediente }}</a>@if (d.folio) { · folio <b>{{ d.folio }}</b> } } @else { Documento suelto }</dd>
           @if (!d.expedienteId) { <dt>Serie</dt><dd>{{ d.serie ?? 'Sin serie (no tiene plazo de retención)' }}</dd> }
           <dt>Fase de archivo</dt><dd>{{ d.fase === 'Gestion' ? 'Gestión' : d.fase }}</dd>
-          <dt>Área productora</dt><dd>{{ d.areaProductora ?? '—' }}</dd>
+          <dt>Área productora</dt><dd>{{ d.areaProductora ?? '—' }}@for (a of d.areasProductorasAdicionales ?? []; track a) { <br />{{ a }} }</dd>
           @if (d.procesoProductor) { <dt>Proceso productor</dt><dd>{{ d.procesoProductor }}</dd> }
           <dt>Unidad</dt><dd>{{ d.unidad ?? '—' }}</dd>
           @if (d.unidades?.length) {

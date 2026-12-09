@@ -29,6 +29,7 @@ export interface ExpedienteDetalle {
   documentos: DocumentoLista[];
   tieneFisico: boolean; ubicacion: string | null; ubicacionId?: string | null; prestadoA: string | null; indiceDocumentoId: string | null;
   areaProductoraId?: string | null; areaProductora?: string | null; procesoProductorId?: string | null; procesoProductor?: string | null;
+  areasProductorasAdicionales?: string[] | null;
   valoracion?: Valoracion | null;
   miNivel: 'Ninguno' | 'Ver' | 'Descargar' | 'Editar' | 'Administrar';
 }
@@ -45,6 +46,7 @@ export interface DocumentoDetalle {
   numeroOficial?: string | null;
   miNivel: 'Ninguno' | 'Ver' | 'Descargar' | 'Editar' | 'Administrar'; heredaPermisos: boolean;
   areaProductoraId?: string | null; areaProductora?: string | null; procesoProductorId?: string | null; procesoProductor?: string | null;
+  areasProductorasAdicionales?: string[] | null;
   valoracion?: Valoracion | null;
   /** Unidades asociadas a un documento redactado: las de sus remitentes y las de sus destinatarios internos. */
   unidades?: UnidadAsociada[] | null;

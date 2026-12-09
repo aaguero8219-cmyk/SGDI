@@ -34,7 +34,11 @@ type Paso = 'datos' | 'cuerpo' | 'envio' | 'revision';
 interface Form {
   titulo: string; nivelAcceso: string; destinatario: string; asunto: string; cuerpoHtml: string; expedienteId: string; remitentes: string[];
   areaProductoraId: string; procesoProductorId: string; campos: Record<string, string>; destinos: DestinoEnvio[]; correos: CorreoEnvio[];
+  unaSolaArea: boolean;
 }
+
+/** Área productora de un remitente (la de su unidad). */
+interface AreaRemitente { personaId: string; areaId: string | null; area: string | null; }
 
 /** Dos fechas del servidor son el mismo instante (la base guarda microsegundos; la memoria, más precisión). */
 function mismoInstante(a: string | null | undefined, b: string | null | undefined): boolean {
@@ -168,6 +172,27 @@ interface EnteCorreo { id: string; nombre: string; correo: string | null; contac
               <app-productor [heredado]="!!f().expedienteId" [sugerir]="false" [errores]="errores()" [fija]="areaFija()"
                 [area]="f().areaProductoraId" (areaChange)="campo('areaProductoraId', $event)"
                 [proceso]="f().procesoProductorId" (procesoChange)="campo('procesoProductorId', $event)" />
+              @if (!f().expedienteId && areasDistintas().length > 1) {
+                <div class="areas-rem">
+                  <div class="areas-rem-cab">
+                    <span class="areas-rem-tit"><app-icono nombre="network" [tam]="15" />Áreas productoras</span>
+                    <label class="interruptor">Dejar una sola área productora
+                      <input type="checkbox" [ngModel]="f().unaSolaArea" (ngModelChange)="unaSola($event)" /></label>
+                  </div>
+                  @if (f().unaSolaArea) {
+                    <label class="campo"><span>Área productora del documento</span>
+                      <select [ngModel]="f().areaProductoraId" (ngModelChange)="campo('areaProductoraId', $event)">
+                        @for (a of areasDistintas(); track a.id) { <option [value]="a.id">{{ a.corto }}{{ a.personas ? ' (' + a.personas + ')' : '' }}</option> }</select></label>
+                  } @else {
+                    <p class="ayuda">Hay remitentes de distintas áreas: el documento queda con todas, en el orden de los remitentes.</p>
+                    <ol class="areas-rem-lista">
+                      @for (a of areasDistintas(); track a.id; let i = $index) {
+                        <li><b>{{ a.corto }}</b>@if (a.personas) { <small class="tenue"> · {{ a.personas }}</small> }@if (i === 0) { <span class="pastilla info">Principal</span> }</li>
+                      }
+                    </ol>
+                  }
+                </div>
+              }
             }
           }
           @case ('cuerpo') {
@@ -383,7 +408,7 @@ export class BorradorFormulario {
     [...new Set(this.automaticos().filter((a) => a.tipo === 'interno' && a.unidad).map((a) => a.unidad!))]);
   protected readonly b = signal<ModeloBorrador | null>(null);
   protected readonly f = signal<Form>({
-    titulo: '', nivelAcceso: 'INT', destinatario: '', asunto: '', cuerpoHtml: '', expedienteId: '', remitentes: [], areaProductoraId: '', procesoProductorId: '',
+    titulo: '', nivelAcceso: 'INT', destinatario: '', asunto: '', cuerpoHtml: '', expedienteId: '', remitentes: [], areaProductoraId: '', procesoProductorId: '', unaSolaArea: false,
     campos: {}, destinos: [], correos: [],
   });
   protected readonly error = signal('');
@@ -431,14 +456,36 @@ export class BorradorFormulario {
     if (this.firmaOtro()) return r.length > 1 ? 'Usted no es remitente: se lo enviará; uno lo emite y los demás lo firman digitalmente.' : 'Usted no es remitente: se lo enviará para que lo emita y firme.';
     return r.length > 1 ? 'Usted lo emite y lo firma; los demás remitentes lo firman digitalmente después.' : 'Usted lo emite y lo firma.';
   });
-  /** Área productora tomada de la unidad del remitente principal (null si no hay remitentes o su unidad no tiene área). */
-  private readonly areaRemitente = signal<string | null>(null);
-  private readonly principalSinExpediente = computed(() => (this.f().expedienteId ? null : (this.remitentesEf()[0] ?? null)));
+  /** Área productora de cada remitente (la de su unidad), en el orden de los remitentes. */
+  private readonly areasRemitentes = signal<AreaRemitente[]>([]);
+  private readonly remitentesSinExpediente = computed(() => (this.f().expedienteId ? [] : this.remitentesEf()));
+  /** Áreas distintas de los remitentes, en orden; la primera es la principal. */
+  protected readonly areasDistintas = computed(() => {
+    const r: { id: string; nombre: string; corto: string; personas: string }[] = [];
+    for (const a of this.areasRemitentes()) {
+      if (!a.areaId) continue;
+      const persona = this.firmantes().find((x) => x.id === a.personaId)?.nombre ?? '';
+      const ya = r.find((x) => x.id === a.areaId);
+      if (ya) ya.personas = [ya.personas, persona].filter(Boolean).join(', ');
+      else r.push({ id: a.areaId, nombre: a.area ?? 'Área', corto: (a.area ?? 'Área').split(' › ').pop() ?? 'Área', personas: persona });
+    }
+    return r;
+  });
   protected readonly areaFija = computed(() => {
-    if (!this.areaRemitente()) return null;
+    const areas = this.areasDistintas();
+    if (!areas.length) return null;
+    if (areas.length > 1) return this.f().unaSolaArea ? 'Elegida entre las áreas de los remitentes (abajo).' : 'Principal: la del primer remitente. Las demás se agregan abajo.';
     const p = this.firmantes().find((x) => x.id === this.remitentesEf()[0]);
     return `Se toma de la unidad del remitente${p?.unidad ? ' (' + p.unidad + ')' : ''}.`;
   });
+
+  /** Con varios remitentes: dejar una sola área (por omisión, la del principal) o volver a una por remitente. */
+  protected unaSola(valor: boolean): void {
+    this.campo('unaSolaArea', valor);
+    const areas = this.areasDistintas();
+    if (!valor && areas.length) this.campo('areaProductoraId', areas[0].id);
+    if (valor && !areas.some((a) => a.id === this.f().areaProductoraId) && areas.length) this.campo('areaProductoraId', areas[0].id);
+  }
   /** Unidades de remitentes y de personas destinatarias: se asocian solas al documento y no se pueden quitar. */
   protected readonly unidadesAsociadas = computed(() => {
     const r: { nombre: string; rol: 'Remite' | 'Recibe' }[] = [];
@@ -519,14 +566,20 @@ export class BorradorFormulario {
         .then((l) => this.automaticos.set(l)).catch(() => this.automaticos.set([])), 200);
       alLimpiar(() => clearTimeout(t));
     });
-    // El área productora sale de la unidad del remitente principal: se carga sola al elegirlo o cambiarlo.
+    // Las áreas productoras salen de las unidades de los remitentes: se cargan solas al elegirlos o cambiarlos.
     effect(() => {
-      const principal = this.principalSinExpediente();
-      if (!principal) { this.areaRemitente.set(null); return; }
-      void firstValueFrom(this.http.get<{ areaId: string | null }>(`/api/estructura/area-de-persona/${principal}`)).then((r) => {
-        this.areaRemitente.set(r.areaId);
-        if (r.areaId && r.areaId !== untracked(() => this.f().areaProductoraId) && untracked(() => this.editable())) this.campo('areaProductoraId', r.areaId);
-      }).catch(() => this.areaRemitente.set(null));
+      const ids = this.remitentesSinExpediente();
+      if (!ids.length) { this.areasRemitentes.set([]); return; }
+      void firstValueFrom(this.http.get<AreaRemitente[]>('/api/estructura/areas-de-personas', { params: { ids: ids.join(',') } })).then((l) => {
+        this.areasRemitentes.set(l);
+        const areas = untracked(() => this.areasDistintas());
+        if (!areas.length || !untracked(() => this.editable())) return;
+        const actual = untracked(() => this.f().areaProductoraId);
+        const una = untracked(() => this.f().unaSolaArea) && areas.length > 1;
+        // Una por remitente: la principal es la del primero. Una sola: se respeta la elegida si sigue siendo de un remitente.
+        const destino = una && areas.some((a) => a.id === actual) ? actual : areas[0].id;
+        if (destino !== actual) this.campo('areaProductoraId', destino);
+      }).catch(() => this.areasRemitentes.set([]));
     });
     const cat = inject(CatalogosService);
     void cat.mapa('tipo_documental').then((m) => this.tipos.set(m));
@@ -571,7 +624,7 @@ export class BorradorFormulario {
         expedienteId: b.expedienteId ?? '',
         // Quien no puede firmar no queda como remitente por omisión (en los borradores de antes el autor era el firmante).
         remitentes: (b.remitentes ?? []).filter((r) => r !== b.autorId || this.puedoFirmar()), areaProductoraId: b.areaProductoraId ?? '', procesoProductorId: b.procesoProductorId ?? '',
-        campos, destinos: b.destinos ?? [], correos: b.correos ?? [],
+        campos, destinos: b.destinos ?? [], correos: b.correos ?? [], unaSolaArea: !!b.unaSolaArea,
       });
       this.devuelve.set(false);
       this.sucio.set(false);
@@ -640,7 +693,7 @@ export class BorradorFormulario {
         titulo: f.titulo.trim() || 'Sin título', tipoDocumental: b.tipoDocumental, nivelAcceso: f.nivelAcceso, destinatario: f.destinatario || null,
         asunto: f.asunto || null, cuerpo: '', expedienteId: f.expedienteId || null, firmanteId: f.remitentes[0] || null, remitentes: f.remitentes, revision: b.revision,
         areaProductoraId: f.expedienteId ? null : f.areaProductoraId || null, procesoProductorId: f.expedienteId ? null : f.procesoProductorId || null,
-        cuerpoHtml: f.cuerpoHtml, campos: f.campos, destinos: f.destinos, correos: f.correos,
+        cuerpoHtml: f.cuerpoHtml, campos: f.campos, destinos: f.destinos, correos: f.correos, unaSolaArea: f.unaSolaArea,
       }));
       this.errores.set({});
       const igual = JSON.stringify(f) === JSON.stringify(this.f());

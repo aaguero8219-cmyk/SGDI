@@ -82,7 +82,12 @@ public sealed class Borrador : Entidad, IAuditable, IConFechas
     public Guid? ExpedienteId { get; set; }
     public Expediente? Expediente { get; set; }
     public Guid? UnidadId { get; set; }
+    /// <summary>Área productora principal: la de la unidad del remitente principal (o la elegida si se deja una sola).</summary>
     public Guid? AreaProductoraId { get; set; }
+    /// <summary>Las áreas de los demás remitentes, en orden y sin repetir (vacío si hay una sola o si se eligió dejar una sola).</summary>
+    public List<Guid> AreasProductorasAdicionales { get; set; } = [];
+    /// <summary>Con varios remitentes, la persona eligió dejar una sola área productora.</summary>
+    public bool UnaSolaArea { get; set; }
     public Guid? ProcesoProductorId { get; set; }
     public Guid AutorId { get; set; }
     public Usuario? Autor { get; set; }

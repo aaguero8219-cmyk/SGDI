@@ -37,6 +37,20 @@ public static class EstructuraApi
         g.MapGet("/area-de-persona/{id:guid}", async (Guid id, SgdiDbContext db, ServicioProductor productor, CancellationToken ct) =>
             Results.Ok(new { areaId = await productor.AreaDeUnidadAsync(await db.Usuarios.AsNoTracking().Where(u => u.Id == id).Select(u => u.UnidadId).FirstOrDefaultAsync(ct), ct) }))
             .RequireAuthorization();
+        // Áreas de varias personas (remitentes), en orden: cada una con la ruta del área de su unidad.
+        g.MapGet("/areas-de-personas", async (string? ids, SgdiDbContext db, ServicioProductor productor, CancellationToken ct) =>
+        {
+            var lista = (ids ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(x => Guid.TryParse(x, out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty).Take(20).ToList();
+            var unidades = await db.Usuarios.AsNoTracking().Where(u => lista.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.UnidadId, ct);
+            var rutas = await productor.ResumenesAsync(ct);
+            var r = new List<object>();
+            foreach (var p in lista)
+            {
+                var area = await productor.AreaDeUnidadAsync(unidades.GetValueOrDefault(p), ct);
+                r.Add(new { personaId = p, areaId = area, area = area is { } a && rutas.TryGetValue(a, out var x) ? x.Ruta : null });
+            }
+            return Results.Ok(r);
+        }).RequireAuthorization();
         g.MapPut("/niveles/{dimension}", GuardarNiveles).RequierePermiso(Permisos.EstructuraGestionar);
         g.MapPost("/nodos", Crear).RequierePermiso(Permisos.EstructuraGestionar);
         g.MapPut("/nodos/{id:guid}", Editar).RequierePermiso(Permisos.EstructuraGestionar);

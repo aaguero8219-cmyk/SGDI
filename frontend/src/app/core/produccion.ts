@@ -26,6 +26,7 @@ export interface Borrador {
   revisor: string | null; firmanteId: string | null; firmante: string | null; estado: EstadoBorrador; observacionRevision: string | null; enviadoEn: string | null;
   revisadoEn: string | null; documentoId: string | null; codigoDocumento: string | null; revision: number; creadoEn: string; modificadoEn: string | null;
   variablesPendientes: string[]; areaProductoraId?: string | null; procesoProductorId?: string | null;
+  areasProductorasAdicionales?: string[] | null; unaSolaArea?: boolean;
   /** El contenido es un documento de Word que se edita con el editor de oficina. */
   word?: boolean;
   /** De plantilla de formulario (no nulo): cuerpo con formato que el sistema inserta en la plantilla. */
