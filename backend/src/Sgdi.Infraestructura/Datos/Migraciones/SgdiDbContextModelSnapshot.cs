@@ -17,7 +17,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261208153539_RemitentesDelBorrador";
+    public override string LastMigrationId => "20261209005011_AccesosPorTipoDocumental";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -3576,6 +3576,82 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Sgdi.Dominio.Documentos.ReglaAccesoTipo", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("CreadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("creado_en");
+
+                b.Property<string>("Motivo")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("motivo");
+
+                b.Property<string>("Nivel")
+                    .IsRequired()
+                    .HasMaxLength(12)
+                    .HasColumnType("character varying(12)")
+                    .HasColumnName("nivel");
+
+                b.Property<Guid>("OtorgadoPor")
+                    .HasColumnType("uuid")
+                    .HasColumnName("otorgado_por");
+
+                b.Property<Guid?>("RolId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("rol_id");
+
+                b.Property<string>("TipoDocumental")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("tipo_documental");
+
+                b.Property<Guid?>("UnidadDocumentoId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("unidad_documento_id");
+
+                b.Property<Guid?>("UnidadId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("unidad_id");
+
+                b.Property<Guid?>("UsuarioId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("usuario_id");
+
+                b.Property<DateTimeOffset?>("VenceEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("vence_en");
+
+                b.HasKey("Id")
+                    .HasName("pk_reglas_acceso_tipo");
+
+                b.HasIndex("RolId")
+                    .HasDatabaseName("ix_reglas_acceso_tipo_rol_id");
+
+                b.HasIndex("TipoDocumental")
+                    .HasDatabaseName("ix_reglas_acceso_tipo_tipo_documental");
+
+                b.HasIndex("UnidadDocumentoId")
+                    .HasDatabaseName("ix_reglas_acceso_tipo_unidad_documento_id");
+
+                b.HasIndex("UnidadId")
+                    .HasDatabaseName("ix_reglas_acceso_tipo_unidad_id");
+
+                b.HasIndex("UsuarioId")
+                    .HasDatabaseName("ix_reglas_acceso_tipo_usuario_id");
+
+                b.ToTable("reglas_acceso_tipo", t =>
+                    {
+                        t.HasCheckConstraint("ck_reglas_acceso_tipo_sujeto", "(CASE WHEN usuario_id IS NULL THEN 0 ELSE 1 END + CASE WHEN unidad_id IS NULL THEN 0 ELSE 1 END + CASE WHEN rol_id IS NULL THEN 0 ELSE 1 END) = 1");
+                    });
+            });
+
         modelBuilder.Entity("Sgdi.Dominio.Documentos.ReplicaVersion", b =>
             {
                 b.Property<Guid>("VersionId")
@@ -6555,6 +6631,41 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Rol");
 
                 b.Navigation("Unidad");
+
+                b.Navigation("Usuario");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Documentos.ReglaAccesoTipo", b =>
+            {
+                b.HasOne("Sgdi.Dominio.Seguridad.Rol", "Rol")
+                    .WithMany()
+                    .HasForeignKey("RolId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .HasConstraintName("fk_reglas_acceso_tipo_roles_rol_id");
+
+                b.HasOne("Sgdi.Dominio.Seguridad.Unidad", "UnidadDocumento")
+                    .WithMany()
+                    .HasForeignKey("UnidadDocumentoId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .HasConstraintName("fk_reglas_acceso_tipo_unidades_unidad_documento_id");
+
+                b.HasOne("Sgdi.Dominio.Seguridad.Unidad", "Unidad")
+                    .WithMany()
+                    .HasForeignKey("UnidadId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .HasConstraintName("fk_reglas_acceso_tipo_unidades_unidad_id");
+
+                b.HasOne("Sgdi.Dominio.Seguridad.Usuario", "Usuario")
+                    .WithMany()
+                    .HasForeignKey("UsuarioId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .HasConstraintName("fk_reglas_acceso_tipo_usuarios_usuario_id");
+
+                b.Navigation("Rol");
+
+                b.Navigation("Unidad");
+
+                b.Navigation("UnidadDocumento");
 
                 b.Navigation("Usuario");
             });

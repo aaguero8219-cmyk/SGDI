@@ -41,3 +41,27 @@ public sealed class PermisoRecurso : Entidad, IAuditable, IConCreacion
     public Guid OtorgadoPor { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
 }
+
+/// <summary>
+/// Acceso por tipo documental: una persona, unidad o rol obtiene un nivel sobre todos los documentos de un tipo (p. ej. «Oficio»),
+/// de una unidad concreta o de todas. Aplica a los existentes y a los que se registren después. Los restringidos siguen
+/// exigiendo su permiso global y una negación explícita sobre un documento sigue ganando.
+/// Exactamente uno de UsuarioId/UnidadId/RolId tiene valor; <see cref="UnidadDocumentoId"/> null significa «de cualquier unidad».
+/// </summary>
+public sealed class ReglaAccesoTipo : Entidad, IAuditable, IConCreacion
+{
+    public string TipoDocumental { get; set; } = "";
+    public Guid? UnidadDocumentoId { get; set; }
+    public Unidad? UnidadDocumento { get; set; }
+    public Guid? UsuarioId { get; set; }
+    public Usuario? Usuario { get; set; }
+    public Guid? UnidadId { get; set; }
+    public Unidad? Unidad { get; set; }
+    public Guid? RolId { get; set; }
+    public Rol? Rol { get; set; }
+    public NivelPermiso Nivel { get; set; } = NivelPermiso.Ver;
+    public DateTimeOffset? VenceEn { get; set; }
+    public string? Motivo { get; set; }
+    public Guid OtorgadoPor { get; set; }
+    public DateTimeOffset CreadoEn { get; set; }
+}

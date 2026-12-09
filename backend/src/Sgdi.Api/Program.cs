@@ -222,6 +222,7 @@ BusquedaReportes.Mapear(app);
 NotificacionesApi.Mapear(app);
 Oidc.Mapear(app);
 Accesos.Mapear(app);
+ReglasAccesoTipoApi.Mapear(app);
 IndiceExpediente.Mapear(app);
 ArchivoFisico.Mapear(app);
 Digitalizacion.Mapear(app);

@@ -486,6 +486,7 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         ("solicitudes", "Solicitudes de información", GruposMenu.Transparencia, "/solicitudes", "message-square-text", Permisos.SolicitudesGestionar + "|" + Permisos.SolicitudesAtender, false),
         ("usuarios", "Usuarios", GruposMenu.Seguridad, "/usuarios", "users", Permisos.UsuariosVer, false),
         ("roles", "Roles y segregación", GruposMenu.Seguridad, "/roles", "shield-half", Permisos.RolesVer, false),
+        ("accesos_tipo", "Accesos por tipo documental", GruposMenu.Seguridad, "/accesos-tipo", "key-round", Permisos.AccesosGestionarTodos, false),
         ("bitacora", "Bitácora y auditoría", GruposMenu.Seguridad, "/bitacora", "scroll-text", Permisos.BitacoraVer, false),
         ("almacenamiento", "Almacenamiento y cifrado", GruposMenu.Seguridad, "/almacenamiento", "hard-drive", Permisos.AlmacenamientoVer, false),
         ("preparacion", "Preparación para producción", GruposMenu.Seguridad, "/preparacion", "badge-check", Permisos.ParametrosGestionar, false),

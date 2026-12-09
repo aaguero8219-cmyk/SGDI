@@ -42,6 +42,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<ContenidoTexto> Contenidos => Set<ContenidoTexto>();
     public DbSet<Notificacion> Notificaciones => Set<Notificacion>();
     public DbSet<PermisoRecurso> PermisosRecurso => Set<PermisoRecurso>();
+    public DbSet<ReglaAccesoTipo> ReglasAccesoTipo => Set<ReglaAccesoTipo>();
     public DbSet<UbicacionFisica> Ubicaciones => Set<UbicacionFisica>();
     public DbSet<MovimientoFisico> Movimientos => Set<MovimientoFisico>();
     public DbSet<ActaDocumento> ActasDocumentos => Set<ActaDocumento>();
@@ -712,6 +713,23 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.Codigo).HasMaxLength(10);
             e.HasIndex(x => x.HuellaToken).IsUnique();
             e.HasOne<LoteDigitalizacion>().WithMany().HasForeignKey(x => x.LoteId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        m.Entity<ReglaAccesoTipo>(e =>
+        {
+            e.ToTable("reglas_acceso_tipo", t =>
+                t.HasCheckConstraint("ck_reglas_acceso_tipo_sujeto", "(CASE WHEN usuario_id IS NULL THEN 0 ELSE 1 END + CASE WHEN unidad_id IS NULL THEN 0 ELSE 1 END + CASE WHEN rol_id IS NULL THEN 0 ELSE 1 END) = 1"));
+            e.Property(x => x.TipoDocumental).HasMaxLength(60);
+            e.Property(x => x.Nivel).HasConversion<string>().HasMaxLength(12);
+            e.Property(x => x.Motivo).HasMaxLength(500);
+            e.HasIndex(x => x.TipoDocumental);
+            e.HasIndex(x => x.UsuarioId);
+            e.HasIndex(x => x.UnidadId);
+            e.HasIndex(x => x.RolId);
+            e.HasOne(x => x.UnidadDocumento).WithMany().HasForeignKey(x => x.UnidadDocumentoId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Usuario).WithMany().HasForeignKey(x => x.UsuarioId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Unidad).WithMany().HasForeignKey(x => x.UnidadId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Rol).WithMany().HasForeignKey(x => x.RolId).OnDelete(DeleteBehavior.Cascade);
         });
 
         m.Entity<PermisoRecurso>(e =>

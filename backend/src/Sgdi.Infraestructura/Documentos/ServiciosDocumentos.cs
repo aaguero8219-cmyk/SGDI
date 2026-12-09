@@ -90,13 +90,30 @@ public sealed class ServicioConsecutivos(SgdiDbContext db, IServicioParametros p
 
 /// <param name="Prestados">Expedientes con préstamo digital aprobado y vigente para la persona.</param>
 /// <param name="Roles">Roles vigentes de la persona (para los permisos explícitos otorgados a un rol).</param>
-public sealed record Solicitante(Guid UsuarioId, Guid? UnidadId, IReadOnlySet<string> Permisos, Guid[] Prestados, Guid[] Roles, DateTimeOffset Ahora)
+/// <param name="PorTipo">Accesos vigentes por tipo documental que alcanzan a la persona (directos, por su unidad o por sus roles).</param>
+public sealed record Solicitante(Guid UsuarioId, Guid? UnidadId, IReadOnlySet<string> Permisos, Guid[] Prestados, Guid[] Roles, DateTimeOffset Ahora,
+    AccesoPorTipo[]? PorTipo = null)
 {
     public Solicitante(Guid usuarioId, Guid? unidadId, IReadOnlySet<string> permisos) : this(usuarioId, unidadId, permisos, [], [], DateTimeOffset.UtcNow) { }
 
     /// <summary>El mismo solicitante sin los accesos concedidos por préstamo (para decidir si puede aprobar o gestionar).</summary>
     public Solicitante SinPrestamos() => this with { Prestados = [] };
+
+    /// <summary>Tipos con acceso desde cualquier unidad.</summary>
+    public string[] TiposTodas => (PorTipo ?? []).Where(a => a.UnidadDocumento is null).Select(a => a.Tipo).Distinct().ToArray();
+
+    /// <summary>Pares «TIPO|unidad» con acceso a los documentos de esa unidad.</summary>
+    public string[] TiposUnidad => (PorTipo ?? []).Where(a => a.UnidadDocumento is not null).Select(a => ClaveTipo(a.Tipo, a.UnidadDocumento!.Value)).Distinct().ToArray();
+
+    public static string ClaveTipo(string tipo, Guid unidad) => tipo + "|" + unidad.ToString("D");
+
+    /// <summary>Accesos por tipo que alcanzan a un documento concreto.</summary>
+    public IEnumerable<AccesoPorTipo> PorTipoDe(string tipo, Guid? unidad)
+        => (PorTipo ?? []).Where(a => a.Tipo == tipo && (a.UnidadDocumento is null || a.UnidadDocumento == unidad));
 }
+
+/// <summary>Acceso vigente por tipo documental (de una unidad o, si es null, de todas).</summary>
+public sealed record AccesoPorTipo(string Tipo, Guid? UnidadDocumento, NivelPermiso Nivel);
 
 /// <summary>
 /// Control de acceso a documentos y expedientes en dos capas:
@@ -121,7 +138,11 @@ public sealed class ControlAccesoDocumentos(SgdiDbContext db, ServicioPermisos p
         var roles = await db.UsuariosRoles.AsNoTracking()
             .Where(r => r.UsuarioId == usuarioId && (r.VigenteHasta == null || r.VigenteHasta > ahora) && r.Rol!.Activo)
             .Select(r => r.RolId).ToArrayAsync(ct);
-        return new Solicitante(usuarioId, unidad, estado.Permisos, prestados, roles, ahora);
+        var porTipo = await db.ReglasAccesoTipo.AsNoTracking()
+            .Where(r => (r.VenceEn == null || r.VenceEn > ahora)
+                && (r.UsuarioId == usuarioId || (unidad != null && r.UnidadId == unidad) || (r.RolId != null && roles.Contains(r.RolId.Value))))
+            .Select(r => new AccesoPorTipo(r.TipoDocumental, r.UnidadDocumentoId, r.Nivel)).ToArrayAsync(ct);
+        return new Solicitante(usuarioId, unidad, estado.Permisos, prestados, roles, ahora, porTipo);
     }
 
     /// <summary>Documentos visibles: (ABAC o permiso explícito) y sin negación explícita.</summary>
@@ -135,6 +156,10 @@ public sealed class ControlAccesoDocumentos(SgdiDbContext db, ServicioPermisos p
         var unidad = s.UnidadId;
         var roles = s.Roles;
         var ahora = s.Ahora;
+        var tiposTodas = s.TiposTodas;
+        var tiposUnidad = s.TiposUnidad;
+        var hayTodas = tiposTodas.Length > 0;
+        var hayUnidad = tiposUnidad.Length > 0;
         if (!conExplicitos)
             return q.Where(d =>
                 d.NivelAcceso == NivelesAcceso.Publico || d.NivelAcceso == NivelesAcceso.Interno
@@ -159,7 +184,10 @@ public sealed class ControlAccesoDocumentos(SgdiDbContext db, ServicioPermisos p
                     || d.Distribuciones.Any(x => x.Estado != EstadoDistribucion.Devuelta && (x.UsuarioDestinoId == u || (x.UsuarioDestinoId == null && unidad != null && x.UnidadDestinoId == unidad)))))
                 // Permiso explícito vigente (los restringidos siguen exigiendo su permiso global).
                 || ((d.NivelAcceso != NivelesAcceso.Restringido || rest) && (
-                    d.Permisos.Any(p => !p.Negado && (p.VenceEn == null || p.VenceEn > ahora)
+                    // Acceso por tipo documental (de cualquier unidad o de la unidad del documento).
+                    (hayTodas && tiposTodas.Contains(d.TipoDocumental))
+                    || (hayUnidad && d.UnidadId != null && tiposUnidad.Contains(d.TipoDocumental + "|" + d.UnidadId.Value.ToString()))
+                    || d.Permisos.Any(p => !p.Negado && (p.VenceEn == null || p.VenceEn > ahora)
                         && (p.UsuarioId == u || (unidad != null && p.UnidadId == unidad) || (p.RolId != null && roles.Contains(p.RolId.Value))))
                     || (d.HeredaPermisos && d.ExpedienteId != null && d.Expediente!.Permisos.Any(p => !p.Negado && (p.VenceEn == null || p.VenceEn > ahora)
                         && (p.UsuarioId == u || (unidad != null && p.UnidadId == unidad) || (p.RolId != null && roles.Contains(p.RolId.Value))))))))
@@ -211,13 +239,14 @@ public sealed class ControlAccesoDocumentos(SgdiDbContext db, ServicioPermisos p
     public async Task<NivelPermiso> NivelDocumentoAsync(Solicitante s, Guid documentoId, CancellationToken ct)
     {
         var d = await db.Documentos.AsNoTracking().Where(x => x.Id == documentoId)
-            .Select(x => new { x.CreadoPor, x.UnidadId, x.NivelAcceso, x.ExpedienteId, x.HeredaPermisos }).FirstOrDefaultAsync(ct);
+            .Select(x => new { x.CreadoPor, x.UnidadId, x.NivelAcceso, x.ExpedienteId, x.HeredaPermisos, x.TipoDocumental }).FirstOrDefaultAsync(ct);
         if (d is null) return NivelPermiso.Ninguno;
         var abac = await Filtrar(db.Documentos.AsNoTracking().Where(x => x.Id == documentoId), s, conExplicitos: false).AnyAsync(ct);
         var entradas = await EntradasAsync(s, documentoId, d.HeredaPermisos ? d.ExpedienteId : null, ct);
         return Combinar(abac, d.CreadoPor == s.UsuarioId, s.UnidadId != null && d.UnidadId == s.UnidadId,
             d.NivelAcceso == NivelesAcceso.Restringido && !s.Permisos.Contains(Permisos.DocumentosRestringidos),
-            entradas.Select(e => (e.Nivel, e.Negado)), s.Permisos.Contains(Permisos.AccesosGestionarTodos));
+            entradas.Select(e => (e.Nivel, e.Negado)).Concat(s.PorTipoDe(d.TipoDocumental, d.UnidadId).Select(a => (a.Nivel, false))),
+            s.Permisos.Contains(Permisos.AccesosGestionarTodos));
     }
 
     /// <summary>Nivel efectivo de la persona sobre un expediente.</summary>
