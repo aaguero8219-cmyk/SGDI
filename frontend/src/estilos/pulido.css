@@ -1,0 +1,123 @@
+/* ═════ Pulido visual ═════
+   Capa final sobre tokens/base/extra: más profundidad y jerarquía sin cambiar la estructura de las pantallas.
+   Menú lateral oscuro de marca, fondo con luz suave, encabezado translúcido, tarjetas y tablas más finas,
+   indicadores y accesos con color por grupo. Respeta el tema oscuro y «reducir movimiento». */
+
+:root {
+  --menu-fondo: linear-gradient(180deg, #0b1f4b 0%, #0d2560 55%, #13286b 100%);
+  --menu-texto: #c5cfe4;
+  --menu-tenue: #8494b8;
+  --menu-hover: rgba(255, 255, 255, .07);
+  --menu-borde: rgba(255, 255, 255, .09);
+  --menu-campo: rgba(255, 255, 255, .06);
+  --fondo-luz: radial-gradient(1200px 420px at 85% -120px, rgba(30, 79, 216, .10), transparent 70%),
+               radial-gradient(900px 360px at 0% -160px, rgba(109, 75, 216, .07), transparent 70%);
+  --sombra-tarjeta: 0 1px 2px rgba(11, 31, 75, .05), 0 1px 1px rgba(11, 31, 75, .03), 0 14px 34px -24px rgba(11, 31, 75, .28);
+  --sombra-hover: 0 2px 4px rgba(11, 31, 75, .06), 0 18px 40px -22px rgba(30, 79, 216, .38);
+}
+:root[data-theme="dark"] {
+  --menu-fondo: linear-gradient(180deg, #0a1124 0%, #0d1730 100%);
+  --menu-texto: #bcc8de; --menu-tenue: #7487ab;
+  --fondo-luz: radial-gradient(1200px 420px at 85% -120px, rgba(122, 162, 255, .10), transparent 70%);
+  --sombra-hover: 0 2px 4px rgba(0, 0, 0, .4), 0 18px 40px -22px rgba(0, 0, 0, .8);
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --menu-fondo: linear-gradient(180deg, #0a1124 0%, #0d1730 100%);
+  --menu-texto: #bcc8de; --menu-tenue: #7487ab;
+  --fondo-luz: radial-gradient(1200px 420px at 85% -120px, rgba(122, 162, 255, .10), transparent 70%);
+  --sombra-hover: 0 2px 4px rgba(0, 0, 0, .4), 0 18px 40px -22px rgba(0, 0, 0, .8);
+} }
+
+/* Fondo con una luz de marca muy suave en la parte alta del contenido. */
+.cuerpo { background: var(--fondo-luz), var(--niebla); background-repeat: no-repeat; background-attachment: local; }
+
+/* Encabezado translúcido. */
+.encabezado { background: color-mix(in srgb, var(--blanco) 86%, transparent); backdrop-filter: saturate(1.4) blur(12px); -webkit-backdrop-filter: saturate(1.4) blur(12px); }
+.marca b { letter-spacing: .04em; }
+.avatar { background: var(--marca); }
+
+/* ── Menú lateral oscuro de marca ── */
+.menu { background: var(--menu-fondo); box-shadow: inset -1px 0 var(--menu-borde); scrollbar-color: rgba(255, 255, 255, .18) transparent; color: var(--menu-texto); }
+.menu a, .menu-ayuda > a, .menu-ayuda > button { color: var(--menu-texto); }
+.menu a svg, .menu a i, .menu-ayuda svg { color: var(--menu-tenue); transition: color .15s; }
+.menu a:hover, .menu-ayuda > :hover { background: var(--menu-hover); color: #fff; }
+.menu a:hover svg, .menu-ayuda > :hover svg { color: #9fb8ff; }
+.menu a[aria-current="page"] { background: linear-gradient(135deg, #2f63ff 0%, #5b4be0 100%); color: #fff; box-shadow: 0 10px 22px -12px rgba(47, 99, 255, .9), inset 0 1px 0 rgba(255, 255, 255, .18); }
+.menu a[aria-current="page"] svg { color: #fff; }
+.menu a .cuenta { background: rgba(255, 255, 255, .1); color: #e4ebf8; }
+.menu .grupo, .menu .grupo-btn { color: var(--menu-tenue); }
+.menu .grupo-btn:hover { color: #fff; background: var(--menu-hover); }
+.menu .grupo-btn:focus-visible, .menu a:focus-visible { outline-color: #9fb8ff; }
+.menu-buscar { background: var(--menu-campo); border-color: var(--menu-borde); color: var(--menu-tenue); }
+.menu-buscar:hover { border-color: rgba(255, 255, 255, .22); color: #fff; }
+.menu-buscar kbd { background: rgba(255, 255, 255, .08); border-color: var(--menu-borde); color: var(--menu-texto); }
+.menu-ayuda { border-top-color: var(--menu-borde); }
+.menu .rol-nota { background: rgba(255, 255, 255, .05); border: 1px solid var(--menu-borde); color: var(--menu-tenue); }
+.menu .rol-nota b, .menu .rol-tit { color: var(--menu-texto); }
+.menu .rol-chip { background: rgba(255, 255, 255, .08); border-color: var(--menu-borde); color: #e4ebf8; }
+.menu .tenue { color: var(--menu-tenue); }
+.app.menu-compacto .menu .grupo::after { background: var(--menu-borde); }
+.menu .grupo-bloque.activo .grupo-btn { color: #e4ebf8; }
+.menu .grupo-n { background: rgba(255, 255, 255, .1); color: var(--menu-texto); }
+.menu .favoritos .grupo { color: #b9a6ff; }
+.menu .opcion > a[aria-current="page"]::before { background: #b9a6ff; }
+.menu .fijar { color: var(--menu-tenue); background: transparent; box-shadow: none; }
+.menu .fijar:hover { background: rgba(255, 255, 255, .14); color: #fff; }
+.menu .opcion > a[aria-current="page"] ~ .fijar { background: #4b57ee; box-shadow: -10px 0 8px -2px #4b57ee; }
+.menu .grupo::after { background: var(--menu-borde); }
+
+/* ── Cabecera de cada página ── */
+.pagina-cab h1 { font-size: 1.8rem; font-weight: 800; letter-spacing: -.03em; }
+.pagina-cab .ceja { color: var(--azul); }
+.pagina-cab .ceja::before { width: 22px; background: var(--marca); }
+
+/* ── Tarjetas ── */
+.tarjeta { border-color: color-mix(in srgb, var(--borde-suave) 80%, transparent); border-radius: var(--r-xl); }
+.tarjeta-cab h2 { font-size: 1.05rem; font-weight: 750; letter-spacing: -.015em; }
+.enlace-tarjeta:hover { box-shadow: var(--sombra-hover); border-color: color-mix(in srgb, var(--azul) 30%, var(--borde-suave)); }
+
+/* ── Indicadores ── */
+.kpi { position: relative; overflow: hidden; }
+.kpi::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 3px; background: var(--acento); opacity: .85; }
+.kpi.urgente::before { background: var(--error); }
+.kpi.aviso::before { background: var(--aviso); }
+.kpi.ok::before { background: var(--ok); }
+.kpi .val { font-size: 1.95rem; }
+.kpi .etq svg { box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 14%, transparent); }
+
+/* ── Accesos rápidos: icono con color de su grupo y elevación al pasar ── */
+.acceso { position: relative; background: var(--blanco); border-color: var(--borde-suave); transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease; }
+.acceso:hover { background: var(--blanco); border-color: color-mix(in srgb, var(--g, var(--azul)) 45%, var(--borde-suave)); box-shadow: var(--sombra-hover); transform: translateY(-2px); }
+.acceso .ico-c { background: color-mix(in srgb, var(--g, var(--azul)) 13%, var(--blanco)); color: var(--g, var(--azul)); transition: background .15s, color .15s; }
+.acceso:hover .ico-c { background: var(--g, var(--azul)); color: #fff; }
+.acceso b { font-weight: 650; }
+.acceso[data-grupo="Mi trabajo"] { --g: #1e4fd8; }
+.acceso[data-grupo="Producción documental"] { --g: #6d4bd8; }
+.acceso[data-grupo="Consulta y análisis"] { --g: #0d7680; }
+.acceso[data-grupo="Gestión de archivo"] { --g: #946200; }
+.acceso[data-grupo="Transparencia"] { --g: #126f50; }
+.acceso[data-grupo="Seguridad y cumplimiento"] { --g: #b03030; }
+.acceso[data-grupo="Administración"] { --g: #3e4f70; }
+.acceso[data-grupo="Mi cuenta"] { --g: #5a3cc4; }
+:root[data-theme="dark"] .acceso { --g: #7aa2ff; }
+
+/* ── Tablas ── */
+.tabla thead th { background: color-mix(in srgb, var(--sup-2) 70%, transparent); }
+.tabla thead th:first-child { border-top-left-radius: var(--r-md); }
+.tabla thead th:last-child { border-top-right-radius: var(--r-md); }
+.tabla tbody tr { transition: background .12s; }
+.tabla tbody tr:last-child td { border-bottom: 0; }
+
+/* ── Controles ── */
+.campo input:focus, .campo select:focus, .campo textarea:focus, .entrada:focus { outline: none; border-color: var(--azul); box-shadow: 0 0 0 3px color-mix(in srgb, var(--azul) 18%, transparent); }
+.btn { letter-spacing: .005em; }
+.btn:active:not(:disabled) { transform: translateY(1px); }
+.btn.sec { box-shadow: 0 1px 2px rgba(11, 31, 75, .05); }
+.pastilla { font-weight: 650; }
+
+/* Barras de desplazamiento finas en todo el sistema. */
+* { scrollbar-width: thin; }
+
+@media (prefers-reduced-motion: reduce) {
+  .acceso, .acceso:hover, .enlace-tarjeta:hover, .btn:active:not(:disabled) { transform: none; transition: none; }
+}

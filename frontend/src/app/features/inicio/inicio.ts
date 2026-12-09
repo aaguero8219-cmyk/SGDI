@@ -61,7 +61,7 @@ import { Icono } from '@shared/icono';
       <div class="tarjeta-cab"><h2>Accesos rápidos</h2></div>
       <div class="accesos">
         @for (o of accesos(); track o.codigo) {
-          <a class="acceso" [routerLink]="o.ruta">
+          <a class="acceso" [routerLink]="o.ruta" [attr.data-grupo]="o.grupo">
             <span class="ico-c"><app-icono [nombre]="o.icono" /></span>
             <span><b>{{ o.titulo }}</b><small class="tenue">{{ o.grupo }}</small></span>
             @if (o.enConstruccion) { <span class="pastilla oro" style="margin-left:auto">Pronto</span> }
