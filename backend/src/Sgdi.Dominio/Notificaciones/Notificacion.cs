@@ -28,6 +28,10 @@ public sealed class Notificacion : Entidad, IConCreacion
     public DateTimeOffset? ProximoIntento { get; set; }
     /// <summary>Identificador del correo en el servicio de envío (Correo InnovaSoft), para seguir su entrega.</summary>
     public string? IdCorreoExterno { get; set; }
+    /// <summary>Dirección a la que se envió el correo (la de la persona en ese momento; puede cambiar después).</summary>
+    public string? CorreoDestino { get; set; }
+    /// <summary>Cuándo el servicio de correo confirmó que el servidor de destino aceptó el mensaje (webhook).</summary>
+    public DateTimeOffset? CorreoConfirmadoEn { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
 }
 

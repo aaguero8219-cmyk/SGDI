@@ -1,3 +1,4 @@
+import { RouterLink } from '@angular/router';
 import { Pestanas } from '@shared/pestanas';
 import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
@@ -35,7 +36,7 @@ interface EstadoCorreo { habilitado: boolean; servidorConfigurado: boolean; pend
 
 @Component({
   selector: 'app-parametros',
-  imports: [Pestanas, FormsModule, Icono, FechaPipe, Selector, NumeracionDocumental],
+  imports: [RouterLink, Pestanas, FormsModule, Icono, FechaPipe, Selector, NumeracionDocumental],
   templateUrl: './parametros.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

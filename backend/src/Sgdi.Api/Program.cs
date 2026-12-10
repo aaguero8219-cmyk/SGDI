@@ -220,6 +220,7 @@ Redaccion.Mapear(app);
 Firmas.Mapear(app);
 BusquedaReportes.Mapear(app);
 NotificacionesApi.Mapear(app);
+HistorialCorreosApi.Mapear(app);
 Oidc.Mapear(app);
 Accesos.Mapear(app);
 ReglasAccesoTipoApi.Mapear(app);

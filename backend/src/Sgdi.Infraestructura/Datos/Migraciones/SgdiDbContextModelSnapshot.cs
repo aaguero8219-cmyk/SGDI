@@ -18,7 +18,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261209033539_AvisosPorCorreo";
+    public override string LastMigrationId => "20261210023436_HistorialCorreos";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -4590,6 +4590,15 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(10)")
                     .HasColumnName("correo");
 
+                b.Property<DateTimeOffset?>("CorreoConfirmadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("correo_confirmado_en");
+
+                b.Property<string>("CorreoDestino")
+                    .HasMaxLength(254)
+                    .HasColumnType("character varying(254)")
+                    .HasColumnName("correo_destino");
+
                 b.Property<DateTimeOffset?>("CorreoEnviadoEn")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("correo_enviado_en");
@@ -4652,6 +4661,9 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id")
                     .HasName("pk_notificaciones");
+
+                b.HasIndex("CreadoEn")
+                    .HasDatabaseName("ix_notificaciones_creado_en");
 
                 b.HasIndex("IdCorreoExterno")
                     .HasDatabaseName("ix_notificaciones_id_correo_externo")

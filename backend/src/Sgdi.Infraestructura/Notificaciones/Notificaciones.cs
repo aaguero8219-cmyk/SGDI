@@ -239,6 +239,7 @@ public sealed class EnviadorCorreos(IServiceScopeFactory fabrica, IProveedorCorr
             try
             {
                 if (string.IsNullOrWhiteSpace(n.Usuario!.Correo)) throw new CorreoRechazadoException("La persona no tiene correo registrado.");
+                n.CorreoDestino = n.Usuario.Correo;
                 n.IdCorreoExterno = await correo.EnviarAsync(PlantillaCorreo.Componer(n.Usuario.Correo, n.Usuario.NombreCompleto, empresa, sistema, color, url, n), remitente, ct);
                 n.Correo = EstadoCorreo.Enviado; n.CorreoEnviadoEn = DateTimeOffset.UtcNow; n.ErrorCorreo = null; n.ProximoIntento = null;
             }

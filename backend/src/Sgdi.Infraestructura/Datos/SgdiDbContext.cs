@@ -760,6 +760,8 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.Enlace).HasMaxLength(300);
             e.Property(x => x.ErrorCorreo).HasMaxLength(500);
             e.Property(x => x.IdCorreoExterno).HasMaxLength(60);
+            e.Property(x => x.CorreoDestino).HasMaxLength(254);
+            e.HasIndex(x => x.CreadoEn);
             e.HasIndex(x => x.IdCorreoExterno).HasFilter("id_correo_externo IS NOT NULL");
             e.Property(x => x.Correo).HasConversion<string>().HasMaxLength(10);
             e.HasIndex(x => new { x.UsuarioId, x.Leida, x.CreadoEn });

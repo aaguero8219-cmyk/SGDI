@@ -1,73 +1,14 @@
 <a class="salto" href="#contenido-principal">Saltar al contenido</a>
-<header class="encabezado">
-  <button #btnMenu class="btn-icono btn-menu" type="button" (click)="alternarMenu()"
-          [attr.aria-expanded]="menuAbierto()" aria-controls="menu" aria-label="Menú principal">
-    <app-icono nombre="menu" />
-  </button>
-  <button class="btn-icono btn-compacto" type="button" (click)="alternarCompacto()" aria-controls="menu"
-          [attr.aria-label]="menuCompacto() ? 'Mostrar el menú completo' : 'Reducir el menú a íconos'"
-          [title]="menuCompacto() ? 'Mostrar el menú completo' : 'Reducir el menú a íconos'">
-    <app-icono [nombre]="menuCompacto() ? 'panel-left-open' : 'panel-left-close'" />
-  </button>
+<aside class="lateral" [class.abierto]="menuAbierto()">
   <a class="marca" routerLink="/inicio" [attr.aria-label]="config.nombreSistema() + ', ir al inicio'">
     @if (config.logo(); as logo) {
       <img class="marca-logo" [src]="logo" alt="" />
     } @else {
       <svg class="marca-logo" viewBox="0 0 40 40" aria-hidden="true"><rect x="3" y="3" width="28" height="34" rx="5" fill="none" stroke="var(--borde-campo)" stroke-width="2"/><path d="M11 3h20v8" fill="none" stroke="var(--oro)" stroke-width="2"/><rect x="9" y="9" width="28" height="28" rx="5" fill="var(--marino)"/><path d="M15 19h16M15 24h16M15 29h10" stroke="var(--blanco)" stroke-width="2" stroke-linecap="round"/><circle cx="31" cy="30" r="3" fill="var(--oro)"/></svg>
     }
-    <span><b>{{ config.nombreSistema() }}</b><small>{{ config.lema() }} · {{ config.empresa() }}</small></span>
+    <span><b>{{ config.nombreSistema() }}</b><small>{{ config.empresa() }}</small></span>
   </a>
-  <div class="migas">@if (titulo()) { <b>{{ titulo() }}</b> }</div>
-  <div class="derecha">
-    @if (recorrido.esDemo()) { <span class="pastilla aviso chip-demo" title="Datos ficticios: se reinician periódicamente"><app-icono nombre="compass" [tam]="13" />Demostración</span> }
-    <div class="chip-hora" [title]="'La sesión se cierra tras ' + config.minutosInactividad() + ' minutos sin actividad'"
-         [class.alerta]="restante() < 120">
-      <span>Sesión</span><b>{{ reloj() }}</b>
-    </div>
-    <app-campana />
-    <a class="btn-icono solo-amplio" routerLink="/manual" aria-label="Manual interactivo y asistente" title="Manual interactivo">
-      <app-icono nombre="book-open" />
-    </a>
-    <button class="btn-icono solo-amplio" type="button" (click)="recorrido.iniciar()" aria-label="Recorrido guiado del sistema" title="Recorrido guiado">
-      <app-icono nombre="circle-help" />
-    </button>
-    <button #btnApariencia class="btn-icono" type="button" (click)="alternarApariencia()" [attr.aria-expanded]="accesibilidad()"
-            aria-controls="pop-apariencia" aria-label="Apariencia y accesibilidad">
-      <app-icono nombre="accessibility" />
-    </button>
-    <a class="usuario" routerLink="/perfil" title="Mi perfil" [attr.aria-label]="'Mi perfil, ' + (sesion.usuario()?.nombreCompleto ?? '')" style="text-decoration:none;color:inherit">
-      <span class="avatar">{{ iniciales() }}</span>
-      <span class="datos">
-        <b>{{ sesion.usuario()?.nombreCompleto }}</b>
-        <small class="tenue">{{ sesion.usuario()?.cargo ?? sesion.usuario()?.nombreUsuario }}</small>
-      </span>
-    </a>
-    <button class="btn-icono" type="button" aria-label="Cerrar sesión" title="Cerrar sesión" (click)="sesion.salir()">
-      <app-icono nombre="log-out" />
-    </button>
-  </div>
-  @if (accesibilidad()) {
-    <div class="tarjeta pop" id="pop-apariencia" role="dialog" aria-label="Apariencia y accesibilidad">
-      <div><h3>Apariencia</h3><p class="pequeno tenue">WCAG 2.2 AA · Ley 7600</p></div>
-      <div class="campo"><span id="lbl-tema">Tema</span>
-        <div class="seg" role="group" aria-labelledby="lbl-tema">
-          <button type="button" [attr.aria-pressed]="config.tema() === 'sistema'" (click)="cambiarTema('sistema')">Sistema</button>
-          <button type="button" [attr.aria-pressed]="config.tema() === 'claro'" (click)="cambiarTema('claro')">Claro</button>
-          <button type="button" [attr.aria-pressed]="config.tema() === 'oscuro'" (click)="cambiarTema('oscuro')">Oscuro</button>
-        </div>
-      </div>
-      <div class="campo"><span id="lbl-escala">Tamaño del texto</span>
-        <div class="seg" role="group" aria-labelledby="lbl-escala">
-          @for (e of [1, 1.12, 1.25]; track e) {
-            <button type="button" [attr.aria-pressed]="escala() === e" (click)="cambiarEscala(e)">{{ (e * 100).toFixed(0) }} %</button>
-          }
-        </div>
-      </div>
-    </div>
-  }
-</header>
-
-<div class="cuerpo">
+  <p class="lateral-tit" aria-hidden="true">Menú</p>
   <nav class="menu" id="menu" [class.abierto]="menuAbierto()" aria-label="Menú principal">
     <button class="menu-buscar" type="button" (click)="abrirPaleta()" aria-haspopup="dialog" aria-keyshortcuts="Control+K"
             title="Buscar una opción del menú (Ctrl+K)">
@@ -111,10 +52,6 @@
         </ul>
       </section>
     }
-    <div class="menu-ayuda">
-      <a routerLink="/manual"><app-icono nombre="book-open" [tam]="18" /><span>Manual interactivo</span></a>
-      <button type="button" (click)="menuAbierto.set(false); recorrido.iniciar()"><app-icono nombre="circle-help" [tam]="18" /><span>Recorrido guiado</span></button>
-    </div>
     <div class="rol-nota">
       <span class="rol-tit"><app-icono nombre="shield-half" [tam]="14" />Sus roles</span>
       <span class="rol-chips">
@@ -122,22 +59,99 @@
       </span>
     </div>
   </nav>
-  @if (menuAbierto()) { <div class="menu-fondo" (click)="menuAbierto.set(false)"></div> }
+  <div class="lateral-pie">
+    <div class="lateral-acciones">
+      <a routerLink="/manual" title="Manual interactivo y asistente"><app-icono nombre="book-open" [tam]="22" /><span>Manual</span></a>
+      <button type="button" (click)="menuAbierto.set(false); recorrido.iniciar()" title="Recorrido guiado del sistema"><app-icono nombre="compass" [tam]="22" /><span>Recorrido</span></button>
+      <button #btnApariencia type="button" (click)="alternarApariencia()" [attr.aria-expanded]="accesibilidad()" aria-controls="pop-apariencia" title="Apariencia y accesibilidad">
+        <app-icono nombre="accessibility" [tam]="22" /><span>Apariencia</span></button>
+    </div>
+    <p class="lateral-version">v{{ config.version() }} · <a routerLink="/manual">Ayuda</a><br />{{ config.nombreSistema() }} · {{ config.empresa() }}<br />Toda la actividad queda en la bitácora</p>
+  </div>
+</aside>
+@if (menuAbierto()) { <div class="menu-fondo" (click)="menuAbierto.set(false)"></div> }
 
-  <main class="contenido" id="contenido-principal" tabindex="-1">
-    @if (version.nueva()) {
-      <div class="aviso-banda aviso" role="alert" style="margin-bottom:1rem;align-items:center"><app-icono nombre="refresh-cw" />
-        <div style="flex:1"><strong>Hay una versión nueva del sistema.</strong> Recargue la página para usarla; lo que tenga sin guardar en esta pantalla se pierde.</div>
-        <button class="btn" type="button" (click)="version.recargar()">Recargar</button></div>
+<div class="columna">
+  <header class="encabezado">
+    <button #btnMenu class="btn-icono btn-menu" type="button" (click)="alternarMenu()"
+            [attr.aria-expanded]="menuAbierto()" aria-controls="menu" aria-label="Menú principal">
+      <app-icono nombre="menu" />
+    </button>
+    <button class="btn-icono btn-compacto" type="button" (click)="alternarCompacto()" aria-controls="menu"
+            [attr.aria-label]="menuCompacto() ? 'Mostrar el menú completo' : 'Reducir el menú a íconos'"
+            [title]="menuCompacto() ? 'Mostrar el menú completo' : 'Reducir el menú a íconos'">
+      <app-icono [nombre]="menuCompacto() ? 'panel-left-open' : 'panel-left-close'" />
+    </button>
+    <div class="migas"><b>{{ titulo() || 'Inicio' }}</b></div>
+    <div class="derecha">
+      @if (recorrido.esDemo()) { <span class="pastilla aviso chip-demo" title="Datos ficticios: se reinician periódicamente"><app-icono nombre="compass" [tam]="13" />Demostración</span> }
+      <a class="saludo" routerLink="/perfil" title="Mi perfil" [attr.aria-label]="'Mi perfil, ' + (sesion.usuario()?.nombreCompleto ?? '')">
+        <b>{{ saludo() }}</b><small>{{ fechaLarga() }}</small>
+      </a>
+      <app-campana />
+      <button class="btn-icono salir" type="button" aria-label="Cerrar sesión" title="Cerrar sesión" (click)="sesion.salir()">
+        <app-icono nombre="log-out" />
+      </button>
+    </div>
+    @if (accesibilidad()) {
+      <div class="tarjeta pop" id="pop-apariencia" role="dialog" aria-label="Apariencia y accesibilidad">
+        <div><h3>Apariencia</h3><p class="pequeno tenue">WCAG 2.2 AA · Ley 7600</p></div>
+        <div class="campo"><span id="lbl-tema">Tema</span>
+          <div class="seg" role="group" aria-labelledby="lbl-tema">
+            <button type="button" [attr.aria-pressed]="config.tema() === 'sistema'" (click)="cambiarTema('sistema')">Sistema</button>
+            <button type="button" [attr.aria-pressed]="config.tema() === 'claro'" (click)="cambiarTema('claro')">Claro</button>
+            <button type="button" [attr.aria-pressed]="config.tema() === 'oscuro'" (click)="cambiarTema('oscuro')">Oscuro</button>
+          </div>
+        </div>
+        <div class="campo"><span id="lbl-escala">Tamaño del texto</span>
+          <div class="seg" role="group" aria-labelledby="lbl-escala">
+            @for (e of [1, 1.12, 1.25]; track e) {
+              <button type="button" [attr.aria-pressed]="escala() === e" (click)="cambiarEscala(e)">{{ (e * 100).toFixed(0) }} %</button>
+            }
+          </div>
+        </div>
+      </div>
     }
-    <router-outlet />
-  </main>
+  </header>
 
-  <footer class="pie">
-    <strong>{{ config.nombreSistema() }} · {{ config.empresa() }}</strong>
-    <span>Versión {{ config.version() }} · Toda la actividad queda registrada en la bitácora</span>
-  </footer>
+  <div class="cuerpo">
+    <main class="contenido" id="contenido-principal" tabindex="-1">
+      @if (version.nueva()) {
+        <div class="aviso-banda aviso" role="alert" style="margin-bottom:1rem;align-items:center"><app-icono nombre="refresh-cw" />
+          <div style="flex:1"><strong>Hay una versión nueva del sistema.</strong> Recargue la página para usarla; lo que tenga sin guardar en esta pantalla se pierde.</div>
+          <button class="btn" type="button" (click)="version.recargar()">Recargar</button></div>
+      }
+      <router-outlet />
+    </main>
+
+  </div>
 </div>
+
+<aside class="panel-rapido" aria-label="Accesos rápidos">
+  @if (panelRapido()) {
+    <button class="panel-ocultar" type="button" (click)="alternarPanel()">Ocultar <app-icono nombre="x" [tam]="14" /></button>
+    <div class="panel-tarjeta rapidas">
+      @for (o of rapidas(); track o.codigo) {
+        <a [routerLink]="o.ruta" [title]="o.titulo"><span class="circulo"><app-icono [nombre]="o.icono" [tam]="20" /></span><small>{{ o.corto }}</small></a>
+      }
+    </div>
+    <div class="panel-tarjeta">
+      <h2>Mi sesión</h2>
+      <div class="panel-dato" [class.alerta]="restante() < 120" [title]="'La sesión se cierra tras ' + config.minutosInactividad() + ' minutos sin actividad'">
+        <span>Se cierra en</span><b class="mono">{{ reloj() }}</b></div>
+      <div class="panel-dato"><span>Usuario</span><b>{{ sesion.usuario()?.nombreUsuario }}</b></div>
+      @if (sesion.usuario()?.cargo; as cargo) { <div class="panel-dato"><span>Cargo</span><b>{{ cargo }}</b></div> }
+      <a class="btn chico panel-btn" routerLink="/perfil"><app-icono nombre="circle-user" [tam]="15" />Mi perfil</a>
+    </div>
+    <div class="panel-tarjeta panel-ayuda">
+      <h2>¿Necesita ayuda?</h2>
+      <p>El manual interactivo explica cada pantalla y el asistente responde sus dudas.</p>
+      <a class="btn chico sec panel-btn" routerLink="/manual"><app-icono nombre="book-open" [tam]="15" />Abrir el manual</a>
+    </div>
+  } @else {
+    <button class="panel-mostrar" type="button" (click)="alternarPanel()" title="Mostrar accesos rápidos" aria-label="Mostrar accesos rápidos"><app-icono nombre="star" [tam]="16" /></button>
+  }
+</aside>
 
 <dialog #dlgSesion class="aviso-sesion" role="alertdialog" aria-labelledby="tit-sesion" aria-describedby="txt-sesion" style="max-width:440px">
   <div class="dlg-cab"><div><h2 id="tit-sesion">Su sesión está por cerrarse</h2>

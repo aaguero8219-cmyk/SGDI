@@ -1,0 +1,184 @@
+<div class="pagina-cab">
+  <div>
+    <div class="ceja">Seguridad y cumplimiento</div>
+    <h1>Correos enviados</h1>
+    <p>Cada aviso que el sistema envió por correo: a quién, a qué dirección, cuándo, si el servidor del destinatario lo recibió y si la persona lo leyó en SGDI. Use los filtros para comprobar si a alguien le llegó una notificación.</p>
+  </div>
+  <div class="fila-btn">
+    <button class="btn sec" type="button" (click)="exportar()" [disabled]="exportando()"><app-icono nombre="download" [tam]="16" />Exportar CSV</button>
+  </div>
+</div>
+
+@if (resumen(); as r) {
+  <div class="rejilla r-5 correos-kpis" style="margin-bottom:1.2rem">
+    <button type="button" class="tarjeta kpi enlace-tarjeta" [attr.aria-pressed]="!filtros().estado" (click)="filtro('estado', '')">
+      <span class="etq"><app-icono nombre="mails" />Correos</span><span class="val">{{ r.total.toLocaleString('es-CR') }}</span><small>en el período y filtros</small></button>
+    <button type="button" class="tarjeta kpi enlace-tarjeta ok" [attr.aria-pressed]="filtros().estado === 'confirmado'" (click)="filtro('estado', 'confirmado')">
+      <span class="etq"><app-icono nombre="circle-check" />Entregados</span><span class="val">{{ r.confirmados.toLocaleString('es-CR') }}</span>
+      <small>@if (porcentajeEntregado() !== null) { {{ porcentajeEntregado() }} % · } recibidos por el destino</small></button>
+    <button type="button" class="tarjeta kpi enlace-tarjeta" [attr.aria-pressed]="filtros().estado === 'enviado'" (click)="filtro('estado', 'enviado')">
+      <span class="etq"><app-icono nombre="send" />Enviados</span><span class="val">{{ r.enviados.toLocaleString('es-CR') }}</span><small>sin confirmación aún</small></button>
+    <button type="button" class="tarjeta kpi enlace-tarjeta" [class.aviso]="r.pendientes" [attr.aria-pressed]="filtros().estado === 'pendiente'" (click)="filtro('estado', 'pendiente')">
+      <span class="etq"><app-icono nombre="clock" />En cola</span><span class="val">{{ r.pendientes.toLocaleString('es-CR') }}</span><small>por salir o reintentar</small></button>
+    <button type="button" class="tarjeta kpi enlace-tarjeta" [class.urgente]="r.errores" [attr.aria-pressed]="filtros().estado === 'error'" (click)="filtro('estado', 'error')">
+      <span class="etq"><app-icono nombre="circle-x" />Con error</span><span class="val">{{ r.errores.toLocaleString('es-CR') }}</span><small>{{ r.leidos.toLocaleString('es-CR') }} leídos en SGDI</small></button>
+  </div>
+}
+
+<section class="tarjeta">
+  <div class="chips" role="group" aria-label="Período">
+    <button type="button" class="chip" [attr.aria-pressed]="rango() === 'hoy'" (click)="periodo('hoy')">Hoy</button>
+    <button type="button" class="chip" [attr.aria-pressed]="rango() === '7'" (click)="periodo('7')">Últimos 7 días</button>
+    <button type="button" class="chip" [attr.aria-pressed]="rango() === '30'" (click)="periodo('30')">Últimos 30 días</button>
+    <button type="button" class="chip" [attr.aria-pressed]="rango() === 'todo'" (click)="periodo('todo')">Todo</button>
+    @if (personaFijada()) {
+      <span class="chip" aria-pressed="true"><app-icono nombre="circle-user" [tam]="13" />{{ personaFijada() }}
+        <button type="button" class="enlace" (click)="quitarPersona()" aria-label="Quitar filtro de persona"><app-icono nombre="x" [tam]="12" /></button></span>
+    }
+  </div>
+  <div class="filtros">
+    <label class="campo buscar"><span class="sr">Persona</span>
+      <app-icono nombre="search" [tam]="16" />
+      <input type="search" placeholder="Persona: nombre, usuario o correo" [ngModel]="filtros().persona" (ngModelChange)="filtro('persona', $event)" />
+    </label>
+    <label class="campo"><span>Unidad</span>
+      <select [ngModel]="filtros().unidadId" (ngModelChange)="filtro('unidadId', $event)">
+        <option value="">Todas</option>
+        @for (u of opciones().unidades; track u.valor) { <option [value]="u.valor">{{ u.nombre }}</option> }
+      </select>
+    </label>
+    <label class="campo"><span>Tipo de notificación</span>
+      <select [ngModel]="filtros().categoria" (ngModelChange)="filtro('categoria', $event)">
+        <option value="">Todas</option>
+        @for (c of opciones().categorias; track c.valor) { <option [value]="c.valor">{{ c.nombre }}</option> }
+      </select>
+    </label>
+    <label class="campo"><span>Estado</span>
+      <select [ngModel]="filtros().estado" (ngModelChange)="filtro('estado', $event)">
+        <option value="">Todos los correos</option>
+        @for (e of listaEstados; track e.valor) { <option [value]="e.valor">{{ e.nombre }}</option> }
+        <option value="todos">Todo (incluye solo en SGDI)</option>
+      </select>
+    </label>
+    <label class="campo"><span>Desde</span><input type="date" [ngModel]="filtros().desde" (ngModelChange)="filtro('desde', $event)" /></label>
+    <label class="campo"><span>Hasta</span><input type="date" [ngModel]="filtros().hasta" (ngModelChange)="filtro('hasta', $event)" /></label>
+    <button class="btn fantasma chico" type="button" (click)="masFiltros.set(!masFiltros())" [attr.aria-expanded]="masFiltros()">
+      <app-icono nombre="filter" [tam]="14" />{{ masFiltros() ? 'Menos filtros' : 'Más filtros' }}
+    </button>
+    @if (activos()) { <button class="btn fantasma chico" type="button" (click)="limpiar()"><app-icono nombre="x" [tam]="14" />Limpiar ({{ activos() }})</button> }
+  </div>
+  @if (masFiltros()) {
+    <div class="filtros">
+      <label class="campo buscar"><span class="sr">Asunto</span>
+        <app-icono nombre="search" [tam]="16" />
+        <input type="search" placeholder="Asunto, código del aviso o error" [ngModel]="filtros().texto" (ngModelChange)="filtro('texto', $event)" />
+      </label>
+      <label class="campo"><span>Aviso específico</span>
+        <select [ngModel]="filtros().tipo" (ngModelChange)="filtro('tipo', $event)">
+          <option value="">Todos</option>
+          @for (t of opciones().tipos; track t.valor) { <option [value]="t.valor">{{ t.nombre }}</option> }
+        </select>
+      </label>
+      <label class="campo"><span>Leído en SGDI</span>
+        <select [ngModel]="filtros().leida" (ngModelChange)="filtro('leida', $event)">
+          <option value="">Indistinto</option><option value="si">Leído</option><option value="no">Sin leer</option>
+        </select>
+      </label>
+    </div>
+  }
+
+  <div class="tabla-envoltura" [class.cargando]="cargando()" [attr.aria-busy]="cargando()">
+    <table class="tabla densa">
+      <thead><tr><th>Fecha</th><th>Destinatario</th><th>Aviso</th><th class="ocultar-movil">Unidad</th><th>Estado</th><th class="ocultar-movil">Leído</th></tr></thead>
+      <tbody>
+        @for (c of datos()?.elementos; track c.id) {
+          <tr class="fila-click" (click)="abrir(c)">
+            <td class="pequeno nowrap">{{ c.creadoEn | fecha }}</td>
+            <td><div class="doc"><b>{{ c.persona }}</b><small class="mono">{{ c.destino ?? c.nombreUsuario }}</small></div></td>
+            <td><div class="doc"><b><button type="button" class="enlace-fila" (click)="abrir(c); $event.stopPropagation()">{{ c.titulo }}</button></b>
+              <small><span class="punto-cat" [style.background]="c.color"></span>{{ c.categoriaNombre }}</small></div></td>
+            <td class="ocultar-movil pequeno">{{ c.unidad ?? '—' }}</td>
+            <td><span class="pastilla" [class]="'pastilla ' + estados[c.estado].clase" [title]="estados[c.estado].ayuda">
+              <app-icono [nombre]="estados[c.estado].icono" [tam]="12" />{{ estados[c.estado].nombre }}</span></td>
+            <td class="ocultar-movil pequeno">@if (c.leida) { <span title="Leído {{ c.leidaEn | fecha }}"><app-icono nombre="eye" [tam]="14" /> {{ c.leidaEn | hace }}</span> } @else { <span class="tenue">No</span> }</td>
+          </tr>
+        } @empty {
+          <tr><td colspan="6">@if (!cargando()) { <app-vacio icono="mails" titulo="No hay correos con esos filtros" /> }</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+  <app-paginador [pagina]="pagina()" (paginaChange)="pagina.set($event)" [total]="datos()?.total ?? 0" [tamano]="50" />
+</section>
+
+<app-cajon [abierto]="abierto()" [titulo]="detalle()?.correo?.titulo ?? ''" [ceja]="detalle()?.correo?.categoriaNombre ?? 'Correo'" (cerrar)="cerrar()">
+  @if (detalle(); as d) {
+    @let c = d.correo;
+    <section>
+      <div class="fila-btn">
+        <span class="pastilla" [class]="'pastilla ' + estados[c.estado].clase"><app-icono [nombre]="estados[c.estado].icono" [tam]="12" />{{ estados[c.estado].nombre }}</span>
+        <span class="pastilla"><span class="punto-cat" [style.background]="c.color"></span>{{ c.categoriaNombre }}</span>
+      </div>
+      <p class="pequeno">{{ estados[c.estado].ayuda }}</p>
+      @if (c.error) {
+        <div class="aviso-linea error" role="alert"><app-icono nombre="triangle-alert" [tam]="16" /><span>{{ c.error }}</span></div>
+      }
+      @if (d.correoActual && c.destino && d.correoActual.toLowerCase() !== c.destino.toLowerCase()) {
+        <div class="aviso-linea"><app-icono nombre="info" [tam]="16" /><span>Se envió a <b class="mono">{{ c.destino }}</b>, pero hoy la persona tiene registrado <b class="mono">{{ d.correoActual }}</b>.</span></div>
+      }
+      @if (!d.personaActiva) {
+        <div class="aviso-linea"><app-icono nombre="info" [tam]="16" /><span>La cuenta de esta persona está inactiva.</span></div>
+      }
+      @if (!d.personaRecibeCorreos) {
+        <div class="aviso-linea"><app-icono nombre="info" [tam]="16" /><span>Hoy esta persona tiene apagados los correos de «{{ c.categoriaNombre }}» en su perfil.</span></div>
+      }
+    </section>
+
+    <section>
+      <span class="etiqueta">Recorrido</span>
+      <ol class="recorrido">
+        <li class="hecho"><b>Aviso creado</b><span>{{ c.creadoEn | fecha }}</span></li>
+        @if (c.estado !== 'sin_correo') {
+          <li [class.hecho]="!!c.enviadoEn" [class.fallo]="c.estado === 'error' && !c.enviadoEn">
+            <b>Entregado al servicio de correo</b>
+            <span>@if (c.enviadoEn) { {{ c.enviadoEn | fecha }} } @else if (c.estado === 'error') { No se pudo enviar } @else { En cola{{ d.proximoIntento ? ' · próximo intento ' : '' }}@if (d.proximoIntento) { {{ d.proximoIntento | fecha }} } }</span>
+          </li>
+          <li [class.hecho]="!!c.confirmadoEn" [class.fallo]="c.estado === 'error' && !!c.enviadoEn">
+            <b>Recibido por el servidor del destinatario</b>
+            <span>@if (c.confirmadoEn) { {{ c.confirmadoEn | fecha }} } @else if (c.estado === 'error' && c.enviadoEn) { Rechazado } @else { Sin confirmación todavía }</span>
+          </li>
+        }
+        <li [class.hecho]="c.leida"><b>Leído en SGDI</b><span>@if (c.leidaEn) { {{ c.leidaEn | fecha }} } @else { Aún no lo abre en la campana }</span></li>
+      </ol>
+    </section>
+
+    <section>
+      <span class="etiqueta">Destinatario</span>
+      <dl class="dl">
+        <dt>Persona</dt><dd>{{ c.persona }} <small class="tenue mono">{{ c.nombreUsuario }}</small></dd>
+        <dt>Correo</dt><dd class="mono">{{ c.destino ?? '—' }}</dd>
+        <dt>Unidad</dt><dd>{{ c.unidad ?? '—' }}</dd>
+      </dl>
+      <button class="btn fantasma chico" type="button" (click)="dePersona(c)"><app-icono nombre="mails" [tam]="14" />Ver todo lo enviado a esta persona</button>
+    </section>
+
+    <section>
+      <span class="etiqueta">Aviso</span>
+      <dl class="dl">
+        <dt>Asunto</dt><dd>{{ c.titulo }}</dd>
+        @if (d.mensaje) { <dt>Mensaje</dt><dd class="pequeno">{{ d.mensaje }}</dd> }
+        <dt>Código</dt><dd class="mono pequeno">{{ c.tipo }}</dd>
+        <dt>Intentos</dt><dd>{{ c.intentos }}</dd>
+        @if (d.idCorreoExterno) { <dt>Id en el servicio</dt><dd class="mono pequeno">{{ d.idCorreoExterno }}</dd> }
+        <dt>Id del aviso</dt><dd class="mono pequeno">{{ c.id }}</dd>
+      </dl>
+    </section>
+
+    @if (c.estado === 'error' && puedeReintentar()) {
+      <section>
+        <button class="btn" type="button" (click)="reintentar(c)" [disabled]="reintentando()">
+          <app-icono nombre="refresh-cw" [tam]="16" [class.giro]="reintentando()" />Reintentar el envío</button>
+      </section>
+    }
+  }
+</app-cajon>

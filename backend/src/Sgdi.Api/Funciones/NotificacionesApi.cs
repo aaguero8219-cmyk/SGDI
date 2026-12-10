@@ -170,7 +170,8 @@ public static class NotificacionesApi
         }
         else if (string.Equals(aviso.Estado, "Enviado", StringComparison.OrdinalIgnoreCase))
         {
-            n.Correo = EstadoCorreo.Enviado; n.ErrorCorreo = null; n.CorreoEnviadoEn = aviso.Fecha ?? n.CorreoEnviadoEn ?? DateTimeOffset.UtcNow;
+            n.Correo = EstadoCorreo.Enviado; n.ErrorCorreo = null; n.CorreoEnviadoEn ??= aviso.Fecha ?? DateTimeOffset.UtcNow;
+            n.CorreoConfirmadoEn = aviso.Fecha ?? DateTimeOffset.UtcNow;
         }
         await db.SaveChangesAsync(ct);
         return Results.NoContent();

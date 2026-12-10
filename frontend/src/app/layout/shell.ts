@@ -23,6 +23,7 @@ const AVISO_SESION = 120;
   host: {
     class: 'app',
     '[class.menu-compacto]': 'menuCompacto()',
+    '[class.con-panel]': 'panelRapido()',
     '(document:pointerdown)': 'actividad()',
     '(document:keydown)': 'actividad()',
     '(document:keydown.escape)': 'escape()',
@@ -176,6 +177,33 @@ export class Shell {
     const s = this.restante();
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   });
+  /** Saludo y fecha de la barra superior («¡Hola Ana!», «miércoles, 9 de diciembre de 2026 20:35»). */
+  protected readonly saludo = computed(() => {
+    const nombre = (this.sesion.usuario()?.nombreCompleto ?? '').split(/\s+/)[0];
+    return nombre ? `¡Hola ${nombre}!` : '¡Hola!';
+  });
+  protected readonly fechaLarga = computed(() => {
+    const d = new Date(Math.floor(this.ahora() / 60_000) * 60_000);
+    const f = d.toLocaleDateString('es-CR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+    return `${f.charAt(0).toUpperCase()}${f.slice(1)} · ${d.toLocaleTimeString('es-CR', { hour: '2-digit', minute: '2-digit', hour12: false })}`;
+  });
+  /** Accesos rápidos del panel derecho: solo los que la persona tiene en su menú. */
+  protected readonly rapidas = computed(() => {
+    const porCodigo = new Map(this.opciones().map((o) => [o.codigo, o]));
+    const cortos: Record<string, string> = { inicio: 'Inicio', bandeja: 'Bandeja', redactar: 'Redactar', captura: 'Registrar', buscar: 'Buscar', expedientes: 'Expedientes', tareas: 'Tareas' };
+    return ['inicio', 'bandeja', 'redactar', 'buscar', 'captura', 'expedientes', 'tareas']
+      .map((c) => porCodigo.get(c)).filter((o) => !!o).slice(0, 4).map((o) => ({ ...o!, corto: cortos[o!.codigo] ?? o!.titulo }));
+  });
+  /** Panel derecho de accesos rápidos (pantallas anchas); se puede ocultar y se recuerda. */
+  protected readonly panelRapido = signal(Shell.leerPanel());
+  protected alternarPanel(): void {
+    const v = !this.panelRapido();
+    this.panelRapido.set(v);
+    try { localStorage.setItem('sgdi.panel-rapido', v ? '1' : '0'); } catch { /* sin almacenamiento */ }
+  }
+  private static leerPanel(): boolean {
+    try { return localStorage.getItem('sgdi.panel-rapido') !== '0'; } catch { return true; }
+  }
   /** El aviso de cierre se muestra durante los últimos dos minutos. */
   protected readonly avisoSesion = computed(() => this.restante() <= AVISO_SESION && this.restante() > 0 && this.sesion.autenticado());
 
