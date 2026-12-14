@@ -34,11 +34,12 @@ public static class OficinaApi
         o.MapPost("/retorno-plantilla/{id:guid}", RetornoPlantilla).AllowAnonymous();
 
         var b = app.MapGroup("/api/borradores/{id:guid}").WithTags("Redacción");
-        b.MapGet("/editor", EditorBorrador).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.DocumentosRevisar);
-        b.MapPost("/word", PasarAWord).RequierePermiso(Permisos.DocumentosCrear);
-        b.MapGet("/word", DescargarBorrador).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.DocumentosRevisar);
-        b.MapPut("/word", SubirBorrador).RequierePermiso(Permisos.DocumentosCrear).DisableAntiforgery();
-        b.MapPost("/word/guardar", GuardarAhora).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.DocumentosRevisar);
+        // Quien firma también: corrige en Word lo que le enviaron antes de emitirlo.
+        b.MapGet("/editor", EditorBorrador).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.DocumentosRevisar, Permisos.DocumentosFirmar);
+        b.MapPost("/word", PasarAWord).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.DocumentosFirmar);
+        b.MapGet("/word", DescargarBorrador).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.DocumentosRevisar, Permisos.DocumentosFirmar);
+        b.MapPut("/word", SubirBorrador).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.DocumentosFirmar).DisableAntiforgery();
+        b.MapPost("/word/guardar", GuardarAhora).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.DocumentosRevisar, Permisos.DocumentosFirmar);
 
         var p = app.MapGroup("/api/plantillas/{id:guid}/word").WithTags("Redacción").RequierePermiso(Permisos.PlantillasGestionar);
         p.MapGet("/", DescargarPlantilla);
@@ -160,18 +161,19 @@ public static class OficinaApi
         return cfg;
     }
 
-    private static async Task<IResult> EditorBorrador(Guid id, HttpContext http, SgdiDbContext db, ServicioOficina oficina, CancellationToken ct)
+    /// <param name="corregir">Quien firma pidió corregirlo: se abre para editar (si no, lo ve en lectura).</param>
+    private static async Task<IResult> EditorBorrador(Guid id, HttpContext http, SgdiDbContext db, ServicioOficina oficina, CancellationToken ct, bool corregir = false)
     {
         if (!oficina.Configurado) return Respuestas.Error("El editor de oficina no está configurado.", 409);
         var yo = http.User.IdObligatorio();
-        var b = await db.Borradores.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && (x.AutorId == yo || x.RevisorId == yo || x.FirmanteId == yo), ct);
-        if (b is null) return Respuestas.NoEncontrado("El borrador");
+        var b = await db.Borradores.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (b is null || (b.AutorId != yo && b.RevisorId != yo && !RedaccionFormulario.RemitentesDe(b).Contains(yo))) return Respuestas.NoEncontrado("El borrador");
         if (b.CuerpoHtml is not null) return Respuestas.Error("Este borrador sale de una plantilla de formulario: el cuerpo se escribe en el asistente y el documento se arma solo.", 409);
         if (b.Docx is null) return Respuestas.Error("Este borrador es de texto simple; páselo a Word primero.", 409);
         var nombre = await db.Usuarios.Where(u => u.Id == yo).Select(u => u.NombreCompleto).FirstAsync(ct);
-        // Autor en redacción: edita (puede activar el control de cambios). Revisor en revisión: solo propone cambios
-        // (control de cambios obligatorio) y comenta. Los demás, o en otros estados: solo lectura.
-        var autorEdita = b.AutorId == yo && b.Estado is EstadoBorrador.Borrador or EstadoBorrador.Devuelto;
+        // Autor en redacción, o quien firma cuando corrige lo que le enviaron: edita (puede activar el control de cambios).
+        // Revisor en revisión: solo propone cambios (control de cambios obligatorio) y comenta. Los demás: solo lectura.
+        var autorEdita = RedaccionRevision.AutorEdita(b, yo) || (corregir && RedaccionRevision.FirmanteCorrige(b, yo));
         var revisa = b.RevisorId == yo && b.Estado == EstadoBorrador.EnRevision;
         var modo = autorEdita || revisa ? "edit" : "view";
         var cfg = Configuracion(oficina, ClaveBorrador(b), b.Titulo,
@@ -271,9 +273,14 @@ public static class OficinaApi
                 log.LogWarning("Cambios del editor para una sesión anterior del borrador {Id}: se descartan.", id);
                 return Results.Ok(Rechazado);
             }
-            if (b.Estado is not (EstadoBorrador.Borrador or EstadoBorrador.Devuelto or EstadoBorrador.EnRevision))
+            // «Aprobado»: pendiente de firma, cuando quien firma lo corrige en el editor.
+            var firmanteCorrige = e.Usuario is { } quien && RedaccionRevision.FirmanteCorrige(b, quien);
+            if (b.Estado is not (EstadoBorrador.Borrador or EstadoBorrador.Devuelto or EstadoBorrador.EnRevision) && !firmanteCorrige)
                 return Results.Ok(Rechazado);
+            var version = RedaccionRevision.Instantanea(b);
             await GuardarDocxAsync(b, docx, almacenamiento, reloj, nuevaClave: estado == 2, ct);
+            if (firmanteCorrige)
+                await RedaccionRevision.RegistrarCorreccionAsync(db, b, e.Usuario!.Value, version, [], reloj, ct, RedaccionRevision.CampoWord);
             try
             {
                 await db.SaveChangesAsync(ct);
@@ -319,8 +326,9 @@ public static class OficinaApi
 
     // ---------- Acciones del borrador ----------
 
+    /// <summary>El borrador, si esta persona lo puede editar ahora: el autor mientras redacta o quien firma cuando lo corrige.</summary>
     private static async Task<Borrador?> DelAutorEditableAsync(Guid id, Guid yo, SgdiDbContext db, CancellationToken ct)
-        => await db.Borradores.FirstOrDefaultAsync(x => x.Id == id && x.AutorId == yo && (x.Estado == EstadoBorrador.Borrador || x.Estado == EstadoBorrador.Devuelto), ct);
+        => await db.Borradores.FirstOrDefaultAsync(x => x.Id == id, ct) is { } b && RedaccionRevision.PuedeEditar(b, yo) ? b : null;
 
     /// <summary>Pasa a Word un borrador de texto simple (con membrete y el cuerpo actual).</summary>
     private static async Task<IResult> PasarAWord(Guid id, HttpContext http, SgdiDbContext db, ServicioOficina oficina, IServicioParametros parametros,
@@ -356,7 +364,11 @@ public static class OficinaApi
         if (b is null) return Respuestas.NoEncontrado("El borrador");
         if (b.CuerpoHtml is not null) return Respuestas.Error("Este borrador sale de una plantilla de formulario: el cuerpo se escribe en el asistente y el documento se arma solo.", 409);
         if (await LeerDocxAsync(archivo, ct) is not { } docx) return Respuestas.Validacion("archivo", "Elija un documento de Word (.docx) de hasta 50 MB.");
+        var yo = http.User.IdObligatorio();
+        var version = RedaccionRevision.Instantanea(b);
         await GuardarDocxAsync(b, docx, almacenamiento, reloj, nuevaClave: true, ct);
+        if (RedaccionRevision.FirmanteCorrige(b, yo))
+            await RedaccionRevision.RegistrarCorreccionAsync(db, b, yo, version, [], reloj, ct, RedaccionRevision.CampoWord);
         b.Revision++;
         await db.SaveChangesAsync(ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "borrador.word_cargado", Descripcion: $"Carga desde Word del borrador «{b.Titulo}».",
@@ -367,8 +379,8 @@ public static class OficinaApi
     private static async Task<IResult> GuardarAhora(Guid id, HttpContext http, SgdiDbContext db, ServicioOficina oficina, TimeProvider reloj, CancellationToken ct)
     {
         var yo = http.User.IdObligatorio();
-        var b = await db.Borradores.FirstOrDefaultAsync(x => x.Id == id && (x.AutorId == yo || x.RevisorId == yo), ct);
-        if (b is null) return Respuestas.NoEncontrado("El borrador");
+        var b = await db.Borradores.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (b is null || (b.AutorId != yo && b.RevisorId != yo && !RedaccionRevision.FirmanteCorrige(b, yo))) return Respuestas.NoEncontrado("El borrador");
         var antes = b.VersionDocx;
         if (await AsegurarGuardadoAsync(b, db, oficina, reloj, ct) is { } error) return Respuestas.Error(error, 409);
         return Results.Ok(new { b.Revision, guardado = b.DocxGuardadoEn, cambioClave = b.VersionDocx != antes });

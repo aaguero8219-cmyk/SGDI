@@ -18,7 +18,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261210181129_CorreosPortal";
+    public override string LastMigrationId => "20261214194751_HistorialRevisionBorrador";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -5392,6 +5392,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("revisor_id");
 
+                b.Property<int>("Ronda")
+                    .HasColumnType("integer")
+                    .HasColumnName("ronda");
+
                 b.Property<string>("TipoDocumental")
                     .IsRequired()
                     .HasMaxLength(60)
@@ -5438,6 +5442,64 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasDatabaseName("ix_borradores_revisor_id_estado");
 
                 b.ToTable("borradores");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Produccion.EventoBorrador", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset?>("ActualizadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("actualizado_en");
+
+                b.Property<Guid>("BorradorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("borrador_id");
+
+                b.Property<string>("Cambios")
+                    .HasColumnType("jsonb")
+                    .HasColumnName("cambios");
+
+                b.Property<DateTimeOffset>("CreadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("creado_en");
+
+                b.Property<int>("Ronda")
+                    .HasColumnType("integer")
+                    .HasColumnName("ronda");
+
+                b.Property<string>("Texto")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("texto");
+
+                b.Property<string>("Tipo")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("tipo");
+
+                b.Property<Guid>("UsuarioId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("usuario_id");
+
+                b.Property<string>("VersionAutor")
+                    .HasColumnType("jsonb")
+                    .HasColumnName("version_autor");
+
+                b.HasKey("Id")
+                    .HasName("pk_eventos_borrador");
+
+                b.HasIndex("UsuarioId")
+                    .HasDatabaseName("ix_eventos_borrador_usuario_id");
+
+                b.HasIndex("BorradorId", "CreadoEn")
+                    .HasDatabaseName("ix_eventos_borrador_borrador_id_creado_en");
+
+                b.ToTable("eventos_borrador");
             });
 
         modelBuilder.Entity("Sgdi.Dominio.Produccion.Firma", b =>
@@ -7204,6 +7266,25 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Plantilla");
 
                 b.Navigation("Revisor");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Produccion.EventoBorrador", b =>
+            {
+                b.HasOne("Sgdi.Dominio.Produccion.Borrador", null)
+                    .WithMany()
+                    .HasForeignKey("BorradorId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_eventos_borrador_borradores_borrador_id");
+
+                b.HasOne("Sgdi.Dominio.Seguridad.Usuario", "Usuario")
+                    .WithMany()
+                    .HasForeignKey("UsuarioId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_eventos_borrador_usuarios_usuario_id");
+
+                b.Navigation("Usuario");
             });
 
         modelBuilder.Entity("Sgdi.Dominio.Produccion.Firma", b =>

@@ -38,6 +38,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<Distribucion> Distribuciones => Set<Distribucion>();
     public DbSet<Plantilla> Plantillas => Set<Plantilla>();
     public DbSet<Borrador> Borradores => Set<Borrador>();
+    public DbSet<EventoBorrador> EventosBorrador => Set<EventoBorrador>();
     public DbSet<Firma> Firmas => Set<Firma>();
     public DbSet<ContenidoTexto> Contenidos => Set<ContenidoTexto>();
     public DbSet<Notificacion> Notificaciones => Set<Notificacion>();
@@ -589,6 +590,18 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.HasOne(x => x.Revisor).WithMany().HasForeignKey(x => x.RevisorId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Firmante).WithMany().HasForeignKey(x => x.FirmanteId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Documento).WithMany().HasForeignKey(x => x.DocumentoId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        m.Entity<EventoBorrador>(e =>
+        {
+            e.ToTable("eventos_borrador");
+            e.Property(x => x.Tipo).HasMaxLength(20);
+            e.Property(x => x.Texto).HasMaxLength(1000);
+            e.Property(x => x.Cambios).HasColumnType("jsonb");
+            e.Property(x => x.VersionAutor).HasColumnType("jsonb");
+            e.HasIndex(x => new { x.BorradorId, x.CreadoEn });
+            e.HasOne<Borrador>().WithMany().HasForeignKey(x => x.BorradorId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Usuario).WithMany().HasForeignKey(x => x.UsuarioId).OnDelete(DeleteBehavior.Restrict);
         });
 
         m.Entity<Firma>(e =>

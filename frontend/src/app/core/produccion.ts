@@ -63,6 +63,15 @@ export interface FilaProductor {
   codigo: string; nombre: string; dimension: 'Organica' | 'Procesos'; ruta: string; expedientes: number; abiertos: number; documentos: number; porTransferir: number;
 }
 
+/** Un cambio que hizo quien firma al corregir (el cuerpo trae el texto completo antes y después). */
+export interface CambioBorrador { campo: string; antes: string | null; despues: string | null; }
+export type TipoEventoBorrador = 'envio_revision' | 'envio_firma' | 'aprobacion' | 'devolucion' | 'correccion' | 'emision';
+/** Paso del historial de revisión de un borrador, agrupado por vuelta. */
+export interface EventoBorrador {
+  id: string; ronda: number; tipo: TipoEventoBorrador; texto: string | null; cambios: CambioBorrador[]; usuarioId: string; usuario: string | null;
+  creadoEn: string; actualizadoEn: string | null;
+}
+
 export const NOMBRE_ESTADO_BORRADOR: Record<EstadoBorrador, string> = {
   Borrador: 'En redacción', EnRevision: 'En revisión', Devuelto: 'Devuelto', Aprobado: 'Por firmar', Emitido: 'Emitido', Descartado: 'Descartado',
 };

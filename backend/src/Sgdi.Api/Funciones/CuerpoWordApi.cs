@@ -33,11 +33,12 @@ public static class CuerpoWordApi
     public static void Mapear(IEndpointRouteBuilder app)
     {
         var b = app.MapGroup("/api/borradores/{id:guid}/cuerpo-word").WithTags("Redacción");
-        b.MapPost("/", Abrir).RequierePermiso(Permisos.DocumentosCrear);
-        b.MapDelete("/", Dejar).RequierePermiso(Permisos.DocumentosCrear);
-        b.MapGet("/estado", Estado).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.DocumentosRevisar);
-        b.MapGet("/archivo", Descargar).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.DocumentosRevisar);
-        b.MapPut("/archivo", Subir).RequierePermiso(Permisos.DocumentosCrear).DisableAntiforgery();
+        // El autor mientras redacta, o quien firma cuando corrige lo que le enviaron.
+        b.MapPost("/", Abrir).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.DocumentosFirmar);
+        b.MapDelete("/", Dejar).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.DocumentosFirmar);
+        b.MapGet("/estado", Estado).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.DocumentosRevisar, Permisos.DocumentosFirmar);
+        b.MapGet("/archivo", Descargar).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.DocumentosRevisar, Permisos.DocumentosFirmar);
+        b.MapPut("/archivo", Subir).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.DocumentosFirmar).DisableAntiforgery();
 
         // WebDAV para Word (sin sesión: lo protege la firma del enlace).
         string[] verbos = ["OPTIONS", "GET", "HEAD", "PUT", "LOCK", "UNLOCK", "PROPFIND", "PROPPATCH"];
@@ -61,8 +62,12 @@ public static class CuerpoWordApi
         return (limpio.Length == 0 ? "Cuerpo" : "Cuerpo-" + limpio) + ".docx";
     }
 
-    private static Task<Borrador?> DelAutorEditableAsync(Guid id, Guid yo, SgdiDbContext db, CancellationToken ct)
-        => db.Borradores.FirstOrDefaultAsync(x => x.Id == id && x.AutorId == yo && (x.Estado == EstadoBorrador.Borrador || x.Estado == EstadoBorrador.Devuelto), ct);
+    /// <summary>El borrador, si esta persona lo puede editar ahora: el autor mientras redacta o quien firma cuando lo corrige.</summary>
+    private static async Task<Borrador?> DelAutorEditableAsync(Guid id, Guid yo, SgdiDbContext db, CancellationToken ct)
+        => await db.Borradores.FirstOrDefaultAsync(x => x.Id == id, ct) is { } b && RedaccionRevision.PuedeEditar(b, yo) ? b : null;
+
+    /// <summary>Lo ve quien lo redactó, lo revisa o lo firma (cualquiera de los remitentes).</summary>
+    private static bool Participa(Borrador b, Guid yo) => b.AutorId == yo || b.RevisorId == yo || RedaccionFormulario.RemitentesDe(b).Contains(yo);
 
     // ---------- Pantalla ----------
 
@@ -114,16 +119,16 @@ public static class CuerpoWordApi
     private static async Task<IResult> Estado(Guid id, HttpContext http, SgdiDbContext db, CancellationToken ct)
     {
         var yo = http.User.IdObligatorio();
-        var x = await db.Borradores.AsNoTracking().Where(b => b.Id == id && (b.AutorId == yo || b.RevisorId == yo || b.FirmanteId == yo))
-            .Select(b => new { enWord = b.CuerpoWord != null, guardado = b.CuerpoWordGuardadoEn, b.Revision }).FirstOrDefaultAsync(ct);
-        return x is null ? Respuestas.NoEncontrado("El borrador") : Results.Ok(new { x.enWord, x.guardado, x.Revision, abierto = Bloqueado(id) });
+        var b = await db.Borradores.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (b is null || !Participa(b, yo)) return Respuestas.NoEncontrado("El borrador");
+        return Results.Ok(new { enWord = b.CuerpoWord != null, guardado = b.CuerpoWordGuardadoEn, b.Revision, abierto = Bloqueado(id) });
     }
 
     private static async Task<IResult> Descargar(Guid id, HttpContext http, SgdiDbContext db, ServicioAlmacenamiento almacenamiento, CancellationToken ct)
     {
         var yo = http.User.IdObligatorio();
-        var b = await db.Borradores.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && (x.AutorId == yo || x.RevisorId == yo || x.FirmanteId == yo), ct);
-        if (b?.CuerpoWord is null) return Respuestas.NoEncontrado("El cuerpo en Word del borrador");
+        var b = await db.Borradores.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (b?.CuerpoWord is null || !Participa(b, yo)) return Respuestas.NoEncontrado("El cuerpo en Word del borrador");
         return Results.File(await almacenamiento.LeerArchivoAsync(b.CuerpoWord, ct), DocumentoWord.TipoContenido, NombreArchivo(b.Titulo));
     }
 
@@ -155,11 +160,15 @@ public static class CuerpoWordApi
             var b = await DelAutorEditableAsync(id, yo, db, ct);
             if (b?.CuerpoWord is null) return Guardado.NoEditable;
             var anterior = b.CuerpoWord;
+            var version = RedaccionRevision.Instantanea(b);
             var nuevo = await almacenamiento.GuardarArchivoAsync(docx, b.NivelAcceso, ct);
             b.CuerpoWord = nuevo;
             var texto = DocumentoWord.Texto(docx);
             b.Cuerpo = texto.Length > 100000 ? texto[..100000] : texto;
             b.CuerpoWordGuardadoEn = reloj.GetUtcNow();
+            // Quien firma corrige el cuerpo desde Word: queda anotado en el historial de la vuelta.
+            if (RedaccionRevision.FirmanteCorrige(b, yo))
+                await RedaccionRevision.RegistrarCorreccionAsync(db, b, yo, version, [], reloj, ct, RedaccionRevision.CampoWord);
             try
             {
                 await db.SaveChangesAsync(ct);
@@ -215,9 +224,9 @@ public static class CuerpoWordApi
         if (metodo == "OPTIONS") return Opciones(http);
         // Sin firma válida no hay nada que mostrar (un 401 haría que Word pida usuario y contraseña).
         if (oficina.LeerEnlace(t, UsoEnlace.CuerpoWord) is not { Usuario: { } yo } e) return Results.NotFound();
-        var b = await db.Borradores.AsNoTracking().FirstOrDefaultAsync(x => x.Id == e.Id && x.AutorId == yo, ct);
-        if (b?.CuerpoWord is null) return Results.NotFound();
-        var editable = b.Estado is EstadoBorrador.Borrador or EstadoBorrador.Devuelto;
+        var b = await db.Borradores.AsNoTracking().FirstOrDefaultAsync(x => x.Id == e.Id, ct);
+        if (b?.CuerpoWord is null || !Participa(b, yo)) return Results.NotFound();
+        var editable = RedaccionRevision.PuedeEditar(b, yo);
         var ruta = (http.Request.PathBase + http.Request.Path).ToString();
         var modificado = b.CuerpoWordGuardadoEn ?? b.ModificadoEn ?? b.CreadoEn;
         var etiqueta = $"\"{b.CuerpoWord.HuellaSha256[..Math.Min(32, b.CuerpoWord.HuellaSha256.Length)]}\"";

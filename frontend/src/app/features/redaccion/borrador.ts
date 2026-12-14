@@ -20,6 +20,7 @@ import { OficinaService } from '@core/oficina';
 import { EditorOficinaComponente } from '@shared/editor-oficina';
 import { Corresponsales } from '@shared/corresponsales';
 import { BorradorFormulario } from './borrador-formulario';
+import { HistorialRevision } from './historial-revision';
 
 interface Form {
   titulo: string; tipoDocumental: string; nivelAcceso: string; destinatario: string; asunto: string; cuerpo: string; expedienteId: string; firmanteId: string;
@@ -28,7 +29,7 @@ interface Form {
 
 @Component({
   selector: 'app-borrador',
-  imports: [FormsModule, RouterLink, Icono, FechaPipe, Reautenticar, Productor, Selector, EditorOficinaComponente, Corresponsales, BorradorFormulario],
+  imports: [FormsModule, RouterLink, Icono, FechaPipe, Reautenticar, Productor, Selector, EditorOficinaComponente, Corresponsales, BorradorFormulario, HistorialRevision],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(document:keydown.control.s)': 'atajoGuardar($event)' },
   template: `
@@ -54,7 +55,11 @@ interface Form {
       </div>
 
       @if (b.estado === 'Devuelto' && b.observacionRevision) {
-        <div class="aviso-banda aviso" style="margin-bottom:1rem"><app-icono nombre="undo-2" /><div><b>Devuelto por {{ b.revisor }}:</b> {{ b.observacionRevision }}</div></div> }
+        <div class="aviso-banda aviso" style="margin-bottom:1rem"><app-icono nombre="undo-2" /><div><b>Devuelto para ajustes:</b> {{ b.observacionRevision }}
+          <small class="tenue">Ajústelo y vuelva a enviarlo; el historial muestra quién lo devolvió.</small></div></div> }
+      @if (corrigiendo()) {
+        <div class="aviso-banda info" style="margin-bottom:1rem"><app-icono nombre="pencil" /><div><b>Está corrigiendo el documento.</b>
+          Puede cambiar todo. Al aprobarlo y firmarlo, {{ b.autor }} recibe el aviso con lo que cambió.</div></div> }
       @if (b.estado === 'Emitido') {
         <div class="aviso-banda ok" style="margin-bottom:1rem"><app-icono nombre="circle-check" />
           <div><b>Emitido como <span class="mono">{{ b.codigoDocumento }}</span>.</b> <a [routerLink]="['/documentos', b.documentoId]">Ver el documento firmado</a></div></div> }
@@ -77,7 +82,7 @@ interface Form {
               <input name="asunto" maxlength="500" [ngModel]="f().asunto" (ngModelChange)="campo('asunto', $event)" [disabled]="!editable()" /></label>
           </div>
           @if (b.word) {
-            <app-editor-oficina [url]="'/api/borradores/' + b.id + '/editor'" [recarga]="recargaEditor()" (cambio)="editando.set($event)" aria-label="Contenido del documento">
+            <app-editor-oficina [url]="'/api/borradores/' + b.id + '/editor' + (corrigiendo() ? '?corregir=true' : '')" [recarga]="recargaEditor()" (cambio)="editando.set($event)" aria-label="Contenido del documento">
               @if (editando()) { <small class="tenue">Guardando cambios…</small> }
               <button class="btn fantasma chico" type="button" (click)="descargarWord()"><app-icono nombre="download" [tam]="14" />Descargar .docx</button>
               @if (editable()) {
@@ -162,11 +167,34 @@ interface Form {
                 <button class="btn sec" type="button" (click)="revisar(false)" [disabled]="ocupado() || !observacion().trim()"><app-icono nombre="undo-2" [tam]="16" />Devolver</button>
               </div>
             }
-            @if (b.estado === 'Aprobado' && soyFirmante()) {
+            @if (firmanteRecibe()) {
+              <!-- Le llegó para firmar: lo aprueba y firma, lo corrige ahí mismo o lo devuelve al autor con un comentario. -->
+              @if (devuelve()) {
+                <label class="campo"><span>Qué debe ajustar {{ b.autor }} <em>*</em></span>
+                  <textarea name="obs-firma" rows="3" maxlength="1000" [ngModel]="observacion()" (ngModelChange)="observacion.set($event)" aria-describedby="ayuda-obs-firma"></textarea>
+                  <small class="ayuda" id="ayuda-obs-firma">Se lo devuelve con este comentario para que lo ajuste y se lo vuelva a enviar.</small></label>
+                <div class="fila-btn">
+                  <button class="btn sec" type="button" (click)="devolverFirma()" [disabled]="ocupado() || !observacion().trim()"><app-icono nombre="undo-2" [tam]="16" />Devolver a {{ b.autor }}</button>
+                  <button class="btn fantasma" type="button" (click)="devuelve.set(false)">Cancelar</button>
+                </div>
+              } @else {
+                <div class="fila-btn">
+                  <button class="btn" type="button" (click)="emitir()" [disabled]="ocupado()"><app-icono nombre="signature" [tam]="16" />Aprobar y firmar</button>
+                  @if (corrigiendo()) {
+                    <button class="btn sec" type="button" (click)="terminarCorreccion()" [disabled]="guardando()"><app-icono nombre="save" [tam]="16" />Terminar corrección</button>
+                  } @else {
+                    <button class="btn sec" type="button" (click)="corrigiendo.set(true)"><app-icono nombre="pencil" [tam]="16" />Corregir</button>
+                  }
+                  <button class="btn sec" type="button" (click)="devuelve.set(true)"><app-icono nombre="undo-2" [tam]="16" />Devolver</button>
+                </div>
+                @if (!corrigiendo()) { <small class="tenue">Si algo no está bien, corríjalo usted mismo o devuélvaselo a {{ b.autor }} con un comentario.</small> }
+              }
+            } @else if (b.estado === 'Aprobado' && soyFirmante()) {
               <button class="btn" type="button" (click)="emitir()"><app-icono nombre="pen-line" [tam]="16" />Emitir y firmar</button>
             } @else if (b.estado === 'Aprobado') { <small class="tenue">Aprobado: queda pendiente la firma de {{ b.firmante ?? b.autor }}.</small> }
             @if (b.estado === 'EnRevision' && !soyRevisor()) { <small class="tenue">En revisión por {{ b.revisor }} desde {{ b.enviadoEn | fecha }}.</small> }
           </section>
+          <app-historial-revision [id]="b.id" [recarga]="b.revision" />
         </div>
       </div>
       <app-reautenticar titulo="Emitir y firmar" accion="Emitir y firmar" />
@@ -186,7 +214,7 @@ export class Borrador {
   protected readonly oficina = inject(OficinaService);
   /** El editor se vuelve a abrir al cambiar de estado o de archivo (otra sesión de edición). */
   private readonly sesionEditor = signal(0);
-  protected readonly recargaEditor = computed(() => `${this.b()?.estado}|${this.sesionEditor()}`);
+  protected readonly recargaEditor = computed(() => `${this.b()?.estado}|${this.sesionEditor()}|${this.corrigiendo()}`);
   protected readonly editando = signal(false);
   private readonly reaut = viewChild(Reautenticar);
 
@@ -215,7 +243,13 @@ export class Borrador {
   protected readonly esAutor = computed(() => this.b()?.autorId === this.yo());
   protected readonly soyRevisor = computed(() => this.b()?.revisorId === this.yo());
   protected readonly soyFirmante = computed(() => (this.b()?.firmanteId ?? this.b()?.autorId) === this.yo() && this.sesion.tiene('documentos.firmar'));
-  protected readonly editable = computed(() => this.esAutor() && (this.b()?.estado === 'Borrador' || this.b()?.estado === 'Devuelto') && !this.formulario());
+  /** Le llegó para firmar y no lo redactó: lo aprueba y firma, lo corrige o lo devuelve. */
+  protected readonly firmanteRecibe = computed(() => this.b()?.estado === 'Aprobado' && !this.esAutor() && this.soyFirmante());
+  /** Quien firma pidió corregirlo: puede cambiar todo antes de aprobarlo. */
+  protected readonly corrigiendo = signal(false);
+  protected readonly devuelve = signal(false);
+  protected readonly editable = computed(() => ((this.esAutor() && (this.b()?.estado === 'Borrador' || this.b()?.estado === 'Devuelto'))
+    || (this.firmanteRecibe() && this.corrigiendo())) && !this.formulario());
   protected readonly formulario = computed(() => { const h = this.b()?.cuerpoHtml; return h !== null && h !== undefined; });
   protected readonly exigeRevision = computed(() => this.config.parametro('redaccion.exigir_revision') !== 'false');
   protected readonly nombreEstado = computed(() => (this.b() ? NOMBRE_ESTADO_BORRADOR[this.b()!.estado] : ''));
@@ -250,6 +284,7 @@ export class Borrador {
         areaProductoraId: b.areaProductoraId ?? '', procesoProductorId: b.procesoProductorId ?? '' });
       this.revisorId.set(b.revisorId ?? '');
       this.sucio.set(false);
+      if (b.estado !== 'Aprobado') { this.corrigiendo.set(false); this.devuelve.set(false); }
     } catch (e) {
       this.error.set(mensajeError(e, 'No se pudo abrir el borrador.'));
     }
@@ -368,6 +403,19 @@ export class Borrador {
   protected async revisar(aprobar: boolean): Promise<void> {
     await this.accion(() => firstValueFrom(this.http.post(`/api/borradores/${this.id()}/${aprobar ? 'aprobar' : 'devolver'}`, { observacion: this.observacion().trim() || null })),
       aprobar ? 'Borrador aprobado.' : 'Devuelto a quien lo redactó.');
+  }
+
+  /** Guarda lo corregido y vuelve a la lectura (sigue pendiente de su firma). */
+  protected async terminarCorreccion(): Promise<void> {
+    if (await this.guardar()) this.corrigiendo.set(false);
+  }
+
+  /** Quien firma lo devuelve al autor con el comentario; lo que ya corrigió queda en el documento y en el historial. */
+  protected async devolverFirma(): Promise<void> {
+    if (!(await this.guardar())) return;
+    await this.accion(() => firstValueFrom(this.http.post(`/api/borradores/${this.id()}/devolver-firma`, { observacion: this.observacion().trim() })),
+      `Devuelto a ${this.b()?.autor ?? 'quien lo redactó'} para ajustes.`);
+    this.observacion.set('');
   }
 
   protected async descartar(): Promise<void> {

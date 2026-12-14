@@ -24,6 +24,7 @@ import { Icono } from '@shared/icono';
 import { Productor } from '@shared/productor';
 import { OpcionSel, Selector } from '@shared/selector';
 import { Visor } from '@shared/visor';
+import { HistorialRevision } from './historial-revision';
 
 interface DestinatarioResuelto {
   texto: string; tipo: 'interno' | 'externo' | 'libre'; nombre: string; correo: string | null; usuarioId: string | null; unidadId: string | null; unidad: string | null;
@@ -56,7 +57,7 @@ interface EnteCorreo { id: string; nombre: string; correo: string | null; contac
  */
 @Component({
   selector: 'app-borrador-formulario',
-  imports: [FormsModule, RouterLink, Icono, FechaPipe, Productor, Selector, Corresponsales, EditorTexto, Visor, AgenteFirma],
+  imports: [FormsModule, RouterLink, Icono, FechaPipe, Productor, Selector, Corresponsales, EditorTexto, Visor, AgenteFirma, HistorialRevision],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(document:keydown.control.s)': 'atajoGuardar($event)' },
   template: `
@@ -77,7 +78,8 @@ interface EnteCorreo { id: string; nombre: string; correo: string | null; contac
         <div class="aviso-banda aviso" style="margin-bottom:1rem"><app-icono nombre="undo-2" /><div><b>Devuelto por {{ b.firmante ?? b.revisor }}:</b> {{ b.observacionRevision }}</div></div> }
       @if (b.estado === 'Aprobado') {
         <div class="aviso-banda info" style="margin-bottom:1rem"><app-icono nombre="signature" />
-          <div>@if (soyFirmante()) { <b>{{ b.autor }} le envió este documento para firmar.</b> Revíselo y emítalo con su firma, o devuélvalo con lo que debe corregirse.
+          <div>@if (corrigiendo()) { <b>Está corrigiendo el documento.</b> Puede cambiar todo: datos, cuerpo, remitentes y envío. Al aprobarlo y firmarlo, {{ b.autor }} recibe el aviso con lo que cambió. }
+            @else if (soyFirmante()) { <b>{{ b.autor }} le envió este documento para firmar.</b> Revíselo: si está bien, apruébelo y fírmelo; si no, corríjalo usted mismo o devuélvaselo con un comentario.
               @if (remitentesEf().length > 1) { Al emitirlo, los demás remitentes ({{ nombres(remitentesEf(), yo()) }}) lo firman digitalmente después. } }
             @else { <b>Enviado a firma de {{ nombres(remitentesEf()) }}</b>@if (b.enviadoEn) { el {{ b.enviadoEn | fecha }}}. Si se lo devuelven, podrá corregirlo. }</div></div> }
       @if (b.estado === 'EnRevision') {
@@ -335,7 +337,7 @@ interface EnteCorreo { id: string; nombre: string; correo: string | null; contac
           </div>
           <div class="fila-btn">
             @if (editable()) {
-              <button class="btn fantasma" type="button" (click)="descartar()">Descartar</button>
+              @if (esAutor()) { <button class="btn fantasma" type="button" (click)="descartar()">Descartar</button> }
               <button class="btn sec" type="button" (click)="guardar()" [disabled]="!sucio() || guardando()"><app-icono nombre="save" [tam]="16" />Guardar</button>
             }
             @if (siguiente(); as p) {
@@ -356,8 +358,15 @@ interface EnteCorreo { id: string; nombre: string; correo: string | null; contac
                   <button class="btn fantasma" type="button" (click)="devuelve.set(false)">Cancelar</button>
                   <button class="btn sec" type="button" (click)="devolver()" [disabled]="ocupado() || !observacion().trim()"><app-icono nombre="undo-2" [tam]="16" />Devolver a {{ b.autor }}</button>
                 } @else {
-                  @if (!esAutor()) { <button class="btn sec" type="button" (click)="devuelve.set(true); ir('revision')"><app-icono nombre="undo-2" [tam]="16" />Devolver</button> }
-                  <button class="btn" type="button" (click)="emitir()" [disabled]="ocupado()"><app-icono nombre="signature" [tam]="16" />{{ b.requiereFirma ? 'Emitir y firmar' : 'Emitir y enviar' }}</button>
+                  @if (!esAutor()) {
+                    <button class="btn sec" type="button" (click)="devuelve.set(true); ir('revision')"><app-icono nombre="undo-2" [tam]="16" />Devolver</button>
+                    @if (corrigiendo()) {
+                      <button class="btn sec" type="button" (click)="terminarCorreccion()" [disabled]="guardando()"><app-icono nombre="save" [tam]="16" />Terminar corrección</button>
+                    } @else {
+                      <button class="btn sec" type="button" (click)="corrigiendo.set(true)"><app-icono nombre="pencil" [tam]="16" />Corregir</button>
+                    }
+                  }
+                  <button class="btn" type="button" (click)="emitir()" [disabled]="ocupado() || (corrigiendo() && faltan().length > 0)"><app-icono nombre="signature" [tam]="16" />{{ esAutor() ? (b.requiereFirma ? 'Emitir y firmar' : 'Emitir y enviar') : (b.requiereFirma ? 'Aprobar y firmar' : 'Aprobar y enviar') }}</button>
                 }
               }
               @case ('firma-digital') {
@@ -376,6 +385,7 @@ interface EnteCorreo { id: string; nombre: string; correo: string | null; contac
           </div>
         </div>
       </section>
+      <app-historial-revision [id]="b.id" [recarga]="b.revision" />
       <app-agente-firma />
     } @else if (error()) {
       <section class="tarjeta vacio grande"><span class="ico-c error"><app-icono nombre="pen-line" [tam]="26" /></span><h1>{{ error() }}</h1>
@@ -446,12 +456,21 @@ export class BorradorFormulario {
   protected readonly soyFirmante = computed(() => !!this.yo() && this.remitentesEf().includes(this.yo()!) && this.sesion.tiene('documentos.firmar'));
   /** Remitentes que todavía no firman digitalmente el documento emitido. */
   protected readonly faltanFirmar = computed(() => this.remitentesEf().filter((r) => !(this.b()?.firmaronDigital ?? []).includes(r)));
-  protected readonly editable = computed(() => this.esAutor() && (this.b()?.estado === 'Borrador' || this.b()?.estado === 'Devuelto'));
+  /** Remitentes guardados (los de antes: quien firma o el autor). */
+  private readonly remitentesGuardados = computed(() => { const b = this.b(); return !b ? [] : b.remitentes?.length ? b.remitentes : [b.firmanteId ?? b.autorId]; });
+  /** Le llegó para firmar y no lo redactó: lo aprueba y firma, lo corrige ahí mismo o lo devuelve. */
+  protected readonly firmanteRecibe = computed(() => this.b()?.estado === 'Aprobado' && !this.esAutor() && !!this.yo()
+    && this.remitentesGuardados().includes(this.yo()!) && this.puedoFirmar());
+  /** Quien firma pidió corregirlo: puede cambiar todo antes de aprobarlo. */
+  protected readonly corrigiendo = signal(false);
+  protected readonly editable = computed(() => (this.esAutor() && (this.b()?.estado === 'Borrador' || this.b()?.estado === 'Devuelto'))
+    || (this.firmanteRecibe() && this.corrigiendo()));
   protected readonly puedoFirmar = computed(() => this.sesion.tiene('documentos.firmar'));
   /** Quien redacta no es remitente: no lo emite, se lo envía a los remitentes. */
   protected readonly firmaOtro = computed(() => this.f().remitentes.length > 0 && !this.f().remitentes.includes(this.b()?.autorId ?? ''));
   protected readonly ayudaRemitentes = computed(() => {
     const r = this.f().remitentes;
+    if (this.corrigiendo()) return 'Usted lo corrige y lo firma: debe seguir como remitente. Si lo debe firmar otra persona, devuélvalo al autor.';
     if (!r.length) return this.puedoFirmar() ? 'Agréguese usted si lo firma; puede agregar a otras personas.' : 'Usted no tiene permiso de firma: elija a quién se lo envía.';
     if (this.firmaOtro()) return r.length > 1 ? 'Usted no es remitente: se lo enviará; uno lo emite y los demás lo firman digitalmente.' : 'Usted no es remitente: se lo enviará para que lo emita y firme.';
     return r.length > 1 ? 'Usted lo emite y lo firma; los demás remitentes lo firman digitalmente después.' : 'Usted lo emite y lo firma.';
@@ -513,6 +532,7 @@ export class BorradorFormulario {
   protected readonly accion = computed<'emitir' | 'enviar-firma' | 'elegir-firmante' | 'firmar-recibido' | 'firma-digital' | 'reenviar' | 'revisar-anterior' | null>(() => {
     const b = this.b();
     if (!b) return null;
+    if (this.firmanteRecibe()) return 'firmar-recibido';
     if (this.editable()) return !this.f().remitentes.length ? 'elegir-firmante' : this.firmaOtro() ? 'enviar-firma' : 'emitir';
     if (b.estado === 'Aprobado' && this.soyFirmante()) return 'firmar-recibido';
     if (b.estado === 'EnRevision' && this.soyRevisor()) return 'revisar-anterior';
@@ -617,13 +637,14 @@ export class BorradorFormulario {
     try {
       const b = await firstValueFrom(this.http.get<ModeloBorrador>(`/api/borradores/${this.id()}`));
       this.b.set(b);
+      if (b.estado !== 'Aprobado') { this.corrigiendo.set(false); this.devuelve.set(false); }
       const campos: Record<string, string> = {};
       for (const [k, v] of Object.entries(b.campos ?? {})) campos[k] = v ?? '';
       this.f.set({
         titulo: b.titulo, nivelAcceso: b.nivelAcceso, destinatario: b.destinatario ?? '', asunto: b.asunto ?? '', cuerpoHtml: b.cuerpoHtml ?? '',
         expedienteId: b.expedienteId ?? '',
         // Quien no puede firmar no queda como remitente por omisión (en los borradores de antes el autor era el firmante).
-        remitentes: (b.remitentes ?? []).filter((r) => r !== b.autorId || this.puedoFirmar()), areaProductoraId: b.areaProductoraId ?? '', procesoProductorId: b.procesoProductorId ?? '',
+        remitentes: (b.remitentes?.length ? b.remitentes : b.estado === 'Aprobado' && b.firmanteId ? [b.firmanteId] : []).filter((r) => r !== b.autorId || this.puedoFirmar()), areaProductoraId: b.areaProductoraId ?? '', procesoProductorId: b.procesoProductorId ?? '',
         campos, destinos: b.destinos ?? [], correos: b.correos ?? [], unaSolaArea: !!b.unaSolaArea,
       });
       this.devuelve.set(false);
@@ -876,8 +897,14 @@ export class BorradorFormulario {
     await this.ejecutar(() => firstValueFrom(this.http.post(`/api/borradores/${this.id()}/enviar-firma`, {})), `Enviado a firma de ${this.nombres(this.f().remitentes)}.`);
   }
 
-  /** Quien firma lo devuelve a quien lo redactó, con la observación. */
+  /** Guarda lo corregido y vuelve a la lectura (sigue pendiente de su firma). */
+  protected async terminarCorreccion(): Promise<void> {
+    if (await this.guardar()) this.corrigiendo.set(false);
+  }
+
+  /** Quien firma lo devuelve a quien lo redactó, con la observación (lo que ya corrigió queda en el documento y en el historial). */
   protected async devolver(): Promise<void> {
+    if (!(await this.guardar())) return;
     await this.ejecutar(() => firstValueFrom(this.http.post(`/api/borradores/${this.id()}/devolver-firma`, { observacion: this.observacion().trim() })),
       'Devuelto a quien lo redactó.');
   }

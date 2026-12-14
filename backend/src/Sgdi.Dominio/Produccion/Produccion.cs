@@ -68,6 +68,41 @@ public sealed class ArchivoCifrado
 
 public enum EstadoBorrador { Borrador, EnRevision, Devuelto, Aprobado, Emitido, Descartado }
 
+/// <summary>Tipos de evento del historial de revisión de un borrador.</summary>
+public static class TiposEventoBorrador
+{
+    public const string EnvioRevision = "envio_revision";
+    public const string EnvioFirma = "envio_firma";
+    public const string Aprobacion = "aprobacion";
+    public const string Devolucion = "devolucion";
+    /// <summary>Quien firma corrigió el documento antes de emitirlo (uno por persona y vuelta; se actualiza al guardar).</summary>
+    public const string Correccion = "correccion";
+    public const string Emision = "emision";
+}
+
+/// <summary>Un cambio puntual hecho por quien firma: el dato, y el valor anterior y el nuevo si son cortos.</summary>
+public sealed record CambioBorrador(string Campo, string? Antes, string? Despues);
+
+/// <summary>
+/// Historial de revisión de un borrador: envíos, aprobaciones, devoluciones con su comentario, correcciones de quien firma
+/// (con lo que cambió) y la emisión. Se agrupa por vuelta (<see cref="Borrador.Ronda"/>).
+/// </summary>
+public sealed class EventoBorrador : Entidad, IConCreacion
+{
+    public Guid BorradorId { get; set; }
+    public Guid UsuarioId { get; set; }
+    public Usuario? Usuario { get; set; }
+    public int Ronda { get; set; }
+    public required string Tipo { get; set; }
+    public string? Texto { get; set; }
+    /// <summary>Corrección: lo que cambió (JSON: lista de <see cref="CambioBorrador"/>).</summary>
+    public string? Cambios { get; set; }
+    /// <summary>Corrección: los datos tal como los dejó el autor antes de la primera corrección de la vuelta (JSON).</summary>
+    public string? VersionAutor { get; set; }
+    public DateTimeOffset? ActualizadoEn { get; set; }
+    public DateTimeOffset CreadoEn { get; set; }
+}
+
 /// <summary>Documento en redacción. Al emitirse se genera el PDF, se firma, se cifra y queda como documento registrado.</summary>
 public sealed class Borrador : Entidad, IAuditable, IConFechas
 {
@@ -103,6 +138,8 @@ public sealed class Borrador : Entidad, IAuditable, IConFechas
     public string? Remitentes { get; set; }
     public EstadoBorrador Estado { get; set; } = EstadoBorrador.Borrador;
     public string? ObservacionRevision { get; set; }
+    /// <summary>Vuelta de revisión: sube cada vez que el autor lo envía a revisión o a firma (agrupa el historial).</summary>
+    public int Ronda { get; set; }
     public DateTimeOffset? EnviadoEn { get; set; }
     public DateTimeOffset? RevisadoEn { get; set; }
     public Guid? DocumentoId { get; set; }
