@@ -82,7 +82,7 @@ public static class DigitalizacionCaptura
         TimeProvider reloj, CancellationToken ct)
     {
         var lote = await db.Lotes.AsNoTracking().FirstOrDefaultAsync(l => l.Id == id, ct);
-        if (lote is null || !await Digitalizacion.VeAsync(http, acceso, lote.NivelAcceso, ct)) return Respuestas.NoEncontrado("El lote");
+        if (lote is null || !await Digitalizacion.VeAsync(http, acceso, lote, ct)) return Respuestas.NoEncontrado("El lote");
         var capturas = await db.Capturas.AsNoTracking().Where(c => c.LoteId == id).OrderByDescending(c => c.CreadoEn).Take(30)
             .Select(c => new { c, Persona = db.Usuarios.Where(u => u.Id == c.UsuarioId).Select(u => u.NombreCompleto).FirstOrDefault() }).ToListAsync(ct);
         var yo = http.User.IdObligatorio();

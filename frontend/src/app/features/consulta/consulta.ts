@@ -5,6 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { Icono } from '@shared/icono';
+import { PortalMarco } from '@features/portal/marco';
 
 interface Elemento { area: string; numero: string; etiqueta: string; valor: string; }
 interface Descripcion { codigo: string; titulo: string; nivel: string; elementos: Elemento[]; }
@@ -30,17 +31,11 @@ const AUT: [string, string][] = [
  */
 @Component({
   selector: 'app-consulta',
-  imports: [FormsModule, RouterLink, Icono, NgTemplateOutlet],
+  imports: [FormsModule, RouterLink, Icono, NgTemplateOutlet, PortalMarco],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `
-    :host { display: block; min-height: 100dvh; background: var(--fondo, var(--niebla)); }
-    .portal { max-width: 1040px; margin: 0 auto; padding: 1.5rem 1rem 3rem; display: grid; gap: 1.2rem; }
-    .portal-cab { display: flex; gap: 14px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
-    .portal-cab a { text-decoration: none; color: inherit; display: flex; gap: 12px; align-items: center; }
-    .portal-cab b { font-size: 1.15rem; display: block; }
-    .portal-cab small { color: var(--texto-tenue); }
-    .buscar-portal { display: flex; gap: 8px; flex: 1 1 320px; max-width: 460px; }
-    .buscar-portal input { flex: 1; }
+    :host { display: block; }
+    .portal { display: grid; gap: 1.2rem; }
     .migas { font-size: .82rem; color: var(--texto-suave); display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
     .migas a { color: var(--azul); }
     dl.isad { display: grid; grid-template-columns: minmax(150px, 230px) minmax(0, 1fr); gap: .55rem 1rem; margin: 0; }
@@ -54,20 +49,34 @@ const AUT: [string, string][] = [
     .serie-tarjeta .cod { font-family: var(--mono); font-size: .72rem; color: var(--texto-tenue); }
   `,
   template: `
-    <main class="portal">
-      <header class="portal-cab">
-        <a routerLink="/consulta"><span class="ico-c"><app-icono nombre="landmark" [tam]="22" /></span>
-          <span><b>{{ inicio()?.titulo ?? 'Archivo histórico' }}</b><small>{{ inicio()?.institucion }}</small></span></a>
-        <form class="buscar-portal" (ngSubmit)="buscar()" role="search">
-          <label class="sr" for="q-portal">Buscar en el archivo</label>
-          <input id="q-portal" name="q" type="search" placeholder="Buscar series y expedientes" [ngModel]="q()" (ngModelChange)="q.set($event)" />
-          <button class="btn" type="submit" [disabled]="q().trim().length < 3"><app-icono nombre="search" [tam]="16" />Buscar</button>
-        </form>
-      </header>
+    <app-portal-marco [completo]="true">
+      <section class="pt-subheroe">
+        <div class="pt-ancho pt-subheroe-in">
+          <div>
+            <span class="pt-etiqueta"><i></i>Memoria institucional</span>
+            <h1><a routerLink="/consulta">{{ inicio()?.titulo ?? 'Archivo histórico' }}</a></h1>
+            <p>{{ inicio()?.presentacion || 'Fondos, series y expedientes de conservación permanente de ' + (inicio()?.institucion ?? 'la institución') + ', descritos según normas archivísticas.' }}</p>
+          </div>
+          <form class="pt-buscar" (ngSubmit)="buscar()" role="search">
+            <app-icono nombre="search" [tam]="18" />
+            <label class="sr" for="q-portal">Buscar en el archivo</label>
+            <input id="q-portal" name="q" type="search" placeholder="Buscar series y expedientes" [ngModel]="q()" (ngModelChange)="q.set($event)" />
+            <button class="btn" type="submit" [disabled]="q().trim().length < 3">Buscar</button>
+          </form>
+        </div>
+      </section>
+      <div class="pt-ancho portal pt-cuerpo">
 
       @if (cerrado()) {
-        <section class="tarjeta"><h1 style="font-size:1.3rem">El portal de consulta no está disponible</h1>
-          <p class="tenue">La institución aún no lo ha publicado.</p></section>
+        <section class="pt-vacio">
+          <span class="pt-vacio-ico"><app-icono nombre="landmark" [tam]="26" /></span>
+          <h2>El archivo histórico todavía no está publicado</h2>
+          <p>La institución aún no ha habilitado la consulta pública de su archivo. Mientras tanto, puede solicitar la información que necesite.</p>
+          <div class="pt-vacio-acc">
+            <a class="btn" routerLink="/portal/solicitudes/nueva"><app-icono nombre="send" [tam]="16" />Solicitar información</a>
+            <a class="btn sec" routerLink="/portal">Volver al inicio</a>
+          </div>
+        </section>
       } @else if (error()) {
         <section class="tarjeta"><div class="aviso-banda error" role="alert"><app-icono nombre="circle-alert" /><div>{{ error() }}</div></div>
           <a routerLink="/consulta">Volver al inicio</a></section>
@@ -156,7 +165,8 @@ const AUT: [string, string][] = [
         }
       }
       <footer class="pequeno tenue" style="text-align:center">Descripciones normalizadas con la ISAD(G) y la ISAAR(CPF).</footer>
-    </main>
+    </div>
+    </app-portal-marco>
 
     <ng-template #isad let-d>
       <dl class="isad">

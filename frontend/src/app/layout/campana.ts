@@ -5,6 +5,7 @@ import { filter, firstValueFrom } from 'rxjs';
 import { Pagina } from '@core/modelos';
 import { HacePipe } from '@shared/comunes';
 import { Icono } from '@shared/icono';
+import { ResumenIngresoService } from './resumen-ingreso';
 
 interface Aviso { id: string; tipo: string; titulo: string; mensaje: string | null; enlace: string | null; leida: boolean; correo: string; creadoEn: string; }
 
@@ -26,6 +27,7 @@ interface Aviso { id: string; tipo: string; titulo: string; mensaje: string | nu
           <h3 id="tit-avisos" tabindex="-1" style="font-size:.95rem">Avisos</h3>
           @if (conteo()) { <button class="btn fantasma chico" type="button" (click)="leerTodas()">Marcar todo como leído</button> }
         </div>
+        <button class="btn sec chico" type="button" style="width:100%;margin-bottom:.5rem" (click)="verResumen()"><app-icono nombre="list-checks" [tam]="14" />Ver mis pendientes y avisos</button>
         <ul class="lista-avisos">
           @for (a of lista(); track a.id) {
             <li [class.nuevo]="!a.leida">
@@ -49,6 +51,9 @@ export class Campana {
   protected readonly abierta = signal(false);
   protected readonly lista = signal<Aviso[]>([]);
   private readonly boton = viewChild<ElementRef<HTMLButtonElement>>('boton');
+  private readonly resumen = inject(ResumenIngresoService);
+
+  protected verResumen(): void { this.abierta.set(false); this.resumen.abrir(); }
 
   constructor() {
     void this.contar();

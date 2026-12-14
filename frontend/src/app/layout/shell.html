@@ -1,12 +1,12 @@
 <a class="salto" href="#contenido-principal">Saltar al contenido</a>
 <aside class="lateral" [class.abierto]="menuAbierto()">
-  <a class="marca" routerLink="/inicio" [attr.aria-label]="config.nombreSistema() + ', ir al inicio'">
+  <a class="marca" routerLink="/inicio">
     @if (config.logo(); as logo) {
       <img class="marca-logo" [src]="logo" alt="" />
     } @else {
       <svg class="marca-logo" viewBox="0 0 40 40" aria-hidden="true"><rect x="3" y="3" width="28" height="34" rx="5" fill="none" stroke="var(--borde-campo)" stroke-width="2"/><path d="M11 3h20v8" fill="none" stroke="var(--oro)" stroke-width="2"/><rect x="9" y="9" width="28" height="28" rx="5" fill="var(--marino)"/><path d="M15 19h16M15 24h16M15 29h10" stroke="var(--blanco)" stroke-width="2" stroke-linecap="round"/><circle cx="31" cy="30" r="3" fill="var(--oro)"/></svg>
     }
-    <span><b>{{ config.nombreSistema() }}</b><small>{{ config.empresa() }}</small></span>
+    <span><b>{{ config.nombreSistema() }}</b><small>{{ config.empresa() }}</small><span class="sr">, ir al inicio</span></span>
   </a>
   <p class="lateral-tit" aria-hidden="true">Menú</p>
   <nav class="menu" id="menu" [class.abierto]="menuAbierto()" aria-label="Menú principal">
@@ -85,8 +85,8 @@
     <div class="migas"><b>{{ titulo() || 'Inicio' }}</b></div>
     <div class="derecha">
       @if (recorrido.esDemo()) { <span class="pastilla aviso chip-demo" title="Datos ficticios: se reinician periódicamente"><app-icono nombre="compass" [tam]="13" />Demostración</span> }
-      <a class="saludo" routerLink="/perfil" title="Mi perfil" [attr.aria-label]="'Mi perfil, ' + (sesion.usuario()?.nombreCompleto ?? '')">
-        <b>{{ saludo() }}</b><small>{{ fechaLarga() }}</small>
+      <a class="saludo" routerLink="/perfil" title="Mi perfil">
+        <b>{{ saludo() }}</b><small>{{ fechaLarga() }}</small><span class="sr">. Mi perfil</span>
       </a>
       <app-campana />
       <button class="btn-icono salir" type="button" aria-label="Cerrar sesión" title="Cerrar sesión" (click)="sesion.salir()">
@@ -194,3 +194,4 @@
 <app-tostadas />
 <app-confirmacion-tarjeta />
 <app-recorrido />
+<app-resumen-ingreso />

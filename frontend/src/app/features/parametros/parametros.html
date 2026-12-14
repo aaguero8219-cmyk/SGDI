@@ -28,6 +28,13 @@
       @for (g of grupos(); track g.grupo; let i = $index) {
         <section class="tarjeta" [id]="'param-' + i" tabindex="-1">
           <div class="tarjeta-cab"><h2>{{ g.grupo }}</h2>
+            @if (g.grupo === 'Apariencia' && coloresSinGuardar()) {
+              <span class="fila-btn"><span class="pastilla aviso">Vista previa: colores sin guardar</span>
+                <button class="btn fantasma chico" type="button" (click)="descartarColores()">Descartar cambios de color</button></span>
+            }
+            @if (g.grupo === 'Microsoft 365' && puedeParam()) {
+              <span class="fila-btn"><button class="btn sec chico" type="button" (click)="probarTeams()"><app-icono nombre="send" [tam]="14" />Enviar un aviso de prueba a Teams</button></span>
+            }
             @if (g.grupo === 'Notificaciones' && puedeParam()) {
               <span class="fila-btn">
                 <button class="btn sec chico" type="button" (click)="probarCorreo()"><app-icono nombre="mail" [tam]="14" />Enviarme un correo de prueba</button>
@@ -111,6 +118,7 @@
                     </div>
                   }
                   @if (erroresParam()[p.clave]) { <small class="error-campo">{{ erroresParam()[p.clave] }}</small> }
+                  @if (p.tipo === 'Color' && avisoContraste(p); as aviso) { <small class="aviso-contraste"><app-icono nombre="triangle-alert" [tam]="13" />{{ aviso }}</small> }
                 </div>
               </div>
             }

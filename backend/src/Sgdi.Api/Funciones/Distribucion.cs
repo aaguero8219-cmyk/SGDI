@@ -52,7 +52,7 @@ public static class RecepcionDistribucion
         x.RecibidoEn, x.AtendidoEn, x.Respuesta, x.CreadoEn));
 
     /// <summary>Distribuciones dirigidas a la persona o, sin persona, a su unidad.</summary>
-    private static IQueryable<Dominio.Archivo.Distribucion> Mias(SgdiDbContext db, Solicitante s)
+    internal static IQueryable<Dominio.Archivo.Distribucion> Mias(SgdiDbContext db, Solicitante s)
         => db.Distribuciones.AsNoTracking().Where(x => x.UsuarioDestinoId == s.UsuarioId || (x.UsuarioDestinoId == null && s.UnidadId != null && x.UnidadDestinoId == s.UnidadId));
 
     private static DateOnly Hoy(TimeProvider reloj) => DateOnly.FromDateTime(reloj.GetUtcNow().UtcDateTime);

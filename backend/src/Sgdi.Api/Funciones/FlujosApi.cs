@@ -186,7 +186,7 @@ public static class FlujosApi
         return Results.Created($"/api/documentos/{id}/flujos", new { inst.Id });
     }
 
-    private static IQueryable<FlujoTarea> MiasQuery(SgdiDbContext db, Solicitante s)
+    internal static IQueryable<FlujoTarea> MiasQuery(SgdiDbContext db, Solicitante s)
         => db.FlujosTareas.Where(t => t.Estado == EstadoTarea.Pendiente
             && (t.UsuarioId == s.UsuarioId || (t.RolId != null && s.Roles.Contains(t.RolId.Value)) || (t.UnidadId != null && t.UnidadId == s.UnidadId)));
 

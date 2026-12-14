@@ -5,10 +5,18 @@
     <p>Cada aviso que el sistema envió por correo: a quién, a qué dirección, cuándo, si el servidor del destinatario lo recibió y si la persona lo leyó en SGDI. Use los filtros para comprobar si a alguien le llegó una notificación.</p>
   </div>
   <div class="fila-btn">
-    <button class="btn sec" type="button" (click)="exportar()" [disabled]="exportando()"><app-icono nombre="download" [tam]="16" />Exportar CSV</button>
+    @if (vista() === 'internos') { <button class="btn sec" type="button" (click)="exportar()" [disabled]="exportando()"><app-icono nombre="download" [tam]="16" />Exportar CSV</button> }
   </div>
 </div>
 
+<div class="chips" role="tablist" aria-label="Destinatarios" style="margin-bottom:1rem">
+  <button type="button" class="chip" role="tab" [attr.aria-selected]="vista() === 'internos'" [attr.aria-pressed]="vista() === 'internos'" (click)="vista.set('internos')"><app-icono nombre="users" [tam]="14" />Usuarios del sistema</button>
+  <button type="button" class="chip" role="tab" [attr.aria-selected]="vista() === 'portal'" [attr.aria-pressed]="vista() === 'portal'" (click)="vista.set('portal')"><app-icono nombre="landmark" [tam]="14" />Portal ciudadano</button>
+</div>
+
+@if (vista() === 'portal') {
+  <app-correos-portal />
+} @else {
 @if (resumen(); as r) {
   <div class="rejilla r-5 correos-kpis" style="margin-bottom:1.2rem">
     <button type="button" class="tarjeta kpi enlace-tarjeta" [attr.aria-pressed]="!filtros().estado" (click)="filtro('estado', '')">
@@ -110,6 +118,7 @@
   </div>
   <app-paginador [pagina]="pagina()" (paginaChange)="pagina.set($event)" [total]="datos()?.total ?? 0" [tamano]="50" />
 </section>
+}
 
 <app-cajon [abierto]="abierto()" [titulo]="detalle()?.correo?.titulo ?? ''" [ceja]="detalle()?.correo?.categoriaNombre ?? 'Correo'" (cerrar)="cerrar()">
   @if (detalle(); as d) {

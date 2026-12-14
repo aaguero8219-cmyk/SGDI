@@ -9,6 +9,7 @@ import {
   Bold, Italic, Underline, Strikethrough, List, AlignLeft, AlignCenter, AlignRight, AlignJustify, IndentIncrease, IndentDecrease, Table, Link, Image, Undo, Redo,
   Highlighter, Baseline, SeparatorHorizontal, Superscript, Subscript, Signature, Mails, Type,
   PanelLeftClose, PanelLeftOpen, ShieldHalf, Plug, Truck, BookText, Star, Pin, PinOff, Command, CornerDownLeft,
+  HeartPulse, GraduationCap, Rocket, WandSparkles, Gauge, Leaf, TrendingUp, Activity, Timer, MailCheck, SquareCheck,
   createElement, type IconNode,
 } from 'lucide';
 
@@ -17,6 +18,7 @@ import {
  * solo incluye estos dibujos). Para ofrecer otro ícono en el menú, agréguelo aquí.
  */
 export const ICONOS: Record<string, IconNode> = {
+  'heart-pulse': HeartPulse, 'graduation-cap': GraduationCap, 'rocket': Rocket, 'wand-sparkles': WandSparkles, 'gauge': Gauge, 'leaf': Leaf, 'trending-up': TrendingUp, 'activity': Activity, 'timer': Timer, 'mail-check': MailCheck, 'square-check': SquareCheck,
   accessibility: Accessibility, archive: Archive, 'arrow-right-left': ArrowRightLeft, 'calendar-clock': CalendarClock, 'circle-x': CircleX,
   'file-down': FileDown, 'folder-tree': FolderTree, gavel: Gavel, landmark: Landmark, 'mail-plus': MailPlus, 'package-check': PackageCheck,
   reply: Reply, send: Send, stamp: Stamp, 'undo-2': Undo2, 'arrow-left': ArrowLeft, 'arrow-right': ArrowRight, bell: Bell, 'book-open': BookOpen, 'building-2': Building2, calendar: Calendar,

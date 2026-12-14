@@ -2,6 +2,8 @@
   <!-- Versiones centralizadas: un solo lugar para actualizar paquetes. -->
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <!-- Fija también las dependencias transitivas listadas aquí (parches de seguridad). -->
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="11.0.0" />
@@ -24,6 +26,8 @@
     <PackageVersion Include="PDFsharp" Version="6.2.4" />
     <PackageVersion Include="DocumentFormat.OpenXml" Version="3.3.0" />
     <PackageVersion Include="AngleSharp" Version="1.11.0" />
+    <!-- Transitiva de JwtBearer (Microsoft.IdentityModel 8.19.2 trae 10.0.2, con GHSA-jhxf-6qff-p2jg). -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="11.0.1" />
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="11.0.0" />
     <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.0.1" />
     <PackageVersion Include="coverlet.collector" Version="6.0.4" />

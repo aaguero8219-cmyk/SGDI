@@ -131,6 +131,7 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
         }
         if (!almacenamiento.Proveedores.Any(p => p.Configurado))
             throw new InvalidOperationException("El modo demo necesita un almacenamiento configurado (Almacenamiento:SistemaArchivos:Ruta y Almacenamiento:Claves).");
+        await RepositorioAsync(ct);
 
         var inicio = reloj.GetTimestamp();
         await PreparacionAsync(ct);
@@ -536,6 +537,33 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
     }
 
     /// <summary>Parámetros que muestran los flujos completos: comité colegiado, tablas con aprobación y aval para eliminar.</summary>
+    /// <summary>
+    /// Repositorio principal de la demo (Demo:Almacenamiento, por ejemplo «azure_blob»). Con Azure Blob, el contenedor de la
+    /// demo se crea si falta y se vacía (Demo:VaciarAlmacenamiento, por defecto sí): la base se recrea en cada arranque.
+    /// </summary>
+    private async Task RepositorioAsync(CancellationToken ct)
+    {
+        var codigo = config["Demo:Almacenamiento"];
+        if (string.IsNullOrWhiteSpace(codigo)) return;
+        var proveedor = almacenamiento.Proveedores.FirstOrDefault(p => p.Codigo == codigo);
+        if (proveedor is not { Configurado: true })
+        {
+            log.LogWarning("Modo demo: el repositorio «{Codigo}» no está configurado; los archivos quedan en el repositorio predeterminado.", codigo);
+            return;
+        }
+        if (proveedor is ProveedorAzureBlob blob)
+        {
+            var borrados = await blob.PrepararDemoAsync(config.GetValue("Demo:VaciarAlmacenamiento", true), ct);
+            log.LogInformation("Modo demo: contenedor de Azure Blob listo ({Borrados} objetos anteriores borrados).", borrados);
+        }
+        var p = await db.Parametros.FirstOrDefaultAsync(x => x.Clave == ClavesParametro.ProveedorPredeterminado, ct);
+        if (p is null) return;
+        p.Valor = codigo;
+        await db.SaveChangesAsync(ct);
+        parametros.Invalidar();
+        log.LogInformation("Modo demo: repositorio principal «{Nombre}».", proveedor.Nombre);
+    }
+
     private async Task ParametrosAsync(CancellationToken ct)
     {
         var cambios = new Dictionary<string, string>

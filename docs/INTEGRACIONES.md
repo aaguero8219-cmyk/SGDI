@@ -227,6 +227,36 @@ Reintentos a 1 y 5 minutos, 30 minutos, 2 y 12 horas; tras 20 fallos seguidos la
 hacia direcciones privadas, de bucle o de enlace local (la comprobación se hace al conectar, también ante cambios de DNS).
 `Webhooks:PermitirRedInterna=true` existe solo para desarrollo.
 
+## Microsoft 365: Outlook, Word y Teams
+
+### Complementos de Outlook y Word
+
+- **SGDI para Outlook**: botón *Archivar en SGDI* al leer un correo. Guarda el mensaje completo (.eml) y, si se elige, sus
+  adjuntos como documentos, en un expediente abierto o en una serie, con el nivel de acceso.
+- **SGDI para Word**: botón *Guardar en SGDI* en la pestaña Inicio. Guarda el documento abierto (.docx) como documento
+  nuevo, con título, tipo documental, nivel de acceso y destino.
+
+Usan la sesión, los permisos y la bitácora de SGDI. Los manifiestos y la guía de instalación están en `office/`
+(`office/LEAME.md`; `office/preparar.ps1 -Dominio <dominio>` genera los manifiestos de la institución). El `nginx.conf`
+permite enmarcar solo la ruta `/office/` desde los clientes de Microsoft.
+
+### Avisos en un canal de Teams
+
+En *Parámetros › Microsoft 365*:
+
+- **Canal de Teams para avisos**: dirección del webhook (flujo de Workflows/Power Automate «Publicar en un canal cuando se
+  reciba una solicitud de webhook», o conector entrante). Solo se aceptan direcciones HTTPS de Microsoft.
+- **Avisos que se publican**: `vencidos` (por defecto), `todos` o `ninguno`.
+
+Se publican como tarjeta adaptable:
+
+- **Resumen diario de plazos**: trámites vencidos y por vencer por unidad, y préstamos sin devolver. Solo cifras: sin
+  nombres de personas ni contenido de documentos.
+- **Eventos críticos de la bitácora**: integridad alterada, eliminaciones y otros eventos de severidad crítica.
+
+El botón *Enviar un aviso de prueba a Teams* comprueba la configuración. Un fallo de Teams nunca frena una operación
+de SGDI: los avisos se envían en segundo plano.
+
 ## Aprovisionamiento desde el directorio (SCIM 2.0)
 
 Cree un sistema de tipo **SCIM** y configure en Entra ID (o Okta, JumpCloud…) la aplicación empresarial con:

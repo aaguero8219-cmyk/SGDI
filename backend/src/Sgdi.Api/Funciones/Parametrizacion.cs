@@ -31,6 +31,11 @@ public static class Parametrizacion
         p.MapGet("/", Parametros).RequierePermiso(Permisos.ParametrosVer);
         p.MapPut("/{clave}", ActualizarParametro).RequierePermiso(Permisos.ParametrosGestionar);
         p.MapPost("/{clave}/restablecer", RestablecerParametro).RequierePermiso(Permisos.ParametrosGestionar);
+        p.MapPost("/teams/probar", async (Sgdi.Infraestructura.Notificaciones.AvisosTeams teams, CancellationToken ct) =>
+            await teams.EnviarAsync(new("Prueba del canal de avisos", "Si ve este mensaje, SGDI puede publicar en este canal: vencimientos del día y eventos críticos de la bitácora.",
+                [("Enviado", DateTimeOffset.UtcNow.ToString("yyyy-MM-dd HH:mm 'UTC'", System.Globalization.CultureInfo.InvariantCulture))], "/inicio"), ct) is { } error
+                ? Results.Problem(error, statusCode: StatusCodes.Status400BadRequest, title: "No se pudo publicar en Teams")
+                : Results.NoContent()).RequierePermiso(Permisos.ParametrosGestionar);
 
         var c = app.MapGroup("/api/catalogos").WithTags("Parametrización");
         c.MapGet("/", Catalogos).RequireAuthorization();

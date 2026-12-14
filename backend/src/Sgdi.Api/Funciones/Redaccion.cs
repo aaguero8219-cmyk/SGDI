@@ -681,7 +681,7 @@ public static class Redaccion
         string? metodo = null;
         if (u.MfaActivo && u.SecretoMfaCifrado is not null)
         {
-            if (!string.IsNullOrWhiteSpace(s.Codigo) && mfa.VerificarCodigo(mfa.Descifrar(u.SecretoMfaCifrado), s.Codigo.Trim())) metodo = "TOTP";
+            if (!string.IsNullOrWhiteSpace(s.Codigo) && mfa.VerificarCodigo(mfa.Descifrar(u.SecretoMfaCifrado), s.Codigo.Trim(), u.Id)) metodo = "TOTP";
         }
         else if (await parametros.BooleanoAsync(ClavesParametro.FirmaExigirMfa, false, ct))
             return (null, Respuestas.Error("La empresa exige verificación en dos pasos para firmar. Actívela en Mi perfil.", 403));

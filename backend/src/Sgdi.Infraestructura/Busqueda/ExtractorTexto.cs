@@ -117,6 +117,23 @@ public static partial class Extraccion
         return (p.ExitCode == 0, await err);
     }
 
+    private const int MaximoParteZip = 64 * 1024 * 1024;
+    private const long MaximoTotalZip = 160L * 1024 * 1024;
+
+    /// <summary>Lee como máximo <paramref name="maximo"/> bytes; si el flujo trae más, devuelve null.</summary>
+    internal static byte[]? LeerAcotado(Stream s, int maximo)
+    {
+        using var ms = new MemoryStream();
+        var buffer = new byte[81920];
+        int n;
+        while ((n = s.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            if (ms.Length + n > maximo) return null;
+            ms.Write(buffer, 0, n);
+        }
+        return ms.ToArray();
+    }
+
     /// <summary>Office Open XML y OpenDocument: el texto vive en XML dentro del ZIP.</summary>
     private static TextoExtraido Office(byte[] b, string ext)
     {
@@ -129,10 +146,16 @@ public static partial class Extraccion
             _ => zip.Entries.Where(e => e.FullName == "content.xml"),
         };
         var sb = new StringBuilder();
+        long total = 0;
         foreach (var e in partes)
         {
+            // Defensa contra «bombas ZIP»: tope por parte y en total, contando lo que realmente se descomprime
+            // (el tamaño declarado en el ZIP puede mentir).
             using var s = e.Open();
-            var xml = XDocument.Load(s);
+            var parte = LeerAcotado(s, MaximoParteZip);
+            if (parte is null || (total += parte.Length) > MaximoTotalZip) break;
+            using var lector = System.Xml.XmlReader.Create(new MemoryStream(parte), new System.Xml.XmlReaderSettings { DtdProcessing = System.Xml.DtdProcessing.Prohibit, XmlResolver = null });
+            var xml = XDocument.Load(lector);
             // Cada párrafo o celda en su línea; el resto, el texto de los nodos.
             foreach (var n in xml.Descendants().Where(x => x.Name.LocalName is "p" or "si" or "c" or "h"))
             {

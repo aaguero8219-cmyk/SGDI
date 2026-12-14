@@ -222,6 +222,28 @@ public sealed class ProveedorAzureBlob(IConfiguration config) : IProveedorAlmace
             : new BlobContainerClient(uri, new StorageSharedKeyCredential(cuenta, s["Clave"]));
     }
 
+    /// <summary>
+    /// Solo para el modo demo: crea el contenedor si no existe y borra los objetos bajo el prefijo, porque la demo recrea su
+    /// base en cada arranque y los archivos anteriores quedarían huérfanos. Por seguridad se niega si ni el contenedor ni el
+    /// prefijo contienen «demo» (así nunca vacía un repositorio real por un error de configuración). Devuelve lo borrado.
+    /// </summary>
+    public async Task<int> PrepararDemoAsync(bool vaciar, CancellationToken ct)
+    {
+        var (_, c, prefijo) = Actual();
+        if (c is null) throw new InvalidOperationException("Azure Blob no está configurado.");
+        if (!c.Name.Contains("demo", StringComparison.OrdinalIgnoreCase) && !prefijo.Contains("demo", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException($"Por seguridad, la demo solo usa un contenedor o un prefijo que contenga «demo» (contenedor «{c.Name}», prefijo «{prefijo}»).");
+        await c.CreateIfNotExistsAsync(cancellationToken: ct);
+        if (!vaciar) return 0;
+        var borrados = 0;
+        await foreach (var b in c.GetBlobsAsync(prefix: prefijo, cancellationToken: ct))
+        {
+            await c.DeleteBlobIfExistsAsync(b.Name, DeleteSnapshotsOption.IncludeSnapshots, cancellationToken: ct);
+            borrados++;
+        }
+        return borrados;
+    }
+
     private BlobClient Blob(string ubicacion)
     {
         var (_, c, prefijo) = Actual();

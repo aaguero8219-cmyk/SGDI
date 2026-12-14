@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Complemento «SGDI para Word». Reemplace sgdi.ejemplo.go.cr con preparar.ps1 antes de distribuirlo. -->
+<OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1"
+           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+           xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0"
+           xmlns:ov="http://schemas.microsoft.com/office/taskpaneappversionoverrides"
+           xsi:type="TaskPaneApp">
+  <Id>2f6b8a41-0c3d-4e7f-a5b2-9d1c7e3f8a24</Id>
+  <Version>1.0.0.0</Version>
+  <ProviderName>SGDI</ProviderName>
+  <DefaultLocale>es-ES</DefaultLocale>
+  <DisplayName DefaultValue="SGDI para Word" />
+  <Description DefaultValue="Guarde el documento que está redactando como documento de SGDI, clasificado y en su expediente." />
+  <IconUrl DefaultValue="https://sgdi.ejemplo.go.cr/iconos/sgdi-32.png" />
+  <HighResolutionIconUrl DefaultValue="https://sgdi.ejemplo.go.cr/iconos/sgdi-64.png" />
+  <SupportUrl DefaultValue="https://sgdi.ejemplo.go.cr/manual" />
+  <AppDomains>
+    <AppDomain>https://sgdi.ejemplo.go.cr</AppDomain>
+  </AppDomains>
+  <Hosts>
+    <Host Name="Document" />
+  </Hosts>
+  <Requirements>
+    <Sets DefaultMinVersion="1.1">
+      <Set Name="File" MinVersion="1.1" />
+    </Sets>
+  </Requirements>
+  <DefaultSettings>
+    <SourceLocation DefaultValue="https://sgdi.ejemplo.go.cr/office/word" />
+  </DefaultSettings>
+  <Permissions>ReadDocument</Permissions>
+  <VersionOverrides xmlns="http://schemas.microsoft.com/office/taskpaneappversionoverrides" xsi:type="VersionOverridesV1_0">
+    <Hosts>
+      <Host xsi:type="Document">
+        <DesktopFormFactor>
+          <GetStarted>
+            <Title resid="sgdi.titulo" />
+            <Description resid="sgdi.ayuda" />
+            <LearnMoreUrl resid="ayuda" />
+          </GetStarted>
+          <FunctionFile resid="panel" />
+          <ExtensionPoint xsi:type="PrimaryCommandSurface">
+            <OfficeTab id="TabHome">
+              <Group id="sgdiGrupo">
+                <Label resid="sgdi.grupo" />
+                <Icon>
+                  <bt:Image size="16" resid="ico16" />
+                  <bt:Image size="32" resid="ico32" />
+                  <bt:Image size="80" resid="ico80" />
+                </Icon>
+                <Control xsi:type="Button" id="sgdiGuardar">
+                  <Label resid="sgdi.boton" />
+                  <Supertip>
+                    <Title resid="sgdi.boton" />
+                    <Description resid="sgdi.ayuda" />
+                  </Supertip>
+                  <Icon>
+                    <bt:Image size="16" resid="ico16" />
+                    <bt:Image size="32" resid="ico32" />
+                    <bt:Image size="80" resid="ico80" />
+                  </Icon>
+                  <Action xsi:type="ShowTaskpane">
+                    <TaskpaneId>sgdiPanel</TaskpaneId>
+                    <SourceLocation resid="panel" />
+                  </Action>
+                </Control>
+              </Group>
+            </OfficeTab>
+          </ExtensionPoint>
+        </DesktopFormFactor>
+      </Host>
+    </Hosts>
+    <Resources>
+      <bt:Images>
+        <bt:Image id="ico16" DefaultValue="https://sgdi.ejemplo.go.cr/iconos/sgdi-16.png" />
+        <bt:Image id="ico32" DefaultValue="https://sgdi.ejemplo.go.cr/iconos/sgdi-32.png" />
+        <bt:Image id="ico80" DefaultValue="https://sgdi.ejemplo.go.cr/iconos/sgdi-80.png" />
+      </bt:Images>
+      <bt:Urls>
+        <bt:Url id="panel" DefaultValue="https://sgdi.ejemplo.go.cr/office/word" />
+        <bt:Url id="ayuda" DefaultValue="https://sgdi.ejemplo.go.cr/manual" />
+      </bt:Urls>
+      <bt:ShortStrings>
+        <bt:String id="sgdi.grupo" DefaultValue="SGDI" />
+        <bt:String id="sgdi.boton" DefaultValue="Guardar en SGDI" />
+        <bt:String id="sgdi.titulo" DefaultValue="SGDI para Word" />
+      </bt:ShortStrings>
+      <bt:LongStrings>
+        <bt:String id="sgdi.ayuda" DefaultValue="Guarda el documento abierto en SGDI, con tipo documental, nivel de acceso y expediente." />
+      </bt:LongStrings>
+    </Resources>
+  </VersionOverrides>
+</OfficeApp>

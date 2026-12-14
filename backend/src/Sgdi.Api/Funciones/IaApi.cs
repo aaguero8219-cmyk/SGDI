@@ -34,6 +34,7 @@ public static class IaApi
         g.MapPost("/sugerencias", SugerirArchivo).RequierePermiso(Permisos.DocumentosCrear).DisableAntiforgery();
         g.MapPost("/documentos/{id:guid}/sugerencias", SugerirDocumento).RequierePermiso(Permisos.DocumentosVer);
         g.MapPost("/documentos/{id:guid}/resumen", Resumir).RequierePermiso(Permisos.DocumentosVer);
+        g.MapPost("/expedientes/{id:guid}/resumen", ResumirExpediente).RequierePermiso(Permisos.ExpedientesVer);
         g.MapGet("/buscar", Buscar).RequierePermiso(Permisos.DocumentosVer);
     }
 
@@ -139,6 +140,55 @@ public static class IaApi
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "ia.resumen", Descripcion: $"Resumen con IA de {d.Codigo}.",
             EntidadTipo: "Documento", EntidadId: id.ToString(), Detalle: new { modelo = ia.ModeloChat, caracteres = Math.Min(texto!.Length, MaxTexto) }), ct);
         return Results.Ok(new { resumen, puntos = Lista(j["puntos"]), fechas = Lista(j["fechas"]), modelo = ia.ModeloChat, generadoEn = DateTimeOffset.UtcNow });
+    }
+
+    /// <summary>
+    /// Resumen del expediente completo: de qué trata, la cronología de lo actuado, las partes y lo que queda pendiente. Usa el
+    /// texto de los documentos que la persona puede ver y que la política permite enviar a la IA (públicos o de uso interno);
+    /// los demás solo aportan su título, tipo y fecha, y se informa cuántos quedaron fuera.
+    /// </summary>
+    private static async Task<IResult> ResumirExpediente(Guid id, HttpContext http, ClienteIa ia, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora, CancellationToken ct)
+    {
+        if (!ia.Configurado) return Respuestas.Error("La IA no está configurada.", 409);
+        var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
+        var exp = await ControlAccesoDocumentos.Filtrar(db.Expedientes.AsNoTracking(), sol).FirstOrDefaultAsync(e => e.Id == id, ct);
+        if (exp is null) return await Documentos.NoVisibleAsync(bitacora, "Expediente", id, ct);
+        if (!PoliticaIa.Permitido(exp.NivelAcceso)) return Respuestas.Error(PoliticaIa.Motivo, 409);
+        var docs = await ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), sol).Where(d => d.ExpedienteId == id && d.Estado == EstadoDocumento.Registrado)
+            .OrderBy(d => d.Folio ?? int.MaxValue).ThenBy(d => d.CreadoEn)
+            .Select(d => new { d.Id, d.Codigo, d.Titulo, d.TipoDocumental, d.NivelAcceso, d.FechaDocumento, d.CreadoEn }).Take(60).ToListAsync(ct);
+        if (docs.Count == 0) return Respuestas.Error("El expediente no tiene documentos que pueda ver.", 409);
+        var permitidos = docs.Where(d => PoliticaIa.Permitido(d.NivelAcceso)).Select(d => d.Id).ToList();
+        var textos = await db.Contenidos.AsNoTracking().Where(c => permitidos.Contains(c.DocumentoId) && c.Estado == EstadoExtraccion.Extraido)
+            .Select(c => new { c.DocumentoId, c.VersionNumero, c.Texto }).ToListAsync(ct);
+        var porDoc = textos.GroupBy(x => x.DocumentoId).ToDictionary(g => g.Key, g => g.MaxBy(x => x.VersionNumero)!.Texto);
+        var presupuesto = Math.Max(600, MaxTexto * 2 / Math.Max(1, porDoc.Count));
+        var sb = new StringBuilder($"Expediente {exp.Codigo}: {exp.Titulo}\n\n");
+        var omitidos = 0;
+        foreach (var d in docs)
+        {
+            var fecha = (d.FechaDocumento ?? DateOnly.FromDateTime(d.CreadoEn.UtcDateTime)).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            sb.Append($"--- {d.Codigo} · {d.TipoDocumental} · {fecha} · {d.Titulo}\n");
+            if (!PoliticaIa.Permitido(d.NivelAcceso)) { omitidos++; sb.Append("(contenido reservado: no se envía)\n"); continue; }
+            if (porDoc.TryGetValue(d.Id, out var tx) && !string.IsNullOrWhiteSpace(tx)) sb.Append(tx.Length > presupuesto ? tx[..presupuesto] + "…" : tx).Append('\n');
+        }
+        var entrada = sb.ToString();
+        if (entrada.Length > MaxTexto * 2) entrada = entrada[..(MaxTexto * 2)];
+        var j = await ia.JsonAsync("""
+            Eres archivista y analista. Resume en español el expediente a partir de sus documentos en orden. Devuelve un JSON con:
+            resumen (un párrafo de hasta 150 palabras: de qué trata y en qué estado está), cronologia (lista de objetos {fecha, hecho, documento}
+            con hasta 12 hitos en orden, usando el código del documento), partes (lista de personas u organizaciones que intervienen, con su papel),
+            pendientes (lista de hasta 6 acciones o plazos que aún no se ven cumplidos) y riesgos (lista de hasta 4 alertas: plazos vencidos,
+            documentos faltantes o contradicciones). No inventes nada que no esté en los documentos.
+            """, entrada, ct, 1400);
+        var resumen = j["resumen"]?.ToString();
+        if (string.IsNullOrWhiteSpace(resumen)) return Respuestas.Error("La IA no devolvió un resumen.", 502);
+        static IEnumerable<string> Lista(JsonNode? n) => n is JsonArray a ? a.Select(x => x is JsonObject o ? string.Join(" — ", o.Select(p => p.Value?.ToString())) : x?.ToString() ?? "").Where(x => x.Length > 0).Take(12) : [];
+        var cronologia = j["cronologia"] is JsonArray c ? c.OfType<JsonObject>().Take(12).Select(o => new { fecha = o["fecha"]?.ToString(), hecho = o["hecho"]?.ToString(), documento = o["documento"]?.ToString() }).ToList() : [];
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "ia.resumen_expediente", Descripcion: $"Resumen con IA del expediente {exp.Codigo}.",
+            EntidadTipo: "Expediente", EntidadId: id.ToString(), Detalle: new { modelo = ia.ModeloChat, documentos = docs.Count, conTexto = porDoc.Count, omitidos, caracteres = entrada.Length }), ct);
+        return Results.Ok(new { resumen, cronologia, partes = Lista(j["partes"]), pendientes = Lista(j["pendientes"]), riesgos = Lista(j["riesgos"]),
+            documentos = docs.Count, conTexto = porDoc.Count, omitidos, modelo = ia.ModeloChat, generadoEn = DateTimeOffset.UtcNow });
     }
 
     // ───────────── Búsqueda por significado ─────────────

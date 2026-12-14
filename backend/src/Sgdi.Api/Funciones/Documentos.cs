@@ -253,8 +253,13 @@ public static class Documentos
     internal static string TipoSeguro(string nombre)
     {
         if (!Tipos.TryGetContentType(nombre, out var tipo)) return "application/octet-stream";
-        return tipo is "text/html" or "image/svg+xml" or "application/xhtml+xml" or "text/javascript" or "application/javascript" ? "application/octet-stream" : tipo;
+        return tipo is "text/html" or "image/svg+xml" or "application/xhtml+xml" or "text/javascript" or "application/javascript"
+            or "text/xml" or "application/xml" ? "application/octet-stream" : tipo;
     }
+
+    /// <summary>Solo PDF e imágenes rasterizadas se muestran en el navegador; todo lo demás se descarga como adjunto.</summary>
+    internal static bool EnLineaSeguro(string tipo) =>
+        tipo is "application/pdf" or "image/png" or "image/jpeg" or "image/gif" or "image/webp" or "image/tiff" or "image/bmp";
 
     internal static string NombreSeguro(string nombre)
     {
@@ -409,10 +414,12 @@ public static class Documentos
             Descripcion: $"{(enLinea ? "Visualización" : "Descarga")} de {v.Documento!.Codigo} versión {numero} ({v.NombreArchivo}).",
             EntidadTipo: "Documento", EntidadId: id.ToString(), Detalle: new { numero, v.NombreArchivo, v.Tamano }), ct);
 
-        var disposicion = new ContentDispositionHeaderValue(enLinea ? "inline" : "attachment");
+        // El tipo se vuelve a deducir del nombre al servir (no se confía en el guardado) y solo PDF e imágenes van «en línea».
+        var tipoServido = TipoSeguro(v.NombreArchivo);
+        var disposicion = new ContentDispositionHeaderValue(enLinea && EnLineaSeguro(tipoServido) ? "inline" : "attachment");
         disposicion.SetHttpFileName(v.NombreArchivo);
         http.Response.Headers.ContentDisposition = disposicion.ToString();
-        http.Response.ContentType = v.TipoContenido;
+        http.Response.ContentType = tipoServido;
         http.Response.ContentLength = v.Tamano;
         http.Response.Headers.CacheControl = "no-store";
         http.Response.Headers["X-Huella-Sha256"] = v.HuellaSha256;

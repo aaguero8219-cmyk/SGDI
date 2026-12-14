@@ -22,16 +22,16 @@ type Semaforo = 'en-plazo' | 'por-vencer' | 'vencida' | 'cerrada';
 
 interface SolicitudLista {
   id: string; codigo: string; tipo: TipoSolicitud; solicitante: string; asunto: string; estado: EstadoSolicitud; recibidaEn: string; vence: string;
-  restantes: number; semaforo: Semaforo; unidad: string | null; asignado: string | null; resultado: Resultado | null; prorrogaDias: number;
+  restantes: number; semaforo: Semaforo; unidad: string | null; asignado: string | null; resultado: Resultado | null; prorrogaDias: number; delPortal: boolean;
 }
-interface DocumentoEntregado { documentoId: string; codigo: string; titulo: string; nivelAcceso: string; versionPublica: boolean; origen: string | null; }
+interface DocumentoEntregado { documentoId: string; codigo: string; titulo: string; nivelAcceso: string; versionPublica: boolean; origen: string | null; agregadoEn: string; complemento: boolean; }
 interface SolicitudDetalle {
   id: string; codigo: string; tipo: TipoSolicitud; nombreTipo: string; solicitanteNombre: string; solicitanteIdentificacion: string | null; solicitanteCorreo: string | null;
   solicitanteTelefono: string | null; medioNotificacion: string | null; canal: string | null; asunto: string; detalle: string; recibidaEn: string; estado: EstadoSolicitud;
   plazoDias: number; vence: string; restantes: number; semaforo: Semaforo; prorrogaDias: number; motivoProrroga: string | null; unidadId: string | null; unidad: string | null;
   asignadaA: string | null; asignado: string | null; resultado: Resultado | null; respuesta: string | null; fundamento: string | null; respondidaEn: string | null; respondio: string | null;
   documentoEntrada: { id: string; codigo: string; titulo: string } | null; documentoRespuesta: { id: string; codigo: string; titulo: string } | null;
-  documentos: DocumentoEntregado[]; puedeProrrogar: boolean; prorrogaMaxima: number;
+  documentos: DocumentoEntregado[]; puedeProrrogar: boolean; prorrogaMaxima: number; puedeComplementar: boolean;
 }
 interface Resumen { abiertas: number; vencidas: number; porVencer: number; atendidasMes: number; }
 interface Feriado { id: string; fecha: string; nombre: string; anual: boolean; }
@@ -101,7 +101,7 @@ function textoPlazo(s: { semaforo: Semaforo; restantes: number }): string {
           <thead><tr><th>Solicitud</th><th>Tipo</th><th>Solicitante</th><th>Recibida</th><th>Plazo</th><th>Atiende</th><th>Estado</th></tr></thead>
           <tbody>
             @for (s of lista(); track s.id) {
-              <tr><td><a [routerLink]="['/solicitudes', s.id]" class="mono"><b>{{ s.codigo }}</b></a><br /><small>{{ s.asunto }}</small></td>
+              <tr><td><a [routerLink]="['/solicitudes', s.id]" class="mono"><b>{{ s.codigo }}</b></a>@if (s.delPortal) { <span class="pastilla info" title="Presentada por la persona en el portal ciudadano; la respuesta le llega por correo y al portal">Portal</span> }<br /><small>{{ s.asunto }}</small></td>
                 <td>{{ nombreTipo(s.tipo) }}</td><td>{{ s.solicitante }}</td><td>{{ s.recibidaEn | fecha: false }}</td>
                 <td><span [class]="'pastilla ' + claseSemaforo(s.semaforo)">{{ plazo(s) }}</span><br /><small class="tenue">vence {{ s.vence | fecha: false }}@if (s.prorrogaDias) { · prorrogada }</small></td>
                 <td>{{ s.asignado ?? s.unidad ?? '—' }}</td>
@@ -342,7 +342,8 @@ export class Solicitudes implements OnInit {
             <ul class="lista">
               @for (d of s.documentos; track d.documentoId) {
                 <li class="fila-entre"><span><a [routerLink]="['/documentos', d.documentoId]" class="mono">{{ d.codigo }}</a> {{ d.titulo }}
-                  @if (d.versionPublica) { <span class="pastilla info"><app-icono nombre="eraser" [tam]="12" />Versión pública de {{ d.origen ?? 'otro documento' }}</span> }</span>
+                  @if (d.versionPublica) { <span class="pastilla info"><app-icono nombre="eraser" [tam]="12" />Versión pública de {{ d.origen ?? 'otro documento' }}</span> }
+                  @if (d.complemento) { <span class="pastilla" title="Agregado después de registrar la respuesta"><app-icono nombre="plus" [tam]="12" />Agregado después de la respuesta</span> }</span>
                   @if (abierta()) { <button class="btn fantasma chico" type="button" (click)="quitarDoc(s, d)" [attr.aria-label]="'Quitar ' + d.codigo"><app-icono nombre="x" [tam]="12" /></button> }</li>
               } @empty { <li class="pequeno tenue">Ninguno todavía.</li> }
             </ul>
@@ -352,6 +353,15 @@ export class Solicitudes implements OnInit {
                 <button class="btn sec" type="submit" [disabled]="!adjunto().length || enviandoAdj()"><app-icono nombre="plus" [tam]="16" />Agregar{{ adjunto().length > 1 ? ' ' + adjunto().length : '' }}</button>
               </form>
               @if (errorAdjunto()) { <div class="aviso-banda error pequeno" role="alert" style="margin-top:.5rem"><app-icono nombre="circle-alert" /><div>{{ errorAdjunto() }}</div></div> }
+            } @else if (s.puedeComplementar) {
+              <form style="margin-top:.8rem;border-top:1px solid var(--borde-suave);padding-top:.8rem" (ngSubmit)="complementar(s)" novalidate>
+                <h3 style="font-size:.95rem;margin:0 0 .2rem">Completar la entrega</h3>
+                <p class="pequeno tenue" style="margin:0 0 .5rem">La solicitud ya se respondió. Si faltó entregar algo, agréguelo aquí: queda en la bitácora y se avisa por correo al solicitante@if (s.canal === 'Portal ciudadano') {, que lo verá en el portal}.</p>
+                <label class="campo"><span>Documentos a agregar</span><app-selector name="comp" multiple [fuente]="docsEntregables" placeholder="Busque y elija uno o varios documentos" [ngModel]="complemento()" (ngModelChange)="complemento.set($event)" /></label>
+                <label class="campo"><span>Nota para el solicitante (opcional)</span><input name="notaComp" maxlength="1000" [ngModel]="notaComplemento()" (ngModelChange)="notaComplemento.set($event)" placeholder="Por ejemplo: adjuntamos el reglamento solicitado." /></label>
+                <button class="btn sec" type="submit" [disabled]="!complemento().length || enviandoComp()"><app-icono nombre="send" [tam]="16" />Agregar y avisar al solicitante</button>
+                @if (errorComplemento()) { <div class="aviso-banda error pequeno" role="alert" style="margin-top:.5rem"><app-icono nombre="circle-alert" /><div>{{ errorComplemento() }}</div></div> }
+              </form>
             }
           </section>
 
@@ -411,6 +421,9 @@ export class Solicitudes implements OnInit {
               }
               <label class="campo"><span>Oficio de respuesta en SGDI</span><app-selector name="oficio" [fuente]="docsPorCodigo" placeholder="Busque el oficio por código o título" [ngModel]="rOficio()" (ngModelChange)="rOficio.set($event)" />
                 @if (erroresResp()['documentoRespuesta']) { <small class="error-campo">{{ erroresResp()['documentoRespuesta'] }}</small> }</label>
+              @if (sinDocumentos(s)) {
+                <div class="aviso-banda aviso pequeno" role="status"><app-icono nombre="triangle-alert" /><div><b>No hay documentos para entregar.</b> El solicitante solo verá el texto de la respuesta. Si debe recibir archivos, agréguelos arriba en «Documentos que se entregan» antes de responder.</div></div>
+              }
               @if (erroresResp()['general']) { <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ erroresResp()['general'] }}</div></div> }
               <button class="btn" type="submit" [disabled]="rTexto().trim().length < 10"><app-icono nombre="circle-check" [tam]="16" />Registrar respuesta</button>
             </form>
@@ -438,6 +451,10 @@ export class Solicitud implements OnInit {
   protected readonly abierta = computed(() => this.s()?.estado === 'Recibida' || this.s()?.estado === 'EnTramite');
   protected readonly adjunto = signal<string[]>([]);
   protected readonly errorAdjunto = signal('');
+  protected readonly complemento = signal<string[]>([]);
+  protected readonly notaComplemento = signal('');
+  protected readonly enviandoComp = signal(false);
+  protected readonly errorComplemento = signal('');
   protected readonly buscar = signal('');
   protected readonly sujetos = signal<Sujeto[]>([]);
   protected readonly destino = signal<Sujeto | null>(null);
@@ -522,12 +539,39 @@ export class Solicitud implements OnInit {
     await this.cargar();
   }
 
+  /** Concedida o parcial sin documentos: casi siempre es un olvido. */
+  protected sinDocumentos(s: SolicitudDetalle): boolean {
+    return (this.rResultado() === 'Concedida' || this.rResultado() === 'Parcial') && s.documentos.length === 0;
+  }
+
+  protected async complementar(s: SolicitudDetalle): Promise<void> {
+    this.errorComplemento.set('');
+    this.enviandoComp.set(true);
+    try {
+      const r = await firstValueFrom(this.http.post<{ agregados: string[]; errores: Record<string, string[]> }>(`/api/solicitudes/${s.id}/complementar`,
+        { codigos: this.complemento(), nota: this.notaComplemento().trim() || null }));
+      const fallos = Object.entries(r.errores ?? {}).map(([c, e]) => `${c}: ${e[0]}`);
+      this.complemento.set(Object.keys(r.errores ?? {}));
+      if (!fallos.length) this.notaComplemento.set('');
+      if (fallos.length) this.errorComplemento.set(fallos.join(' · '));
+      this.avisos.ok(`${r.agregados.length === 1 ? 'Se agregó 1 documento' : 'Se agregaron ' + r.agregados.length + ' documentos'} y se avisó al solicitante.`);
+      await this.cargar();
+    } catch (e) {
+      const c = erroresCampo(e);
+      this.errorComplemento.set(Object.keys(c).length ? Object.entries(c).map(([k, v]) => k === 'codigos' ? v : `${k}: ${v}`).join(' · ') : mensajeError(e));
+    } finally {
+      this.enviandoComp.set(false);
+    }
+  }
+
   protected async quitarDoc(s: SolicitudDetalle, d: DocumentoEntregado): Promise<void> {
     await this.accion(firstValueFrom(this.http.delete(`/api/solicitudes/${s.id}/documentos/${d.documentoId}`)), `${d.codigo} ya no se entrega.`);
   }
 
   protected async responder(s: SolicitudDetalle): Promise<void> {
-    if (!confirm('¿Registrar la respuesta? La solicitud queda cerrada.')) return;
+    if (!confirm(this.sinDocumentos(s)
+      ? 'No agregó documentos: el solicitante solo verá el texto de la respuesta. ¿Registrar la respuesta de todos modos? La solicitud queda cerrada.'
+      : '¿Registrar la respuesta? La solicitud queda cerrada.')) return;
     this.erroresResp.set({});
     try {
       await firstValueFrom(this.http.post(`/api/solicitudes/${s.id}/responder`, {

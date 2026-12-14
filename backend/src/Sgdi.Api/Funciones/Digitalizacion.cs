@@ -58,9 +58,17 @@ public static class Digitalizacion
         g.MapPost("/{id:guid}/cerrar", Cerrar).RequierePermiso(Permisos.DigitalizacionControlar);
     }
 
-    /// <summary>Un lote se ve solo si la persona puede ver documentos de su nivel de acceso (confidencial o restringido).</summary>
-    internal static async Task<bool> VeAsync(HttpContext http, ControlAccesoDocumentos acceso, string nivel, CancellationToken ct)
-        => ControlAccesoDocumentos.PuedeClasificar(nivel, await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct));
+    /// <summary>
+    /// Un lote se ve si la persona puede ver documentos de su nivel de acceso y, si es confidencial o restringido, además es de
+    /// su unidad, lo abrió ella o tiene «ver confidenciales de otras unidades» (la misma regla que los documentos).
+    /// </summary>
+    internal static async Task<bool> VeAsync(HttpContext http, ControlAccesoDocumentos acceso, LoteDigitalizacion lote, CancellationToken ct)
+        => Ve(await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct), lote.NivelAcceso, lote.UnidadId, lote.CreadoPor);
+
+    internal static bool Ve(Solicitante sol, string nivel, Guid? unidad, Guid creador)
+        => ControlAccesoDocumentos.PuedeClasificar(nivel, sol)
+           && (nivel is not (NivelesAcceso.Confidencial or NivelesAcceso.Restringido)
+               || creador == sol.UsuarioId || (unidad is not null && unidad == sol.UnidadId) || sol.Permisos.Contains(Permisos.DocumentosConfidenciales));
 
     /// <summary>Cargar, corregir o quitar escaneos: quien abrió el lote o quien puede agregar documentos al expediente destino.</summary>
     internal static async Task<IResult?> EscribeAsync(HttpContext http, ControlAccesoDocumentos acceso, LoteDigitalizacion lote, CancellationToken ct)
@@ -77,7 +85,10 @@ public static class Digitalizacion
         var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
         var niveles = new[] { NivelesAcceso.Publico, NivelesAcceso.Interno, NivelesAcceso.Confidencial, NivelesAcceso.Restringido }
             .Where(n => ControlAccesoDocumentos.PuedeClasificar(n, sol)).ToList();
-        var q = db.Lotes.AsNoTracking().Where(l => niveles.Contains(l.NivelAcceso));
+        var otrasUnidades = sol.Permisos.Contains(Permisos.DocumentosConfidenciales);
+        var q = db.Lotes.AsNoTracking().Where(l => niveles.Contains(l.NivelAcceso)
+            && (otrasUnidades || (l.NivelAcceso != NivelesAcceso.Confidencial && l.NivelAcceso != NivelesAcceso.Restringido)
+                || l.CreadoPor == sol.UsuarioId || (l.UnidadId != null && l.UnidadId == sol.UnidadId)));
         if (estado is not null) q = q.Where(l => l.Estado == estado);
         return Results.Ok(await q.OrderByDescending(l => l.CreadoEn).Take(300).Select(l => new LoteListaDto(l.Id, l.Codigo, l.Descripcion, l.Estado,
             l.Expediente != null ? l.Expediente.Codigo : null, l.TipoDocumental, l.NivelAcceso, l.Creador != null ? l.Creador.NombreCompleto : null, l.CreadoEn,
@@ -97,7 +108,8 @@ public static class Digitalizacion
             db.NodosProductores.Where(n => n.Id == (l.Expediente != null ? l.Expediente.ProcesoProductorId : l.ProcesoProductorId)).Select(n => n.Nombre).FirstOrDefault())).FirstOrDefaultAsync(ct);
 
     private static async Task<IResult> Obtener(Guid id, HttpContext http, ControlAccesoDocumentos acceso, SgdiDbContext db, CancellationToken ct)
-        => await DtoAsync(db, id, ct) is { } l && await VeAsync(http, acceso, l.NivelAcceso, ct) ? Results.Ok(l) : Respuestas.NoEncontrado("El lote");
+        => await db.Lotes.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct) is { } lote && await VeAsync(http, acceso, lote, ct)
+            && await DtoAsync(db, id, ct) is { } l ? Results.Ok(l) : Respuestas.NoEncontrado("El lote");
 
     private static async Task<IResult> Crear(SolicitudLote s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, ServicioConsecutivos consecutivos,
         IRegistroBitacora bitacora, ServicioProductor productor, CancellationToken ct)
@@ -137,7 +149,7 @@ public static class Digitalizacion
         if (archivo.Length > maxMb * 1024L * 1024L) return (null, $"{archivo.FileName}: supera el máximo de {maxMb} MB.");
         using var ms = new MemoryStream();
         await archivo.CopyToAsync(ms, ct);
-        return await ItemsLote.PrepararAsync(ms.ToArray(), archivo.FileName, archivo.ContentType, lote, almacenamiento, maxMb, existentes, ct);
+        return await ItemsLote.PrepararAsync(ms.ToArray(), archivo.FileName, Documentos.TipoSeguro(archivo.FileName), lote, almacenamiento, maxMb, existentes, ct);
     }
 
     private static async Task<IResult> Cargar(Guid id, HttpRequest req, SgdiDbContext db, ServicioAlmacenamiento almacenamiento, IServicioParametros parametros,
@@ -237,13 +249,14 @@ public static class Digitalizacion
         ControlAccesoDocumentos acceso, CancellationToken ct)
     {
         var item = await db.ItemsLote.AsNoTracking().Include(i => i.Lote).FirstOrDefaultAsync(i => i.Id == itemId && i.LoteId == id, ct);
-        if (item is null || item.DekEnvuelta == "destruida" || !await VeAsync(http, acceso, item.Lote!.NivelAcceso, ct)) return Respuestas.NoEncontrado("El ítem");
+        if (item is null || item.DekEnvuelta == "destruida" || !await VeAsync(http, acceso, item.Lote!, ct)) return Respuestas.NoEncontrado("El ítem");
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "lote.visualizacion", Descripcion: $"Visualización del ítem {item.Orden} del lote {item.Lote!.Codigo}.",
             EntidadTipo: "LoteDigitalizacion", EntidadId: id.ToString()), ct);
-        var disp = new ContentDispositionHeaderValue("inline");
+        var tipo = Documentos.TipoSeguro(item.NombreArchivo);
+        var disp = new ContentDispositionHeaderValue(Documentos.EnLineaSeguro(tipo) ? "inline" : "attachment");
         disp.SetHttpFileName(item.NombreArchivo);
         http.Response.Headers.ContentDisposition = disp.ToString();
-        http.Response.ContentType = item.TipoContenido;
+        http.Response.ContentType = tipo;
         http.Response.Headers.CacheControl = "no-store";
         await almacenamiento.LeerAsync(Version(item), http.Response.Body, ct);
         return Results.Empty;
@@ -277,7 +290,7 @@ public static class Digitalizacion
         ControlAccesoDocumentos acceso, CancellationToken ct)
     {
         var item = await db.ItemsLote.Include(i => i.Lote).FirstOrDefaultAsync(i => i.Id == itemId && i.LoteId == id, ct);
-        if (item is null || !await VeAsync(http, acceso, item.Lote!.NivelAcceso, ct)) return Respuestas.NoEncontrado("El ítem");
+        if (item is null || !await VeAsync(http, acceso, item.Lote!, ct)) return Respuestas.NoEncontrado("El ítem");
         if (item.Lote!.Estado != EstadoLote.EnControl) return Respuestas.Error("El lote no está en control de calidad.", 409);
         if (await SegregacionAsync(item.Lote, http.User.IdObligatorio(), parametros, bitacora, ct) is { } e) return e;
         if (!s.Aprobado && string.IsNullOrWhiteSpace(s.Observacion)) return Respuestas.Validacion("observacion", "Indique por qué se rechaza (ilegible, incompleto, torcido…).");
@@ -293,7 +306,7 @@ public static class Digitalizacion
         ControlAccesoDocumentos acceso, CancellationToken ct)
     {
         var lote = await db.Lotes.Include(l => l.Items).FirstOrDefaultAsync(l => l.Id == id, ct);
-        if (lote is null || !await VeAsync(http, acceso, lote.NivelAcceso, ct)) return Respuestas.NoEncontrado("El lote");
+        if (lote is null || !await VeAsync(http, acceso, lote, ct)) return Respuestas.NoEncontrado("El lote");
         if (lote.Estado != EstadoLote.EnControl) return Respuestas.Error("El lote no está en control de calidad.", 409);
         if (await SegregacionAsync(lote, http.User.IdObligatorio(), parametros, bitacora, ct) is { } e) return e;
         lote.Estado = EstadoLote.Abierto;
@@ -313,7 +326,7 @@ public static class Digitalizacion
     {
         var yo = http.User.IdObligatorio();
         var lote = await db.Lotes.Include(l => l.Items).FirstOrDefaultAsync(l => l.Id == id, ct);
-        if (lote is null || !await VeAsync(http, acceso, lote.NivelAcceso, ct)) return Respuestas.NoEncontrado("El lote");
+        if (lote is null || !await VeAsync(http, acceso, lote, ct)) return Respuestas.NoEncontrado("El lote");
         if (lote.Estado != EstadoLote.EnControl) return Respuestas.Error("Solo se cierran lotes en control de calidad.", 409);
         if (await SegregacionAsync(lote, yo, parametros, bitacora, ct) is { } e) return e;
         if (lote.Items.Any(i => i.Estado == EstadoItemLote.Pendiente)) return Respuestas.Error("Hay ítems sin controlar.", 409);

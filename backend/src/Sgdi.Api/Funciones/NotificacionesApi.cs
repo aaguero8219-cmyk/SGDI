@@ -48,7 +48,9 @@ public static class NotificacionesApi
             .RequierePermiso(Permisos.ParametrosGestionar);
         a.MapPost("/reintentar", Reintentar).RequierePermiso(Permisos.ParametrosGestionar);
         // Estado de entrega que avisa Correo InnovaSoft. Sin sesión: lo autentica la firma HMAC (X-Correo-Firma).
-        a.MapPost("/webhook", Webhook).AllowAnonymous().ExcludeFromDescription();
+        // Anónimo pero firmado: cuerpo pequeño (Kestrel corta antes de leer) y con límite de peticiones.
+        a.MapPost("/webhook", Webhook).AllowAnonymous().ExcludeFromDescription()
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(64_000)).RequireRateLimiting("agente");
     }
 
     private static async Task<IResult> Listar(HttpContext http, SgdiDbContext db, CancellationToken ct, bool soloNoLeidas = false, int pagina = 1, int tamano = 20)

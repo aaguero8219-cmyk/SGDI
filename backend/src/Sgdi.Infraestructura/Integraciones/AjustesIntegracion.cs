@@ -156,7 +156,7 @@ public sealed class ProveedorAjustesBd : ConfigurationProvider
 }
 
 public sealed record AjusteDto(string Clave, string Grupo, string Campo, string Nombre, string Tipo, string? Valor, bool Secreto, bool Configurado,
-    string Origen, string? Ayuda, string? Opciones, bool Destino, string? PorDefecto, DateTimeOffset? ModificadoEn);
+    string Origen, string? Ayuda, string? Opciones, bool Destino, string? PorDefecto, DateTimeOffset? ModificadoEn, string? EnUso = null);
 
 /// <summary>Lee, valida, cifra y guarda los ajustes; recarga la configuración en caliente.</summary>
 public sealed class ServicioAjustes(SgdiDbContext db, IDataProtectionProvider proteccion, IConfiguration config, TimeProvider reloj)
@@ -199,7 +199,37 @@ public sealed class ServicioAjustes(SgdiDbContext db, IDataProtectionProvider pr
         var secreto = d.Tipo == TipoAjuste.Secreto;
         var origen = filas.ContainsKey(clave) ? "Pantalla" : string.IsNullOrEmpty(valor) ? "Sin configurar" : "Archivo del servidor";
         return new AjusteDto(clave, d.Grupo, d.Campo, d.Nombre, d.Tipo.ToString(), secreto ? null : valor, secreto, !string.IsNullOrEmpty(valor), origen,
-            d.Ayuda, d.Opciones, d.Destino, d.PorDefecto, filas.TryGetValue(clave, out var f) ? f.ModificadoEn : null);
+            d.Ayuda, d.Opciones, d.Destino, d.PorDefecto, filas.TryGetValue(clave, out var f) ? f.ModificadoEn : null,
+            string.IsNullOrEmpty(valor) ? EnUso(d, config[$"{CatalogoAjustes.GrupoAzureBlob}:CadenaConexion"]) : null);
+    }
+
+    /// <summary>
+    /// Valor vigente de un campo vacío que se toma de otro ajuste. Hoy: la cuenta y la URL de Azure Blob cuando vienen dentro
+    /// de la cadena de conexión (secreta). Solo se leen AccountName y los puntos de conexión: la clave nunca sale.
+    /// </summary>
+    internal static string? EnUso(DefinicionAjuste d, string? cadenaAzureBlob)
+    {
+        if (d.Grupo != CatalogoAjustes.GrupoAzureBlob || d.Campo is not ("Cuenta" or "Url")) return null;
+        var partes = PartesCadena(cadenaAzureBlob);
+        if (partes.Count == 0) return null;
+        partes.TryGetValue("AccountName", out var cuenta);
+        if (d.Campo == "Cuenta") return partes.ContainsKey("UseDevelopmentStorage") ? "Emulador local (Azurite)" : cuenta;
+        if (partes.TryGetValue("BlobEndpoint", out var url)) return url;
+        if (string.IsNullOrEmpty(cuenta)) return null;
+        var protocolo = partes.GetValueOrDefault("DefaultEndpointsProtocol", "https");
+        return $"{protocolo}://{cuenta}.blob.{partes.GetValueOrDefault("EndpointSuffix", "core.windows.net")}";
+    }
+
+    internal static Dictionary<string, string> PartesCadena(string? cadena)
+    {
+        var r = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(cadena)) return r;
+        foreach (var parte in cadena.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var i = parte.IndexOf('=');
+            if (i > 0) r[parte[..i]] = parte[(i + 1)..];
+        }
+        return r;
     }
 
     /// <summary>Valida un valor según su tipo. Devuelve el mensaje de error o null.</summary>

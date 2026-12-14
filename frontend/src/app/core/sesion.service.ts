@@ -80,6 +80,7 @@ export class SesionService {
       /* la sesión local se limpia igual */
     }
     this.limpiar();
+    navigator.serviceWorker?.controller?.postMessage('limpiar');
     await this.router.navigate(['/acceso'], { queryParams: motivo ? { motivo } : {} });
   }
 

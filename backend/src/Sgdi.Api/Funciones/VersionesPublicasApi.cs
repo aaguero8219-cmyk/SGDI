@@ -6,6 +6,7 @@ using Sgdi.Dominio.Documentos;
 using Sgdi.Dominio.Seguridad;
 using Sgdi.Infraestructura.Almacenamiento;
 using Sgdi.Infraestructura.Bitacora;
+using Sgdi.Infraestructura.Busqueda;
 using Sgdi.Infraestructura.Datos;
 using Sgdi.Infraestructura.Documentos;
 using Sgdi.Infraestructura.Produccion;
@@ -31,6 +32,7 @@ public static class VersionesPublicasApi
         g.MapGet("/versiones/{numero:int}/paginas", Paginas).RequierePermiso(Permisos.VersionPublica);
         g.MapGet("/versiones/{numero:int}/paginas/{pagina:int}", Pagina).RequierePermiso(Permisos.VersionPublica);
         g.MapPost("/versiones/{numero:int}/sugerencias", Sugerencias).RequierePermiso(Permisos.VersionPublica);
+        g.MapGet("/versiones/{numero:int}/datos-personales", DatosPersonales).RequierePermiso(Permisos.VersionPublica);
         g.MapPost("/versiones-publicas", Generar).RequierePermiso(Permisos.VersionPublica);
         g.MapGet("/versiones-publicas", Listar).RequierePermiso(Permisos.DocumentosVer);
     }
@@ -97,6 +99,23 @@ public static class VersionesPublicasApi
         if (error is not null) return error;
         var marcas = Tachado.Sugerir(await ContenidoAsync(v!, almacenamiento, ct), s.Identificaciones, s.Correos, s.Telefonos, terminos);
         return Results.Ok(marcas.Take(2000));
+    }
+
+    /// <summary>Datos personales detectados en el texto de la versión (en el servidor, sin IA externa) para proponerlos como términos a tachar.</summary>
+    private static async Task<IResult> DatosPersonales(Guid id, int numero, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso,
+        ServicioAlmacenamiento almacenamiento, IRegistroBitacora bitacora, CancellationToken ct)
+    {
+        var (v, error) = await VersionAsync(id, numero, http, db, acceso, bitacora, ct);
+        if (error is not null) return error;
+        var texto = await db.Contenidos.AsNoTracking().Where(c => c.DocumentoId == id && c.VersionNumero == numero && c.Estado == EstadoExtraccion.Extraido)
+            .Select(c => c.Texto).FirstOrDefaultAsync(ct);
+        if (string.IsNullOrWhiteSpace(texto))
+        {
+            try { texto = DetectorDatosPersonales.TextoPdf(await ContenidoAsync(v!, almacenamiento, ct)); }
+            catch (Exception) { return Respuestas.Error("No se pudo leer el texto del PDF.", 422); }
+        }
+        var datos = DetectorDatosPersonales.Detectar(texto);
+        return Results.Ok(new { datos, sinTexto = string.IsNullOrWhiteSpace(texto) });
     }
 
     private static async Task<IResult> Generar(Guid id, SolicitudVersionPublica s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso,

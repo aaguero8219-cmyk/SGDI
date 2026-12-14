@@ -342,6 +342,15 @@ public sealed class ResumenDiario(IServiceScopeFactory fabrica, ILogger<ResumenD
             await servicio.AUsuariosAsync([u.Id], new Aviso("resumen.diario", "Resumen de sus pendientes", string.Join(" · ", partes) + ".", enlace), null, ct);
             creados++;
         }
+
+        // Resumen institucional para el canal de Teams (cifras por unidad; sin nombres de personas ni de documentos).
+        if (alcance.ServiceProvider.GetService<AvisosTeams>() is { } teams)
+        {
+            var nombres = await db.Unidades.AsNoTracking().Select(u => new { u.Id, u.Nombre }).ToDictionaryAsync(u => u.Id, u => u.Nombre, ct);
+            var porUnidad = abiertas.GroupBy(d => d.UnidadDestinoId)
+                .Select(g => (nombres.GetValueOrDefault(g.Key) ?? "Sin unidad", g.Count(d => d.Vencida), g.Count(d => !d.Vencida))).ToList();
+            if (ResumenTeams.Construir(porUnidad, prestamos.Values.Sum()) is { } aviso) await teams.EncolarAsync(aviso, ct);
+        }
         return creados;
     }
 }

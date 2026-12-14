@@ -69,6 +69,9 @@ public sealed class SolicitudInformacion : Entidad, IAuditable, IConFechas
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }
     public List<SolicitudDocumento> Documentos { get; set; } = [];
+    /// <summary>Cuenta del portal ciudadano que la presentó (vacía si se registró en ventanilla).</summary>
+    public Guid? CuentaCiudadanaId { get; set; }
+    public CuentaCiudadana? CuentaCiudadana { get; set; }
 }
 
 /// <summary>Documento que se entrega con la respuesta (normalmente una versión pública).</summary>
@@ -78,4 +81,49 @@ public sealed class SolicitudDocumento
     public Guid DocumentoId { get; set; }
     public Documento? Documento { get; set; }
     public DateTimeOffset AgregadoEn { get; set; }
+}
+
+/// <summary>
+/// Cuenta de una persona externa en el portal de consulta: presenta solicitudes de información y ve sus respuestas.
+/// No es un usuario del sistema: no tiene roles ni permisos y su sesión no sirve en la parte interna.
+/// </summary>
+/// <summary>
+/// Constancia de cada correo enviado a una persona del portal ciudadano (activación, recuperación, acuse y respuesta de solicitudes).
+/// Nunca guarda el contenido ni los códigos: solo a quién, qué asunto, cuándo y si el servicio de correo lo aceptó.
+/// </summary>
+public sealed class CorreoPortal : Entidad
+{
+    public DateTimeOffset CreadoEn { get; set; }
+    public required string Para { get; set; }
+    public required string Nombre { get; set; }
+    public required string Asunto { get; set; }
+    /// <summary>cuenta.activacion, cuenta.recuperacion, cuenta.existente, solicitud.recibo, solicitud.respuesta.</summary>
+    public required string Tipo { get; set; }
+    public bool Enviado { get; set; }
+    public string? Error { get; set; }
+    public string? IdCorreoExterno { get; set; }
+    public Guid? CuentaCiudadanaId { get; set; }
+    public Guid? SolicitudId { get; set; }
+}
+
+public sealed class CuentaCiudadana : Entidad, IConFechas
+{
+    public required string Correo { get; set; }
+    public required string NombreCompleto { get; set; }
+    public string? Identificacion { get; set; }
+    public string? Telefono { get; set; }
+    public required string HashContrasena { get; set; }
+    public DateTimeOffset? CorreoVerificadoEn { get; set; }
+    public bool Activa { get; set; } = true;
+    /// <summary>Cambia al cambiar la contraseña: invalida las sesiones abiertas.</summary>
+    public int Sello { get; set; }
+    public string? CodigoHuella { get; set; }
+    public string? CodigoProposito { get; set; }
+    public DateTimeOffset? CodigoExpira { get; set; }
+    public int CodigoIntentos { get; set; }
+    public int IntentosFallidos { get; set; }
+    public DateTimeOffset? BloqueadaHasta { get; set; }
+    public DateTimeOffset? UltimoIngreso { get; set; }
+    public DateTimeOffset CreadoEn { get; set; }
+    public DateTimeOffset? ModificadoEn { get; set; }
 }

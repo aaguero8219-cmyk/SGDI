@@ -5,6 +5,7 @@ import { Problema } from './modelos';
 import { NotificacionesService } from './notificaciones.service';
 import { SesionService } from './sesion.service';
 import { ConfirmacionService, PedidoConfirmacion } from './confirmacion.service';
+import { cerrarSesionCiudadana, tokenCiudadano } from './ciudadano';
 
 const SIN_TOKEN = ['/api/auth/ingresar', '/api/auth/mfa', '/api/auth/renovar', '/api/auth/salir', '/api/publico/'];
 
@@ -21,6 +22,21 @@ export const interceptorApi: HttpInterceptorFn = (req, next) => {
   const avisos = inject(NotificacionesService);
   const confirmaciones = inject(ConfirmacionService);
   if (!req.url.startsWith('/api/')) return next(req);
+
+  // Portal ciudadano: su propio token y sin la renovación de la sesión interna.
+  if (req.url.startsWith('/api/ciudadano/')) {
+    return next(conToken(req, tokenCiudadano())).pipe(
+      catchError((err: unknown) => {
+        if (!(err instanceof HttpErrorResponse)) return throwError(() => err);
+        const p = (err.error ?? {}) as Problema;
+        if (err.status === 401 && tokenCiudadano() && !/\/api\/ciudadano\/(ingresar|registro|verificar|restablecer)/.test(req.url)) cerrarSesionCiudadana();
+        if (err.status === 429) avisos.aviso(p.detail ?? 'Demasiados intentos seguidos. Espere un minuto e intente de nuevo.');
+        else if (err.status === 0) avisos.error('No hay conexión con el servidor. Revise su red e intente de nuevo.');
+        else if (err.status >= 500) avisos.error(p.detail ?? 'Error del servidor. Intente de nuevo en unos minutos.');
+        return throwError(() => err);
+      }),
+    );
+  }
   const publica = SIN_TOKEN.some((r) => req.url.startsWith(r));
 
   return next(publica ? req : conToken(req, sesion.token())).pipe(

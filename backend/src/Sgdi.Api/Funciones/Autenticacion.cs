@@ -24,18 +24,24 @@ public sealed record OpcionMenuDto(string Codigo, string Titulo, string Grupo, s
 
 public static class Autenticacion
 {
-    private const string MensajeGenerico = "Usuario o contraseña incorrectos.";
+    // Un solo mensaje para usuario inexistente, contraseña errada y cuenta bloqueada: no revela cuál de los tres ocurrió.
+    private const string MensajeGenerico = "Usuario o contraseña incorrectos. Tras varios intentos fallidos la cuenta se bloquea unos minutos.";
 
     public static void Mapear(IEndpointRouteBuilder app)
     {
         var g = app.MapGroup("/api/auth").WithTags("Autenticación").RequireRateLimiting("auth");
         g.MapPost("/ingresar", Ingresar).AllowAnonymous();
         g.MapPost("/mfa", VerificarMfa).AllowAnonymous();
-        g.MapPost("/renovar", Renovar).AllowAnonymous();
-        g.MapPost("/salir", Salir).AllowAnonymous();
+        // Estas dos usan la cookie de renovación: se exige JSON, que un formulario de otro sitio (incluso un subdominio) no puede enviar
+        // sin pasar por CORS. Así no se puede forzar la rotación o el cierre de la sesión de otra persona (CSRF).
+        g.MapPost("/renovar", Renovar).AllowAnonymous().AddEndpointFilter(SoloJson);
+        g.MapPost("/salir", Salir).AllowAnonymous().AddEndpointFilter(SoloJson);
         app.MapGet("/api/auth/yo", Yo).WithTags("Autenticación").RequireAuthorization();
         app.MapGet("/api/auth/menu", Menu).WithTags("Autenticación").RequireAuthorization();
     }
+
+    internal static async ValueTask<object?> SoloJson(EndpointFilterInvocationContext ctx, EndpointFilterDelegate siguiente)
+        => ctx.HttpContext.Request.HasJsonContentType() ? await siguiente(ctx) : Respuestas.Error("Solicitud no válida.", 415);
 
     private static async Task<IResult> Ingresar(SolicitudIngreso s, HttpContext http, SgdiDbContext db, ServicioContrasenas contrasenas,
         IServicioParametros parametros, ServicioTokens tokens, ServicioPermisos permisos, IRegistroBitacora bitacora, IContextoUsuario ctxUsuario,
@@ -55,16 +61,18 @@ public static class Autenticacion
         }
 
         ((ContextoUsuarioHttp)ctxUsuario).Fijar(u.Id, u.NombreUsuario);
-        var correcta = contrasenas.Verificar(u, s.Contrasena, out var rehash);
 
         if (u.EstaBloqueado(ahora))
         {
+            // Con la cuenta bloqueada no se evalúa la contraseña (mismo costo con el hash ficticio) y la respuesta es la genérica:
+            // antes, un 423 solo para la contraseña correcta permitía seguir adivinando durante el bloqueo.
+            contrasenas.Verificar(new Usuario { NombreUsuario = "-", NombreCompleto = "-", Correo = "-", HashContrasena = HashFicticio }, s.Contrasena, out _);
             await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Autenticacion, "ingreso.bloqueado", ResultadoEvento.Denegado, SeveridadEvento.Media,
                 "Intento de ingreso con la cuenta bloqueada.", "Usuario", u.Id.ToString()), ct);
-            return correcta
-                ? Respuestas.Error($"La cuenta está bloqueada temporalmente por intentos fallidos. Intente después de las {u.BloqueadoHasta:HH:mm} (UTC) o pida el desbloqueo.", 423)
-                : Respuestas.Error(MensajeGenerico, 401);
+            return Respuestas.Error(MensajeGenerico, 401);
         }
+
+        var correcta = contrasenas.Verificar(u, s.Contrasena, out var rehash);
 
         if (!correcta)
         {
@@ -129,7 +137,7 @@ public static class Autenticacion
             return Respuestas.Error("No se pudo completar la verificación.", 401);
 
         ((ContextoUsuarioHttp)ctxUsuario).Fijar(u.Id, u.NombreUsuario);
-        if (!mfa.VerificarCodigo(mfa.Descifrar(u.SecretoMfaCifrado), s.Codigo))
+        if (!mfa.VerificarCodigo(mfa.Descifrar(u.SecretoMfaCifrado), s.Codigo, u.Id))
         {
             var limite = await parametros.EnteroAsync(ClavesParametro.IntentosBloqueo, 5, ct);
             u.IntentosFallidos++;

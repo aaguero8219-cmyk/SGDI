@@ -2,6 +2,7 @@
 @import './estilos/tokens.css';
 @import './estilos/base.css';
 @import './estilos/extra.css';
+@import './estilos/portal.css';
 
 app-root { display: block; height: 100%; }
 .arranque { display: grid; place-items: center; height: 100%; color: var(--texto-tenue); font-family: var(--tipo); }
@@ -138,7 +139,7 @@ app-acceso.login { min-height: 100dvh; }
 .pasos-mfa { margin: 0; padding-left: 1.1rem; font-size: .85rem; }
 
 /* Documentos */
-.pastilla.nivel { background: color-mix(in srgb, var(--c) 14%, var(--blanco)); color: color-mix(in srgb, var(--c) 80%, var(--texto)); }
+.pastilla.nivel { background: color-mix(in srgb, var(--c) 12%, var(--blanco)); color: color-mix(in srgb, var(--c) 55%, var(--texto)); } /* AA (4,5:1) con cualquier color del catálogo */
 .pastilla.nivel::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--c); }
 tr.anulado td { color: var(--texto-tenue); }
 tr.anulado .doc b { text-decoration: line-through; text-decoration-color: var(--error); }

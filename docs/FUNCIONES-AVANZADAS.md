@@ -58,6 +58,59 @@ de incrustaciones.
 - Cada uso queda en la bitácora con lo que se envió. El texto del documento va como dato, separado de las instrucciones,
   y la respuesta se valida antes de usarla.
 
+- **Resumen del expediente** (en la ficha del expediente, *Resumir con IA*): de qué trata, cronología con el documento
+  de origen de cada hecho, partes que intervienen, pendientes y alertas.
+  - Solo aparece si el nivel del expediente permite enviarlo a la IA.
+  - Los documentos confidenciales o restringidos del expediente **no se envían**: aportan solo su título, tipo y fecha, y
+    el resumen indica cuántos se omitieron.
+  - No se guarda: cada consulta queda en la bitácora (`ia.resumen_expediente`).
+
+## Detección de datos personales (versión pública)
+
+En *Versión pública*, **Detectar datos personales** analiza el texto del documento **en el propio servidor** (no usa IA
+externa, así que sirve también para documentos confidenciales) y propone lo que conviene tachar:
+
+- Nombres de personas (tras un tratamiento o una etiqueta como «solicitante», «paciente», «Yo, …»).
+- Direcciones, cuentas IBAN, placas, fincas y matrículas, fechas de nacimiento, salarios y datos de salud.
+
+La persona revisa la lista, marca lo que corresponde y lo agrega a los términos por tachar. La decisión final sigue
+siendo humana: el detector puede no reconocer todo y debe revisarse el documento completo.
+
+## Tablero de gestión
+
+*Consulta › Tablero de gestión* (permiso *Ver reportes*) resume el periodo elegido (3, 6 o 12 meses) frente al anterior:
+
+- Cumplimiento de plazos, días promedio de atención, trámites vencidos, solicitudes de acceso a la información,
+  documentos registrados, firmas, expedientes y uso del sistema.
+- Barras por mes (documentos, firmas, atendidos, vencidos), tabla por unidad con su cumplimiento y los cuellos de botella
+  de los flujos de trabajo.
+- **Cero papel**: hojas evitadas por los documentos electrónicos y su equivalente en árboles, agua, CO₂ y colones
+  (factores de referencia indicados en la pantalla).
+
+## Alta de la institución
+
+*Administración › Alta de la institución* deja una instalación nueva lista en minutos con un asistente de seis pasos:
+institución (sector, nombre, siglas y colores), estructura orgánica, cuadro de clasificación, plantillas y tipos
+documentales, personas usuarias y revisión.
+
+- **Plantillas por sector**: general, municipalidad, salud y educación. Cada una trae unidades, cuadro de clasificación
+  con plazos y disposición, tipos documentales y plantillas de documentos; todo se puede editar antes de aplicar.
+- **Personas**: se pueden pegar desde Excel o un CSV (nombre, correo, usuario, cargo, unidad). Al aplicar se generan
+  contraseñas temporales que se descargan en un CSV y deben cambiarse al primer ingreso.
+- **Reemplazar el ejemplo**: en una instalación sin documentos ni expedientes, desactiva las unidades y series de ejemplo.
+- Se valida todo antes de tocar la base y se aplica en una sola transacción. Puede volver a ejecutarse: actualiza sin
+  duplicar. Queda en la bitácora (`institucion.alta`, `usuario.alta`).
+
+## Aplicación instalable y vista para celular
+
+SGDI se puede **instalar** como aplicación (Edge, Chrome, Android, iPhone con «Agregar a inicio») gracias a su manifiesto
+y service worker. El service worker solo guarda los archivos de la aplicación: **nunca** datos ni documentos, y borra
+todo al cerrar sesión.
+
+*Mi cuenta › Mis pendientes* (`/movil`) reúne en tarjetas grandes lo vencido, lo pendiente y los avisos nuevos, con
+**aprobación o rechazo directo** de las tareas de flujo, búsqueda y accesos rápidos. Es el acceso directo de la
+aplicación instalada.
+
 ## Edición en línea (Microsoft 365)
 
 Se configura en *Integraciones › Edición en línea*. Requiere una aplicación de Entra ID con permiso de escritura

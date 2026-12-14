@@ -7,6 +7,7 @@ import { SesionService } from '@core/sesion.service';
 import { Icono } from '@shared/icono';
 import { Tostadas } from './tostadas';
 import { ConfirmacionTarjeta } from '@shared/confirmacion-tarjeta';
+import { ResumenIngreso } from './resumen-ingreso';
 import { Campana } from './campana';
 import { Recorrido, RecorridoService } from '@shared/recorrido';
 import { VersionService } from '@core/version';
@@ -17,7 +18,7 @@ const AVISO_SESION = 120;
 
 @Component({
   selector: 'app-shell',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icono, Tostadas, Campana, ConfirmacionTarjeta, Recorrido],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icono, Tostadas, Campana, ConfirmacionTarjeta, Recorrido, ResumenIngreso],
   templateUrl: './shell.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
@@ -236,6 +237,11 @@ export class Shell {
     });
     // Si se publicó una versión nueva con la pestaña abierta, se ofrece recargar (al navegar y cada cinco minutos).
     const vigilarVersion = setInterval(() => void this.version.revisar(), 300_000);
+    // Colores y marca: si se cambian en Parámetros, las demás sesiones los toman en un minuto o al volver a la pestaña.
+    const vigilarMarca = setInterval(() => { if (!document.hidden) void this.config.refrescar(); }, 60_000);
+    const alVolver = () => { if (!document.hidden) void this.config.refrescar(); };
+    document.addEventListener('visibilitychange', alVolver);
+    destruir.onDestroy(() => { clearInterval(vigilarMarca); document.removeEventListener('visibilitychange', alVolver); });
     destruir.onDestroy(() => clearInterval(vigilarVersion));
     try { this.cambiarEscala(Number(localStorage.getItem('sgdi.escala') ?? 1)); } catch { /* sin almacenamiento */ }
 

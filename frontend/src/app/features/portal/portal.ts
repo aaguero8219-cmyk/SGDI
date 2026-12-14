@@ -1,0 +1,441 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
+import { DatePipe } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { Router, RouterLink } from '@angular/router';
+import {
+  CiudadanoService, EstadoSolicitud, ResultadoSolicitud, SolicitudCiudadana, SolicitudCiudadanaDetalle, TIPOS_SOLICITUD, TipoSolicitud,
+} from '@core/ciudadano';
+import { ConfiguracionService } from '@core/configuracion.service';
+import { erroresCampo, mensajeError } from '@core/interceptor';
+import { Icono } from '@shared/icono';
+import { PortalMarco } from './marco';
+import { PortalInicio } from './portal-inicio';
+
+type Vista = 'inicio' | 'ingresar' | 'registro' | 'codigo' | 'recuperar' | 'solicitudes' | 'nueva' | 'detalle';
+const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
+
+/**
+ * Portal ciudadano: portada, creación de cuenta con verificación del correo, ingreso, recuperación de contraseña,
+ * nueva solicitud de información, seguimiento y respuesta con los documentos entregados.
+ */
+@Component({
+  selector: 'app-portal',
+  imports: [FormsModule, RouterLink, Icono, PortalMarco, PortalInicio, DatePipe],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <app-portal-marco [completo]="vista() === 'inicio'">
+      @switch (vista()) {
+        @case ('inicio') { <app-portal-inicio /> }
+        @case ('ingresar') {
+          <div class="pt-acceso-caja">
+            <div class="pt-acceso-lado">
+              <div><h2>Bienvenido al portal</h2><p>Ingrese para presentar solicitudes y ver sus respuestas.</p></div>
+              <ul>
+                <li><app-icono nombre="shield-check" [tam]="18" />Su cuenta es independiente del sistema interno de la institución.</li>
+                <li><app-icono nombre="mail" [tam]="18" />Le avisamos por correo cuando su solicitud cambia de estado.</li>
+              </ul>
+            </div>
+            <form class="pt-acceso-form" (ngSubmit)="ingresar()" novalidate>
+              <h1>Ingresar</h1><p>Con el correo y la contraseña de su cuenta.</p>
+              @if (error()) { <div class="aviso-banda error" role="alert"><app-icono nombre="circle-alert" /><div>{{ error() }}</div></div> }
+              @if (aviso()) { <div class="aviso-banda ok" role="status"><app-icono nombre="circle-check" /><div>{{ aviso() }}</div></div> }
+              <label class="campo"><span>Correo electrónico</span><input name="correo" type="email" autocomplete="email" required [ngModel]="correo()" (ngModelChange)="correo.set($event)" /></label>
+              <label class="campo"><span>Contraseña</span><input name="contrasena" type="password" autocomplete="current-password" required [ngModel]="contrasena()" (ngModelChange)="contrasena.set($event)" /></label>
+              <button class="btn" type="submit" [disabled]="ocupado()"><app-icono nombre="log-in" [tam]="16" />{{ ocupado() ? 'Ingresando…' : 'Ingresar' }}</button>
+              <p class="pt-alterno"><a routerLink="/portal/recuperar">¿Olvidó su contraseña?</a></p>
+              <p class="pt-alterno">¿No tiene cuenta? <a routerLink="/portal/registro">Créela aquí</a></p>
+            </form>
+          </div>
+        }
+
+        @case ('registro') {
+          <div class="pt-acceso-caja">
+            <div class="pt-acceso-lado">
+              <div><h2>Cree su cuenta</h2><p>Solo toma un minuto. Con ella presenta solicitudes y recibe las respuestas en un solo lugar.</p></div>
+              <ul>
+                <li><app-icono nombre="circle-check" [tam]="18" />Confirmamos su correo con un código de 6 dígitos.</li>
+                <li><app-icono nombre="lock" [tam]="18" />Sus datos se usan solo para atender sus solicitudes.</li>
+                <li><app-icono nombre="clock" [tam]="18" />Siga cada trámite y su plazo en línea.</li>
+              </ul>
+            </div>
+            <form class="pt-acceso-form" (ngSubmit)="registrar()" novalidate>
+              <h1>Crear cuenta</h1><p>Después le pediremos confirmar su correo.</p>
+              @if (error()) { <div class="aviso-banda error" role="alert"><app-icono nombre="circle-alert" /><div>{{ error() }}</div></div> }
+              <label class="campo"><span>Nombre completo <em>*</em></span><input name="nombre" autocomplete="name" required maxlength="200" [ngModel]="nombre()" (ngModelChange)="nombre.set($event)" />
+                @if (errores()['nombreCompleto']) { <small class="error-campo">{{ errores()['nombreCompleto'] }}</small> }</label>
+              <div class="pt-dos">
+                <label class="campo"><span>Identificación</span><input name="identificacion" maxlength="40" [ngModel]="identificacion()" (ngModelChange)="identificacion.set($event)" /><small class="ayuda">Cédula, DIMEX o pasaporte.</small></label>
+                <label class="campo"><span>Teléfono</span><input name="telefono" type="tel" autocomplete="tel" maxlength="40" [ngModel]="telefono()" (ngModelChange)="telefono.set($event)" /></label>
+              </div>
+              <label class="campo"><span>Correo electrónico <em>*</em></span><input name="correo" type="email" autocomplete="email" required maxlength="254" [ngModel]="correo()" (ngModelChange)="correo.set($event)" />
+                @if (errores()['correo']) { <small class="error-campo">{{ errores()['correo'] }}</small> }</label>
+              <label class="campo"><span>Contraseña <em>*</em></span><input name="contrasena" type="password" autocomplete="new-password" required [ngModel]="contrasena()" (ngModelChange)="contrasena.set($event)" />
+                <span class="pt-medidor" aria-hidden="true">@for (i of [1, 2, 3, 4]; track i) { <i [class.on]="fuerza() >= i"></i> }</span>
+                <small class="ayuda">Al menos 10 caracteres, con letras y números.</small>
+                @if (errores()['contrasena']) { <small class="error-campo">{{ errores()['contrasena'] }}</small> }</label>
+              <label class="pt-check"><input type="checkbox" name="acepta" [ngModel]="acepta()" (ngModelChange)="acepta.set($event)" />
+                <span>Acepto que {{ config.empresa() }} use mis datos para atender mis solicitudes y comunicarme las respuestas.</span></label>
+              @if (errores()['aceptaCondiciones']) { <small class="error-campo">{{ errores()['aceptaCondiciones'] }}</small> }
+              <button class="btn" type="submit" [disabled]="ocupado()"><app-icono nombre="user-plus" [tam]="16" />{{ ocupado() ? 'Creando…' : 'Crear cuenta' }}</button>
+              <p class="pt-alterno">¿Ya tiene cuenta? <a routerLink="/portal/ingresar">Ingrese</a></p>
+            </form>
+          </div>
+        }
+
+        @case ('codigo') {
+          <div class="pt-acceso-caja">
+            <div class="pt-acceso-lado"><div><h2>Revise su correo</h2><p>Enviamos un código de 6 dígitos a <b>{{ correo() || 'su correo' }}</b>. Vence en 15 minutos.</p></div>
+              <ul><li><app-icono nombre="mail" [tam]="18" />Si no lo ve, revise la carpeta de correo no deseado.</li></ul></div>
+            <form class="pt-acceso-form" (ngSubmit)="verificar()" novalidate>
+              <h1>Confirme su correo</h1><p>Escriba el código para activar la cuenta.</p>
+              @if (error()) { <div class="aviso-banda error" role="alert"><app-icono nombre="circle-alert" /><div>{{ error() }}</div></div> }
+              @if (aviso()) { <div class="aviso-banda ok" role="status"><app-icono nombre="circle-check" /><div>{{ aviso() }}</div></div> }
+              @if (!correoFijo()) { <label class="campo"><span>Correo electrónico</span><input name="correo" type="email" required [ngModel]="correo()" (ngModelChange)="correo.set($event)" /></label> }
+              <label class="campo pt-codigo"><span>Código</span><input name="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required [ngModel]="codigo()" (ngModelChange)="codigo.set($event)" /></label>
+              <button class="btn" type="submit" [disabled]="ocupado() || codigo().trim().length !== 6"><app-icono nombre="circle-check" [tam]="16" />Confirmar y entrar</button>
+              <p class="pt-alterno">¿No le llegó? <a href="" (click)="$event.preventDefault(); reenviar()">Enviar otro código</a></p>
+            </form>
+          </div>
+        }
+
+        @case ('recuperar') {
+          <div class="pt-acceso-caja">
+            <div class="pt-acceso-lado"><div><h2>Cambie su contraseña</h2><p>Le enviaremos un código al correo de su cuenta. Al cambiarla se cierran las sesiones abiertas.</p></div></div>
+            @if (!codigoEnviado()) {
+              <form class="pt-acceso-form" (ngSubmit)="recuperar()" novalidate>
+                <h1>¿Olvidó su contraseña?</h1><p>Escriba el correo de su cuenta.</p>
+                <label class="campo"><span>Correo electrónico</span><input name="correo" type="email" autocomplete="email" required [ngModel]="correo()" (ngModelChange)="correo.set($event)" /></label>
+                <button class="btn" type="submit" [disabled]="ocupado() || !correo().includes('@')"><app-icono nombre="mail" [tam]="16" />Enviarme un código</button>
+                <p class="pt-alterno"><a routerLink="/portal/ingresar">Volver a ingresar</a></p>
+              </form>
+            } @else {
+              <form class="pt-acceso-form" (ngSubmit)="restablecer()" novalidate>
+                <h1>Contraseña nueva</h1><p>Si el correo tiene cuenta, le llegó un código.</p>
+                @if (error()) { <div class="aviso-banda error" role="alert"><app-icono nombre="circle-alert" /><div>{{ error() }}</div></div> }
+                <label class="campo pt-codigo"><span>Código</span><input name="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required [ngModel]="codigo()" (ngModelChange)="codigo.set($event)" /></label>
+                <label class="campo"><span>Contraseña nueva</span><input name="contrasena" type="password" autocomplete="new-password" required [ngModel]="contrasena()" (ngModelChange)="contrasena.set($event)" />
+                  <small class="ayuda">Al menos 10 caracteres, con letras y números.</small></label>
+                <button class="btn" type="submit" [disabled]="ocupado()"><app-icono nombre="key-round" [tam]="16" />Cambiar y entrar</button>
+              </form>
+            }
+          </div>
+        }
+
+        @case ('solicitudes') {
+          <div class="pt-cab">
+            <div><h1>Mis solicitudes</h1><p>Hola {{ ciudadano.sesion()?.nombre }}. Aquí aparece cada trámite y, cuando se atiende, su respuesta.</p></div>
+            <a class="btn" routerLink="/portal/solicitudes/nueva"><app-icono nombre="plus" [tam]="16" />Nueva solicitud</a>
+          </div>
+          @if (cargando()) { <p class="tenue">Cargando…</p> }
+          @else if (lista().length === 0) {
+            <div class="pt-vacio"><span class="pt-ico"><app-icono nombre="inbox" [tam]="26" /></span><h2>Presente su primera solicitud</h2>
+              <p>Cuando la institución la atienda, la respuesta y los documentos aparecerán aquí.</p>
+              <a class="btn" routerLink="/portal/solicitudes/nueva"><app-icono nombre="send" [tam]="16" />Solicitar información</a></div>
+          } @else {
+            <div class="pt-lista">
+              @for (s of lista(); track s.codigo) {
+                <a class="pt-fila" [routerLink]="['/portal/solicitudes', s.codigo]">
+                  <div><span class="pt-cod">{{ s.codigo }} · {{ s.tipoNombre }}</span><b>{{ s.asunto }}</b>
+                    <span class="pt-meta"><span>Presentada el {{ s.recibidaEn | date: 'dd/MM/yyyy' }}</span>
+                      @if (abierta(s.estado)) { <span>Vence el {{ s.vence | date: 'dd/MM/yyyy' }}</span> }
+                      @if (s.documentos) { <span>{{ s.documentos }} documento(s) entregado(s)</span> }</span></div>
+                  <span class="pt-estado" [class]="'pt-estado ' + claseEstado(s.estado, s.resultado)">{{ nombreEstado(s.estado, s.resultado) }}</span>
+                  <span class="pt-progreso" [class.ok]="s.estado === 'Atendida'" [class.mal]="s.estado === 'Rechazada' || s.estado === 'Desistida'" aria-hidden="true">
+                    <i class="on"></i><i [class.on]="s.estado !== 'Recibida'"></i><i [class.on]="!abierta(s.estado)"></i></span>
+                </a>
+              }
+            </div>
+          }
+        }
+
+        @case ('nueva') {
+          <nav class="pt-migas" aria-label="Ruta"><a routerLink="/portal/solicitudes">Mis solicitudes</a> › Nueva</nav>
+          <div class="pt-cab"><div><h1>Nueva solicitud</h1><p>Describa con claridad lo que necesita: período, tema o documento.</p></div></div>
+          <form class="pt-form-sol" (ngSubmit)="solicitar()" novalidate>
+            <div class="pt-tarjeta pila">
+              @if (error()) { <div class="aviso-banda error" role="alert"><app-icono nombre="circle-alert" /><div>{{ error() }}</div></div> }
+              <fieldset class="pt-tipos"><legend>Tipo de solicitud</legend>
+                @for (t of tipos; track t.valor) {
+                  <label class="pt-tipo"><input type="radio" name="tipo" [value]="t.valor" [ngModel]="tipo()" (ngModelChange)="tipo.set($event)" />
+                    <span class="pt-ico"><app-icono [nombre]="t.icono" [tam]="18" /></span><span><b>{{ t.nombre }}</b><small>{{ t.ayuda }}</small></span></label>
+                }
+              </fieldset>
+              <label class="campo"><span>Asunto <em>*</em></span><input name="asunto" maxlength="300" placeholder="Contratos de mantenimiento de 2025" [ngModel]="asunto()" (ngModelChange)="asunto.set($event)" />
+                @if (errores()['asunto']) { <small class="error-campo">{{ errores()['asunto'] }}</small> }</label>
+              <label class="campo"><span>Detalle <em>*</em></span>
+                <textarea name="detalle" rows="7" maxlength="4000" placeholder="Solicito copia de los contratos de mantenimiento firmados en 2025, con sus adendas." [ngModel]="detalle()" (ngModelChange)="detalle.set($event)"></textarea>
+                <span class="pt-contador">{{ detalle().length }} / 4000</span>
+                @if (errores()['detalle']) { <small class="error-campo">{{ errores()['detalle'] }}</small> }</label>
+              <label class="campo"><span>¿Cómo prefiere recibir la respuesta?</span>
+                <select name="medio" [ngModel]="medio()" (ngModelChange)="medio.set($event)">
+                  <option value="Correo y portal ciudadano">Por correo y en este portal</option>
+                  <option value="Solo en el portal ciudadano">Solo en este portal</option>
+                </select></label>
+            </div>
+            <aside>
+              <div class="pt-tarjeta pila">
+                <b>Resumen</b>
+                <dl class="pt-datos">
+                  <div><dt>Tipo</dt><dd>{{ tipoNombre() }}</dd></div>
+                  <div><dt>Solicitante</dt><dd>{{ ciudadano.sesion()?.nombre }}</dd></div>
+                  <div><dt>Respuesta a</dt><dd>{{ ciudadano.sesion()?.correo }}</dd></div>
+                </dl>
+                <button class="btn" type="submit" [disabled]="ocupado()"><app-icono nombre="send" [tam]="16" />{{ ocupado() ? 'Enviando…' : 'Enviar solicitud' }}</button>
+              </div>
+              <p class="pequeno tenue">El plazo de respuesta corre en días hábiles desde hoy. Podrá ver la fecha de vencimiento al enviarla.</p>
+            </aside>
+          </form>
+        }
+
+        @case ('detalle') {
+          <nav class="pt-migas" aria-label="Ruta"><a routerLink="/portal/solicitudes">Mis solicitudes</a> › {{ codigoRuta() }}</nav>
+          @if (actual(); as s) {
+            <div class="pt-cab">
+              <div><span class="pt-cod mono tenue">{{ s.codigo }} · {{ s.tipoNombre }}</span><h1>{{ s.asunto }}</h1></div>
+              <span [class]="'pt-estado ' + claseEstado(s.estado, s.resultado)">{{ nombreEstado(s.estado, s.resultado) }}</span>
+            </div>
+            <div class="pt-detalle">
+              <div class="pila">
+                @if (s.respuesta) {
+                  <section class="pt-tarjeta">
+                    <div class="pt-respuesta" [class.mal]="s.estado !== 'Atendida'">
+                      <h2 style="margin:0;font-size:1.1rem">Respuesta de la institución</h2>
+                      @if (s.respondidaEn) { <small class="tenue">{{ s.respondidaEn | date: 'dd/MM/yyyy HH:mm' }}</small> }
+                      <p class="pt-texto">{{ s.respuesta }}</p>
+                      @if (s.fundamento) { <p class="pt-texto"><b>Fundamento:</b> {{ s.fundamento }}</p> }
+                    </div>
+                    @if (s.documentos.length) {
+                      <h3 style="margin:1.2rem 0 0;font-size:.95rem">Documentos entregados</h3>
+                      <div class="pt-docs">
+                        @for (d of s.documentos; track d.id) {
+                          <div class="pt-doc"><span class="pt-ico"><app-icono nombre="file-text" [tam]="18" /></span>
+                            <span style="min-width:0"><b>{{ d.titulo }}</b><small>{{ d.codigo }} · {{ d.nombreArchivo }} · {{ tamano(d.tamano) }}</small></span>
+                            <button class="btn sec chico" type="button" (click)="descargar(s.codigo, d.id, d.nombreArchivo)"><app-icono nombre="download" [tam]="14" />Descargar</button></div>
+                        }
+                      </div>
+                    }
+                  </section>
+                } @else {
+                  <section class="pt-tarjeta"><div class="aviso-banda info"><app-icono nombre="hourglass" /><div>Su solicitud está en trámite. Le avisaremos por correo cuando tenga respuesta; también aparecerá aquí.</div></div></section>
+                }
+                <section class="pt-tarjeta"><h2 style="margin:0 0 .4rem;font-size:1rem">Lo que solicitó</h2><p class="pt-texto">{{ s.detalle }}</p></section>
+              </div>
+              <aside>
+                <section class="pt-tarjeta">
+                  <h2 style="margin:0 0 1rem;font-size:1rem">Recorrido</h2>
+                  <ol class="pt-linea">
+                    <li class="hecho"><span class="pt-punto"><app-icono nombre="check" [tam]="14" /></span><div><b>Recibida</b><small>{{ s.recibidaEn | date: 'dd/MM/yyyy HH:mm' }}</small></div></li>
+                    <li [class.hecho]="s.estado !== 'Recibida'" [class.actual]="s.estado === 'Recibida'"><span class="pt-punto"><app-icono nombre="workflow" [tam]="14" /></span>
+                      <div><b>En trámite</b><small>{{ s.estado === 'Recibida' ? 'Pendiente de asignar' : 'Asignada a la unidad responsable' }}</small></div></li>
+                    <li [class.hecho]="!abierta(s.estado)" [class.ok]="s.estado === 'Atendida'" [class.actual]="s.estado === 'EnTramite'">
+                      <span class="pt-punto"><app-icono [nombre]="abierta(s.estado) ? 'clock' : 'circle-check'" [tam]="14" /></span>
+                      <div><b>{{ abierta(s.estado) ? 'Respuesta' : nombreEstado(s.estado, s.resultado) }}</b>
+                        <small>{{ s.respondidaEn ? (s.respondidaEn | date: 'dd/MM/yyyy HH:mm') : 'A más tardar el ' + (s.vence | date: 'dd/MM/yyyy') }}</small></div></li>
+                  </ol>
+                </section>
+                <section class="pt-tarjeta">
+                  <dl class="pt-datos">
+                    <div><dt>Presentada</dt><dd>{{ s.recibidaEn | date: 'dd/MM/yyyy' }}</dd></div>
+                    <div><dt>Vence</dt><dd>{{ s.vence | date: 'dd/MM/yyyy' }}</dd></div>
+                    @if (s.prorrogaDias) { <div><dt>Prórroga</dt><dd>{{ s.prorrogaDias }} días hábiles</dd></div> }
+                  </dl>
+                  @if (s.motivoProrroga) { <p class="pequeno tenue" style="margin:.6rem 0 0">Motivo de la prórroga: {{ s.motivoProrroga }}</p> }
+                </section>
+              </aside>
+            </div>
+          } @else if (error()) {
+            <div class="pt-vacio"><span class="pt-ico"><app-icono nombre="circle-alert" [tam]="26" /></span><h2>No encontramos esa solicitud</h2><p>{{ error() }}</p>
+              <a class="btn sec" routerLink="/portal/solicitudes">Ver mis solicitudes</a></div>
+          } @else { <p class="tenue">Cargando…</p> }
+        }
+      }
+    </app-portal-marco>
+  `,
+})
+export class Portal {
+  protected readonly config = inject(ConfiguracionService);
+  protected readonly ciudadano = inject(CiudadanoService);
+  private readonly router = inject(Router);
+
+  /** Del enrutador: data.vista, :codigo y los parámetros de consulta. */
+  readonly vista = input<Vista>('inicio');
+  readonly codigo_ = input<string | undefined>(undefined, { alias: 'codigo' });
+  readonly volver = input<string | undefined>();
+  readonly tipoInicial = input<string | undefined>(undefined, { alias: 'tipo' });
+  readonly correoInicial = input<string | undefined>(undefined, { alias: 'correo' });
+
+  protected readonly tipos = TIPOS_SOLICITUD;
+  protected readonly correo = signal('');
+  protected readonly contrasena = signal('');
+  protected readonly nombre = signal('');
+  protected readonly identificacion = signal('');
+  protected readonly telefono = signal('');
+  protected readonly acepta = signal(false);
+  protected readonly codigo = signal('');
+  protected readonly codigoEnviado = signal(false);
+  protected readonly tipo = signal<TipoSolicitud>('InformacionPublica');
+  protected readonly asunto = signal('');
+  protected readonly detalle = signal('');
+  protected readonly medio = signal('Correo y portal ciudadano');
+  protected readonly error = signal('');
+  protected readonly aviso = signal('');
+  protected readonly errores = signal<Record<string, string>>({});
+  protected readonly ocupado = signal(false);
+  protected readonly cargando = signal(false);
+  protected readonly lista = signal<SolicitudCiudadana[]>([]);
+  protected readonly actual = signal<SolicitudCiudadanaDetalle | null>(null);
+
+  protected readonly codigoRuta = computed(() => this.codigo_() ?? '');
+  protected readonly correoFijo = computed(() => !!this.correoInicial());
+  protected readonly tipoNombre = computed(() => this.tipos.find((t) => t.valor === this.tipo())?.nombre ?? '');
+  protected readonly fuerza = computed(() => {
+    const c = this.contrasena();
+    return [c.length >= 10, /[a-zA-Z]/.test(c) && /\d/.test(c), c.length >= 14, /[^a-zA-Z0-9]/.test(c)].filter(Boolean).length;
+  });
+
+  constructor() {
+    effect(() => {
+      const v = this.vista();
+      this.error.set(''); this.aviso.set(''); this.errores.set({});
+      if (CON_SESION.includes(v) && !this.ciudadano.activa()) {
+        void this.router.navigate(['/portal/ingresar'], { queryParams: { volver: this.router.url } });
+        return;
+      }
+      if (this.correoInicial()) this.correo.set(this.correoInicial()!);
+      if (v === 'nueva' && this.tipos.some((t) => t.valor === this.tipoInicial())) this.tipo.set(this.tipoInicial() as TipoSolicitud);
+      if (v === 'solicitudes') void this.cargarLista();
+      if (v === 'detalle' && this.codigo_()) void this.cargarDetalle(this.codigo_()!);
+    });
+  }
+
+  private fallo(e: unknown): void {
+    this.errores.set(erroresCampo(e));
+    this.error.set(Object.keys(this.errores()).length ? '' : mensajeError(e));
+  }
+
+  /** Si el token venció o se anuló, se vuelve a pedir el ingreso. */
+  private sinSesion(e: unknown): boolean {
+    if (e instanceof HttpErrorResponse && e.status === 401) {
+      this.ciudadano.salir();
+      void this.router.navigate(['/portal/ingresar'], { queryParams: { volver: this.router.url } });
+      return true;
+    }
+    return false;
+  }
+
+
+  private destino(): string {
+    const v = this.volver();
+    return v && v.startsWith('/portal/') ? v : '/portal/solicitudes';
+  }
+
+  protected async ingresar(): Promise<void> {
+    this.ocupado.set(true); this.error.set('');
+    try {
+      await this.ciudadano.ingresar(this.correo().trim(), this.contrasena());
+      await this.router.navigateByUrl(this.destino());
+    } catch (e) {
+      if (e instanceof HttpErrorResponse && e.status === 403 && (e.error as { sinVerificar?: boolean })?.sinVerificar) {
+        await this.ciudadano.reenviar(this.correo().trim()).catch(() => undefined);
+        await this.router.navigate(['/portal/confirmar'], { queryParams: { correo: this.correo().trim() } });
+      } else this.fallo(e);
+    } finally { this.ocupado.set(false); this.contrasena.set(''); }
+  }
+
+  protected async registrar(): Promise<void> {
+    this.errores.set({}); this.error.set('');
+    const local: Record<string, string> = {};
+    if (this.nombre().trim().length < 3) local['nombreCompleto'] = 'Escriba su nombre completo.';
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(this.correo().trim())) local['correo'] = 'Escriba un correo válido.';
+    if (this.fuerza() < 2) local['contrasena'] = 'Use al menos 10 caracteres, con letras y números.';
+    if (!this.acepta()) local['aceptaCondiciones'] = 'Debe aceptar el uso de sus datos para crear la cuenta.';
+    if (Object.keys(local).length) { this.errores.set(local); return; }
+    this.ocupado.set(true);
+    try {
+      await this.ciudadano.registrar({ nombreCompleto: this.nombre().trim(), identificacion: this.identificacion().trim(), correo: this.correo().trim(),
+        telefono: this.telefono().trim(), contrasena: this.contrasena(), aceptaCondiciones: this.acepta() });
+      this.contrasena.set('');
+      await this.router.navigate(['/portal/confirmar'], { queryParams: { correo: this.correo().trim() } });
+    } catch (e) { this.fallo(e); } finally { this.ocupado.set(false); }
+  }
+
+  protected async verificar(): Promise<void> {
+    this.ocupado.set(true); this.error.set(''); this.aviso.set('');
+    try {
+      await this.ciudadano.verificar(this.correo().trim(), this.codigo().trim());
+      await this.router.navigateByUrl('/portal/solicitudes');
+    } catch (e) { this.fallo(e); } finally { this.ocupado.set(false); }
+  }
+
+  protected async reenviar(): Promise<void> {
+    if (!this.correo().includes('@')) { this.error.set('Escriba su correo primero.'); return; }
+    try { await this.ciudadano.reenviar(this.correo().trim()); this.aviso.set('Le enviamos un código nuevo.'); this.error.set(''); } catch (e) { this.fallo(e); }
+  }
+
+  protected async recuperar(): Promise<void> {
+    this.ocupado.set(true);
+    try { await this.ciudadano.recuperar(this.correo().trim()); this.codigoEnviado.set(true); } catch (e) { this.fallo(e); } finally { this.ocupado.set(false); }
+  }
+
+  protected async restablecer(): Promise<void> {
+    this.ocupado.set(true); this.error.set('');
+    try {
+      await this.ciudadano.restablecer(this.correo().trim(), this.codigo().trim(), this.contrasena());
+      await this.router.navigateByUrl('/portal/solicitudes');
+    } catch (e) { this.fallo(e); } finally { this.ocupado.set(false); }
+  }
+
+  private async cargarLista(): Promise<void> {
+    this.cargando.set(true);
+    try { this.lista.set(await this.ciudadano.solicitudes()); } catch (e) { if (!this.sinSesion(e)) this.fallo(e); } finally { this.cargando.set(false); }
+  }
+
+  private async cargarDetalle(codigo: string): Promise<void> {
+    this.actual.set(null);
+    try { this.actual.set(await this.ciudadano.solicitud(codigo)); } catch (e) { if (!this.sinSesion(e)) this.error.set(mensajeError(e, 'La solicitud no existe o no es suya.')); }
+  }
+
+  protected async solicitar(): Promise<void> {
+    const local: Record<string, string> = {};
+    if (this.asunto().trim().length < 5) local['asunto'] = 'Escriba un asunto de al menos 5 caracteres.';
+    if (this.detalle().trim().length < 20) local['detalle'] = 'Describa lo que necesita (al menos 20 caracteres).';
+    this.errores.set(local); this.error.set('');
+    if (Object.keys(local).length) return;
+    this.ocupado.set(true);
+    try {
+      const r = await this.ciudadano.solicitar({ tipo: this.tipo(), asunto: this.asunto().trim(), detalle: this.detalle().trim(), medioNotificacion: this.medio() });
+      this.asunto.set(''); this.detalle.set('');
+      await this.router.navigate(['/portal/solicitudes', r.codigo]);
+    } catch (e) { if (!this.sinSesion(e)) this.fallo(e); } finally { this.ocupado.set(false); }
+  }
+
+  protected async descargar(codigo: string, id: string, nombre: string | null): Promise<void> {
+    try {
+      const blob = await this.ciudadano.descargar(codigo, id);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = nombre ?? 'documento';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) { if (!this.sinSesion(e)) this.error.set(mensajeError(e, 'No se pudo descargar el documento.')); }
+  }
+
+  protected abierta(e: EstadoSolicitud): boolean { return e === 'Recibida' || e === 'EnTramite'; }
+
+  protected nombreEstado(e: EstadoSolicitud, r: ResultadoSolicitud | null): string {
+    if (e === 'Atendida') return r === 'Parcial' ? 'Aprobada parcialmente' : 'Aprobada';
+    if (e === 'Rechazada') return r === 'Inadmisible' ? 'Inadmisible' : 'Denegada';
+    return { Recibida: 'Recibida', EnTramite: 'En trámite', Desistida: 'Archivada' }[e] ?? e;
+  }
+
+  protected claseEstado(e: EstadoSolicitud, r: ResultadoSolicitud | null): string {
+    if (e === 'Atendida') return r === 'Parcial' ? 'aviso' : 'ok';
+    if (e === 'Rechazada' || e === 'Desistida') return 'neutro';
+    return '';
+  }
+
+  protected tamano(b: number): string {
+    return b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`;
+  }
+}

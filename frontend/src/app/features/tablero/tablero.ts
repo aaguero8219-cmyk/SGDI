@@ -1,0 +1,174 @@
+import { HttpClient } from '@angular/common/http';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import { mensajeError } from '@core/interceptor';
+import { Icono } from '@shared/icono';
+
+interface Indicador { clave: string; etiqueta: string; valor: number | null; anterior: number | null; unidad: string; mayorEsMejor: boolean; }
+interface UnidadG { codigo: string; unidad: string; recibidos: number; atendidos: number; pendientes: number; vencidos: number; enPlazoPct: number | null; diasPromedio: number | null; }
+interface Cuello { flujo: string; paso: string; atendidas: number; pendientes: number; vencidas: number; horasPromedio: number | null; horasMaximo: number | null; }
+interface Mes { mes: string; documentos: number; firmas: number; atendidos: number; vencidos: number; }
+interface Papel { documentosElectronicos: number; pctElectronicos: number | null; paginas: number; hojas: number; arboles: number; aguaLitros: number; co2Kg: number; colones: number; }
+interface DatosTablero { meses: number; desde: string; hasta: string; indicadores: Indicador[]; porUnidad: UnidadG[]; cuellos: Cuello[]; porMes: Mes[]; papel: Papel; generado: string; }
+type Serie = 'documentos' | 'firmas' | 'atendidos';
+
+const ICONOS: Record<string, string> = { cumplimiento: 'timer', dias: 'clock', vencidos: 'triangle-alert', solicitudes: 'message-square-text', documentos: 'file-text',
+  firmas: 'signature', expedientes: 'folder-open', uso: 'users' };
+const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const SERIES: { clave: Serie; nombre: string }[] = [{ clave: 'documentos', nombre: 'Documentos registrados' }, { clave: 'firmas', nombre: 'Firmas digitales' }, { clave: 'atendidos', nombre: 'Trámites atendidos' }];
+
+/**
+ * Tablero de gestión para la gerencia: cumplimiento de plazos, cuellos de botella de los flujos, volumen por mes,
+ * uso del sistema y ahorro de papel estimado. Cada indicador compara con el período anterior de igual duración.
+ */
+@Component({
+  selector: 'app-tablero',
+  imports: [Icono],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <div class="pagina-cab">
+      <div><div class="ceja">Gerencia</div><h1>Tablero de gestión</h1>
+        <p>Cómo se está atendiendo el trabajo documental: plazos por unidad, dónde se detienen las aprobaciones y cuánto papel se dejó de imprimir.</p></div>
+      <div class="tg-periodo" role="group" aria-label="Período">
+        @for (m of [3, 6, 12]; track m) { <button type="button" class="btn" [class.sec]="meses() !== m" [attr.aria-pressed]="meses() === m" (click)="cargar(m)">{{ m }} meses</button> }
+      </div>
+    </div>
+
+    @if (t(); as x) {
+      <div class="tg-kpis">
+        @for (k of x.indicadores; track k.clave) {
+          <div class="tarjeta tg-kpi">
+            <span class="tg-kpi-etq"><app-icono [nombre]="icono(k.clave)" [tam]="15" />{{ k.etiqueta }}</span>
+            <b>{{ valor(k) }}</b>
+            @if (tendencia(k); as tn) {
+              <span class="tg-tend" [class.bien]="tn.bien" [class.mal]="!tn.bien && tn.delta !== 0"><app-icono [nombre]="tn.delta === 0 ? 'arrow-right' : 'trending-up'" [tam]="13" [class.tg-baja]="tn.delta < 0" />{{ tn.texto }}</span>
+            } @else { <span class="tg-tend">{{ k.clave === 'uso' ? 'del total de cuentas activas' : k.clave === 'vencidos' ? 'pendientes con fecha límite pasada' : 'sin período anterior' }}</span> }
+          </div>
+        }
+      </div>
+
+      <div class="tg-dos">
+        <section class="tarjeta">
+          <div class="tarjeta-cab tg-cab"><h2>{{ nombreSerie() }} por mes</h2>
+            <div class="tg-chips" role="group" aria-label="Serie">
+              @for (s of series; track s.clave) { <button type="button" [class.activo]="serie() === s.clave" [attr.aria-pressed]="serie() === s.clave" (click)="serie.set(s.clave)">{{ s.nombre }}</button> }
+            </div></div>
+          <div class="tg-barras" role="list" [attr.aria-label]="nombreSerie() + ' por mes'">
+            @for (m of barras(); track m.mes) {
+              <div class="tg-col" role="listitem" tabindex="0" [attr.aria-label]="m.largo + ': ' + m.valor">
+                <span class="tg-val">{{ m.valor || '' }}</span><span class="tg-fill" [style.height.%]="m.alto"></span><span class="tg-mes">{{ m.corto }}</span>
+                <span class="tg-tip" aria-hidden="true"><b>{{ m.largo }}</b>{{ m.documentos }} documentos · {{ m.firmas }} firmas<br />{{ m.atendidos }} atendidos · {{ m.vencidos }} vencidos</span>
+              </div>
+            }
+          </div>
+        </section>
+
+        <section class="tarjeta tg-papel">
+          <div class="tarjeta-cab"><h2><app-icono nombre="leaf" [tam]="18" />Cero papel</h2></div>
+          <p class="tenue">{{ x.papel.documentosElectronicos }} documentos electrónicos en el período{{ x.papel.pctElectronicos !== null ? ' (' + x.papel.pctElectronicos + ' % del total)' : '' }}.</p>
+          <dl>
+            <div><dt>Hojas sin imprimir</dt><dd>{{ n(x.papel.hojas) }}</dd></div>
+            <div><dt>Ahorro estimado</dt><dd>₡{{ n(x.papel.colones) }}</dd></div>
+            <div><dt>Árboles</dt><dd>{{ x.papel.arboles }}</dd></div>
+            <div><dt>Agua</dt><dd>{{ n(x.papel.aguaLitros) }} L</dd></div>
+            <div><dt>CO₂ evitado</dt><dd>{{ x.papel.co2Kg }} kg</dd></div>
+          </dl>
+          <small class="tenue">Estimación con factores de referencia por hoja carta de 75 g/m²: 8 333 hojas por árbol, 10 L de agua, 4,6 g de CO₂ y ₡35 entre papel, tóner y manejo.</small>
+        </section>
+      </div>
+
+      <section class="tarjeta">
+        <div class="tarjeta-cab"><h2>Cumplimiento de plazos por unidad</h2><small class="tenue">Trámites recibidos por distribución en el período · primero las que tienen vencidos</small></div>
+        @if (x.porUnidad.length) {
+          <div class="tabla-envoltura"><table class="tabla">
+            <thead><tr><th>Unidad</th><th class="num">Recibidos</th><th class="num">Atendidos</th><th class="num">Pendientes</th><th class="num">Vencidos</th><th style="min-width:12rem">En plazo</th><th class="num">Días promedio</th></tr></thead>
+            <tbody>
+              @for (u of x.porUnidad; track u.codigo) {
+                <tr>
+                  <td><b>{{ u.unidad }}</b> <small class="tenue mono">{{ u.codigo }}</small></td>
+                  <td class="num">{{ u.recibidos }}</td><td class="num">{{ u.atendidos }}</td><td class="num">{{ u.pendientes }}</td>
+                  <td class="num">@if (u.vencidos) { <span class="pastilla error"><app-icono nombre="triangle-alert" [tam]="12" />{{ u.vencidos }}</span> } @else { 0 }</td>
+                  <td>@if (u.enPlazoPct !== null) { <span class="tg-medidor"><span class="tg-pista"><span [style.width.%]="u.enPlazoPct" [class.bajo]="u.enPlazoPct < 70"></span></span><b>{{ u.enPlazoPct }} %</b></span> }
+                      @else { <span class="tenue">sin trámites con plazo atendidos</span> }</td>
+                  <td class="num">{{ u.diasPromedio ?? '—' }}</td>
+                </tr>
+              }
+            </tbody>
+          </table></div>
+        } @else { <p class="tenue">No hubo trámites distribuidos en el período.</p> }
+      </section>
+
+      <section class="tarjeta">
+        <div class="tarjeta-cab"><h2>Cuellos de botella en las aprobaciones</h2><small class="tenue">Pasos de los flujos con más tareas vencidas y mayor tiempo de atención</small></div>
+        @if (x.cuellos.length) {
+          <div class="tabla-envoltura"><table class="tabla">
+            <thead><tr><th>Flujo</th><th>Paso</th><th class="num">Atendidas</th><th class="num">Pendientes</th><th class="num">Vencidas</th><th style="min-width:12rem">Tiempo promedio</th><th class="num">Espera máxima</th></tr></thead>
+            <tbody>
+              @for (c of x.cuellos; track c.flujo + c.paso) {
+                <tr>
+                  <td>{{ c.flujo }}</td><td><b>{{ c.paso }}</b></td><td class="num">{{ c.atendidas }}</td><td class="num">{{ c.pendientes }}</td>
+                  <td class="num">@if (c.vencidas) { <span class="pastilla error">{{ c.vencidas }}</span> } @else { 0 }</td>
+                  <td>@if (c.horasPromedio !== null) { <span class="tg-medidor"><span class="tg-pista"><span [style.width.%]="anchoHoras(c.horasPromedio)"></span></span><b>{{ duracion(c.horasPromedio) }}</b></span> } @else { <span class="tenue">—</span> }</td>
+                  <td class="num">{{ c.horasMaximo !== null ? duracion(c.horasMaximo) : '—' }}</td>
+                </tr>
+              }
+            </tbody>
+          </table></div>
+        } @else { <p class="tenue">No hay flujos de aprobación con actividad en el período.</p> }
+      </section>
+      <p class="tenue tg-pie">Del {{ fecha(x.desde) }} al {{ fecha(x.hasta) }}. Solo conteos y tiempos: el tablero no muestra títulos ni contenido de documentos.</p>
+    } @else if (error()) {
+      <div class="aviso-banda error" role="alert"><app-icono nombre="circle-alert" /><div>{{ error() }}</div></div>
+    } @else {
+      <div class="tg-kpis" aria-hidden="true">@for (i of [1, 2, 3, 4]; track i) { <div class="tarjeta tg-kpi tg-cargando"></div> }</div>
+    }
+  `,
+})
+export class Tablero {
+  private readonly http = inject(HttpClient);
+  protected readonly t = signal<DatosTablero | null>(null);
+  protected readonly meses = signal(6);
+  protected readonly serie = signal<Serie>('documentos');
+  protected readonly error = signal('');
+  protected readonly series = SERIES;
+
+  protected readonly nombreSerie = computed(() => SERIES.find((s) => s.clave === this.serie())!.nombre);
+  protected readonly barras = computed(() => {
+    const m = this.t()?.porMes ?? [];
+    const s = this.serie();
+    const max = Math.max(1, ...m.map((x) => x[s]));
+    return m.map((x) => {
+      const [a, mm] = x.mes.split('-').map(Number);
+      return { ...x, valor: x[s], alto: x[s] ? Math.max(3, (x[s] / max) * 100) : 0, corto: MESES[mm! - 1], largo: `${MESES[mm! - 1]} ${a}` };
+    });
+  });
+  private readonly maxHoras = computed(() => Math.max(1, ...(this.t()?.cuellos ?? []).map((c) => c.horasPromedio ?? 0)));
+
+  constructor() { void this.cargar(6); }
+
+  protected async cargar(m: number): Promise<void> {
+    this.meses.set(m);
+    this.error.set('');
+    try { this.t.set(await firstValueFrom(this.http.get<DatosTablero>(`/api/tablero/gestion?meses=${m}`))); }
+    catch (e) { this.error.set(mensajeError(e)); }
+  }
+
+  protected icono(c: string): string { return ICONOS[c] ?? 'chart-column'; }
+  protected n(v: number): string { return Math.round(v).toLocaleString('es-CR'); }
+  protected valor(k: Indicador): string {
+    if (k.valor === null) return '—';
+    return k.unidad === '%' ? `${k.valor} %` : k.unidad === 'días' ? `${k.valor.toLocaleString('es-CR')} d` : this.n(k.valor);
+  }
+  /** Cambio contra el período anterior; «bien» según si subir es bueno para el indicador. */
+  protected tendencia(k: Indicador): { delta: number; bien: boolean; texto: string } | null {
+    if (k.valor === null || k.anterior === null) return null;
+    const delta = k.valor - k.anterior;
+    const bien = delta === 0 ? true : (delta > 0) === k.mayorEsMejor;
+    const abs = Math.abs(delta);
+    const cuanto = k.unidad === '%' ? `${abs} pts` : k.unidad === 'días' ? `${abs.toFixed(1)} d` : k.anterior ? `${Math.round((abs / k.anterior) * 100)} %` : this.n(abs);
+    return { delta, bien, texto: delta === 0 ? 'igual que el período anterior' : `${delta > 0 ? '+' : '−'}${cuanto} vs. período anterior` };
+  }
+  protected anchoHoras(h: number): number { return Math.max(3, (h / this.maxHoras()) * 100); }
+  protected duracion(h: number): string { return h < 24 ? `${h.toLocaleString('es-CR')} h` : `${(h / 24).toLocaleString('es-CR', { maximumFractionDigits: 1 })} días`; }
+  protected fecha(iso: string): string { return new Date(iso).toLocaleDateString('es-CR', { day: 'numeric', month: 'long', year: 'numeric' }); }
+}

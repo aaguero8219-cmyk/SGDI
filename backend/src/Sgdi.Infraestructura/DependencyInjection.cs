@@ -83,10 +83,13 @@ public static class DependencyInjection
         s.AddScoped<ServicioNotificaciones>();
         s.AddSingleton<EnviadorCorreos>();
         s.AddSingleton<ResumenDiario>();
+        s.AddSingleton<AvisosTeams>();
+        s.AddHttpClient(AvisosTeams.ClienteHttp, c => c.Timeout = TimeSpan.FromSeconds(20));
         if (config.GetValue("Notificaciones:Procesar", true))
         {
             s.AddHostedService(sp => sp.GetRequiredService<EnviadorCorreos>());
             s.AddHostedService(sp => sp.GetRequiredService<ResumenDiario>());
+            s.AddHostedService(sp => sp.GetRequiredService<AvisosTeams>());
         }
         if (config.GetValue("Busqueda:Indexar", true)) s.AddHostedService(sp => sp.GetRequiredService<IndexadorContenido>());
 

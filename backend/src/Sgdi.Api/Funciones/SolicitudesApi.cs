@@ -25,11 +25,12 @@ public sealed record SolicitudProrroga([Range(1, 60)] int Dias, [Required, MinLe
 public sealed record SolicitudRespuesta(ResultadoSolicitud Resultado, [Required, MinLength(10), MaxLength(4000)] string Respuesta, [MaxLength(2000)] string? Fundamento,
     [MaxLength(30)] string? DocumentoRespuesta);
 public sealed record SolicitudAdjunto([Required, MaxLength(30)] string Codigo);
+public sealed record SolicitudComplemento([Required, MinLength(1), MaxLength(20)] string[] Codigos, [MaxLength(1000)] string? Nota);
 public sealed record SolicitudDesistir([Required, MinLength(5), MaxLength(1000)] string Motivo);
 public sealed record FeriadoNuevo(DateOnly Fecha, [Required, MaxLength(120)] string Nombre, bool Anual);
 
 public sealed record SolicitudListaDto(Guid Id, string Codigo, TipoSolicitud Tipo, string Solicitante, string Asunto, EstadoSolicitud Estado, DateTimeOffset RecibidaEn,
-    DateOnly Vence, int Restantes, string Semaforo, string? Unidad, string? Asignado, ResultadoSolicitud? Resultado, int ProrrogaDias);
+    DateOnly Vence, int Restantes, string Semaforo, string? Unidad, string? Asignado, ResultadoSolicitud? Resultado, int ProrrogaDias, bool DelPortal = false);
 
 /// <summary>
 /// Solicitudes de personas externas: acceso a la información pública, derecho de petición y derechos sobre los datos
@@ -49,6 +50,7 @@ public static class SolicitudesApi
         g.MapPost("/{id:guid}/asignar", Asignar).RequierePermiso(Permisos.SolicitudesGestionar);
         g.MapPost("/{id:guid}/prorroga", Prorrogar).RequiereAlgunPermiso(Permisos.SolicitudesGestionar, Permisos.SolicitudesAtender);
         g.MapPost("/{id:guid}/documentos", Adjuntar).RequiereAlgunPermiso(Permisos.SolicitudesGestionar, Permisos.SolicitudesAtender);
+        g.MapPost("/{id:guid}/complementar", Complementar).RequiereAlgunPermiso(Permisos.SolicitudesGestionar, Permisos.SolicitudesAtender);
         g.MapDelete("/{id:guid}/documentos/{documentoId:guid}", Quitar).RequiereAlgunPermiso(Permisos.SolicitudesGestionar, Permisos.SolicitudesAtender);
         g.MapPost("/{id:guid}/responder", Responder).RequiereAlgunPermiso(Permisos.SolicitudesGestionar, Permisos.SolicitudesAtender);
         g.MapPost("/{id:guid}/desistir", Desistir).RequierePermiso(Permisos.SolicitudesGestionar);
@@ -72,20 +74,20 @@ public static class SolicitudesApi
 
     private static bool Abierta(EstadoSolicitud e) => e is EstadoSolicitud.Recibida or EstadoSolicitud.EnTramite;
 
-    private static async Task<int> PlazoAsync(TipoSolicitud t, IServicioParametros p, CancellationToken ct) => t switch
+    internal static async Task<int> PlazoAsync(TipoSolicitud t, IServicioParametros p, CancellationToken ct) => t switch
     {
         TipoSolicitud.InformacionPublica => await p.EnteroAsync(ClavesParametro.SolicitudesPlazoInformacion, 10, ct),
         TipoSolicitud.Peticion => await p.EnteroAsync(ClavesParametro.SolicitudesPlazoPeticion, 10, ct),
         _ => await p.EnteroAsync(ClavesParametro.SolicitudesPlazoDatos, 5, ct),
     };
 
-    private static async Task<TimeZoneInfo> ZonaAsync(IServicioParametros p, CancellationToken ct)
+    internal static async Task<TimeZoneInfo> ZonaAsync(IServicioParametros p, CancellationToken ct)
     {
         try { return TimeZoneInfo.FindSystemTimeZoneById(await p.TextoAsync(ClavesParametro.ZonaHoraria, ct) ?? "UTC"); }
         catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException) { return TimeZoneInfo.Utc; }
     }
 
-    private static async Task<DateOnly> HoyAsync(IServicioParametros p, TimeProvider reloj, CancellationToken ct)
+    internal static async Task<DateOnly> HoyAsync(IServicioParametros p, TimeProvider reloj, CancellationToken ct)
         => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(reloj.GetUtcNow(), await ZonaAsync(p, ct)).DateTime);
 
     /// <summary>Lo que la persona puede ver: todo con «gestionar»; si no, lo asignado a ella o a su unidad.</summary>
@@ -126,7 +128,7 @@ public static class SolicitudesApi
         }
         var filas = await consulta.OrderBy(s => s.Estado == EstadoSolicitud.Recibida || s.Estado == EstadoSolicitud.EnTramite ? 0 : 1).ThenBy(s => s.Vence).ThenByDescending(s => s.RecibidaEn).Take(500)
             .Select(s => new { s.Id, s.Codigo, s.Tipo, s.SolicitanteNombre, s.Asunto, s.Estado, s.RecibidaEn, s.Vence, Unidad = s.Unidad != null ? s.Unidad.Nombre : null,
-                Asignado = s.Asignado != null ? s.Asignado.NombreCompleto : null, s.Resultado, s.ProrrogaDias })
+                Asignado = s.Asignado != null ? s.Asignado.NombreCompleto : null, s.Resultado, s.ProrrogaDias, DelPortal = s.CuentaCiudadanaId != null })
             .ToListAsync(ct);
         var feriados = await db.Feriados.AsNoTracking().ToListAsync(ct);
         var hoy = await HoyAsync(parametros, reloj, ct);
@@ -134,7 +136,7 @@ public static class SolicitudesApi
         var dtos = filas.Select(s =>
         {
             var r = CalendarioHabil.Restantes(hoy, s.Vence, feriados);
-            return new SolicitudListaDto(s.Id, s.Codigo, s.Tipo, s.SolicitanteNombre, s.Asunto, s.Estado, s.RecibidaEn, s.Vence, r, Semaforo(s.Estado, r, aviso), s.Unidad, s.Asignado, s.Resultado, s.ProrrogaDias);
+            return new SolicitudListaDto(s.Id, s.Codigo, s.Tipo, s.SolicitanteNombre, s.Asunto, s.Estado, s.RecibidaEn, s.Vence, r, Semaforo(s.Estado, r, aviso), s.Unidad, s.Asignado, s.Resultado, s.ProrrogaDias, s.DelPortal);
         });
         if (vista == "vencidas") dtos = dtos.Where(d => d.Semaforo == "vencida");
         if (vista == "por-vencer") dtos = dtos.Where(d => d.Semaforo == "por-vencer");
@@ -178,9 +180,11 @@ public static class SolicitudesApi
             Documentos = s.Documentos.OrderBy(d => d.AgregadoEn).Select(d => new
             {
                 d.DocumentoId, d.Documento!.Codigo, d.Documento.Titulo, d.Documento.NivelAcceso, VersionPublica = d.Documento.DocumentoOrigenId != null,
+                d.AgregadoEn, Complemento = s.RespondidaEn != null && d.AgregadoEn > s.RespondidaEn,
                 Origen = d.Documento.DocumentoOrigenId is { } o ? codigosOrigen.GetValueOrDefault(o) : null,
             }),
             PuedeProrrogar = Abierta(s.Estado) && s.ProrrogaDias == 0 && r >= 0,
+            PuedeComplementar = s.Estado == EstadoSolicitud.Atendida,
             ProrrogaMaxima = await parametros.EnteroAsync(ClavesParametro.SolicitudesProrrogaMaxima, 10, ct),
         });
     }
@@ -261,18 +265,57 @@ public static class SolicitudesApi
         var sol = await PropiaAsync(id, http, db, ct);
         if (sol is null) return Respuestas.NoEncontrado("La solicitud");
         if (!Abierta(sol.Estado)) return Respuestas.Error("La solicitud ya está cerrada.", 409);
-        var (valido, docId) = await Disposicion.DocumentoVisibleAsync(s.Codigo, http, db, acceso, ct);
-        if (!valido || docId is null) return Respuestas.Validacion("codigo", "No hay un documento visible con ese código.");
-        var doc = await db.Documentos.AsNoTracking().FirstAsync(d => d.Id == docId, ct);
-        if (doc.Estado != EstadoDocumento.Registrado) return Respuestas.Validacion("codigo", "El documento está anulado.");
-        if (doc.NivelAcceso != NivelesAcceso.Publico)
-            return Respuestas.Validacion("codigo", "Solo se entregan documentos de nivel público. Para este, genere una versión pública con los datos tachados.");
-        if (sol.Documentos.Any(d => d.DocumentoId == docId)) return Respuestas.Validacion("codigo", "El documento ya está en la respuesta.");
+        var (doc, error) = await EntregableAsync(s.Codigo, sol, http, db, acceso, ct);
+        if (doc is null) return Respuestas.Validacion("codigo", error!);
         sol.Documentos.Add(new SolicitudDocumento { SolicitudId = sol.Id, DocumentoId = doc.Id, AgregadoEn = reloj.GetUtcNow() });
         await db.SaveChangesAsync(ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "solicitud.documento", Descripcion: $"{doc.Codigo} se entregará con {sol.Codigo}.",
             EntidadTipo: "SolicitudInformacion", EntidadId: id.ToString()), ct);
         return Results.NoContent();
+    }
+
+    /// <summary>Valida que un documento pueda entregarse: visible para quien lo agrega, registrado, público y no repetido.</summary>
+    private static async Task<(Documento? Doc, string? Error)> EntregableAsync(string codigo, SolicitudInformacion sol, HttpContext http, SgdiDbContext db,
+        ControlAccesoDocumentos acceso, CancellationToken ct)
+    {
+        var (valido, docId) = await Disposicion.DocumentoVisibleAsync(codigo, http, db, acceso, ct);
+        if (!valido || docId is null) return (null, "No hay un documento visible con ese código.");
+        var doc = await db.Documentos.AsNoTracking().FirstAsync(d => d.Id == docId, ct);
+        if (doc.Estado != EstadoDocumento.Registrado) return (null, "El documento está anulado.");
+        if (doc.NivelAcceso != NivelesAcceso.Publico)
+            return (null, "Solo se entregan documentos de nivel público. Para este, genere una versión pública con los datos tachados.");
+        if (sol.Documentos.Any(d => d.DocumentoId == docId)) return (null, "El documento ya está en la respuesta.");
+        return (doc, null);
+    }
+
+    /// <summary>
+    /// Completa la entrega de una solicitud ya atendida (se respondió sin adjuntar o faltó algo): agrega los documentos,
+    /// deja constancia en la bitácora y avisa al solicitante con un solo correo. No cambia la respuesta ni su fecha.
+    /// </summary>
+    private static async Task<IResult> Complementar(Guid id, SolicitudComplemento s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso,
+        IRegistroBitacora bitacora, TimeProvider reloj, CancellationToken ct)
+    {
+        var sol = await PropiaAsync(id, http, db, ct);
+        if (sol is null) return Respuestas.NoEncontrado("La solicitud");
+        if (sol.Estado != EstadoSolicitud.Atendida) return Respuestas.Error("Solo se completa la entrega de solicitudes atendidas.", 409);
+        var agregados = new List<Documento>();
+        var errores = new Dictionary<string, string[]>();
+        foreach (var codigo in s.Codigos.Select(c => c.Trim()).Where(c => c.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var (doc, error) = await EntregableAsync(codigo, sol, http, db, acceso, ct);
+            if (doc is null) { errores[codigo] = [error!]; continue; }
+            sol.Documentos.Add(new SolicitudDocumento { SolicitudId = sol.Id, DocumentoId = doc.Id, AgregadoEn = reloj.GetUtcNow() });
+            agregados.Add(doc);
+        }
+        if (agregados.Count == 0)
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["codigos"] = errores.Count > 0 ? errores.Select(e => $"{e.Key}: {e.Value[0]}").ToArray() : ["Elija al menos un documento."] });
+        await db.SaveChangesAsync(ct);
+        var nota = string.IsNullOrWhiteSpace(s.Nota) ? null : s.Nota.Trim();
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "solicitud.complemento",
+            Descripcion: $"Entrega completada de {sol.Codigo} después de la respuesta: {string.Join(", ", agregados.Select(d => d.Codigo))}.{(nota is null ? "" : " Nota: " + nota)}",
+            EntidadTipo: "SolicitudInformacion", EntidadId: id.ToString(), Detalle: new { documentos = agregados.Select(d => d.Codigo), nota }), ct);
+        await PortalCiudadanoApi.AvisarComplementoAsync(http, sol, agregados.Count, nota, ct);
+        return Results.Ok(new { agregados = agregados.Select(d => d.Codigo), errores });
     }
 
     private static async Task<IResult> Quitar(Guid id, Guid documentoId, HttpContext http, SgdiDbContext db, CancellationToken ct)
@@ -306,6 +349,7 @@ public static class SolicitudesApi
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "solicitud.respuesta", Severidad: hoy > sol.Vence ? SeveridadEvento.Media : SeveridadEvento.Info,
             Descripcion: $"Respuesta de {sol.Codigo}: {s.Resultado}{(hoy > sol.Vence ? $" (fuera de plazo: vencía el {sol.Vence:yyyy-MM-dd})" : "")}; {sol.Documentos.Count} documento(s) entregado(s).",
             EntidadTipo: "SolicitudInformacion", EntidadId: id.ToString()), ct);
+        await PortalCiudadanoApi.AvisarRespuestaAsync(http, sol, ct);
         return Results.NoContent();
     }
 

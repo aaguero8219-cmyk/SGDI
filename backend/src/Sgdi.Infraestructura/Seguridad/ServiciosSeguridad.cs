@@ -67,7 +67,7 @@ public sealed class ServicioContrasenas(IServicioParametros parametros)
 }
 
 /// <summary>Verificación en dos pasos con TOTP (RFC 6238). El secreto se guarda cifrado con Data Protection.</summary>
-public sealed class ServicioMfa(IDataProtectionProvider proteccion, IServicioParametros parametros)
+public sealed class ServicioMfa(IDataProtectionProvider proteccion, IServicioParametros parametros, Microsoft.Extensions.Caching.Memory.IMemoryCache? usados = null)
 {
     private readonly IDataProtector _protector = proteccion.CreateProtector("Sgdi.Mfa.v1");
 
@@ -75,13 +75,20 @@ public sealed class ServicioMfa(IDataProtectionProvider proteccion, IServicioPar
     public string Cifrar(string secreto) => _protector.Protect(secreto);
     public string Descifrar(string cifrado) => _protector.Unprotect(cifrado);
 
-    public bool VerificarCodigo(string secretoBase32, string codigo)
+    /// <param name="usuario">Si se indica, un mismo código no se acepta dos veces para esa persona (anti-repetición).</param>
+    public bool VerificarCodigo(string secretoBase32, string codigo, Guid? usuario = null)
     {
         codigo = new string(codigo.Where(char.IsDigit).ToArray());
         if (codigo.Length != 6) return false;
         var totp = new Totp(Base32Encoding.ToBytes(secretoBase32));
         // Tolera un intervalo de desfase de reloj hacia atrás o adelante.
-        return totp.VerifyTotp(codigo, out _, new VerificationWindow(1, 1));
+        if (!totp.VerifyTotp(codigo, out var paso, new VerificationWindow(1, 1))) return false;
+        if (usuario is null || usados is null) return true;
+        // El código vale ~90 s: se recuerda el paso usado por ese lapso para que no se pueda reutilizar (por ejemplo, uno visto por encima del hombro).
+        var llave = $"totp:{usuario}:{paso}";
+        if (usados.TryGetValue(llave, out _)) return false;
+        usados.Set(llave, true, TimeSpan.FromMinutes(3));
+        return true;
     }
 
     public async Task<(string uri, string qrSvg)> EnlaceAsync(Usuario u, string secreto, CancellationToken ct)
@@ -95,7 +102,8 @@ public sealed class ServicioMfa(IDataProtectionProvider proteccion, IServicioPar
     }
 }
 
-public sealed record EstadoSeguridad(bool Activo, int Sello, IReadOnlySet<string> Permisos, IReadOnlyList<string> Roles);
+public sealed record EstadoSeguridad(bool Activo, int Sello, IReadOnlySet<string> Permisos, IReadOnlyList<string> Roles,
+    bool DebeCambiarContrasena = false, DateTimeOffset? ContrasenaCambiadaEn = null, bool MfaActivo = false);
 
 /// <summary>
 /// Resuelve los permisos efectivos de cada usuario (unión de sus roles vigentes) con caché corta.
@@ -115,7 +123,7 @@ public sealed class ServicioPermisos(IServiceScopeFactory fabrica, IMemoryCache 
             var db = alcance.ServiceProvider.GetRequiredService<SgdiDbContext>();
             var ahora = reloj.GetUtcNow();
             var u = await db.Usuarios.AsNoTracking().Where(x => x.Id == usuarioId)
-                .Select(x => new { x.Activo, x.SelloSeguridad }).FirstOrDefaultAsync(ct);
+                .Select(x => new { x.Activo, x.SelloSeguridad, x.DebeCambiarContrasena, x.ContrasenaCambiadaEn, x.MfaActivo }).FirstOrDefaultAsync(ct);
             if (u is null) return new EstadoSeguridad(false, 0, new HashSet<string>(), []);
             var roles = await db.UsuariosRoles.AsNoTracking()
                 .Where(ur => ur.UsuarioId == usuarioId && ur.Rol!.Activo && (ur.VigenteHasta == null || ur.VigenteHasta > ahora))
@@ -123,7 +131,7 @@ public sealed class ServicioPermisos(IServiceScopeFactory fabrica, IMemoryCache 
                 .ToListAsync(ct);
             return new EstadoSeguridad(u.Activo, u.SelloSeguridad,
                 roles.SelectMany(r => r.Permisos).ToHashSet(StringComparer.Ordinal),
-                roles.Select(r => r.Codigo).ToList());
+                roles.Select(r => r.Codigo).ToList(), u.DebeCambiarContrasena, u.ContrasenaCambiadaEn, u.MfaActivo);
         });
         return r!;
     }

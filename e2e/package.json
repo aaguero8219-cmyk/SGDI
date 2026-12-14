@@ -1,0 +1,14 @@
+{
+  "name": "sgdi-e2e",
+  "private": true,
+  "description": "Pruebas de punta a punta y de accesibilidad (WCAG 2.2 AA con axe-core) de SGDI.",
+  "scripts": {
+    "pruebas": "playwright test",
+    "accesibilidad": "playwright test --grep @a11y",
+    "informe": "playwright show-report"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.10.2",
+    "@playwright/test": "^1.55.0"
+  }
+}

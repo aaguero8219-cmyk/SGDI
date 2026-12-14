@@ -1,7 +1,7 @@
 import { RouterLink } from '@angular/router';
 import { Pestanas } from '@shared/pestanas';
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { ConfiguracionService } from '@core/configuracion.service';
@@ -110,6 +110,8 @@ export class Parametros {
   private readonly dlgEnte = viewChild<ElementRef<HTMLDialogElement>>('dlgEnte');
 
   constructor() {
+    // Al salir de Parámetros, la vista previa de colores sin guardar se descarta.
+    inject(DestroyRef).onDestroy(() => this.config.aplicarColores());
     const primera = this.pestanas()[0]?.id ?? 'catalogos';
     void this.ir(primera);
     if (this.puedeParam()) void this.cargarEstadoCorreo();
@@ -134,6 +136,50 @@ export class Parametros {
   borrador(p: Parametro, v: string | boolean): void {
     this.borradores.update((b) => ({ ...b, [p.clave]: String(v) }));
     this.erroresParam.update((e) => ({ ...e, [p.clave]: '' }));
+    if (p.tipo === 'Color') this.previsualizarColores();
+  }
+
+  /** Vista previa en vivo: el sistema entero se pinta con los colores en edición, aunque aún no se guarden. */
+  private previsualizarColores(): void {
+    const previa: Record<string, string> = {};
+    for (const x of this.parametros()) {
+      const v = this.borradores()[x.clave];
+      if (x.tipo === 'Color' && v && /^#[0-9a-fA-F]{6}$/.test(v)) previa[x.clave] = v;
+    }
+    this.config.aplicarColores(previa);
+  }
+
+  /** Colores en edición sin guardar: al salir de Parámetros se vuelve a los guardados. */
+  protected readonly coloresSinGuardar = computed(() => this.parametros().some((p) => p.tipo === 'Color' && this.modificado(p)));
+
+  descartarColores(): void {
+    this.borradores.update((b) => {
+      const n = { ...b };
+      for (const p of this.parametros()) if (p.tipo === 'Color') n[p.clave] = p.valor ?? '';
+      return n;
+    });
+    this.config.aplicarColores();
+  }
+
+  /** Aviso de legibilidad (WCAG AA 4.5:1) para los pares de colores que llevan texto. */
+  avisoContraste(p: Parametro): string {
+    const b = this.borradores(), v = (k: string, d: string) => (/^#[0-9a-fA-F]{6}$/.test(b[k] ?? '') ? b[k] : d);
+    const sup = v('marca.color_superficie', '#ffffff');
+    const pares: Record<string, [string, string, string]> = {
+      'marca.color_primario': [v('marca.color_primario', '#1e4fd8'), sup, 'los enlaces sobre las tarjetas'],
+      'marca.color_marino': [v('marca.color_marino', '#0b1f4b'), sup, 'el texto sobre las tarjetas'],
+      'marca.color_superficie': [v('marca.color_marino', '#0b1f4b'), sup, 'el texto sobre las tarjetas'],
+      'marca.color_fondo': [v('marca.color_marino', '#0b1f4b'), v('marca.color_fondo', '#f3f6fb'), 'el texto sobre el fondo'],
+      'marca.color_menu_texto': [v('marca.color_menu_texto', '#3e4f70'), v('marca.color_menu_fondo', '#f7f8fb'), 'el texto del menú'],
+      'marca.color_menu_fondo': [v('marca.color_menu_texto', '#3e4f70'), v('marca.color_menu_fondo', '#f7f8fb'), 'el texto del menú'],
+      'marca.color_exito': [v('marca.color_exito', '#126f50'), sup, 'las etiquetas de éxito'],
+      'marca.color_advertencia': [v('marca.color_advertencia', '#945204'), sup, 'las etiquetas de advertencia'],
+      'marca.color_error': [v('marca.color_error', '#b03030'), sup, 'los mensajes de error'],
+    };
+    const par = pares[p.clave];
+    if (!par) return '';
+    const r = ConfiguracionService.contraste(par[0], par[1]);
+    return r < 4.5 ? `Contraste bajo (${r.toFixed(1)}:1) para ${par[2]}; se recomienda al menos 4.5:1.` : '';
   }
 
   modificado(p: Parametro): boolean {
@@ -333,6 +379,15 @@ export class Parametros {
       const r = await firstValueFrom(this.http.post<{ enviadoA: string; proveedor?: string }>('/api/correo/prueba', {}));
       this.avisos.ok(`Correo de prueba enviado a ${r.enviadoA}${r.proveedor ? ` por ${r.proveedor}` : ''}.`);
       void this.cargarEstadoCorreo();
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    }
+  }
+
+  protected async probarTeams(): Promise<void> {
+    try {
+      await firstValueFrom(this.http.post('/api/parametros/teams/probar', {}));
+      this.avisos.ok('Teams aceptó el aviso de prueba. Revise el canal.');
     } catch (e) {
       this.avisos.error(mensajeError(e));
     }

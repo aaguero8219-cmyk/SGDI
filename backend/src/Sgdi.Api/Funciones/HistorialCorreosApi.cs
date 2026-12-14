@@ -18,6 +18,9 @@ public sealed record CorreoHistorialDto(Guid Id, DateTimeOffset CreadoEn, string
 public sealed record CorreoDetalleDto(CorreoHistorialDto Correo, string? Mensaje, string? Enlace, string? IdCorreoExterno, DateTimeOffset? ProximoIntento,
     string CorreoActual, bool PersonaActiva, bool PersonaRecibeCorreos);
 public sealed record ResumenCorreosDto(int Total, int Pendientes, int Enviados, int Confirmados, int Errores, int SinCorreo, int Leidos);
+public sealed record CorreoPortalDto(Guid Id, DateTimeOffset CreadoEn, string Para, string Nombre, string Asunto, string Tipo, string TipoNombre,
+    string Estado, string? Error, string? Solicitud);
+public sealed record CorreosPortalDto(Pagina<CorreoPortalDto> Pagina, int Total, int Enviados, int Errores);
 public sealed record OpcionDto(string Valor, string Nombre, string? Color = null);
 public sealed record OpcionesCorreosDto(IReadOnlyList<OpcionDto> Categorias, IReadOnlyList<OpcionDto> Unidades, IReadOnlyList<OpcionDto> Tipos);
 
@@ -45,6 +48,7 @@ public static class HistorialCorreosApi
         g.MapGet("/resumen", Resumen);
         g.MapGet("/opciones", Opciones);
         g.MapGet("/exportar", Exportar);
+        g.MapGet("/portal", Portal);
         g.MapGet("/{id:guid}", Detalle);
         app.MapPost("/api/correo/historial/{id:guid}/reintentar", ReintentarUno).WithTags("Notificaciones")
             .RequierePermiso(Permisos.ParametrosGestionar);
@@ -168,6 +172,43 @@ public static class HistorialCorreosApi
         var total = await q.CountAsync(ct);
         var lista = await Proyectar(q.OrderByDescending(n => n.CreadoEn).ThenBy(n => n.Id).Skip((pagina - 1) * tamano).Take(tamano)).ToListAsync(ct);
         return Results.Ok(new Pagina<CorreoHistorialDto>(lista.Select(ConCategoria).ToList(), total, pagina, tamano));
+    }
+
+    private static readonly Dictionary<string, string> TiposPortal = new()
+    {
+        ["cuenta.activacion"] = "Activación de cuenta", ["cuenta.recuperacion"] = "Cambio de contraseña", ["cuenta.existente"] = "Registro repetido",
+        ["solicitud.recibo"] = "Acuse de solicitud", ["solicitud.respuesta"] = "Respuesta de solicitud",
+        ["solicitud.complemento"] = "Documentos adicionales",
+    };
+
+    /// <summary>Correos enviados a personas del portal ciudadano: no son usuarios del sistema, por eso van en su propia lista.</summary>
+    private static async Task<IResult> Portal(HttpRequest req, SgdiDbContext db, CancellationToken ct, int pagina = 1, int tamano = 50)
+    {
+        tamano = Math.Clamp(tamano, 10, 200);
+        pagina = Math.Max(1, pagina);
+        var f = Leer(req);
+        var q = db.CorreosPortal.AsNoTracking();
+        if (f.Desde is { } d) q = q.Where(n => n.CreadoEn >= d.ToUniversalTime());
+        if (f.Hasta is { } h) q = q.Where(n => n.CreadoEn <= h.ToUniversalTime());
+        if (f.Tipo is { } t) q = q.Where(n => n.Tipo == t);
+        var texto = f.Persona ?? f.Texto;
+        if (texto is { } x)
+        {
+            var patron = $"%{x}%";
+            q = db.Database.IsNpgsql()
+                ? q.Where(n => EF.Functions.ILike(n.Para, patron) || EF.Functions.ILike(n.Nombre, patron) || EF.Functions.ILike(n.Asunto, patron) || EF.Functions.ILike(n.Error!, patron))
+                : q.Where(n => n.Para.Contains(x) || n.Nombre.Contains(x) || n.Asunto.Contains(x));
+        }
+        var total = await q.CountAsync(ct);
+        var errores = await q.CountAsync(n => !n.Enviado, ct);
+        q = f.Estado switch { Estados.Error => q.Where(n => !n.Enviado), Estados.Enviado => q.Where(n => n.Enviado), _ => q };
+        var filtrados = await q.CountAsync(ct);
+        var lista = await q.OrderByDescending(n => n.CreadoEn).ThenBy(n => n.Id).Skip((pagina - 1) * tamano).Take(tamano)
+            .Select(n => new { n.Id, n.CreadoEn, n.Para, n.Nombre, n.Asunto, n.Tipo, n.Enviado, n.Error,
+                Solicitud = db.Solicitudes.Where(s => s.Id == n.SolicitudId).Select(s => s.Codigo).FirstOrDefault() }).ToListAsync(ct);
+        var elementos = lista.Select(n => new CorreoPortalDto(n.Id, n.CreadoEn, n.Para, n.Nombre, n.Asunto, n.Tipo, TiposPortal.GetValueOrDefault(n.Tipo, n.Tipo),
+            n.Enviado ? Estados.Enviado : Estados.Error, n.Error, n.Solicitud)).ToList();
+        return Results.Ok(new CorreosPortalDto(new Pagina<CorreoPortalDto>(elementos, filtrados, pagina, tamano), total, total - errores, errores));
     }
 
     private static async Task<IResult> Resumen(HttpRequest req, SgdiDbContext db, CancellationToken ct)

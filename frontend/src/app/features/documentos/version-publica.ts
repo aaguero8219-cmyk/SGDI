@@ -105,6 +105,19 @@ const FUNDAMENTOS = [
               <label class="interruptor"><input type="checkbox" name="tels" [ngModel]="sugTels()" (ngModelChange)="sugTels.set($event)" /><span>Teléfonos</span></label>
               <label class="campo"><span>Nombres u otros términos (uno por línea)</span>
                 <textarea name="terminos" rows="3" [ngModel]="terminos()" (ngModelChange)="terminos.set($event)" placeholder="Ana Rodríguez Mora&#10;Finca 12345"></textarea></label>
+              <button class="btn fantasma chico" type="button" (click)="detectar()" [disabled]="detectando()"><app-icono nombre="sparkles" [tam]="14" />{{ detectando() ? 'Analizando el texto…' : 'Detectar datos personales' }}</button>
+              @if (detectados(); as dd) {
+                @if (dd.length) {
+                  <div class="vp-detectados" role="group" aria-label="Datos personales detectados">
+                    <small class="tenue">Se analizó el texto en el servidor (no se envía a servicios externos). Marque los que se deben tachar:</small>
+                    @for (d of dd; track d.texto) {
+                      <label class="vp-dato"><input type="checkbox" [ngModel]="elegidos().includes(d.texto)" (ngModelChange)="alternarDato(d.texto)" />
+                        <span><b>{{ d.texto }}</b><small>{{ d.categoria }}{{ d.apariciones > 1 ? ' · ' + d.apariciones + ' veces' : '' }}</small></span></label>
+                    }
+                    <button class="btn sec chico" type="button" (click)="usarDetectados()" [disabled]="!elegidos().length"><app-icono nombre="plus" [tam]="14" />Agregar {{ elegidos().length }} a los términos</button>
+                  </div>
+                } @else { <small class="tenue">No se detectaron nombres, direcciones ni otros datos personales en el texto. Revise igualmente el documento.</small> }
+              }
               <button class="btn sec chico" type="button" (click)="sugerir()" [disabled]="buscando()"><app-icono nombre="search" [tam]="14" />Buscar y marcar</button>
             </div>
           </section>
@@ -157,6 +170,9 @@ export class VersionPublica implements OnInit, OnDestroy {
   protected readonly sugCorreos = signal(true);
   protected readonly sugTels = signal(true);
   protected readonly terminos = signal('');
+  protected readonly detectando = signal(false);
+  protected readonly detectados = signal<{ categoria: string; texto: string; apariciones: number }[] | null>(null);
+  protected readonly elegidos = signal<string[]>([]);
   protected readonly buscando = signal(false);
   protected readonly fundamento = signal('');
   protected readonly titulo = signal('');
@@ -250,6 +266,30 @@ export class VersionPublica implements OnInit, OnDestroy {
   }
   protected usarFundamento(f: string): void {
     if (f) this.fundamento.set(f);
+  }
+
+  /** Propone nombres, direcciones, cuentas y otros datos personales encontrados en el texto, para revisarlos y tacharlos. */
+  protected async detectar(): Promise<void> {
+    this.detectando.set(true);
+    try {
+      const r = await firstValueFrom(this.http.get<{ datos: { categoria: string; texto: string; apariciones: number }[] }>(`/api/documentos/${this.id()}/versiones/${this.version}/datos-personales`));
+      const ya = new Set(this.terminos().split('\n').map((t) => t.trim().toLowerCase()));
+      const nuevos = r.datos.filter((d) => !ya.has(d.texto.toLowerCase()));
+      this.detectados.set(nuevos);
+      this.elegidos.set(nuevos.map((d) => d.texto));
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    } finally {
+      this.detectando.set(false);
+    }
+  }
+  protected alternarDato(t: string): void { this.elegidos.update((l) => (l.includes(t) ? l.filter((x) => x !== t) : [...l, t])); }
+  protected usarDetectados(): void {
+    const actuales = this.terminos().trim();
+    this.terminos.set([actuales, ...this.elegidos()].filter(Boolean).join('\n'));
+    this.avisos.ok(`Se agregaron ${this.elegidos().length} término(s). Pulse «Buscar y marcar» para ubicarlos en las páginas.`);
+    this.detectados.set(null);
+    this.elegidos.set([]);
   }
 
   protected async sugerir(): Promise<void> {

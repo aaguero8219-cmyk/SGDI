@@ -9,6 +9,7 @@ import { NotificacionesService } from '@core/notificaciones.service';
 import { SesionService } from '@core/sesion.service';
 import { Cajon, FechaPipe, HacePipe, Paginador, Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
+import { CorreosPortal } from './correos-portal';
 
 export type EstadoEnvio = 'pendiente' | 'enviado' | 'confirmado' | 'error' | 'sin_correo';
 
@@ -42,7 +43,7 @@ function fechaLocal(d: Date): string {
 
 @Component({
   selector: 'app-correos',
-  imports: [FormsModule, Icono, Paginador, Cajon, Vacio, FechaPipe, HacePipe],
+  imports: [FormsModule, Icono, Paginador, Cajon, Vacio, FechaPipe, HacePipe, CorreosPortal],
   templateUrl: './correos.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -68,6 +69,8 @@ export class Correos {
   protected readonly activos = computed(() => Object.values(this.filtros()).filter(Boolean).length);
   /** Persona fijada desde el detalle («ver todos los de esta persona»). */
   protected readonly personaFijada = signal('');
+  /** Avisos a usuarios del sistema o correos a personas del portal ciudadano. */
+  protected readonly vista = signal<'internos' | 'portal'>(inject(ActivatedRoute).snapshot.queryParamMap.get('vista') === 'portal' ? 'portal' : 'internos');
 
   protected readonly rango = computed(() => {
     const f = this.filtros();

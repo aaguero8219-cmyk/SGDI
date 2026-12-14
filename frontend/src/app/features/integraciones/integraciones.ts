@@ -10,7 +10,7 @@ import { Icono } from '@shared/icono';
 interface Ajuste {
   clave: string; grupo: string; campo: string; nombre: string; tipo: string; valor: string | null; secreto: boolean; configurado: boolean;
   origen: 'Pantalla' | 'Archivo del servidor' | 'Sin configurar'; ayuda: string | null; opciones: string | null; destino: boolean; porDefecto: string | null;
-  modificadoEn: string | null;
+  modificadoEn: string | null; enUso: string | null;
 }
 interface Grupo { codigo: string; titulo: string; descripcion: string; icono: string; ajustes: Ajuste[]; }
 interface ResultadoPrueba { ok: boolean; detalle: string; milisegundos: number; }
@@ -71,6 +71,7 @@ const TITULOS: Record<string, [string, string, string]> = {
                   }
                 }
                 @if (errores()[a.clave]) { <small class="error-campo">{{ errores()[a.clave] }}</small> }
+                @else if (a.enUso && !valor(a)) { <small class="ayuda en-uso">En uso: <strong>{{ a.enUso }}</strong> (tomado de la cadena de conexión)</small> }
                 @else if (a.ayuda) { <small class="ayuda">{{ a.ayuda }}</small> }
               </label>
             }

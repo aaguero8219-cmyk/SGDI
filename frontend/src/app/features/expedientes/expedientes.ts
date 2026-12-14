@@ -19,6 +19,7 @@ import { Declaratoria } from '@shared/declaratoria';
 import { Agrupacion, Explorador, SeleccionGrupo } from '@shared/explorador';
 import { OpcionProductor, ProductorService, seriesPorProductor } from '@core/estructura';
 import { Selector } from '@shared/selector';
+import { ResumenExpedienteIa } from './resumen-expediente';
 import { opcionDe, opcionesSeries, FuentesService } from '@core/fuentes';
 
 interface FormExpediente {
@@ -411,7 +412,7 @@ export class Expedientes extends ConFormulario {
 
 @Component({
   selector: 'app-expediente',
-  imports: [FormsModule, RouterLink, Icono, Vacio, FechaPipe, Nivel, Compartir, Productor, Declaratoria, Selector],
+  imports: [FormsModule, RouterLink, Icono, Vacio, FechaPipe, Nivel, Compartir, Productor, Declaratoria, Selector, ResumenExpedienteIa],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (error()) {
@@ -484,6 +485,7 @@ export class Expedientes extends ConFormulario {
       @if (e.fase === 'Eliminado') {
         <div class="aviso-banda aviso" style="margin-bottom:1rem"><app-icono nombre="trash-2" />
           <div><b>Expediente eliminado por disposición documental.</b> Se conservan sus metadatos y la evidencia en la bitácora; el contenido de sus documentos ya no existe.</div></div> }
+      <app-resumen-expediente [expedienteId]="e.id" [nivel]="e.nivelAcceso" />
       <div class="rejilla r-principal">
         <section class="tarjeta">
           <div class="tarjeta-cab"><h2>Documentos ({{ e.documentos.length }})</h2><p>En orden de folio. El índice electrónico se genera y sella al cerrar el expediente.</p></div>

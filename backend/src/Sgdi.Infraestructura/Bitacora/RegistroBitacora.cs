@@ -84,6 +84,17 @@ public sealed class RegistroBitacora(IServiceScopeFactory fabrica, IContextoUsua
             await db.SaveChangesAsync(CancellationToken.None);
             if (ev.Resultado == ResultadoEvento.Exito) await PublicarAsync(db, entidad);
             await AvisarAsync(alcance.ServiceProvider, entidad);
+            if (entidad.Severidad == SeveridadEvento.Critica && alcance.ServiceProvider.GetService<Notificaciones.AvisosTeams>() is { } teams)
+            {
+                // Lo crítico (integridad alterada, eliminación de documentos…) también va al canal de Teams, si está configurado.
+                try
+                {
+                    await teams.EncolarAsync(new Notificaciones.AvisoTeams("Evento crítico en la bitácora", entidad.Descripcion ?? entidad.Accion,
+                        [("Acción", entidad.Accion), ("Resultado", entidad.Resultado.ToString()), ("Usuario", entidad.Usuario ?? "sistema"), ("Fecha (UTC)", entidad.Fecha.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture))],
+                        "/bitacora", Urgente: true));
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException) { log.LogWarning(ex, "No se pudo encolar el aviso de Teams de {Accion}.", entidad.Accion); }
+            }
         }
         catch (Exception ex)
         {

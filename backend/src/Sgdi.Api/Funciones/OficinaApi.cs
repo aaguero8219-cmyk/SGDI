@@ -25,7 +25,7 @@ public static class OficinaApi
     public static void Mapear(IEndpointRouteBuilder app)
     {
         var o = app.MapGroup("/api/oficina").WithTags("Redacción");
-        o.MapGet("/estado", (ServicioOficina s) => Results.Ok(new { disponible = s.Configurado, urlPublica = s.Configurado ? s.UrlPublica : null }));
+        o.MapGet("/estado", (ServicioOficina s) => Results.Ok(new { disponible = s.Configurado, urlPublica = s.Configurado ? s.UrlPublica : null })).RequireAuthorization();
         // Las llama el servidor de documentos (sin sesión): las protege el enlace firmado y, en el retorno, su JWT.
         o.MapGet("/archivo/{id:guid}", ArchivoBorrador).AllowAnonymous();
         o.MapGet("/plantilla/{id:guid}", ArchivoPlantilla).AllowAnonymous();

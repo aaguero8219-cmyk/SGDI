@@ -4,12 +4,24 @@ import { autenticado, conPermiso, soloAnonimo } from '@core/guardas';
 /** Pantallas con carga diferida: cada módulo se descarga solo cuando se usa. */
 export const routes: Routes = [
   { path: 'acceso', canActivate: [soloAnonimo], title: 'Ingresar', loadComponent: () => import('./features/acceso/acceso').then((m) => m.Acceso) },
+  // Portal ciudadano (sitio público): cuenta propia, solicitudes de información y sus respuestas.
+  { path: 'portal', title: 'Portal de consulta', data: { vista: 'inicio' }, loadComponent: () => import('./features/portal/portal').then((m) => m.Portal) },
+  { path: 'portal/ingresar', title: 'Ingresar al portal', data: { vista: 'ingresar' }, loadComponent: () => import('./features/portal/portal').then((m) => m.Portal) },
+  { path: 'portal/registro', title: 'Crear cuenta', data: { vista: 'registro' }, loadComponent: () => import('./features/portal/portal').then((m) => m.Portal) },
+  { path: 'portal/confirmar', title: 'Confirmar correo', data: { vista: 'codigo' }, loadComponent: () => import('./features/portal/portal').then((m) => m.Portal) },
+  { path: 'portal/recuperar', title: 'Recuperar contraseña', data: { vista: 'recuperar' }, loadComponent: () => import('./features/portal/portal').then((m) => m.Portal) },
+  { path: 'portal/solicitudes', title: 'Mis solicitudes', data: { vista: 'solicitudes' }, loadComponent: () => import('./features/portal/portal').then((m) => m.Portal) },
+  { path: 'portal/solicitudes/nueva', title: 'Nueva solicitud', data: { vista: 'nueva' }, loadComponent: () => import('./features/portal/portal').then((m) => m.Portal) },
+  { path: 'portal/solicitudes/:codigo', title: 'Solicitud', data: { vista: 'detalle' }, loadComponent: () => import('./features/portal/portal').then((m) => m.Portal) },
   // Verificación pública de firmas: sin sesión.
   { path: 'consulta', title: 'Archivo histórico', loadComponent: () => import('./features/consulta/consulta').then((m) => m.Consulta) },
   { path: 'consulta/buscar', title: 'Buscar en el archivo', data: { tipo: 'buscar' }, loadComponent: () => import('./features/consulta/consulta').then((m) => m.Consulta) },
   { path: 'consulta/serie/:codigo', title: 'Serie', data: { tipo: 'serie' }, loadComponent: () => import('./features/consulta/consulta').then((m) => m.Consulta) },
   { path: 'consulta/expediente/:codigo', title: 'Expediente', data: { tipo: 'expediente' }, loadComponent: () => import('./features/consulta/consulta').then((m) => m.Consulta) },
   { path: 'consulta/autoridad/:codigo', title: 'Productor', data: { tipo: 'autoridad' }, loadComponent: () => import('./features/consulta/consulta').then((m) => m.Consulta) },
+  // Paneles de los complementos de Outlook y Word: sin el marco de la aplicación (corren dentro del cliente de Office).
+  { path: 'office/outlook', canActivate: [autenticado], title: 'SGDI para Outlook', data: { modo: 'outlook' }, loadComponent: () => import('./features/office/office').then((m) => m.OfficePanel) },
+  { path: 'office/word', canActivate: [autenticado], title: 'SGDI para Word', data: { modo: 'word' }, loadComponent: () => import('./features/office/office').then((m) => m.OfficePanel) },
   { path: 'verificar', title: 'Verificar documento', loadComponent: () => import('./features/verificar/verificar').then((m) => m.Verificar) },
   { path: 'verificar/:codigo', title: 'Verificar documento', loadComponent: () => import('./features/verificar/verificar').then((m) => m.Verificar) },
   {
@@ -26,6 +38,7 @@ export const routes: Routes = [
       { path: 'roles', title: 'Roles y segregación', canActivate: [conPermiso], data: { permiso: 'roles.ver' }, loadComponent: () => import('./features/roles/roles').then((m) => m.Roles) },
       { path: 'bitacora', title: 'Bitácora', canActivate: [conPermiso], data: { permiso: 'bitacora.ver' }, loadComponent: () => import('./features/bitacora/bitacora').then((m) => m.Bitacora) },
       { path: 'correos', title: 'Correos enviados', canActivate: [conPermiso], data: { permiso: 'parametros.gestionar|bitacora.ver' }, loadComponent: () => import('./features/correos/correos').then((m) => m.Correos) },
+      { path: 'alta', title: 'Alta de la institución', canActivate: [conPermiso], data: { permiso: 'parametros.gestionar' }, loadComponent: () => import('./features/alta/alta').then((m) => m.Alta) },
       { path: 'parametros', title: 'Parametrización', canActivate: [conPermiso], data: { permiso: 'parametros.ver' }, loadComponent: () => import('./features/parametros/parametros').then((m) => m.Parametros) },
       { path: 'captura', title: 'Registrar documento', canActivate: [conPermiso], data: { permiso: 'documentos.crear' }, loadComponent: () => import('./features/documentos/captura').then((m) => m.Captura) },
       { path: 'captura/varios', title: 'Registrar varios documentos', canActivate: [conPermiso], data: { permiso: 'documentos.crear' }, loadComponent: () => import('./features/documentos/captura-varios').then((m) => m.CapturaVarios) },
@@ -50,6 +63,7 @@ export const routes: Routes = [
       { path: 'descripcion', title: 'Descripción archivística', canActivate: [conPermiso], data: { permiso: 'descripcion.gestionar' }, loadComponent: () => import('./features/descripcion/descripcion').then((m) => m.Descripcion) },
       { path: 'descripcion/:nivel/:id', title: 'Descripción archivística', canActivate: [conPermiso], data: { permiso: 'descripcion.gestionar' }, loadComponent: () => import('./features/descripcion/descripcion').then((m) => m.Descripcion) },
       { path: 'flujos', title: 'Flujos de trabajo', canActivate: [conPermiso], data: { permiso: 'flujos.gestionar' }, loadComponent: () => import('./features/flujos/flujos').then((m) => m.Flujos) },
+      { path: 'movil', title: 'Mis pendientes', loadComponent: () => import('./features/movil/movil').then((m) => m.Movil) },
       { path: 'tareas', title: 'Tareas de flujo', canActivate: [conPermiso], data: { permiso: 'documentos.ver' }, loadComponent: () => import('./features/flujos/tareas').then((m) => m.Tareas) },
       { path: 'preservacion', title: 'Preservación digital', canActivate: [conPermiso], data: { permiso: 'preservacion.gestionar' }, loadComponent: () => import('./features/preservacion/preservacion').then((m) => m.Preservacion) },
       { path: 'transferencias', title: 'Transferencias', canActivate: [conPermiso], data: { permiso: 'disposicion.gestionar' }, loadComponent: () => import('./features/transferencias/transferencias').then((m) => m.Transferencias) },
@@ -62,6 +76,7 @@ export const routes: Routes = [
       { path: 'redactar', title: 'Redactar documento', canActivate: [conPermiso], data: { permiso: 'documentos.crear|documentos.revisar|documentos.firmar' }, loadComponent: () => import('./features/redaccion/redaccion').then((m) => m.Redaccion) },
       { path: 'redactar/:id', title: 'Borrador', canActivate: [conPermiso], data: { permiso: 'documentos.crear|documentos.revisar|documentos.firmar' }, loadComponent: () => import('./features/redaccion/borrador').then((m) => m.Borrador) },
       { path: 'plantillas', title: 'Plantillas', canActivate: [conPermiso], data: { permiso: 'plantillas.gestionar' }, loadComponent: () => import('./features/redaccion/plantillas').then((m) => m.Plantillas) },
+      { path: 'tablero', title: 'Tablero de gestión', canActivate: [conPermiso], data: { permiso: 'reportes.ver' }, loadComponent: () => import('./features/tablero/tablero').then((m) => m.Tablero) },
       { path: 'reportes', title: 'Reportes', canActivate: [conPermiso], data: { permiso: 'reportes.ver' }, loadComponent: () => import('./features/reportes/reportes').then((m) => m.Reportes) },
       { path: 'sin-permiso', title: 'Sin acceso', loadComponent: () => import('./features/varios').then((m) => m.SinPermiso) },
       { path: '**', title: 'No encontrado', loadComponent: () => import('./features/varios').then((m) => m.NoEncontrado) },

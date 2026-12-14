@@ -47,6 +47,17 @@ public sealed class VinculoExterno : Entidad, IAuditable, IConCreacion
     public DateTimeOffset CreadoEn { get; set; }
 }
 
+/// <summary>
+/// Pendiente que la persona pospuso desde el resumen de ingreso (no se le vuelve a mostrar hasta <see cref="Hasta"/>).
+/// La clave identifica el elemento: «distribucion:{id}», «borrador:{id}», «tarea:{id}», «solicitud:{id}», «prestamo:{id}» o «aviso:{id}».
+/// </summary>
+public sealed class PendientePospuesto
+{
+    public Guid UsuarioId { get; set; }
+    public required string Clave { get; set; }
+    public DateTimeOffset Hasta { get; set; }
+}
+
 /// <summary>Última ejecución de una tarea periódica (resumen diario, etc.), para no repetirla entre reinicios o instancias.</summary>
 public sealed class TareaProgramada
 {

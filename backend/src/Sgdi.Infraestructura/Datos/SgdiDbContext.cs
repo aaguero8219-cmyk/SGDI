@@ -52,6 +52,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<SesionEscaneo> SesionesEscaneo => Set<SesionEscaneo>();
     public DbSet<VinculoExterno> VinculosExternos => Set<VinculoExterno>();
     public DbSet<TareaProgramada> Tareas => Set<TareaProgramada>();
+    public DbSet<PendientePospuesto> Pospuestos => Set<PendientePospuesto>();
     public DbSet<Dominio.FirmaDigital.SesionFirmaDigital> SesionesFirma => Set<Dominio.FirmaDigital.SesionFirmaDigital>();
     public DbSet<Dominio.FirmaDigital.FirmaCertificada> FirmasCertificadas => Set<Dominio.FirmaDigital.FirmaCertificada>();
     public DbSet<Dominio.FirmaDigital.SelloArchivo> SellosArchivo => Set<Dominio.FirmaDigital.SelloArchivo>();
@@ -83,6 +84,8 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<FalloIntegridad> FallosIntegridad => Set<FalloIntegridad>();
     public DbSet<EntregaArchivoNacional> EntregasArchivoNacional => Set<EntregaArchivoNacional>();
     public DbSet<SolicitudInformacion> Solicitudes => Set<SolicitudInformacion>();
+    public DbSet<CuentaCiudadana> CuentasCiudadanas => Set<CuentaCiudadana>();
+    public DbSet<CorreoPortal> CorreosPortal => Set<CorreoPortal>();
     public DbSet<SolicitudDocumento> SolicitudesDocumentos => Set<SolicitudDocumento>();
     public DbSet<CronogramaTransferencia> CronogramasTransferencia => Set<CronogramaTransferencia>();
     public DbSet<Dominio.Integraciones.ClienteApi> ClientesApi => Set<Dominio.Integraciones.ClienteApi>();
@@ -910,6 +913,27 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.Valor).HasMaxLength(8000);
         });
 
+        m.Entity<CorreoPortal>(e =>
+        {
+            e.ToTable("correos_portal");
+            e.Property(x => x.Para).HasMaxLength(254);
+            e.Property(x => x.Nombre).HasMaxLength(200);
+            e.Property(x => x.Asunto).HasMaxLength(300);
+            e.Property(x => x.Tipo).HasMaxLength(40);
+            e.Property(x => x.Error).HasMaxLength(1000);
+            e.Property(x => x.IdCorreoExterno).HasMaxLength(200);
+            e.HasIndex(x => x.CreadoEn);
+            e.HasIndex(x => x.Para);
+            e.HasOne<CuentaCiudadana>().WithMany().HasForeignKey(x => x.CuentaCiudadanaId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<SolicitudInformacion>().WithMany().HasForeignKey(x => x.SolicitudId).OnDelete(DeleteBehavior.SetNull);
+        });
+        m.Entity<PendientePospuesto>(e =>
+        {
+            e.ToTable("pendientes_pospuestos");
+            e.HasKey(x => new { x.UsuarioId, x.Clave });
+            e.Property(x => x.Clave).HasMaxLength(60);
+            e.HasOne<Sgdi.Dominio.Seguridad.Usuario>().WithMany().HasForeignKey(x => x.UsuarioId).OnDelete(DeleteBehavior.Cascade);
+        });
         m.Entity<TareaProgramada>(e =>
         {
             e.ToTable("tareas_programadas");
@@ -1113,6 +1137,20 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.HasOne(x => x.DocumentoRespuesta).WithMany().HasForeignKey(x => x.DocumentoRespuestaId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne(x => x.Unidad).WithMany().HasForeignKey(x => x.UnidadId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne(x => x.Asignado).WithMany().HasForeignKey(x => x.AsignadaA).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne(x => x.CuentaCiudadana).WithMany().HasForeignKey(x => x.CuentaCiudadanaId).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(x => x.CuentaCiudadanaId);
+        });
+        m.Entity<CuentaCiudadana>(e =>
+        {
+            e.ToTable("cuentas_ciudadanas");
+            e.Property(x => x.Correo).HasMaxLength(254);
+            e.HasIndex(x => x.Correo).IsUnique();
+            e.Property(x => x.NombreCompleto).HasMaxLength(200);
+            e.Property(x => x.Identificacion).HasMaxLength(40);
+            e.Property(x => x.Telefono).HasMaxLength(40);
+            e.Property(x => x.HashContrasena).HasMaxLength(200);
+            e.Property(x => x.CodigoHuella).HasMaxLength(64);
+            e.Property(x => x.CodigoProposito).HasMaxLength(20);
         });
         m.Entity<SolicitudDocumento>(e =>
         {

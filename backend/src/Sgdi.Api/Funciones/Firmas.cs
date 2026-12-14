@@ -29,7 +29,7 @@ public static class Firmas
         d.MapGet("/firmas", Listar).RequierePermiso(Permisos.DocumentosVer);
         d.MapPost("/versiones/{numero:int}/firmar", Firmar).RequierePermiso(Permisos.DocumentosFirmar);
 
-        var p = app.MapGroup("/api/publico").WithTags("Público").AllowAnonymous().RequireRateLimiting("auth");
+        var p = app.MapGroup("/api/publico").WithTags("Público").AllowAnonymous().RequireRateLimiting("publico");
         p.MapGet("/verificar/{codigo}", Verificar);
         // Público y anónimo: tope de 30 MB por archivo para que nadie agote la memoria del servidor.
         p.MapPost("/verificar/{codigo}/archivo", CompararArchivo).DisableAntiforgery()

@@ -1,0 +1,83 @@
+import { HttpClient } from '@angular/common/http';
+import { Injectable, computed, inject, signal } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+
+/** Sesión del portal ciudadano: independiente de la sesión interna (otra clave, otro token, otra audiencia). */
+const CLAVE = 'sgdi.ciudadano';
+
+export interface SesionCiudadana { token: string; expiraEn: string; nombre: string; correo: string; }
+export type TipoSolicitud = 'InformacionPublica' | 'Peticion' | 'AccesoDatos' | 'Rectificacion' | 'Cancelacion' | 'Oposicion';
+export type EstadoSolicitud = 'Recibida' | 'EnTramite' | 'Atendida' | 'Rechazada' | 'Desistida';
+export type ResultadoSolicitud = 'Concedida' | 'Parcial' | 'Denegada' | 'Inadmisible';
+export interface SolicitudCiudadana {
+  codigo: string; tipo: TipoSolicitud; tipoNombre: string; asunto: string; estado: EstadoSolicitud; resultado: ResultadoSolicitud | null;
+  recibidaEn: string; vence: string; respondidaEn: string | null; documentos: number;
+}
+export interface DocumentoEntregado { id: string; codigo: string; titulo: string; nombreArchivo: string | null; tamano: number; }
+export interface SolicitudCiudadanaDetalle extends Omit<SolicitudCiudadana, 'documentos'> {
+  detalle: string; prorrogaDias: number; motivoProrroga: string | null; respuesta: string | null; fundamento: string | null; documentos: DocumentoEntregado[];
+}
+
+export const TIPOS_SOLICITUD: { valor: TipoSolicitud; nombre: string; ayuda: string; icono: string }[] = [
+  { valor: 'InformacionPublica', nombre: 'Información pública', ayuda: 'Documentos, datos o actos de la institución.', icono: 'file-text' },
+  { valor: 'Peticion', nombre: 'Derecho de petición', ayuda: 'Una gestión o pronunciamiento de la institución.', icono: 'send' },
+  { valor: 'AccesoDatos', nombre: 'Mis datos personales', ayuda: 'Saber qué datos suyos conserva la institución.', icono: 'fingerprint' },
+  { valor: 'Rectificacion', nombre: 'Corregir mis datos', ayuda: 'Pedir que se corrijan datos inexactos.', icono: 'pen-line' },
+  { valor: 'Cancelacion', nombre: 'Eliminar mis datos', ayuda: 'Pedir la supresión de datos que ya no corresponde tener.', icono: 'trash-2' },
+  { valor: 'Oposicion', nombre: 'Oponerme a un uso', ayuda: 'Oponerse a un tratamiento concreto de sus datos.', icono: 'shield-half' },
+];
+
+/** Lee el token vigente (lo usa el interceptor sin inyectar el servicio). */
+export function tokenCiudadano(): string | null {
+  try {
+    const s = JSON.parse(localStorage.getItem(CLAVE) ?? 'null') as SesionCiudadana | null;
+    return s && new Date(s.expiraEn).getTime() > Date.now() ? s.token : null;
+  } catch { return null; }
+}
+
+export function cerrarSesionCiudadana(): void {
+  try { localStorage.removeItem(CLAVE); } catch { /* sin almacenamiento */ }
+}
+
+@Injectable({ providedIn: 'root' })
+export class CiudadanoService {
+  private readonly http = inject(HttpClient);
+  readonly sesion = signal<SesionCiudadana | null>(this.leer());
+  readonly activa = computed(() => !!this.sesion());
+
+  private leer(): SesionCiudadana | null {
+    try {
+      const s = JSON.parse(localStorage.getItem(CLAVE) ?? 'null') as SesionCiudadana | null;
+      return s && new Date(s.expiraEn).getTime() > Date.now() ? s : null;
+    } catch { return null; }
+  }
+
+  /** Revalida al volver a una pantalla (el token pudo vencer o anularse por cambio de contraseña). */
+  refrescar(): void { this.sesion.set(this.leer()); }
+
+  guardar(s: SesionCiudadana): void {
+    try { localStorage.setItem(CLAVE, JSON.stringify(s)); } catch { /* sin almacenamiento */ }
+    this.sesion.set(s);
+  }
+
+  salir(): void { cerrarSesionCiudadana(); this.sesion.set(null); }
+
+  registrar(datos: { nombreCompleto: string; identificacion: string; correo: string; telefono: string; contrasena: string; aceptaCondiciones: boolean }) {
+    return firstValueFrom(this.http.post<{ mensaje: string }>('/api/ciudadano/registro', datos));
+  }
+  async verificar(correo: string, codigo: string) { this.guardar(await firstValueFrom(this.http.post<SesionCiudadana>('/api/ciudadano/verificar', { correo, codigo }))); }
+  reenviar(correo: string) { return firstValueFrom(this.http.post('/api/ciudadano/reenviar', { correo })); }
+  async ingresar(correo: string, contrasena: string) { this.guardar(await firstValueFrom(this.http.post<SesionCiudadana>('/api/ciudadano/ingresar', { correo, contrasena }))); }
+  recuperar(correo: string) { return firstValueFrom(this.http.post('/api/ciudadano/recuperar', { correo })); }
+  async restablecer(correo: string, codigo: string, contrasena: string) {
+    this.guardar(await firstValueFrom(this.http.post<SesionCiudadana>('/api/ciudadano/restablecer', { correo, codigo, contrasena })));
+  }
+  solicitudes() { return firstValueFrom(this.http.get<SolicitudCiudadana[]>('/api/ciudadano/solicitudes')); }
+  solicitud(codigo: string) { return firstValueFrom(this.http.get<SolicitudCiudadanaDetalle>(`/api/ciudadano/solicitudes/${encodeURIComponent(codigo)}`)); }
+  solicitar(datos: { tipo: TipoSolicitud; asunto: string; detalle: string; medioNotificacion: string }) {
+    return firstValueFrom(this.http.post<{ codigo: string; vence: string }>('/api/ciudadano/solicitudes', datos));
+  }
+  descargar(codigo: string, documentoId: string) {
+    return firstValueFrom(this.http.get(`/api/ciudadano/solicitudes/${encodeURIComponent(codigo)}/documentos/${documentoId}`, { responseType: 'blob' }));
+  }
+}

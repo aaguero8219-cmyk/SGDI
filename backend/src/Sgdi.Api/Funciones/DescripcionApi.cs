@@ -81,7 +81,7 @@ public static class DescripcionApi
         g.MapDelete("/autoridades/{id:guid}", QuitarAutoridad);
         g.MapGet("/autoridades/{id:guid}/eac", ExportarEac);
 
-        var p = app.MapGroup("/api/publico/archivo").WithTags("Portal de consulta").AllowAnonymous().RequireRateLimiting("auth");
+        var p = app.MapGroup("/api/publico/archivo").WithTags("Portal de consulta").AllowAnonymous().RequireRateLimiting("publico");
         p.MapGet("/", PortalInicio);
         p.MapGet("/buscar", PortalBuscar);
         p.MapGet("/series/{codigo}", PortalSerie);

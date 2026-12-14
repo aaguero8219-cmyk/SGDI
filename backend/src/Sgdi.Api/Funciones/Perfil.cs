@@ -53,6 +53,7 @@ public static class Perfil
         var otras = await db.Sesiones.Where(x => x.UsuarioId == u.Id && x.Id != actual && x.RevocadaEn == null).ToListAsync(ct);
         foreach (var o in otras) { o.RevocadaEn = ahora; o.MotivoRevocacion = "Cambio de contraseña"; permisos.InvalidarSesion(o.Id); }
         await db.SaveChangesAsync(ct);
+        permisos.Invalidar(u.Id); // levanta de inmediato la restricción de «debe cambiar la contraseña»
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Seguridad, "contrasena.cambiada", Descripcion: $"Contraseña cambiada; {otras.Count} sesiones cerradas.",
             EntidadTipo: "Usuario", EntidadId: u.Id.ToString()), ct);
         return Results.NoContent();
@@ -68,7 +69,7 @@ public static class Perfil
     }
 
     private static async Task<IResult> ConfirmarMfa(SolicitudConfirmarMfa s, HttpContext http, SgdiDbContext db, ServicioMfa mfa, ServicioTokens tokens,
-        IRegistroBitacora bitacora, CancellationToken ct)
+        ServicioPermisos permisos, IRegistroBitacora bitacora, CancellationToken ct)
     {
         var id = http.User.IdObligatorio();
         var datos = tokens.LeerTemporal(s.Token, PropositoMfa)?.Split('|');
@@ -78,6 +79,7 @@ public static class Perfil
         u.SecretoMfaCifrado = mfa.Cifrar(secreto);
         u.MfaActivo = true;
         await db.SaveChangesAsync(ct);
+        permisos.Invalidar(u.Id); // levanta de inmediato la restricción de «MFA obligatorio»
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Seguridad, "mfa.activado", Descripcion: "Verificación en dos pasos activada (TOTP).",
             EntidadTipo: "Usuario", EntidadId: u.Id.ToString()), ct);
         return Results.NoContent();
@@ -90,7 +92,7 @@ public static class Perfil
             return Respuestas.Error("La política de la empresa exige la verificación en dos pasos.", 409);
         var u = await db.Usuarios.FirstAsync(x => x.Id == http.User.IdObligatorio(), ct);
         if (!u.MfaActivo || u.SecretoMfaCifrado is null) return Results.NoContent();
-        if (!mfa.VerificarCodigo(mfa.Descifrar(u.SecretoMfaCifrado), s.Codigo)) return Respuestas.Validacion("codigo", "El código no es válido.");
+        if (!mfa.VerificarCodigo(mfa.Descifrar(u.SecretoMfaCifrado), s.Codigo, u.Id)) return Respuestas.Validacion("codigo", "El código no es válido.");
         u.MfaActivo = false;
         u.SecretoMfaCifrado = null;
         await db.SaveChangesAsync(ct);

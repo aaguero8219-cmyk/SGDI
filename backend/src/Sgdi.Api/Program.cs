@@ -78,9 +78,31 @@ builder.Services.AddAuthentication(o => { o.DefaultScheme = "Sgdi"; o.DefaultCha
             var estado = await permisos.EstadoAsync(id.Value);
             var sello = ctx.Principal!.FindFirst(Reclamos.Sello)?.Value;
             if (!estado.Activo || sello != estado.Sello.ToString(System.Globalization.CultureInfo.InvariantCulture)) { ctx.Fail("Credenciales revocadas."); return; }
-            if (!await permisos.SesionActivaAsync(sid.Value)) ctx.Fail("Sesión cerrada.");
+            if (!await permisos.SesionActivaAsync(sid.Value)) { ctx.Fail("Sesión cerrada."); return; }
+            // Obligaciones pendientes (contraseña temporal o vencida, MFA exigido): se anotan y las aplica el filtro de abajo.
+            var parametros = ctx.HttpContext.RequestServices.GetRequiredService<Sgdi.Infraestructura.Parametrizacion.IServicioParametros>();
+            var vigencia = await parametros.EnteroAsync(Sgdi.Infraestructura.Parametrizacion.ClavesParametro.VigenciaContrasenaDias, 0);
+            var vencida = vigencia > 0 && estado.ContrasenaCambiadaEn is { } c && c.AddDays(vigencia) < DateTimeOffset.UtcNow;
+            if (estado.DebeCambiarContrasena || vencida) ctx.HttpContext.Items[ObligacionPendiente.Llave] = "contrasena";
+            else if (!estado.MfaActivo && await parametros.BooleanoAsync(Sgdi.Infraestructura.Parametrizacion.ClavesParametro.MfaObligatorio, false))
+                ctx.HttpContext.Items[ObligacionPendiente.Llave] = "mfa";
         },
     };
+})
+    // Portal ciudadano: misma firma, otra audiencia. Un token ciudadano no pasa la validación interna (ni al revés).
+    .AddJwtBearer(Sgdi.Api.Funciones.PortalCiudadanoApi.Esquema, o =>
+{
+    o.MapInboundClaims = false;
+    o.TokenValidationParameters = new TokenValidationParameters
+    {
+        ValidIssuer = jwt.Emisor,
+        ValidAudience = Sgdi.Api.Funciones.PortalCiudadanoApi.Audiencia(jwt),
+        IssuerSigningKey = jwt.Llave(),
+        ValidateIssuerSigningKey = true,
+        ClockSkew = TimeSpan.FromSeconds(30),
+        NameClaimType = "unique_name",
+    };
+    o.Events = new JwtBearerEvents { OnTokenValidated = Sgdi.Api.Funciones.PortalCiudadanoApi.ValidarAsync };
 });
 builder.Services.AddSingleton<IAuthorizationPolicyProvider, ProveedorPoliticasPermiso>();
 builder.Services.AddScoped<IAuthorizationHandler, ManejadorPermiso>();
@@ -112,6 +134,10 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy("auth", http => RateLimitPartition.GetFixedWindowLimiter(
         http.Connection.RemoteIpAddress?.ToString() ?? "anonimo",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = config.GetValue("Seguridad:LimiteIngresosPorMinuto", 20), Window = TimeSpan.FromMinutes(1) }));
+    // Consultas públicas (verificación de documentos, archivo histórico): cupo propio para no gastar el del ingreso.
+    o.AddPolicy("publico", http => RateLimitPartition.GetFixedWindowLimiter(
+        http.Connection.RemoteIpAddress?.ToString() ?? "anonimo",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = config.GetValue("Seguridad:LimitePublicoPorMinuto", 60), Window = TimeSpan.FromMinutes(1) }));
     // Agente de firma y consulta del ingreso con firma: el navegador consulta cada pocos segundos mientras espera.
     o.AddPolicy("agente", http => RateLimitPartition.GetFixedWindowLimiter(
         http.Connection.RemoteIpAddress?.ToString() ?? "anonimo",
@@ -140,6 +166,9 @@ builder.Services.Configure<ForwardedHeadersOptions>(o =>
 });
 
 builder.Services.AddHealthChecks().AddDbContextCheck<SgdiDbContext>("base-de-datos");
+
+// HSTS de un año (el valor por omisión es 30 días).
+builder.Services.AddHsts(o => o.MaxAge = TimeSpan.FromDays(365));
 
 var app = builder.Build();
 
@@ -196,6 +225,21 @@ app.Use(async (ctx, siguiente) =>
     await siguiente();
 });
 app.UseAuthentication();
+// Con una obligación pendiente la sesión solo sirve para cumplirla: antes esto lo exigía únicamente la interfaz.
+app.Use(async (http, siguiente) =>
+{
+    if (http.Items[ObligacionPendiente.Llave] is string obligacion && !ObligacionPendiente.Permitida(http.Request.Path))
+    {
+        http.Response.StatusCode = StatusCodes.Status403Forbidden;
+        await http.Response.WriteAsJsonAsync(new
+        {
+            title = obligacion == "mfa" ? "Debe activar la verificación en dos pasos antes de continuar." : "Debe cambiar su contraseña antes de continuar.",
+            status = 403, obligacion,
+        }, http.RequestAborted);
+        return;
+    }
+    await siguiente(http);
+});
 app.UseAuthorization();
 
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
@@ -239,6 +283,11 @@ PreparacionApi.Mapear(app);
 PlazosApi.Mapear(app);
 ValoracionApi.Mapear(app);
 SolicitudesApi.Mapear(app);
+PortalCiudadanoApi.Mapear(app);
+ResumenIngresoApi.Mapear(app);
+TransparenciaPublicaApi.Mapear(app);
+Sgdi.Api.Funciones.AltaInstitucion.AltaInstitucionApi.Mapear(app);
+TableroGestionApi.Mapear(app);
 VersionesPublicasApi.Mapear(app);
 ArchivoAutomaticoApi.Mapear(app);
 RegistroExternoApi.Mapear(app);
@@ -264,3 +313,12 @@ Sgdi.Api.Manual.ManualApi.Mapear(app);
 app.Run();
 
 public partial class Program;
+
+/// <summary>Rutas que siguen disponibles mientras la persona tiene que cambiar la contraseña o activar el MFA.</summary>
+internal static class ObligacionPendiente
+{
+    public const string Llave = "sgdi.obligacion";
+    private static readonly string[] Permitidas = ["/api/auth/", "/api/perfil/", "/api/publico/"];
+    public static bool Permitida(PathString ruta) =>
+        !ruta.StartsWithSegments("/api") || Permitidas.Any(p => ruta.Value!.StartsWith(p, StringComparison.OrdinalIgnoreCase));
+}

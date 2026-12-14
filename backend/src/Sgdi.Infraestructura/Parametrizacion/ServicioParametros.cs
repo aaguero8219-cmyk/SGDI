@@ -17,6 +17,13 @@ public static class ClavesParametro
     public const string ColorPrimario = "marca.color_primario";
     public const string ColorSecundario = "marca.color_secundario";
     public const string ColorMarino = "marca.color_marino";
+    public const string ColorMenuFondo = "marca.color_menu_fondo";
+    public const string ColorMenuTexto = "marca.color_menu_texto";
+    public const string ColorFondo = "marca.color_fondo";
+    public const string ColorSuperficie = "marca.color_superficie";
+    public const string ColorExito = "marca.color_exito";
+    public const string ColorAdvertencia = "marca.color_advertencia";
+    public const string ColorError = "marca.color_error";
     public const string LogoUrl = "marca.logo_url";
     public const string TemaPorDefecto = "marca.tema";
     public const string LongitudMinima = "seguridad.contrasena.longitud_minima";
@@ -109,6 +116,10 @@ public static class ClavesParametro
     public const string IngresoSoloFirmaDigital = "seguridad.ingreso_solo_firma_digital";
     public const string FilasPorPagina = "interfaz.filas_por_pagina";
     public const string FormatoFecha = "interfaz.formato_fecha";
+    public const string ResumenIngreso = "interfaz.resumen_ingreso";
+    public const string AltaCompletada = "sistema.alta_completada";
+    public const string TeamsWebhook = "m365.teams_webhook";
+    public const string TeamsAvisos = "m365.teams_avisos";
 }
 
 public interface IServicioParametros
