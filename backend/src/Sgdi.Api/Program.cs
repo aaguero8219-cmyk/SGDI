@@ -13,6 +13,8 @@ using Sgdi.Infraestructura.Datos;
 using Sgdi.Infraestructura.Seguridad;
 
 var builder = WebApplication.CreateBuilder(args);
+// QuestPDF (licencia Community) para todo el proceso; antes dependía de qué generador de PDF se usara primero.
+QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
 var config = builder.Configuration;
 
 // Archivos grandes: el límite real por archivo es un parámetro (almacenamiento.tamano_maximo_mb).
