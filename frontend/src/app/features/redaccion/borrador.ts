@@ -8,7 +8,7 @@ import { CatalogosService, OpcionExpediente, descargarProtegido } from '@core/do
 import { erroresCampo, mensajeError } from '@core/interceptor';
 import { ElementoCatalogo } from '@core/modelos';
 import { NotificacionesService } from '@core/notificaciones.service';
-import { Borrador as ModeloBorrador, CLASE_ESTADO_BORRADOR, NOMBRE_ESTADO_BORRADOR, PersonaOpcion, VariablePlantilla } from '@core/produccion';
+import { Borrador as ModeloBorrador, CLASE_ESTADO_BORRADOR, NOMBRE_ESTADO_BORRADOR, PersonaOpcion, VariablePlantilla, atendidasTexto } from '@core/produccion';
 import { SesionService } from '@core/sesion.service';
 import { FechaPipe } from '@shared/comunes';
 import { Productor } from '@shared/productor';
@@ -43,7 +43,7 @@ interface Form {
       <div class="pagina-cab">
         <div>
           <a class="btn fantasma chico" routerLink="/redactar" style="margin-left:-.6rem"><app-icono nombre="arrow-left" [tam]="14" />Redacción</a>
-          <div class="ceja">{{ b.plantilla ?? 'Sin plantilla' }} · {{ b.autor }}</div>
+          <div class="ceja">{{ b.plantilla ?? 'Sin plantilla' }} · {{ b.autor }} @if (b.respondeAId) { · respuesta a <a class="mono" [routerLink]="['/documentos', b.respondeAId]">{{ b.respondeA }}</a> }</div>
           <h1>{{ f().titulo || 'Sin título' }}</h1>
           <div class="fila-btn" style="margin-top:6px"><span [class]="'pastilla ' + clase()">{{ nombreEstado() }}</span>
             @if (editable()) { <small class="tenue">{{ guardando() ? 'Guardando…' : sucio() ? 'Cambios sin guardar' : 'Guardado' }}</small> }</div>
@@ -428,8 +428,8 @@ export class Borrador {
     if (!(await this.guardar())) return;
     this.reaut()?.pedir('Se asignará el consecutivo, se generará el PDF con su firma y quedará registrado y cifrado. No se podrá modificar después.',
       async (c: CredencialFirma) => {
-        const r = await firstValueFrom(this.http.post<{ documentoId: string; codigo: string; codigoVerificacion: string }>(`/api/borradores/${this.id()}/emitir`, c));
-        this.avisos.ok(`Emitido ${r.codigo}. Código de verificación ${r.codigoVerificacion}.`);
+        const r = await firstValueFrom(this.http.post<{ documentoId: string; codigo: string; codigoVerificacion: string; atendidas?: number }>(`/api/borradores/${this.id()}/emitir`, c));
+        this.avisos.ok(`Emitido ${r.codigo}. Código de verificación ${r.codigoVerificacion}.${atendidasTexto(r.atendidas)}`);
         void this.router.navigate(['/documentos', r.documentoId]);
       });
   }

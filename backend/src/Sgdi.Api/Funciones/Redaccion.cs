@@ -43,8 +43,11 @@ public sealed record BorradorDto(Guid Id, Guid? PlantillaId, string? Plantilla, 
     // Remitentes (todos firman; el primero es el principal) y quiénes ya lo firmaron digitalmente.
     IReadOnlyList<Guid>? Remitentes = null, IReadOnlyList<Guid>? FirmaronDigital = null,
     // Áreas productoras: la principal va en AreaProductoraId; estas son las de los demás remitentes.
-    IReadOnlyList<Guid>? AreasProductorasAdicionales = null, bool UnaSolaArea = false);
-public sealed record SolicitudNuevoBorrador(Guid? PlantillaId, [MaxLength(300)] string? Titulo, Guid? ExpedienteId);
+    IReadOnlyList<Guid>? AreasProductorasAdicionales = null, bool UnaSolaArea = false,
+    // Respuesta vinculada: documento al que responde (su número o código).
+    Guid? RespondeAId = null, string? RespondeA = null);
+/// <summary>Nuevo borrador; con <paramref name="RespondeA"/> nace como respuesta a ese documento (título, asunto, destinatario y expediente).</summary>
+public sealed record SolicitudNuevoBorrador(Guid? PlantillaId, [MaxLength(300)] string? Titulo, Guid? ExpedienteId, Guid? RespondeA = null);
 public sealed record SolicitudBorrador([Required, MaxLength(300)] string Titulo, [Required, MaxLength(60)] string TipoDocumental, [Required, MaxLength(10)] string NivelAcceso,
     [MaxLength(1000)] string? Destinatario, [MaxLength(500)] string? Asunto, [MaxLength(100000)] string Cuerpo, Guid? ExpedienteId, Guid? FirmanteId, int Revision,
     Guid? AreaProductoraId = null, Guid? ProcesoProductorId = null, [MaxLength(RedaccionFormulario.MaximoHtml)] string? CuerpoHtml = null,
@@ -223,6 +226,8 @@ public static class Redaccion
             b, Plantilla = b.Plantilla != null ? b.Plantilla.Nombre : null, Expediente = b.Expediente != null ? b.Expediente.Codigo + " · " + b.Expediente.Titulo : null,
             Autor = b.Autor!.NombreCompleto, Revisor = b.Revisor != null ? b.Revisor.NombreCompleto : null, Firmante = b.Firmante != null ? b.Firmante.NombreCompleto : null,
             Codigo = b.Documento != null ? b.Documento.NumeroOficial ?? b.Documento.Codigo : null, CamposPlantilla = b.Plantilla != null ? b.Plantilla.Campos : null,
+            // Solo el número o código del documento respondido: quien revisa o firma puede no tener acceso a su contenido.
+            RespondeA = b.RespondeAId != null ? db.Documentos.Where(d => d.Id == b.RespondeAId).Select(d => d.NumeroOficial ?? d.Codigo).FirstOrDefault() : null,
         }).FirstOrDefaultAsync(ct);
         if (x is null) return null;
         var b = x.b;
@@ -231,7 +236,7 @@ public static class Redaccion
             return new BorradorDto(b.Id, b.PlantillaId, x.Plantilla, b.Titulo, b.TipoDocumental, b.NivelAcceso, b.Destinatario, b.Asunto, b.Cuerpo, b.ExpedienteId, x.Expediente,
                 b.AutorId, x.Autor, b.RevisorId, x.Revisor, b.FirmanteId, x.Firmante, b.Estado, b.ObservacionRevision, b.EnviadoEn, b.RevisadoEn, b.DocumentoId, x.Codigo,
                 b.Revision, b.CreadoEn, b.ModificadoEn, pendientes, b.AreaProductoraId, b.ProcesoProductorId, b.Docx != null,
-                AreasProductorasAdicionales: b.AreasProductorasAdicionales, UnaSolaArea: b.UnaSolaArea);
+                AreasProductorasAdicionales: b.AreasProductorasAdicionales, UnaSolaArea: b.UnaSolaArea, RespondeAId: b.RespondeAId, RespondeA: x.RespondeA);
         var defs = RedaccionFormulario.Lista<CampoPlantilla>(x.CamposPlantilla);
         var valores = RedaccionFormulario.Valores(b.Campos);
         var remitentes = RedaccionFormulario.RemitentesDe(b);
@@ -244,7 +249,7 @@ public static class Redaccion
             b.Revision, b.CreadoEn, b.ModificadoEn, [], b.AreaProductoraId, b.ProcesoProductorId, false,
             b.CuerpoHtml, valores, defs, b.RequiereFirma, RedaccionFormulario.Lista<DestinoEnvio>(b.Destinos), RedaccionFormulario.Lista<CorreoEnvio>(b.Correos),
             RedaccionFormulario.Lista<ResultadoEnvio>(b.Envio), b.EnviadoDestinosEn, firmado, RedaccionFormulario.Faltantes(defs, valores, b.Cuerpo), version,
-            b.CuerpoWord != null, b.CuerpoWordGuardadoEn, remitentes, firmaron, b.AreasProductorasAdicionales, b.UnaSolaArea);
+            b.CuerpoWord != null, b.CuerpoWordGuardadoEn, remitentes, firmaron, b.AreasProductorasAdicionales, b.UnaSolaArea, b.RespondeAId, x.RespondeA);
     }
 
     private static async Task<IReadOnlyList<CampoPlantilla>> CamposDeAsync(Borrador b, SgdiDbContext db, CancellationToken ct)
@@ -389,6 +394,19 @@ public static class Redaccion
         ControlAccesoDocumentos acceso, ServicioOficina oficina, ServicioAlmacenamiento almacenamiento, CancellationToken ct)
     {
         var yo = http.User.IdObligatorio();
+        // Respuesta vinculada: el documento debe ser visible para quien responde y estar vigente.
+        RespuestaBase? resp = null;
+        if (s.RespondeA is { } rid)
+        {
+            var sol = await acceso.SolicitanteAsync(yo, ct);
+            resp = await ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), sol).Where(d => d.Id == rid && d.Estado == EstadoDocumento.Registrado)
+                .Select(d => new RespuestaBase(d.Id, d.NumeroOficial ?? d.Codigo, d.Titulo, d.Asunto, d.Remitente, d.NivelAcceso, d.ExpedienteId)).FirstOrDefaultAsync(ct);
+            if (resp is null) return Respuestas.Validacion("respondeA", "El documento que quiere responder no existe, no tiene acceso o está anulado.");
+            // Su expediente, si sigue abierto y la persona puede agregarle documentos: la respuesta queda en el mismo trámite.
+            if (s.ExpedienteId is null && resp.ExpedienteId is { } re && await acceso.NivelExpedienteAsync(sol.SinPrestamos(), re, ct) >= NivelPermiso.Editar
+                && await db.Expedientes.AnyAsync(e => e.Id == re && e.Estado == EstadoExpediente.Abierto, ct))
+                s = s with { ExpedienteId = re };
+        }
         // Solo un expediente abierto en el que la persona puede agregar documentos (si no, el borrador revelaría su título).
         if (s.ExpedienteId is { } eid0 && (await acceso.NivelExpedienteAsync((await acceso.SolicitanteAsync(yo, ct)).SinPrestamos(), eid0, ct) < NivelPermiso.Editar
             || !await db.Expedientes.AnyAsync(e => e.Id == eid0 && e.Estado == EstadoExpediente.Abierto, ct)))
@@ -396,11 +414,18 @@ public static class Redaccion
         Plantilla? p = null;
         if (s.PlantillaId is { } pid && (p = await db.Plantillas.AsNoTracking().FirstOrDefaultAsync(x => x.Id == pid && x.Activa, ct)) is null)
             return Respuestas.Validacion("plantillaId", "La plantilla no existe o está inactiva.");
-        var vars = await VariablesAsync(db, parametros, yo, null, p?.AsuntoSugerido, reloj, ct);
+        var asunto = resp is null ? p?.AsuntoSugerido : Recortar($"Respuesta a {resp.Codigo}: {resp.Asunto ?? resp.Titulo}", 500);
+        var destinatario = resp?.Remitente;
+        var vars = await VariablesAsync(db, parametros, yo, destinatario, asunto, reloj, ct);
         var b = new Borrador
         {
-            PlantillaId = p?.Id, Titulo = string.IsNullOrWhiteSpace(s.Titulo) ? (p is null ? "Documento sin título" : $"{p.Nombre} sin título") : s.Titulo.Trim(),
-            TipoDocumental = p?.TipoDocumental ?? "OFI", NivelAcceso = p?.NivelAccesoSugerido ?? NivelesAcceso.Interno, Asunto = p?.AsuntoSugerido,
+            PlantillaId = p?.Id, Titulo = !string.IsNullOrWhiteSpace(s.Titulo) ? s.Titulo.Trim()
+                : resp is not null ? Recortar($"Respuesta a {resp.Codigo} «{resp.Titulo}»", 300)
+                : p is null ? "Documento sin título" : $"{p.Nombre} sin título",
+            TipoDocumental = p?.TipoDocumental ?? "OFI", Asunto = asunto, Destinatario = destinatario, RespondeAId = resp?.Id,
+            // La respuesta no baja el nivel de acceso del documento que responde (si la plantilla sugiere uno más abierto).
+            NivelAcceso = resp is not null && Restriccion(resp.NivelAcceso) > Restriccion(p?.NivelAccesoSugerido ?? NivelesAcceso.Interno)
+                ? resp.NivelAcceso : p?.NivelAccesoSugerido ?? NivelesAcceso.Interno,
             Cuerpo = p is null ? "" : VariablesPlantilla.Aplicar(p.Cuerpo, vars), ExpedienteId = s.ExpedienteId, AutorId = yo,
             UnidadId = await db.Usuarios.Where(u => u.Id == yo).Select(u => u.UnidadId).FirstAsync(ct),
         };
@@ -418,7 +443,9 @@ public static class Redaccion
             // Una plantilla de texto completo (sin {{cuerpo}}) aporta su texto como punto de partida del cuerpo.
             b.CuerpoHtml = p is not null && !conCuerpo && docxPlantilla is null ? RedaccionFormulario.CuerpoDesdeModelo(p.Cuerpo, vars) : "";
             b.Cuerpo = CuerpoHtml.Texto(b.CuerpoHtml);
-            b.Campos = RedaccionFormulario.AJson(campos.ToDictionary(c => c.Clave, _ => (string?)null));
+            // En una respuesta, el campo «referencia» de la plantilla lleva el número del documento que responde.
+            b.Campos = RedaccionFormulario.AJson(campos.ToDictionary(c => c.Clave,
+                c => resp is not null && c.Clave.Equals("referencia", StringComparison.OrdinalIgnoreCase) ? resp.Codigo : (string?)null));
             b.RequiereFirma = p?.RequiereFirma ?? true;
             b.Docx = await almacenamiento.GuardarArchivoAsync(plantillaDocx, b.NivelAcceso, ct);
             // Quien redacta y puede firmar es, de entrada, el remitente.
@@ -432,6 +459,15 @@ public static class Redaccion
         await db.SaveChangesAsync(ct);
         return Results.Created($"/api/borradores/{b.Id}", new { b.Id });
     }
+
+    private sealed record RespuestaBase(Guid Id, string Codigo, string Titulo, string? Asunto, string? Remitente, string NivelAcceso, Guid? ExpedienteId);
+
+    private static int Restriccion(string nivel) => nivel switch
+    {
+        NivelesAcceso.Publico => 0, NivelesAcceso.Interno => 1, NivelesAcceso.Confidencial => 2, NivelesAcceso.Restringido => 3, _ => 1,
+    };
+
+    private static string Recortar(string texto, int max) => texto.Length <= max ? texto : texto[..(max - 1)] + "…";
 
     private static async Task<IResult> Guardar(Guid id, SolicitudBorrador s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IServicioParametros parametros,
         TimeProvider reloj, ServicioProductor productor, CancellationToken ct)
@@ -862,6 +898,7 @@ public static class Redaccion
                 // Las demás áreas de los remitentes acompañan a la principal (si el área no vino del expediente).
                 AreasProductorasAdicionales = b.ExpedienteId is null && prod.AreaId == b.AreaProductoraId ? b.AreasProductorasAdicionales.Where(a => a != prod.AreaId).ToList() : [],
                 Folio = b.ExpedienteId is { } expFolio ? await consecutivos.SiguienteFolioAsync(expFolio, ct) : null,
+                RespondeAId = b.RespondeAId,
             };
             doc.Versiones.Add(new VersionDocumento
             {
@@ -900,6 +937,14 @@ public static class Redaccion
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "documento.emision", Severidad: SeveridadEvento.Media,
             Descripcion: $"Emisión y firma de {nombreDoc} «{b.Titulo}» ({metodo}).", EntidadTipo: "Documento", EntidadId: docId.ToString(),
             Detalle: new { codigo = codigoDoc, numero = numeroDoc, verificacion, sha256 = huellaPdf, metodo, borrador = id }), ct);
+        // Respuesta vinculada: se atiende lo que el documento original tenía abierto para quien la redactó o la emitió.
+        var atendidas = 0;
+        if (b.RespondeAId is { } respondeA)
+        {
+            var personas = new List<Solicitante> { await acceso.SolicitanteAsync(yo, ct) };
+            if (b.AutorId != yo) personas.Add(await acceso.SolicitanteAsync(b.AutorId, ct));
+            atendidas = await RecepcionDistribucion.AtenderConRespuestaAsync(db, bitacora, avisos, personas, respondeA, docId, nombreDoc, reloj.GetUtcNow(), ct);
+        }
         // Los demás remitentes lo firman digitalmente después de la emisión.
         var otros = remitentesIds.Where(r => r != yo).ToList();
         if (formulario && b.RequiereFirma && otros.Count > 0)
@@ -916,7 +961,7 @@ public static class Redaccion
         IReadOnlyList<ResultadoEnvio>? envio = null;
         if (!(formulario && b.RequiereFirma)) envio = (await RedaccionFormulario.DespacharAsync(id, yo, http.RequestServices, ct)).Resultados;
         return Results.Ok(new { documentoId = docId, codigo = codigoDoc, numeroOficial = numeroDoc, codigoVerificacion = verificacion, pades = pades.Configurado,
-            requiereFirmaDigital = formulario && b.RequiereFirma, version = 1, envio });
+            requiereFirmaDigital = formulario && b.RequiereFirma, version = 1, envio, atendidas });
     }
 
     /// <summary>«Nombre (Unidad); Nombre (Unidad)» de los remitentes, para el registro del documento.</summary>

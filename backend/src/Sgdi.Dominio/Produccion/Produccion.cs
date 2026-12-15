@@ -144,6 +144,8 @@ public sealed class Borrador : Entidad, IAuditable, IConFechas
     public DateTimeOffset? RevisadoEn { get; set; }
     public Guid? DocumentoId { get; set; }
     public Documento? Documento { get; set; }
+    /// <summary>Documento recibido al que responde: al emitirse, el documento queda ligado y se atiende lo que tenía pendiente quien responde.</summary>
+    public Guid? RespondeAId { get; set; }
     /// <summary>Control de concurrencia optimista: dos personas no se pisan los cambios.</summary>
     public int Revision { get; set; } = 1;
     /// <summary>Documento de Word en redacción (editor de oficina); vacío = el cuerpo es texto simple.</summary>

@@ -57,7 +57,12 @@ export interface DocumentoDetalle {
   unidadesDestino?: UnidadDestino[] | null;
   /** Datos obligatorios que le faltan (vacío: completo). */
   faltantes?: string[] | null;
+  /** Documento al que este responde (si la persona puede verlo). */
+  respondeA?: DocumentoVinculado | null;
+  /** Respuestas emitidas a este documento (las que la persona puede ver). */
+  respuestas?: DocumentoVinculado[] | null;
 }
+export interface DocumentoVinculado { id: string; codigo: string; titulo: string; fecha: string | null; estado: EstadoDocumento; }
 export interface UnidadDestino { id: string; nombre: string; codigo: string; }
 export interface UnidadAsociada { id: string; nombre: string; remite: boolean; recibe: boolean; }
 export interface VersionPublicaResumen { id: string; codigo: string; titulo: string; versionOrigen: number | null; fundamentoTachado: string | null; marcasTachado: number | null; creadoEn: string; creador: string | null; }

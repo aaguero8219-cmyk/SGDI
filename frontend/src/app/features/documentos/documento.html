@@ -20,6 +20,9 @@
       </div>
     </div>
     <div class="fila-btn">
+      @if (editable() && sesion.tiene('documentos.crear')) {
+        <a class="btn" [routerLink]="['/redactar']" [queryParams]="{ responde: d.id, codigo: d.numeroOficial ?? d.codigo }"
+          title="Redactar la respuesta ligada a este documento"><app-icono nombre="reply" [tam]="16" />Responder</a> }
       @if (editable() && d.fase === 'Gestion' && sesion.tiene('documentos.crear') && alcanza(nivel(), 'Editar')) {
         <button class="btn sec" type="button" (click)="abrirEditar()"><app-icono nombre="pencil" [tam]="16" />Editar ficha</button> }
       @if (editable() && sesion.tiene('documentos.crear') && alcanza(nivel(), 'Administrar')) {
@@ -67,6 +70,19 @@
         Le falta: {{ d.faltantes!.join(', ') }}.
         @if (editable() && d.fase === 'Gestion' && sesion.tiene('documentos.crear') && alcanza(nivel(), 'Editar')) {
           <button class="btn fantasma chico" type="button" (click)="abrirEditar()"><app-icono nombre="pencil" [tam]="14" />Completar</button> }</div></div>
+  }
+  @if (d.respondeA || d.respuestas?.length) {
+    <div class="aviso-banda info" style="margin-bottom:1.2rem" role="status"><app-icono nombre="reply" />
+      <div>
+        @if (d.respondeA; as r) { <div><b>Responde a</b>{{ ' ' }}<a [routerLink]="['/documentos', r.id]" class="mono">{{ r.codigo }}</a> «{{ r.titulo }}»{{ r.fecha ? ', del ' + (r.fecha | fecha: false) : '' }}.</div> }
+        @if (d.respuestas?.length) {
+          <div><b>{{ d.respuestas!.length === 1 ? 'Respuesta' : 'Respuestas' }}:</b>{{ ' ' }}
+            @for (r of d.respuestas!; track r.id; let ult = $last) {
+              <a [routerLink]="['/documentos', r.id]" class="mono">{{ r.codigo }}</a> «{{ r.titulo }}»@if (r.estado === 'Anulado') { <span class="tenue"> (anulada)</span> }{{ ult ? '.' : '; ' }}
+            }
+          </div>
+        }
+      </div></div>
   }
   @if (d.bloqueoLegal) {
     <div class="aviso-banda aviso" style="margin-bottom:1.2rem"><app-icono nombre="gavel" /><div><b>Bloqueo legal.</b> {{ d.motivoBloqueo }} No se puede eliminar mientras esté vigente.</div></div>

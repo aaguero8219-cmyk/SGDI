@@ -280,6 +280,45 @@ public static class RecepcionDistribucion
     }
 
     /// <summary>
+    /// Respuesta vinculada: al emitirse la respuesta, se atiende lo que el documento original tenía abierto para quien la redactó
+    /// o la emitió (lo suyo, lo de su unidad sin asignar y lo de quien suple). Primero las asignaciones, para que cierren su origen.
+    /// Lo de otras personas sigue abierto: cada quien responde lo suyo.
+    /// </summary>
+    internal static async Task<int> AtenderConRespuestaAsync(SgdiDbContext db, IRegistroBitacora bitacora, ServicioNotificaciones avisos,
+        IReadOnlyList<Solicitante> personas, Guid original, Guid respuesta, string nombreRespuesta, DateTimeOffset ahora, CancellationToken ct)
+    {
+        var abiertas = await db.Distribuciones.Include(x => x.Documento).Where(x => x.DocumentoId == original
+            && (x.Estado == EstadoDistribucion.Pendiente || x.Estado == EstadoDistribucion.Recibida)).ToListAsync(ct);
+        if (abiertas.Count == 0) return 0;
+        var texto = $"Respondido con {nombreRespuesta}.";
+        var cerradas = 0;
+        foreach (var d in abiertas.OrderByDescending(x => x.Asignacion))
+        {
+            // Pudo cerrarla ya una asignación de esta misma vuelta (CerrarOrigenAsync).
+            if (d.Estado is EstadoDistribucion.Atendida or EstadoDistribucion.Devuelta) continue;
+            var s = personas.FirstOrDefault(p => Alcanza(d, p));
+            if (s is null) continue;
+            // Lo enviado a la unidad que ya se asignó a alguien lo cierra esa asignación, no la respuesta.
+            if (d.UsuarioDestinoId is null && await db.Distribuciones.AnyAsync(a => a.OrigenId == d.Id && a.Estado != EstadoDistribucion.Devuelta, ct)) continue;
+            d.RecibidoEn ??= ahora;
+            d.RecibidoPor ??= s.UsuarioId;
+            d.Estado = EstadoDistribucion.Atendida; d.AtendidoEn = ahora; d.AtendidoPor = s.UsuarioId; d.Respuesta = texto;
+            var origen = await CerrarOrigenAsync(db, d, ahora, ct);
+            await db.SaveChangesAsync(ct);
+            cerradas++;
+            var actor = await ActorAsync(db, s, d, ct);
+            var enlace = $"/documentos/{respuesta}";
+            if (origen is not null && origen.EnviadoPor != d.EnviadoPor)
+                await avisos.AUsuariosAsync([origen.EnviadoPor], AvisosBandeja.Atendida(d.Documento!.Codigo, d.Respuesta, actor, enlace), s.UsuarioId, ct);
+            await avisos.AUsuariosAsync([d.EnviadoPor], AvisosBandeja.Atendida(d.Documento!.Codigo, d.Respuesta, actor, enlace), s.UsuarioId, ct);
+            await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "distribucion.atencion",
+                Descripcion: $"Atención de {d.Documento!.Codigo}{EnSuplencia(s, d)} con la respuesta {nombreRespuesta}.",
+                EntidadTipo: "Documento", EntidadId: d.DocumentoId.ToString(), Detalle: new { respuesta, distribucion = d.Id, automatico = true }), ct);
+        }
+        return cerradas;
+    }
+
+    /// <summary>
     /// Si la asignación salió de una distribución a la unidad y ya no quedan otras asignaciones abiertas de ella, la cierra con la
     /// misma respuesta: quien envió el documento a la unidad ve que se atendió.
     /// </summary>

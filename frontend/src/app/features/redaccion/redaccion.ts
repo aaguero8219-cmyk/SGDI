@@ -50,10 +50,15 @@ type Bandeja = 'mios' | 'revisar' | 'firmar' | 'emitidos';
     </section>
 
     <dialog #dlg aria-labelledby="tit-nuevo" style="max-width:820px">
-      <div class="dlg-cab"><div><h2 id="tit-nuevo">Nuevo documento</h2>
+      <div class="dlg-cab"><div><h2 id="tit-nuevo">{{ respondeA() ? 'Responder a ' + respondeA()!.codigo : 'Nuevo documento' }}</h2>
           <p>{{ tipoElegido() ? 'Elija la plantilla de «' + tipo(tipoElegido()!) + '».' : '¿Qué tipo de documento va a redactar? El sistema toma la plantilla de ese tipo.' }}</p></div>
         <button class="cerrar" type="button" (click)="dlg.close()" aria-label="Cerrar"><app-icono nombre="x" /></button></div>
       <div class="dlg-cuerpo">
+        @if (respondeA()) {
+          <div class="aviso-banda info" style="margin-bottom:.8rem"><app-icono nombre="reply" />
+            <div>La respuesta queda ligada a <b class="mono">{{ respondeA()!.codigo }}</b>: toma su asunto, su remitente como destinatario y su expediente.
+              Al emitirla, lo que ese documento tenga pendiente para usted se da por atendido.</div></div>
+        }
         <label class="campo"><span>Título</span><input name="titulo" maxlength="300" placeholder="Puede definirlo después" [ngModel]="titulo()" (ngModelChange)="titulo.set($event)" /></label>
         @if (!tipoElegido()) {
           <div class="tarjetas-tipo" style="margin-top:.8rem" role="list" aria-label="Tipos documentales con plantilla">
@@ -94,7 +99,8 @@ export class Redaccion {
     { v: 'mios', t: 'Mis borradores' }, { v: 'revisar', t: 'Por revisar', permiso: 'documentos.revisar' },
     { v: 'firmar', t: 'Por firmar', permiso: 'documentos.firmar' }, { v: 'emitidos', t: 'Emitidos' },
   ];
-  protected readonly bandeja = signal<Bandeja>((inject(ActivatedRoute).snapshot.queryParamMap.get('bandeja') as Bandeja) ?? 'mios');
+  private readonly consulta = inject(ActivatedRoute).snapshot.queryParamMap;
+  protected readonly bandeja = signal<Bandeja>((this.consulta.get('bandeja') as Bandeja) ?? 'mios');
   protected readonly lista = signal<BorradorLista[]>([]);
   protected readonly cargando = signal(false);
   protected readonly plantillas = signal<Plantilla[]>([]);
@@ -102,6 +108,8 @@ export class Redaccion {
   protected readonly creando = signal(false);
   protected readonly cargandoPlantillas = signal(false);
   protected readonly tipoElegido = signal<string | null>(null);
+  /** Documento al que se responde (botón «Responder» de la ficha). */
+  protected readonly respondeA = signal<{ id: string; codigo: string } | null>(null);
   private readonly tipos = signal<Record<string, ElementoCatalogo>>({});
   /** Tipos documentales que tienen al menos una plantilla activa, en el orden del catálogo. */
   protected readonly tiposConPlantilla = computed(() => {
@@ -116,6 +124,9 @@ export class Redaccion {
   constructor() {
     void inject(CatalogosService).mapa('tipo_documental').then((m) => this.tipos.set(m));
     effect(() => void this.cargar(this.bandeja()));
+    const responde = this.consulta.get('responde');
+    if (responde && this.sesion.tiene('documentos.crear'))
+      queueMicrotask(() => void this.abrirNuevo({ id: responde, codigo: this.consulta.get('codigo') ?? 'el documento' }));
   }
 
   private async cargar(b: Bandeja): Promise<void> {
@@ -134,7 +145,8 @@ export class Redaccion {
   protected clase = (e: EstadoBorrador) => CLASE_ESTADO_BORRADOR[e];
   protected vacio = () => ({ mios: 'No tiene borradores en curso', revisar: 'Nada pendiente de su revisión', firmar: 'Nada pendiente de su firma', emitidos: 'Aún no hay documentos emitidos' })[this.bandeja()];
 
-  protected async abrirNuevo(): Promise<void> {
+  protected async abrirNuevo(responde: { id: string; codigo: string } | null = null): Promise<void> {
+    this.respondeA.set(responde);
     this.titulo.set('');
     this.tipoElegido.set(null);
     this.dlg().nativeElement.showModal();
@@ -155,7 +167,7 @@ export class Redaccion {
   protected async crear(plantillaId: string | null): Promise<void> {
     this.creando.set(true);
     try {
-      const r = await firstValueFrom(this.http.post<{ id: string }>('/api/borradores', { plantillaId, titulo: this.titulo().trim() || null }));
+      const r = await firstValueFrom(this.http.post<{ id: string }>('/api/borradores', { plantillaId, titulo: this.titulo().trim() || null, respondeA: this.respondeA()?.id ?? null }));
       this.dlg().nativeElement.close();
       void this.router.navigate(['/redactar', r.id]);
     } catch (e) {

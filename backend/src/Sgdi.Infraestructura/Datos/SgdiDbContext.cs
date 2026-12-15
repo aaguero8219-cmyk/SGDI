@@ -321,6 +321,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.DeclaratoriaNumero).HasMaxLength(80);
             e.Property(x => x.FundamentoTachado).HasMaxLength(2000);
             e.HasIndex(x => x.DocumentoOrigenId).HasFilter("documento_origen_id IS NOT NULL");
+            e.HasIndex(x => x.RespondeAId).HasFilter("responde_a_id IS NOT NULL");
             e.HasIndex(x => x.Codigo).IsUnique();
             e.Property(x => x.NumeroOficial).HasMaxLength(80);
             e.HasIndex(x => x.NumeroOficial).IsUnique().HasFilter("numero_oficial IS NOT NULL");
@@ -570,6 +571,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
         m.Entity<Borrador>(e =>
         {
             e.ToTable("borradores");
+            e.HasIndex(x => x.RespondeAId).HasFilter("responde_a_id IS NOT NULL");
             e.Property(x => x.Titulo).HasMaxLength(300);
             e.Property(x => x.TipoDocumental).HasMaxLength(60);
             e.Property(x => x.NivelAcceso).HasMaxLength(10);

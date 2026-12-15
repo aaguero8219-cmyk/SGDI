@@ -18,7 +18,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261215165733_Suplencias";
+    public override string LastMigrationId => "20261215200903_RespuestaVinculada";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -3108,6 +3108,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(250)")
                     .HasColumnName("remitente");
 
+                b.Property<Guid?>("RespondeAId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("responde_a_id");
+
                 b.Property<string>("Serie")
                     .HasMaxLength(60)
                     .HasColumnType("character varying(60)")
@@ -3189,6 +3193,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .IsUnique()
                     .HasDatabaseName("ix_documentos_referencia_migracion")
                     .HasFilter("referencia_migracion IS NOT NULL");
+
+                b.HasIndex("RespondeAId")
+                    .HasDatabaseName("ix_documentos_responde_a_id")
+                    .HasFilter("responde_a_id IS NOT NULL");
 
                 b.HasIndex("TipoDocumental")
                     .HasDatabaseName("ix_documentos_tipo_documental");
@@ -5541,6 +5549,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("boolean")
                     .HasColumnName("requiere_firma");
 
+                b.Property<Guid?>("RespondeAId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("responde_a_id");
+
                 b.Property<DateTimeOffset?>("RevisadoEn")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("revisado_en");
@@ -5596,6 +5608,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("PlantillaId")
                     .HasDatabaseName("ix_borradores_plantilla_id");
+
+                b.HasIndex("RespondeAId")
+                    .HasDatabaseName("ix_borradores_responde_a_id")
+                    .HasFilter("responde_a_id IS NOT NULL");
 
                 b.HasIndex("AutorId", "Estado")
                     .HasDatabaseName("ix_borradores_autor_id_estado");

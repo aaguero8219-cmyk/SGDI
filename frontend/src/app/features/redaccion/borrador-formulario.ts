@@ -13,7 +13,7 @@ import { ElementoCatalogo, Unidad } from '@core/modelos';
 import { NotificacionesService } from '@core/notificaciones.service';
 import { OficinaService } from '@core/oficina';
 import {
-  Borrador as ModeloBorrador, CampoPlantilla, CLASE_ESTADO_BORRADOR, CorreoEnvio, DestinoEnvio, NOMBRE_ESTADO_BORRADOR, PersonaOpcion, ResultadoEnvio,
+  Borrador as ModeloBorrador, CampoPlantilla, CLASE_ESTADO_BORRADOR, CorreoEnvio, DestinoEnvio, NOMBRE_ESTADO_BORRADOR, PersonaOpcion, ResultadoEnvio, atendidasTexto,
 } from '@core/produccion';
 import { SesionService } from '@core/sesion.service';
 import { AgenteFirma } from '@shared/agente-firma';
@@ -65,7 +65,7 @@ interface EnteCorreo { id: string; nombre: string; correo: string | null; contac
       <div class="pagina-cab">
         <div>
           <a class="btn fantasma chico" routerLink="/redactar" style="margin-left:-.6rem"><app-icono nombre="arrow-left" [tam]="14" />Redacción</a>
-          <div class="ceja">{{ tipo(b.tipoDocumental) }} · {{ b.plantilla ?? 'Plantilla' }} · {{ b.autor }}</div>
+          <div class="ceja">{{ tipo(b.tipoDocumental) }} · {{ b.plantilla ?? 'Plantilla' }} · {{ b.autor }} @if (b.respondeAId) { · respuesta a <a class="mono" [routerLink]="['/documentos', b.respondeAId]">{{ b.respondeA }}</a> }</div>
           <h1>{{ f().titulo || 'Sin título' }}</h1>
           <div class="fila-btn" style="margin-top:6px"><span [class]="'pastilla ' + clase()">{{ nombreEstado() }}</span>
             @if (b.requiereFirma) { <span class="pastilla info"><app-icono nombre="signature" [tam]="12" /> Firma digital</span> }
@@ -938,10 +938,11 @@ export class BorradorFormulario {
       : 'Se asignará el número oficial, se generará el PDF y se enviará a sus destinatarios. No se podrá modificar después.')) return;
     this.ocupado.set(true);
     try {
-      const r = await firstValueFrom(this.http.post<{ documentoId: string; codigo: string; numeroOficial: string | null; requiereFirmaDigital: boolean; envio: ResultadoEnvio[] | null }>(
+      const r = await firstValueFrom(this.http.post<{ documentoId: string; codigo: string; numeroOficial: string | null; requiereFirmaDigital: boolean; envio: ResultadoEnvio[] | null; atendidas?: number }>(
         `/api/borradores/${this.id()}/emitir`, {}));
       const numero = r.numeroOficial ?? r.codigo;
-      this.avisos.ok(r.requiereFirmaDigital ? `Emitido ${numero}. Ahora fírmelo digitalmente.` : `Emitido ${numero}${r.envio?.length ? ' y enviado a sus destinatarios' : ''}.`);
+      this.avisos.ok((r.requiereFirmaDigital ? `Emitido ${numero}. Ahora fírmelo digitalmente.` : `Emitido ${numero}${r.envio?.length ? ' y enviado a sus destinatarios' : ''}.`)
+        + atendidasTexto(r.atendidas));
       this.paso.set('revision');
       await this.cargar();
       if (r.requiereFirmaDigital && this.config.firmaDigital() && !this.config.firmaRubrica()) void this.firmarAgente();

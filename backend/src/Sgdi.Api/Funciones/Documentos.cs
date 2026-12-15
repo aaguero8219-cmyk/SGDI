@@ -32,7 +32,9 @@ public sealed record DocumentoDetalleDto(Guid Id, string Codigo, string Titulo, 
     NivelPermiso MiNivel, bool HeredaPermisos, Guid? AreaProductoraId = null, string? AreaProductora = null, Guid? ProcesoProductorId = null, string? ProcesoProductor = null,
     ValoracionDto? Valoracion = null, string? NumeroOficial = null, IReadOnlyList<UnidadAsociadaDto>? Unidades = null,
     IReadOnlyList<string>? AreasProductorasAdicionales = null, bool? EsCorrespondencia = null, IReadOnlyList<UnidadDestinoDto>? UnidadesDestino = null,
-    IReadOnlyList<string>? Faltantes = null);
+    IReadOnlyList<string>? Faltantes = null, DocumentoVinculadoDto? RespondeA = null, IReadOnlyList<DocumentoVinculadoDto>? Respuestas = null);
+/// <summary>Documento ligado por una respuesta: el que este responde o una de sus respuestas (número oficial o código).</summary>
+public sealed record DocumentoVinculadoDto(Guid Id, string Codigo, string Titulo, DateOnly? Fecha, EstadoDocumento Estado);
 /// <summary>Unidad a la que va dirigido el documento.</summary>
 public sealed record UnidadDestinoDto(Guid Id, string Nombre, string Codigo);
 /// <summary>Unidad asociada a un documento redactado: la de un remitente (remite) o la de un destinatario (recibe).</summary>
@@ -174,7 +176,13 @@ public static class Documentos
         var rutas = d.AreaProductoraId is null && d.ProcesoProductorId is null && adicionales.Count == 0 ? null : await productor.ResumenesAsync(ct);
         string? Ruta(Guid? n) => n is { } v && rutas is not null && rutas.TryGetValue(v, out var r) ? r.Ruta : null;
         var extra = await db.Documentos.AsNoTracking().Where(x => x.Id == id).Select(x => new { x.DeclaratoriaValor, x.DeclaratoriaNumero, x.DeclaratoriaFecha,
-            SerieCodigo = x.Serie ?? (x.Expediente != null ? x.Expediente.Serie : null), x.DocumentoOrigenId, x.VersionOrigen, x.FundamentoTachado, x.MarcasTachado }).FirstAsync(ct);
+            SerieCodigo = x.Serie ?? (x.Expediente != null ? x.Expediente.Serie : null), x.DocumentoOrigenId, x.VersionOrigen, x.FundamentoTachado, x.MarcasTachado, x.RespondeAId }).FirstAsync(ct);
+        // Respuesta vinculada, en los dos sentidos: solo lo que la persona puede ver.
+        var visibles = ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), s);
+        var respondeA = extra.RespondeAId is { } raid ? await visibles.Where(x => x.Id == raid)
+            .Select(x => new DocumentoVinculadoDto(x.Id, x.NumeroOficial ?? x.Codigo, x.Titulo, x.FechaDocumento, x.Estado)).FirstOrDefaultAsync(ct) : null;
+        var respuestas = await visibles.Where(x => x.RespondeAId == id && x.Estado != EstadoDocumento.Eliminado).OrderBy(x => x.CreadoEn)
+            .Select(x => new DocumentoVinculadoDto(x.Id, x.NumeroOficial ?? x.Codigo, x.Titulo, x.FechaDocumento, x.Estado)).ToListAsync(ct);
         var serieDoc = extra.SerieCodigo is null ? null : await db.Clasificacion.AsNoTracking().Where(n => n.Codigo == extra.SerieCodigo)
             .Select(n => new { n.DeclaratoriaValor, n.DeclaratoriaNumero, n.DatosPersonales }).FirstOrDefaultAsync(ct);
         var origen = extra.DocumentoOrigenId is { } oid ? await ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), s).Where(x => x.Id == oid).Select(x => x.Codigo).FirstOrDefaultAsync(ct) : null;
@@ -185,7 +193,8 @@ public static class Documentos
             Unidades = await UnidadesAsociadasAsync(db, id, d.UnidadId, ct),
             AreasProductorasAdicionales = adicionales.Select(a => Ruta(a)).OfType<string>().ToList(),
             EsCorrespondencia = regla.EsCorrespondencia, UnidadesDestino = destinos,
-            Faltantes = ReglasDocumento.Faltantes(regla.TipoDocumental, regla.Productor, regla.UnidadesDestino, regla.EsCorrespondencia, d.Remitente, d.Destinatario) };
+            Faltantes = ReglasDocumento.Faltantes(regla.TipoDocumental, regla.Productor, regla.UnidadesDestino, regla.EsCorrespondencia, d.Remitente, d.Destinatario),
+            RespondeA = respondeA, Respuestas = respuestas };
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "documento.consulta", Descripcion: $"Consulta de la ficha de {d.Codigo}.",
             EntidadTipo: "Documento", EntidadId: id.ToString()), ct);
         return Results.Ok(d);

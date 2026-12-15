@@ -37,6 +37,8 @@ export interface Borrador {
   cuerpoEnWord?: boolean; cuerpoWordGuardadoEn?: string | null;
   /** Remitentes (todos firman; el primero es el principal) y quiénes ya lo firmaron digitalmente. */
   remitentes?: string[] | null; firmaronDigital?: string[] | null;
+  /** Respuesta vinculada: documento al que responde (su número o código). */
+  respondeAId?: string | null; respondeA?: string | null;
 }
 export interface PersonaOpcion { id: string; nombre: string; cargo: string | null; unidad: string | null; }
 export interface Firma {
@@ -84,3 +86,9 @@ export function partesResaltadas(fragmento: string): { texto: string; marca: boo
   return fragmento.split(/(«[^»]*»)/).filter(Boolean).map((p) => (p.startsWith('«') && p.endsWith('»') ? { texto: p.slice(1, -1), marca: true } : { texto: p, marca: false }));
 }
 export interface VerificacionPades { presente: boolean; valida: boolean; cubreTodo: boolean; sujeto: string | null; detalle: string | null; }
+
+/** «Se dio por atendido lo que tenía pendiente del documento respondido.» tras emitir una respuesta vinculada. */
+export function atendidasTexto(n: number | null | undefined): string {
+  if (!n) return '';
+  return n === 1 ? ' Se dio por atendido lo que tenía pendiente del documento respondido.' : ` Se dieron por atendidos ${n} pendientes del documento respondido.`;
+}
