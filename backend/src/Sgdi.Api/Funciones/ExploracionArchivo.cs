@@ -62,6 +62,10 @@ public sealed class FiltroDocumentos
     /// <summary>true: solo sueltos (sin expediente); false: solo dentro de expedientes.</summary>
     public bool? Sueltos { get; set; }
     public string? Sin { get; set; }
+    /// <summary>true: solo los que les falta algún dato obligatorio (tipo, productor, destino, correspondencia, De/Para).</summary>
+    public bool? Incompletos { get; set; }
+    public bool? Correspondencia { get; set; }
+    public Guid? UnidadDestino { get; set; }
     /// <summary>recientes (por defecto), antiguos, codigo, titulo, fecha.</summary>
     public string? Orden { get; set; }
 }
@@ -182,6 +186,9 @@ public static class ExploracionArchivo
         if (f.Hasta is { } hasta) q = q.Where(d => d.FechaDocumento <= hasta);
         if (f.Fase is { } fase) q = q.Where(d => d.Fase == fase);
         if (f.Sueltos is { } s) q = s ? q.Where(d => d.ExpedienteId == null) : q.Where(d => d.ExpedienteId != null);
+        if (f.Incompletos is { } inc) q = q.Where(d => d.DatosCompletos != inc);
+        if (f.Correspondencia is { } corr) q = q.Where(d => d.EsCorrespondencia == corr);
+        if (f.UnidadDestino is { } ud) q = q.Where(d => d.UnidadesDestino.Contains(ud));
         if (omitir != "serie" && !string.IsNullOrWhiteSpace(f.Serie))
         {
             var codigos = f.Subseries == true ? await SeriesConSubseriesAsync(db, f.Serie.Trim(), ct) : [f.Serie.Trim()];

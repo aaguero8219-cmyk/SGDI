@@ -307,6 +307,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.CanalRecepcion).HasMaxLength(60);
             e.Property(x => x.Remitente).HasMaxLength(250);
             e.Property(x => x.Destinatario).HasMaxLength(1000);
+            e.HasIndex(x => x.DatosCompletos).HasFilter("datos_completos = false");
             e.Property(x => x.PalabrasClave).HasMaxLength(500);
             e.Property(x => x.MotivoAnulacion).HasMaxLength(500);
             e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(12);

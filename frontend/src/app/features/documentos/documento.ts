@@ -31,6 +31,7 @@ interface Edicion {
   titulo: string; asunto: string; tipoDocumental: string; nivelAcceso: string; soporte: string; canalRecepcion: string; remitente: string;
   destinatario: string; fechaDocumento: string; palabrasClave: string; unidadId: string; serie: string; motivo: string;
   areaProductoraId: string; procesoProductorId: string; actuales: OpcionProductor[];
+  esCorrespondencia: '' | 'si' | 'no'; unidadesDestino: string[];
 }
 
 import { Productor } from '@shared/productor';
@@ -136,6 +137,13 @@ export class Documento {
   protected readonly series = signal<OpcionSerie[]>([]);
   protected readonly optSeries = computed(() => this.series().map(opcionDe.serie));
   protected readonly optUnidades = computed(() => this.unidades().map(opcionDe.unidad));
+  /** Las activas más las que el documento ya tenía como destino (aunque se hayan desactivado). */
+  protected readonly optUnidadesDestino = computed(() => {
+    const activas = this.optUnidades();
+    const propias = (this.doc()?.unidadesDestino ?? []).filter((u) => !activas.some((o) => o.id === u.id))
+      .map((u) => ({ id: u.id, etiqueta: u.nombre, codigo: u.codigo }));
+    return [...activas, ...propias];
+  });
   protected readonly reclasifica = computed(() => {
     const e = this.ed(), d = this.doc();
     return !!e && !!d && (e.nivelAcceso !== d.nivelAcceso || (e.unidadId || null) !== d.unidadId);
@@ -387,6 +395,8 @@ export class Documento {
       canalRecepcion: d.canalRecepcion ?? '', remitente: d.remitente ?? '', destinatario: d.destinatario ?? '', fechaDocumento: d.fechaDocumento ?? '',
       palabrasClave: d.palabrasClave ?? '', unidadId: d.unidadId ?? '', serie: d.serie ?? '', motivo: '',
       areaProductoraId: d.areaProductoraId ?? '', procesoProductorId: d.procesoProductorId ?? '',
+      esCorrespondencia: d.esCorrespondencia === true ? 'si' : d.esCorrespondencia === false ? 'no' : '',
+      unidadesDestino: (d.unidadesDestino ?? []).map((u) => u.id),
       actuales: [
         ...(d.areaProductoraId ? [{ id: d.areaProductoraId, codigo: '', ruta: d.areaProductora ?? '' }] : []),
         ...(d.procesoProductorId ? [{ id: d.procesoProductorId, codigo: '', ruta: d.procesoProductor ?? '' }] : []),
@@ -412,6 +422,12 @@ export class Documento {
     if (!e) return;
     const vacio = (s: string) => (s.trim() ? s.trim() : null);
     const reclasifico = this.reclasifica();
+    const faltan: Record<string, string> = {};
+    if (!e.esCorrespondencia) faltan['esCorrespondencia'] = 'Indique si el documento es correspondencia.';
+    if (e.esCorrespondencia === 'si' && !e.remitente.trim()) faltan['remitente'] = 'Es correspondencia: indique de quién es (De).';
+    if (e.esCorrespondencia === 'si' && !e.destinatario.trim()) faltan['destinatario'] = 'Es correspondencia: indique para quién es (Para).';
+    if (!e.unidadesDestino.length) faltan['unidadesDestino'] = 'Indique al menos una unidad destino.';
+    if (Object.keys(faltan).length) { this.erroresEd.set(faltan); return; }
     this.guardando.set(true);
     this.erroresEd.set({});
     try {
@@ -420,6 +436,7 @@ export class Documento {
         canalRecepcion: vacio(e.canalRecepcion), remitente: vacio(e.remitente), destinatario: vacio(e.destinatario), fechaDocumento: vacio(e.fechaDocumento),
         palabrasClave: vacio(e.palabrasClave), unidadId: vacio(e.unidadId), serie: vacio(e.serie), motivo: vacio(e.motivo),
         areaProductoraId: vacio(e.areaProductoraId), procesoProductorId: vacio(e.procesoProductorId),
+        esCorrespondencia: e.esCorrespondencia === 'si', unidadesDestino: e.unidadesDestino,
       }));
       this.dlgEditar()?.nativeElement.close();
       this.avisos.ok(reclasifico ? 'Documento reclasificado. El cambio quedó en la bitácora.' : 'Ficha actualizada.');

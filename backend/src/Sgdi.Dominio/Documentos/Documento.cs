@@ -85,8 +85,19 @@ public sealed class Documento : Entidad, IAuditable, IConFechas
     public string NivelAcceso { get; set; } = NivelesAcceso.Interno;
     public string Soporte { get; set; } = "ELE";
     public string? CanalRecepcion { get; set; }
+    /// <summary>«De» de la correspondencia: persona interna o ente externo (texto «Nombre, Cargo, Unidad»).</summary>
     public string? Remitente { get; set; }
+    /// <summary>«Para» de la correspondencia: una o varias personas o entes, separados por «; ».</summary>
     public string? Destinatario { get; set; }
+    /// <summary>
+    /// Si es correspondencia: entonces lleva «De» (<see cref="Remitente"/>) y «Para» (<see cref="Destinatario"/>).
+    /// Nulo solo en documentos registrados antes de esta regla que no se pudo deducir: quedan con datos incompletos.
+    /// </summary>
+    public bool? EsCorrespondencia { get; set; }
+    /// <summary>Unidades a las que va dirigido (al menos una). Un documento interno sin destinatario va a su propia unidad.</summary>
+    public List<Guid> UnidadesDestino { get; set; } = [];
+    /// <summary>Tiene lo que todo documento exige (<see cref="ReglasDocumento.Faltantes(Documento)"/>); se recalcula al guardar.</summary>
+    public bool DatosCompletos { get; set; }
     public DateOnly? FechaDocumento { get; set; }
     public string? PalabrasClave { get; set; }
     public Guid? ExpedienteId { get; set; }
@@ -136,6 +147,51 @@ public sealed class Documento : Entidad, IAuditable, IConFechas
     public List<PermisoRecurso> Permisos { get; set; } = [];
     /// <summary>Si está activo, también aplican los permisos explícitos de su expediente.</summary>
     public bool HeredaPermisos { get; set; } = true;
+}
+
+/// <summary>
+/// Lo que todo documento debe tener: tipo documental, unidad productora, al menos una unidad destino y la indicación de
+/// si es correspondencia; si lo es, también el «De» y el «Para». Las pantallas lo exigen al registrar y al editar; las vías
+/// automáticas (sistemas conectados, migración, digitalización por lote) reciben valores por omisión al crear.
+/// </summary>
+public static class ReglasDocumento
+{
+    public const string TipoDocumental = "Tipo documental";
+    public const string UnidadProductora = "Unidad productora";
+    public const string UnidadDestino = "Unidad destino";
+    public const string Correspondencia = "Indicar si es correspondencia";
+    public const string De = "De (remitente)";
+    public const string Para = "Para (destinatario)";
+
+    public static IReadOnlyList<string> Faltantes(Documento d) =>
+        Faltantes(d.TipoDocumental, d.AreaProductoraId ?? d.ProcesoProductorId, d.UnidadesDestino, d.EsCorrespondencia, d.Remitente, d.Destinatario);
+
+    public static IReadOnlyList<string> Faltantes(string? tipo, Guid? productor, IReadOnlyCollection<Guid>? destinos, bool? correspondencia, string? de, string? para)
+    {
+        var f = new List<string>();
+        if (string.IsNullOrWhiteSpace(tipo)) f.Add(TipoDocumental);
+        if (productor is null) f.Add(UnidadProductora);
+        if (destinos is not { Count: > 0 }) f.Add(UnidadDestino);
+        if (correspondencia is null) f.Add(Correspondencia);
+        else if (correspondencia.Value)
+        {
+            if (string.IsNullOrWhiteSpace(de)) f.Add(De);
+            if (string.IsNullOrWhiteSpace(para)) f.Add(Para);
+        }
+        return f;
+    }
+
+    /// <summary>
+    /// Valores por omisión de un documento nuevo que llega por una vía automática: su propia unidad como destino y «no es
+    /// correspondencia». Lo que la pantalla o el sistema indicó se respeta.
+    /// </summary>
+    public static void CompletarAlCrear(Documento d)
+    {
+        if (d.UnidadesDestino.Count == 0 && d.UnidadId is { } u) d.UnidadesDestino = [u];
+        d.EsCorrespondencia ??= false;
+    }
+
+    public static void Recalcular(Documento d) => d.DatosCompletos = Faltantes(d).Count == 0;
 }
 
 /// <summary>

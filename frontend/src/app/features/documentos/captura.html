@@ -35,12 +35,25 @@
         @if (errores()['nivelAcceso']) { <small class="error-campo">{{ errores()['nivelAcceso'] }}</small> }
         @else { <small class="ayuda">Define quién podrá verlo y dónde se almacena.</small> }
       </label>
-      <div class="campo"><span id="et-remitente">Remitente @if (recepcion) { <em>*</em> }</span>
+      <fieldset class="campo campo-ancho opciones-si-no" [attr.aria-invalid]="!!errores()['esCorrespondencia']">
+        <legend>¿Es correspondencia? <em>*</em></legend>
+        <label><input type="radio" name="corr" value="si" [checked]="datos().esCorrespondencia === 'si'" (change)="campo('esCorrespondencia', 'si')" />Sí, lleva «De» y «Para»</label>
+        <label><input type="radio" name="corr" value="no" [checked]="datos().esCorrespondencia === 'no'" (change)="campo('esCorrespondencia', 'no')" />No</label>
+        @if (errores()['esCorrespondencia']) { <small class="error-campo">{{ errores()['esCorrespondencia'] }}</small> }
+      </fieldset>
+      <div class="campo"><span id="et-remitente">{{ esCorr() ? 'De' : 'Remitente' }} @if (esCorr() || recepcion) { <em>*</em> }</span>
         <app-corresponsales name="remitente" aria-labelledby="et-remitente" [ngModel]="datos().remitente" (ngModelChange)="campo('remitente', $event)" [invalido]="!!errores()['remitente']" />
         @if (errores()['remitente']) { <small class="error-campo">{{ errores()['remitente'] }}</small> }
       </div>
-      <div class="campo"><span id="et-destinatario">Destinatarios</span>
-        <app-corresponsales name="destinatario" multiple aria-labelledby="et-destinatario" [ngModel]="datos().destinatario" (ngModelChange)="campo('destinatario', $event)" />
+      <div class="campo"><span id="et-destinatario">{{ esCorr() ? 'Para' : 'Destinatarios' }} @if (esCorr()) { <em>*</em> }</span>
+        <app-corresponsales name="destinatario" multiple aria-labelledby="et-destinatario" [ngModel]="datos().destinatario" (ngModelChange)="campo('destinatario', $event)" [invalido]="!!errores()['destinatario']" />
+        @if (errores()['destinatario']) { <small class="error-campo">{{ errores()['destinatario'] }}</small> }
+      </div>
+      <div class="campo campo-ancho"><span id="et-destinos">Unidades destino <em>*</em></span>
+        <app-selector name="unidadesDestino" multiple aria-labelledby="et-destinos" [fuente]="fuenteUnidades" placeholder="Unidades a las que va dirigido"
+          [ngModel]="datos().unidadesDestino" (ngModelChange)="campo('unidadesDestino', $event)" [invalido]="!!errores()['unidadesDestino']" />
+        @if (errores()['unidadesDestino']) { <small class="error-campo">{{ errores()['unidadesDestino'] }}</small> }
+        @else { <small class="ayuda">@if (recepcion) { Si no elige ninguna, se toman las unidades a las que lo distribuye. } @else { Si el documento es interno y no va dirigido a otra, elija su propia unidad. }</small> }
       </div>
       <label class="campo"><span>Fecha del documento</span>
         <input name="fecha" type="date" [ngModel]="datos().fechaDocumento" (ngModelChange)="campo('fechaDocumento', $event)" />

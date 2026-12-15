@@ -21,7 +21,8 @@ namespace Sgdi.Api.Funciones;
 
 public sealed record DocumentoListaDto(Guid Id, string Codigo, string Titulo, string TipoDocumental, string NivelAcceso, EstadoDocumento Estado,
     string? Remitente, string? Destinatario, DateOnly? FechaDocumento, string? Expediente, Guid? ExpedienteId, string? Unidad, int Versiones, DateTimeOffset CreadoEn,
-    int? Folio = null, string? AreaProductora = null, string? ProcesoProductor = null, string? NumeroOficial = null);
+    int? Folio = null, string? AreaProductora = null, string? ProcesoProductor = null, string? NumeroOficial = null, bool DatosCompletos = true,
+    bool? EsCorrespondencia = null);
 public sealed record VersionDto(int Numero, string NombreArchivo, string TipoContenido, long Tamano, string HuellaSha256, string Proveedor, string KekId,
     string Algoritmo, string? Comentario, string? CreadoPor, DateTimeOffset CreadoEn, DateTimeOffset? DestruidaEn, int? Paginas = null);
 public sealed record DocumentoDetalleDto(Guid Id, string Codigo, string Titulo, string? Asunto, string TipoDocumental, string NivelAcceso, string Soporte,
@@ -30,7 +31,10 @@ public sealed record DocumentoDetalleDto(Guid Id, string Codigo, string Titulo, 
     Guid? UnidadId, string? Unidad, EstadoDocumento Estado, string? MotivoAnulacion, string? CreadoPor, DateTimeOffset CreadoEn, IReadOnlyList<VersionDto> Versiones,
     NivelPermiso MiNivel, bool HeredaPermisos, Guid? AreaProductoraId = null, string? AreaProductora = null, Guid? ProcesoProductorId = null, string? ProcesoProductor = null,
     ValoracionDto? Valoracion = null, string? NumeroOficial = null, IReadOnlyList<UnidadAsociadaDto>? Unidades = null,
-    IReadOnlyList<string>? AreasProductorasAdicionales = null);
+    IReadOnlyList<string>? AreasProductorasAdicionales = null, bool? EsCorrespondencia = null, IReadOnlyList<UnidadDestinoDto>? UnidadesDestino = null,
+    IReadOnlyList<string>? Faltantes = null);
+/// <summary>Unidad a la que va dirigido el documento.</summary>
+public sealed record UnidadDestinoDto(Guid Id, string Nombre, string Codigo);
 /// <summary>Unidad asociada a un documento redactado: la de un remitente (remite) o la de un destinatario (recibe).</summary>
 public sealed record UnidadAsociadaDto(Guid Id, string Nombre, bool Remite, bool Recibe);
 /// <summary>Valoración y transparencia: declaratoria, datos personales de la serie y, si es versión pública, su origen.</summary>
@@ -41,13 +45,15 @@ public sealed record DatosDocumento(
     [Required, MaxLength(300)] string Titulo, [MaxLength(2000)] string? Asunto, [Required, MaxLength(60)] string TipoDocumental,
     [Required, MaxLength(10)] string NivelAcceso, [MaxLength(10)] string? Soporte, [MaxLength(60)] string? CanalRecepcion,
     [MaxLength(250)] string? Remitente, [MaxLength(1000)] string? Destinatario, DateOnly? FechaDocumento, [MaxLength(500)] string? PalabrasClave,
-    Guid? ExpedienteId, Guid? UnidadId, [MaxLength(60)] string? Serie = null, Guid? AreaProductoraId = null, Guid? ProcesoProductorId = null);
+    Guid? ExpedienteId, Guid? UnidadId, [MaxLength(60)] string? Serie = null, Guid? AreaProductoraId = null, Guid? ProcesoProductorId = null,
+    bool? EsCorrespondencia = null, IReadOnlyList<Guid>? UnidadesDestino = null);
 public sealed record SolicitudAnular([Required, MinLength(10), MaxLength(500)] string Motivo);
 public sealed record SolicitudEditarDocumento(
     [Required, MaxLength(300)] string Titulo, [MaxLength(2000)] string? Asunto, [Required, MaxLength(60)] string TipoDocumental,
     [Required, MaxLength(10)] string NivelAcceso, [MaxLength(10)] string? Soporte, [MaxLength(60)] string? CanalRecepcion,
     [MaxLength(250)] string? Remitente, [MaxLength(1000)] string? Destinatario, DateOnly? FechaDocumento, [MaxLength(500)] string? PalabrasClave,
-    Guid? UnidadId, [MaxLength(60)] string? Serie, [MaxLength(500)] string? Motivo, Guid? AreaProductoraId = null, Guid? ProcesoProductorId = null);
+    Guid? UnidadId, [MaxLength(60)] string? Serie, [MaxLength(500)] string? Motivo, Guid? AreaProductoraId = null, Guid? ProcesoProductorId = null,
+    bool? EsCorrespondencia = null, IReadOnlyList<Guid>? UnidadesDestino = null);
 public sealed record SolicitudMover(Guid? ExpedienteId, [Required, MinLength(10), MaxLength(500)] string Motivo);
 public sealed record LadoComparacion(int Numero, string NombreArchivo, string TipoContenido, long Tamano, string HuellaSha256, int? Paginas, string? CreadoPor,
     DateTimeOffset CreadoEn, string? Comentario, string? Texto, string EstadoTexto);
@@ -84,7 +90,8 @@ public static class Documentos
     internal static IQueryable<DocumentoListaDto> ProyectarLista(IQueryable<Documento> q) => q.Select(d => new DocumentoListaDto(
         d.Id, d.Codigo, d.Titulo, d.TipoDocumental, d.NivelAcceso, d.Estado, d.Remitente, d.Destinatario, d.FechaDocumento,
         d.Expediente != null ? d.Expediente.Codigo : null, d.ExpedienteId, d.Unidad != null ? d.Unidad.Nombre : null, d.Versiones.Count, d.CreadoEn, d.Folio,
-        d.AreaProductora != null ? d.AreaProductora.Nombre : null, d.ProcesoProductor != null ? d.ProcesoProductor.Nombre : null, d.NumeroOficial));
+        d.AreaProductora != null ? d.AreaProductora.Nombre : null, d.ProcesoProductor != null ? d.ProcesoProductor.Nombre : null, d.NumeroOficial, d.DatosCompletos,
+        d.EsCorrespondencia));
 
     /// <summary>
     /// La persona ve el recurso, pero su nivel no alcanza para la acción: 403 con la explicación, y queda en la bitácora.
@@ -160,6 +167,9 @@ public static class Documentos
             .FirstOrDefaultAsync(ct);
         if (d is null) return await NoVisibleAsync(bitacora, "Documento", id, ct);
         var adicionales = await db.Documentos.AsNoTracking().Where(x => x.Id == id).Select(x => x.AreasProductorasAdicionales).FirstAsync(ct);
+        var regla = await db.Documentos.AsNoTracking().Where(x => x.Id == id)
+            .Select(x => new { x.EsCorrespondencia, x.UnidadesDestino, x.TipoDocumental, Productor = x.AreaProductoraId ?? x.ProcesoProductorId }).FirstAsync(ct);
+        var destinos = await UnidadesDestinoAsync(db, regla.UnidadesDestino, ct);
         var rutas = d.AreaProductoraId is null && d.ProcesoProductorId is null && adicionales.Count == 0 ? null : await productor.ResumenesAsync(ct);
         string? Ruta(Guid? n) => n is { } v && rutas is not null && rutas.TryGetValue(v, out var r) ? r.Ruta : null;
         var extra = await db.Documentos.AsNoTracking().Where(x => x.Id == id).Select(x => new { x.DeclaratoriaValor, x.DeclaratoriaNumero, x.DeclaratoriaFecha,
@@ -172,7 +182,9 @@ public static class Documentos
             serieDoc?.DatosPersonales ?? Dominio.Archivo.DatosPersonales.Ninguno, extra.DocumentoOrigenId, origen, extra.VersionOrigen, extra.FundamentoTachado, extra.MarcasTachado, publicas);
         d = d with { MiNivel = await acceso.NivelDocumentoAsync(s, id, ct), AreaProductora = Ruta(d.AreaProductoraId), ProcesoProductor = Ruta(d.ProcesoProductorId), Valoracion = valoracion,
             Unidades = await UnidadesAsociadasAsync(db, id, d.UnidadId, ct),
-            AreasProductorasAdicionales = adicionales.Select(a => Ruta(a)).OfType<string>().ToList() };
+            AreasProductorasAdicionales = adicionales.Select(a => Ruta(a)).OfType<string>().ToList(),
+            EsCorrespondencia = regla.EsCorrespondencia, UnidadesDestino = destinos,
+            Faltantes = ReglasDocumento.Faltantes(regla.TipoDocumental, regla.Productor, regla.UnidadesDestino, regla.EsCorrespondencia, d.Remitente, d.Destinatario) };
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "documento.consulta", Descripcion: $"Consulta de la ficha de {d.Codigo}.",
             EntidadTipo: "Documento", EntidadId: id.ToString()), ct);
         return Results.Ok(d);
@@ -197,6 +209,45 @@ public static class Documentos
         if (ids.Count == 0) return null;
         var nombres = await db.Unidades.AsNoTracking().Where(u => ids.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Nombre, ct);
         return ids.Where(nombres.ContainsKey).Select(i => new UnidadAsociadaDto(i, nombres[i], remite.Contains(i), recibe.Contains(i))).ToList();
+    }
+
+    /// <summary>Unidades destino con su nombre, en el orden guardado.</summary>
+    internal static async Task<IReadOnlyList<UnidadDestinoDto>> UnidadesDestinoAsync(SgdiDbContext db, IReadOnlyCollection<Guid> ids, CancellationToken ct)
+    {
+        if (ids.Count == 0) return [];
+        var u = await db.Unidades.AsNoTracking().Where(x => ids.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => new UnidadDestinoDto(x.Id, x.Nombre, x.Codigo), ct);
+        return ids.Where(u.ContainsKey).Select(i => u[i]).ToList();
+    }
+
+    /// <summary>
+    /// Unidad destino y correspondencia, comunes al registro, la edición y la API de registro externo. <paramref name="estricto"/>
+    /// (las pantallas) exige indicar ambas; sin él (vías automáticas) lo que falte toma su valor por omisión al guardar, pero si
+    /// se dice que es correspondencia, el «De» y el «Para» siguen siendo obligatorios. <paramref name="yaAsignadas"/> son las
+    /// unidades que el documento ya tenía: se conservan aunque se hayan desactivado.
+    /// </summary>
+    internal static async Task<IResult?> ValidarDestinoYCorrespondenciaAsync(SgdiDbContext db, bool? correspondencia, string? de, string? para,
+        IReadOnlyList<Guid>? destinos, bool estricto, CancellationToken ct, IReadOnlyCollection<Guid>? yaAsignadas = null)
+    {
+        var errores = new Dictionary<string, string[]>();
+        if (estricto && correspondencia is null) errores["esCorrespondencia"] = ["Indique si el documento es correspondencia."];
+        if (correspondencia == true)
+        {
+            if (string.IsNullOrWhiteSpace(de)) errores["remitente"] = ["Es correspondencia: indique de quién es (De)."];
+            if (string.IsNullOrWhiteSpace(para)) errores["destinatario"] = ["Es correspondencia: indique para quién es (Para)."];
+        }
+        var lista = (destinos ?? []).Distinct().ToList();
+        if (lista.Count == 0)
+        {
+            if (estricto) errores["unidadesDestino"] = ["Indique al menos una unidad destino (si el documento es interno, su propia unidad)."];
+        }
+        else if (lista.Count > 50) errores["unidadesDestino"] = ["Como máximo 50 unidades destino."];
+        else
+        {
+            var previas = yaAsignadas ?? [];
+            var validas = await db.Unidades.AsNoTracking().CountAsync(u => lista.Contains(u.Id) && (u.Activa || previas.Contains(u.Id)), ct);
+            if (validas != lista.Count) errores["unidadesDestino"] = ["Alguna unidad destino no existe o está inactiva."];
+        }
+        return errores.Count == 0 ? null : Results.ValidationProblem(errores, title: "Hay datos por corregir.");
     }
 
     private static async Task<IResult> Historial(Guid id, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, CancellationToken ct)
@@ -294,12 +345,14 @@ public static class Documentos
     /// </summary>
     internal static async Task<(Documento? Doc, IResult? Error)> RegistrarNucleoAsync(DatosDocumento datos, IFormFile? archivo, Solicitante sol, SgdiDbContext db,
         ControlAccesoDocumentos acceso, ServicioConsecutivos consecutivos, ServicioAlmacenamiento almacenamiento, IServicioParametros parametros, IRegistroBitacora bitacora,
-        ServicioProductor productor, ClienteFirmaDigital firmas, ILogger log, Action<Documento>? ajustar, CancellationToken ct)
+        ServicioProductor productor, ClienteFirmaDigital firmas, ILogger log, Action<Documento>? ajustar, CancellationToken ct, bool estricto = true)
     {
         if (await ValidarArchivoAsync(archivo, parametros, ct) is { } errArchivo) return (null, errArchivo);
         var revision = await RevisionFirmas.RevisarAsync(archivo!, firmas, ct);
         if (RevisionFirmas.Rechazo(revision) is { } errFirmas) return (null, await RechazoFirmasAsync(bitacora, revision, archivo!, errFirmas, ct));
         if (await ValidarDatosAsync(datos, db, sol, parametros, ct) is { } errDatos) return (null, errDatos);
+        if (await ValidarDestinoYCorrespondenciaAsync(db, datos.EsCorrespondencia, datos.Remitente, datos.Destinatario, datos.UnidadesDestino, estricto, ct) is { } errRegla)
+            return (null, errRegla);
         if (datos.ExpedienteId is { } expId && await acceso.NivelExpedienteAsync(sol.SinPrestamos(), expId, ct) is var nivelExp && nivelExp < NivelPermiso.Editar)
             return (null, Respuestas.Validacion("expedienteId", "Su acceso a ese expediente no le permite agregarle documentos."));
         // Todo documento queda ligado a su productor: el del expediente o el que se indica (o el área de la unidad).
@@ -321,6 +374,7 @@ public static class Documentos
             AreaProductoraId = prod.AreaId, ProcesoProductorId = prod.ProcesoId,
             Serie = datos.ExpedienteId is null ? datos.Serie : null,
             Folio = datos.ExpedienteId is { } eFolio ? await consecutivos.SiguienteFolioAsync(eFolio, ct) : null,
+            EsCorrespondencia = datos.EsCorrespondencia, UnidadesDestino = (datos.UnidadesDestino ?? []).Distinct().ToList(),
         };
         ajustar?.Invoke(doc);
         doc.Versiones.Add(NuevaVersionEntidad(doc.Id, 1, archivo, guardado, sol.UsuarioId, "Versión inicial"));
@@ -545,6 +599,8 @@ public static class Documentos
         if (datos.Serie is not null && !await db.Clasificacion.AnyAsync(n => n.Codigo == datos.Serie && n.Activo && n.Tipo != Dominio.Archivo.TipoNodoClasificacion.Seccion, ct))
             return Respuestas.Validacion("serie", "Elija una serie o subserie activa del cuadro de clasificación.");
         if (datos.UnidadId is { } uid && !await db.Unidades.AnyAsync(u => u.Id == uid, ct)) return Respuestas.Validacion("unidadId", "La unidad no existe.");
+        if (await ValidarDestinoYCorrespondenciaAsync(db, s.EsCorrespondencia, s.Remitente, s.Destinatario, s.UnidadesDestino, true, ct, doc.UnidadesDestino) is { } errRegla)
+            return errRegla;
         // Dentro de un expediente el productor es el del expediente; suelto, se puede corregir (lo ya asignado se conserva aunque el nodo haya cerrado).
         var antes = (doc.AreaProductoraId, doc.ProcesoProductorId);
         if (doc.ExpedienteId is null)
@@ -559,6 +615,7 @@ public static class Documentos
         doc.Titulo = s.Titulo.Trim(); doc.Asunto = s.Asunto?.Trim(); doc.TipoDocumental = s.TipoDocumental; doc.NivelAcceso = s.NivelAcceso;
         doc.Soporte = s.Soporte ?? doc.Soporte; doc.CanalRecepcion = s.CanalRecepcion; doc.Remitente = s.Remitente?.Trim(); doc.Destinatario = s.Destinatario?.Trim();
         doc.FechaDocumento = s.FechaDocumento; doc.PalabrasClave = s.PalabrasClave?.Trim(); doc.UnidadId = s.UnidadId; doc.Serie = datos.Serie;
+        doc.EsCorrespondencia = s.EsCorrespondencia; doc.UnidadesDestino = s.UnidadesDestino!.Distinct().ToList();
         if (nivelAnterior != s.NivelAcceso)
             db.Contenidos.RemoveRange(await db.Contenidos.Where(c => c.DocumentoId == id).ToListAsync(ct));
         await db.SaveChangesAsync(ct);

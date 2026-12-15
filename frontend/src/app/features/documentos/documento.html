@@ -61,6 +61,13 @@
           <button class="btn fantasma chico" type="button" (click)="rubrica.set(null)">Cerrar</button></div></div>
     }
   }
+  @if (d.faltantes?.length && d.estado === 'Registrado') {
+    <div class="aviso-banda aviso" style="margin-bottom:1.2rem" role="status"><app-icono nombre="list-checks" />
+      <div><b>Datos incompletos.</b> Todo documento debe indicar su tipo documental, unidad productora, unidad destino y si es correspondencia (con su De y su Para).
+        Le falta: {{ d.faltantes!.join(', ') }}.
+        @if (editable() && d.fase === 'Gestion' && sesion.tiene('documentos.crear') && alcanza(nivel(), 'Editar')) {
+          <button class="btn fantasma chico" type="button" (click)="abrirEditar()"><app-icono nombre="pencil" [tam]="14" />Completar</button> }</div></div>
+  }
   @if (d.bloqueoLegal) {
     <div class="aviso-banda aviso" style="margin-bottom:1.2rem"><app-icono nombre="gavel" /><div><b>Bloqueo legal.</b> {{ d.motivoBloqueo }} No se puede eliminar mientras esté vigente.</div></div>
   }
@@ -98,8 +105,10 @@
         <div class="tarjeta-cab"><h2>Ficha</h2></div>
         <dl class="dl">
           @if (d.asunto) { <dt>Asunto</dt><dd>{{ d.asunto }}</dd> }
-          <dt>Remitente</dt><dd>{{ d.remitente ?? '—' }}</dd>
-          <dt>Destinatario</dt><dd>{{ d.destinatario ?? '—' }}</dd>
+          <dt>Correspondencia</dt><dd>{{ d.esCorrespondencia === true ? 'Sí' : d.esCorrespondencia === false ? 'No' : 'Sin indicar' }}</dd>
+          <dt>{{ d.esCorrespondencia ? 'De' : 'Remitente' }}</dt><dd>{{ d.remitente ?? '—' }}</dd>
+          <dt>{{ d.esCorrespondencia ? 'Para' : 'Destinatario' }}</dt><dd>{{ d.destinatario ?? '—' }}</dd>
+          <dt>Unidades destino</dt><dd>@for (u of d.unidadesDestino ?? []; track u.id) { {{ u.nombre }}@if (!$last) { <br /> } } @empty { Sin indicar }</dd>
           <dt>Fecha</dt><dd>{{ d.fechaDocumento ? (d.fechaDocumento | fecha: false) : '—' }}</dd>
           <dt>Canal</dt><dd>{{ canal() }}</dd>
           <dt>Soporte</dt><dd>{{ soporte() }}</dd>
@@ -341,10 +350,25 @@
               @for (x of listaTipos(); track x.codigo) { <option [value]="x.codigo">{{ x.nombre }}</option> }</select></label>
           <label class="campo"><span>Fecha del documento</span><input type="date" name="fecha" [ngModel]="e.fechaDocumento" (ngModelChange)="campoEd('fechaDocumento', $event)" /></label>
         </div>
+        <fieldset class="campo opciones-si-no" [attr.aria-invalid]="!!erroresEd()['esCorrespondencia']">
+          <legend>¿Es correspondencia? <em>*</em></legend>
+          <label><input type="radio" name="corrEd" value="si" [checked]="e.esCorrespondencia === 'si'" (change)="campoEd('esCorrespondencia', 'si')" />Sí, lleva «De» y «Para»</label>
+          <label><input type="radio" name="corrEd" value="no" [checked]="e.esCorrespondencia === 'no'" (change)="campoEd('esCorrespondencia', 'no')" />No</label>
+          @if (erroresEd()['esCorrespondencia']) { <small class="error-campo">{{ erroresEd()['esCorrespondencia'] }}</small> }
+        </fieldset>
         <div class="fila-form">
-          <div class="campo"><span id="et-ed-rem">Remitente</span><app-corresponsales name="rem" aria-labelledby="et-ed-rem" [ngModel]="e.remitente" (ngModelChange)="campoEd('remitente', $event)" /></div>
-          <div class="campo"><span id="et-ed-dest">Destinatarios</span><app-corresponsales name="dest" multiple aria-labelledby="et-ed-dest" [ngModel]="e.destinatario" (ngModelChange)="campoEd('destinatario', $event)" /></div>
+          <div class="campo"><span id="et-ed-rem">{{ e.esCorrespondencia === 'si' ? 'De' : 'Remitente' }} @if (e.esCorrespondencia === 'si') { <em>*</em> }</span>
+            <app-corresponsales name="rem" aria-labelledby="et-ed-rem" [ngModel]="e.remitente" (ngModelChange)="campoEd('remitente', $event)" [invalido]="!!erroresEd()['remitente']" />
+            @if (erroresEd()['remitente']) { <small class="error-campo">{{ erroresEd()['remitente'] }}</small> }</div>
+          <div class="campo"><span id="et-ed-dest">{{ e.esCorrespondencia === 'si' ? 'Para' : 'Destinatarios' }} @if (e.esCorrespondencia === 'si') { <em>*</em> }</span>
+            <app-corresponsales name="dest" multiple aria-labelledby="et-ed-dest" [ngModel]="e.destinatario" (ngModelChange)="campoEd('destinatario', $event)" [invalido]="!!erroresEd()['destinatario']" />
+            @if (erroresEd()['destinatario']) { <small class="error-campo">{{ erroresEd()['destinatario'] }}</small> }</div>
         </div>
+        <div class="campo"><span id="et-ed-destinos">Unidades destino <em>*</em></span>
+          <app-selector name="unidadesDestino" multiple aria-labelledby="et-ed-destinos" [opciones]="optUnidadesDestino()" placeholder="Unidades a las que va dirigido"
+            [ngModel]="e.unidadesDestino" (ngModelChange)="campoEd('unidadesDestino', $event)" [invalido]="!!erroresEd()['unidadesDestino']" />
+          @if (erroresEd()['unidadesDestino']) { <small class="error-campo">{{ erroresEd()['unidadesDestino'] }}</small> }
+          @else { <small class="ayuda">Si el documento es interno y no va dirigido a otra, elija su propia unidad.</small> }</div>
         <div class="fila-form">
           <label class="campo"><span>Canal</span>
             <select name="canal" [ngModel]="e.canalRecepcion" (ngModelChange)="campoEd('canalRecepcion', $event)"><option value="">—</option>

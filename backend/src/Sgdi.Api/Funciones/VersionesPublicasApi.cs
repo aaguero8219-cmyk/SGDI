@@ -157,6 +157,8 @@ public static class VersionesPublicasApi
             FechaDocumento = DateOnly.FromDateTime(ahora.UtcDateTime), Serie = origen.Serie ?? origen.Expediente?.Serie, UnidadId = origen.UnidadId,
             AreaProductoraId = origen.AreaProductoraId, ProcesoProductorId = origen.ProcesoProductorId, CreadoPor = yo,
             DocumentoOrigenId = origen.Id, VersionOrigen = v.Numero, FundamentoTachado = s.Fundamento.Trim(), MarcasTachado = s.Marcas.Count,
+            // La versión pública va a las mismas unidades que su original y no es correspondencia por sí misma.
+            UnidadesDestino = [.. origen.UnidadesDestino], EsCorrespondencia = false,
         };
         if (doc.Serie is null && origen.ExpedienteId is { } eid) doc.Serie = await db.Expedientes.Where(e => e.Id == eid).Select(e => e.Serie).FirstOrDefaultAsync(ct);
         db.Documentos.Add(doc);

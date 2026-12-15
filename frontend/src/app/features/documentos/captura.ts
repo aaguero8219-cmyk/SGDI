@@ -25,6 +25,8 @@ interface Datos {
   titulo: string; asunto: string; tipoDocumental: string; nivelAcceso: string; soporte: string; canalRecepcion: string;
   remitente: string; destinatario: string; fechaDocumento: string; palabrasClave: string; expedienteId: string; serie: string;
   areaProductoraId: string; procesoProductorId: string;
+  /** '' mientras no se indique: todo documento debe decir si es correspondencia. */
+  esCorrespondencia: '' | 'si' | 'no'; unidadesDestino: string[];
 }
 
 @Component({
@@ -35,6 +37,7 @@ interface Datos {
 })
 export class Captura {
   protected readonly expAbiertos = inject(FuentesService).expedientes({ estado: 'Abierto' });
+  protected readonly fuenteUnidades = inject(FuentesService).unidades();
   private readonly http = inject(HttpClient);
   private readonly router = inject(Router);
   private readonly avisos = inject(NotificacionesService);
@@ -58,7 +61,10 @@ export class Captura {
     titulo: '', asunto: '', tipoDocumental: '', nivelAcceso: 'INT', soporte: 'ELE', canalRecepcion: '', remitente: '', destinatario: '',
     fechaDocumento: new Date().toISOString().slice(0, 10), palabrasClave: '', expedienteId: this.ruta.get('expediente') ?? '', serie: '',
     areaProductoraId: '', procesoProductorId: '',
+    // Lo que entra por Recepción es correspondencia.
+    esCorrespondencia: this.recepcion ? 'si' : '', unidadesDestino: [],
   });
+  protected readonly esCorr = computed(() => this.datos().esCorrespondencia === 'si');
   protected readonly archivo = signal<File | null>(null);
   /** Revisión automática de las firmas del archivo elegido. */
   protected readonly revision = signal<RevisionFirmas | null>(null);
@@ -178,6 +184,11 @@ export class Captura {
   }
 
   protected registrar(): void {
+    // En Recepción, sin unidades destino elegidas se toman las de la distribución.
+    if (this.recepcion && !this.datos().unidadesDestino.length) {
+      const desdeDistribucion = [...new Set(((this.destinos()?.destinos() ?? []) as { unidadId: string }[]).map((x) => x.unidadId).filter(Boolean))];
+      if (desdeDistribucion.length) this.campo('unidadesDestino', desdeDistribucion);
+    }
     const d = this.datos();
     const f = this.archivo();
     const errores: Record<string, string> = {};
@@ -189,6 +200,10 @@ export class Captura {
     if (this.exigirExpediente() && !d.expedienteId) errores['expedienteId'] = 'La empresa exige asociar el documento a un expediente.';
     if (this.recepcion && !d.canalRecepcion) errores['canalRecepcion'] = 'Indique por qué canal llegó.';
     if (this.recepcion && !d.remitente.trim()) errores['remitente'] = 'Indique quién lo envía.';
+    if (!d.esCorrespondencia) errores['esCorrespondencia'] = 'Indique si el documento es correspondencia.';
+    if (d.esCorrespondencia === 'si' && !d.remitente.trim()) errores['remitente'] = 'Es correspondencia: indique de quién es (De).';
+    if (d.esCorrespondencia === 'si' && !d.destinatario.trim()) errores['destinatario'] = 'Es correspondencia: indique para quién es (Para).';
+    if (!d.unidadesDestino.length) errores['unidadesDestino'] = 'Indique al menos una unidad destino.';
     this.errores.set(errores);
     if (Object.keys(errores).length) return;
 
@@ -199,6 +214,7 @@ export class Captura {
       fechaDocumento: d.fechaDocumento || null, palabrasClave: d.palabrasClave || null, expedienteId: d.expedienteId || null,
       serie: d.expedienteId ? null : d.serie || null,
       areaProductoraId: d.expedienteId ? null : d.areaProductoraId || null, procesoProductorId: d.expedienteId ? null : d.procesoProductorId || null,
+      esCorrespondencia: d.esCorrespondencia === 'si', unidadesDestino: d.unidadesDestino,
     }));
     form.append('archivo', f!, f!.name);
     this.progreso.set(0);

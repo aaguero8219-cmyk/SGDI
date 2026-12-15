@@ -40,7 +40,7 @@ public sealed record SolicitudRegistroExterno(
     CorresponsalRegistro? Remitente, IReadOnlyList<CorresponsalRegistro>? Destinatarios, DateOnly? FechaDocumento, [MaxLength(500)] string? PalabrasClave,
     [MaxLength(30)] string? Expediente, [MaxLength(30)] string? Unidad, [MaxLength(60)] string? Serie, [MaxLength(60)] string? AreaProductora,
     [MaxLength(60)] string? ProcesoProductor, IReadOnlyList<DistribucionRegistro>? Distribuir, [MaxLength(64)] string? Sha256,
-    [MaxLength(260)] string? NombreArchivo, string? ArchivoBase64);
+    [MaxLength(260)] string? NombreArchivo, string? ArchivoBase64, bool? EsCorrespondencia = null, IReadOnlyList<string>? UnidadesDestino = null);
 
 /// <summary>
 /// API de registro externo: otra aplicación registra documentos con los mismos pasos y validaciones que una persona en
@@ -162,6 +162,8 @@ public static class RegistroExternoApi
                     nodos.Where(n => n.Dimension == DimensionProductor.Organica).Select(n => new { codigo = n.Codigo, nombre = n.Nombre })),
                 Campo("procesoProductor", "código", false, "Proceso productor, sin expediente.", null,
                     nodos.Where(n => n.Dimension == DimensionProductor.Procesos).Select(n => new { codigo = n.Codigo, nombre = n.Nombre })),
+                Campo("esCorrespondencia", "booleano", false, "Si es correspondencia. Si es true, remitente (De) y destinatarios (Para) son obligatorios. Si no se envía: no es correspondencia."),
+                Campo("unidadesDestino", "lista de códigos", false, "Unidades a las que va dirigido. Si no se envían: las de la distribución o, sin ella, la unidad del documento."),
                 Campo("distribuir", "lista", false, "Distribución como en Recepción: [{ unidad, usuario?, tipo: tramite|copia, instruccion?, fechaLimite? }]. Requiere canal de recepción."),
                 Campo("sha256", "hex(64)", false, "Huella SHA-256 del archivo: si se envía, se comprueba antes de registrar."),
             },
@@ -422,6 +424,25 @@ public static class RegistroExternoApi
             destinos.Add(new DestinoDistribucion(uni.Value, persona, tipo ?? TipoDistribucion.Tramite, x.Instruccion?.Trim(), x.FechaLimite));
         }
 
+        // Unidades destino por código; sin ellas, las de la distribución (y si tampoco hay, la del documento al guardar).
+        var unidadesDestino = new List<Guid>();
+        var codigosDestino = s.UnidadesDestino ?? [];
+        if (codigosDestino.Count > 50) Error("unidadesDestino", "Como máximo 50 unidades destino.");
+        for (var i = 0; i < codigosDestino.Count && i < 50; i++)
+        {
+            var cod = codigosDestino[i]?.Trim();
+            var uid = string.IsNullOrEmpty(cod) ? null
+                : await db.Unidades.AsNoTracking().Where(u => u.Codigo == cod && u.Activa).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(ct);
+            if (uid is null) Error($"unidadesDestino[{i}]", $"No hay una unidad activa «{codigosDestino[i]}».");
+            else if (!unidadesDestino.Contains(uid.Value)) unidadesDestino.Add(uid.Value);
+        }
+        if (codigosDestino.Count == 0) unidadesDestino.AddRange(destinos.Select(d => d.UnidadId).Distinct());
+        if (s.EsCorrespondencia == true)
+        {
+            if (s.Remitente is null) Error("remitente", "Es correspondencia: indique de quién es (De).");
+            if (s.Destinatarios is not { Count: > 0 }) Error("destinatarios", "Es correspondencia: indique para quién es (Para).");
+        }
+
         // Expediente, unidad y productor por código.
         Guid? expedienteId = null;
         if (!string.IsNullOrWhiteSpace(s.Expediente))
@@ -454,7 +475,8 @@ public static class RegistroExternoApi
         var datos = new DatosDocumento(s.Titulo!.Trim(), s.Asunto, s.TipoDocumental!.Trim().ToUpperInvariant(),
             (s.NivelAcceso ?? NivelesAcceso.Interno).Trim().ToUpperInvariant(), s.Soporte?.Trim().ToUpperInvariant(),
             string.IsNullOrWhiteSpace(s.CanalRecepcion) ? null : s.CanalRecepcion.Trim().ToUpperInvariant(), remitente, destinatario, s.FechaDocumento, s.PalabrasClave,
-            expedienteId, unidad, expedienteId is null && !string.IsNullOrWhiteSpace(s.Serie) ? s.Serie.Trim().ToUpperInvariant() : null, area, proceso);
+            expedienteId, unidad, expedienteId is null && !string.IsNullOrWhiteSpace(s.Serie) ? s.Serie.Trim().ToUpperInvariant() : null, area, proceso,
+            s.EsCorrespondencia, unidadesDestino);
         db.EntesExternos.AddRange(entesNuevos);
         using var flujo = new MemoryStream(archivo!.Bytes);
         var formFile = new FormFile(flujo, 0, archivo.Bytes.Length, "archivo", archivo.Nombre);
@@ -463,7 +485,7 @@ public static class RegistroExternoApi
         try
         {
             (doc, error) = await Documentos.RegistrarNucleoAsync(datos, formFile, sol, db, acceso, consecutivos, almacenamiento, parametros, bitacora, productor, validadorFirmas, log,
-                d => { d.SistemaOrigenId = cliente; d.ReferenciaExterna = referencia; }, ct);
+                d => { d.SistemaOrigenId = cliente; d.ReferenciaExterna = referencia; }, ct, estricto: false);
         }
         catch (DbUpdateException)
         {

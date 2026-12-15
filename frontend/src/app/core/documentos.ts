@@ -19,6 +19,8 @@ export interface DocumentoLista {
   destinatario: string | null; fechaDocumento: string | null; expediente: string | null; expedienteId: string | null; unidad: string | null;
   versiones: number; creadoEn: string; folio?: number | null; areaProductora?: string | null; procesoProductor?: string | null;
   numeroOficial?: string | null;
+  /** Le falta algún dato obligatorio (tipo, productor, unidad destino, correspondencia o De/Para). */
+  datosCompletos?: boolean; esCorrespondencia?: boolean | null;
 }
 export interface ExpedienteDetalle {
   id: string; codigo: string; titulo: string; descripcion: string | null; serie: string | null; nivelAcceso: string; unidadId: string | null;
@@ -50,7 +52,13 @@ export interface DocumentoDetalle {
   valoracion?: Valoracion | null;
   /** Unidades asociadas a un documento redactado: las de sus remitentes y las de sus destinatarios internos. */
   unidades?: UnidadAsociada[] | null;
+  /** Si es correspondencia (con De y Para); nulo: documento anterior a la regla que no lo indica. */
+  esCorrespondencia?: boolean | null;
+  unidadesDestino?: UnidadDestino[] | null;
+  /** Datos obligatorios que le faltan (vacío: completo). */
+  faltantes?: string[] | null;
 }
+export interface UnidadDestino { id: string; nombre: string; codigo: string; }
 export interface UnidadAsociada { id: string; nombre: string; remite: boolean; recibe: boolean; }
 export interface VersionPublicaResumen { id: string; codigo: string; titulo: string; versionOrigen: number | null; fundamentoTachado: string | null; marcasTachado: number | null; creadoEn: string; creador: string | null; }
 export interface OpcionExpediente { id: string; codigo: string; titulo: string; nivelAcceso: string; }

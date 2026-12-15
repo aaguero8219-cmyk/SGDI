@@ -340,6 +340,14 @@ label.btn:has(input:focus-visible), .zona-carga:has(input:focus-visible) { outli
 
 /* Leyenda de campos obligatorios (la agrega core/accesibilidad.ts). */
 .nota-obligatorios { margin: 0 0 .6rem; grid-column: 1 / -1; }
+/* Pregunta de sí o no dentro de una rejilla de campos (p. ej. «¿Es correspondencia?»). */
+.campo-ancho { grid-column: 1 / -1; }
+.opciones-si-no { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 22px; }
+.opciones-si-no legend { float: left; width: 100%; padding: 0; margin-bottom: 4px; font-weight: 600; font-size: var(--fs-sm, .875rem); }
+.opciones-si-no legend em { color: var(--error); font-style: normal; }
+.opciones-si-no label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap; font-weight: 400; }
+.opciones-si-no input[type="radio"] { width: 16px; height: 16px; min-height: 0; padding: 0; margin: 0; flex: none; accent-color: var(--azul); }
+.opciones-si-no .error-campo { width: 100%; }
 
 
 /* Editor de oficina (ONLYOFFICE) incrustado */

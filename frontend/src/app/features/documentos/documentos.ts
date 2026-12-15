@@ -92,6 +92,10 @@ import { opcionDe } from '@core/fuentes';
                 <option value="Gestion">De gestión</option><option value="Central">Central</option><option value="Historico">Histórico</option></select></label>
             <label class="campo"><span>Ubicación</span>
               <select [ngModel]="sueltos()" (ngModelChange)="filtrar(() => sueltos.set($event))"><option value="">Todos</option><option value="true">Sueltos</option><option value="false">En expedientes</option></select></label>
+            <label class="campo"><span>Datos obligatorios</span>
+              <select [ngModel]="incompletos()" (ngModelChange)="filtrar(() => incompletos.set($event))"><option value="">Todos</option><option value="true">Incompletos</option><option value="false">Completos</option></select></label>
+            <label class="campo"><span>Correspondencia</span>
+              <select [ngModel]="correspondencia()" (ngModelChange)="filtrar(() => correspondencia.set($event))"><option value="">Todos</option><option value="true">Es correspondencia</option><option value="false">No es correspondencia</option></select></label>
             @if (vista() !== 'grupos' || por() !== 'serie') {
               <label class="campo"><span>Serie</span>
                 <app-selector [etiqueta]="'Serie'" [opciones]="optSeries()" placeholder="Todas" [ngModel]="serie()" (ngModelChange)="filtrar(() => serie.set($event))" /></label>
@@ -143,7 +147,8 @@ import { opcionDe } from '@core/fuentes';
                   <td class="sel" (click)="$event.stopPropagation()"><label><input type="checkbox" [attr.aria-label]="'Elegir ' + d.codigo + ' para firmar'" [disabled]="d.estado !== 'Registrado'"
                     [checked]="seleccion().includes(d.id)" (change)="alternar(d.id)" /></label></td>
                 }
-                <td><div class="doc"><b><button type="button" class="enlace-fila" (click)="abrir(d); $event.stopPropagation()">{{ d.titulo }}</button> @if (d.estado === 'Anulado') { <span class="pastilla error">Anulado</span> }</b>
+                <td><div class="doc"><b><button type="button" class="enlace-fila" (click)="abrir(d); $event.stopPropagation()">{{ d.titulo }}</button> @if (d.estado === 'Anulado') { <span class="pastilla error">Anulado</span> }
+                  @else if (d.datosCompletos === false) { <span class="pastilla aviso" title="Le falta tipo documental, unidad productora, unidad destino, indicar si es correspondencia o su De y Para">Datos incompletos</span> }</b>
                   <small>@if (d.numeroOficial) { <span class="mono">{{ d.numeroOficial }}</span> · }<span class="mono">{{ d.codigo }}</span>@if (d.remitente) { · {{ d.remitente }} } · {{ d.versiones }} {{ d.versiones === 1 ? 'versión' : 'versiones' }}</small></div></td>
                 <td class="ocultar-movil">{{ nombreTipo(d.tipoDocumental) }}</td>
                 <td><app-nivel [codigo]="d.nivelAcceso" /></td>
@@ -218,6 +223,8 @@ export class Documentos {
   protected readonly hasta = signal(this.consulta.get('hasta') ?? '');
   protected readonly fase = signal(this.consulta.get('fase') ?? '');
   protected readonly sueltos = signal(this.consulta.get('sueltos') ?? '');
+  protected readonly incompletos = signal(this.consulta.get('incompletos') ?? '');
+  protected readonly correspondencia = signal(this.consulta.get('correspondencia') ?? '');
   protected readonly serie = signal(this.consulta.get('serie') ?? '');
   protected readonly orden = signal(this.consulta.get('orden') ?? '');
   protected readonly productor = inject(ProductorService);
@@ -243,13 +250,13 @@ export class Documentos {
     const g = this.vista() === 'grupos' ? this.por() : null;
     const busca = this.modo() === 'contenido' ? 'q' : 'texto';
     for (const [k, v] of [[busca, this.texto().trim()], ['tipo', this.tipo()], ['nivel', this.nivel()], ['estado', this.estado()], ['desde', this.desde()], ['hasta', this.hasta()],
-      ['fase', this.fase()], ['sueltos', this.sueltos()], ['area', g === 'area' ? '' : this.area()], ['proceso', g === 'proceso' ? '' : this.proceso()]])
+      ['fase', this.fase()], ['sueltos', this.sueltos()], ['incompletos', this.incompletos()], ['correspondencia', this.correspondencia()], ['area', g === 'area' ? '' : this.area()], ['proceso', g === 'proceso' ? '' : this.proceso()]])
       if (v) p = p.set(k, v);
     if (g !== 'serie' && this.serie()) p = p.set('serie', this.serie()).set('subseries', 'true');
     return p;
   });
 
-  protected readonly cuentaFiltros = computed(() => ([this.tipo(), this.nivel(), this.estado(), this.desde(), this.hasta(), this.fase(), this.sueltos(), this.serie(), this.area(), this.proceso()]).filter(Boolean).length);
+  protected readonly cuentaFiltros = computed(() => ([this.tipo(), this.nivel(), this.estado(), this.desde(), this.hasta(), this.fase(), this.sueltos(), this.incompletos(), this.correspondencia(), this.serie(), this.area(), this.proceso()]).filter(Boolean).length);
 
   protected readonly chips = computed(() => {
     const l: { clave: string; texto: string; quitar: () => void }[] = [];
@@ -262,6 +269,8 @@ export class Documentos {
       if (this.estado()) chip('estado', this.estado(), this.estado);
       if (this.fase()) chip('fase', `Archivo ${({ Gestion: 'de gestión', Central: 'central', Historico: 'histórico' } as Record<string, string>)[this.fase()] ?? this.fase()}`, this.fase);
       if (this.sueltos()) chip('sueltos', this.sueltos() === 'true' ? 'Sueltos' : 'En expedientes', this.sueltos);
+      if (this.incompletos()) chip('incompletos', this.incompletos() === 'true' ? 'Datos incompletos' : 'Datos completos', this.incompletos);
+      if (this.correspondencia()) chip('correspondencia', this.correspondencia() === 'true' ? 'Correspondencia' : 'No es correspondencia', this.correspondencia);
       if (this.serie() && g !== 'serie') chip('serie', `Serie ${this.serie()}`, this.serie);
       if (this.desde()) chip('desde', `Desde ${this.desde()}`, this.desde);
       if (this.hasta()) chip('hasta', `Hasta ${this.hasta()}`, this.hasta);
@@ -299,7 +308,7 @@ export class Documentos {
   }
 
   protected limpiar(): void {
-    for (const s of [this.tipo, this.nivel, this.estado, this.desde, this.hasta, this.fase, this.sueltos, this.serie, this.area, this.proceso]) s.set('');
+    for (const s of [this.tipo, this.nivel, this.estado, this.desde, this.hasta, this.fase, this.sueltos, this.incompletos, this.correspondencia, this.serie, this.area, this.proceso]) s.set('');
     this.pagina.set(1);
   }
   protected cambiarVista(v: 'lista' | 'grupos'): void {
@@ -322,6 +331,7 @@ export class Documentos {
     const qp: Record<string, string | null> = {
       q: this.texto().trim() || null, tipo: this.tipo() || null, nivel: this.nivel() || null, estado: this.estado() || null, desde: this.desde() || null,
       hasta: this.hasta() || null, fase: this.fase() || null, sueltos: this.sueltos() || null, serie: this.serie() || null, orden: this.orden() || null,
+      incompletos: this.incompletos() || null, correspondencia: this.correspondencia() || null,
       area: this.area() || null, proceso: this.proceso() || null, modo: this.modo() === 'contenido' ? 'contenido' : null,
       vista: this.vista() === 'grupos' ? 'grupos' : null, por: this.vista() === 'grupos' ? this.por() : null,
       grupo: g?.clave ?? null, sin: g?.sin ? '1' : null, gnombre: g?.nombre ?? null,

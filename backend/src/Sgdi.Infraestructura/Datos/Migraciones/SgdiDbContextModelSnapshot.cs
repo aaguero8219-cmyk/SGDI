@@ -18,7 +18,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261214194751_HistorialRevisionBorrador";
+    public override string LastMigrationId => "20261215013100_DatosObligatoriosDocumento";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2934,6 +2934,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("creado_por");
 
+                b.Property<bool>("DatosCompletos")
+                    .HasColumnType("boolean")
+                    .HasColumnName("datos_completos");
+
                 b.Property<DateOnly?>("DeclaratoriaFecha")
                     .HasColumnType("date")
                     .HasColumnName("declaratoria_fecha");
@@ -2955,6 +2959,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("DocumentoOrigenId")
                     .HasColumnType("uuid")
                     .HasColumnName("documento_origen_id");
+
+                b.Property<bool?>("EsCorrespondencia")
+                    .HasColumnType("boolean")
+                    .HasColumnName("es_correspondencia");
 
                 b.Property<string>("Estado")
                     .IsRequired()
@@ -3077,6 +3085,11 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("unidad_id");
 
+                b.PrimitiveCollection<List<Guid>>("UnidadesDestino")
+                    .IsRequired()
+                    .HasColumnType("uuid[]")
+                    .HasColumnName("unidades_destino");
+
                 b.Property<int?>("VersionOrigen")
                     .HasColumnType("integer")
                     .HasColumnName("version_origen");
@@ -3097,6 +3110,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("CreadoPor")
                     .HasDatabaseName("ix_documentos_creado_por");
+
+                b.HasIndex("DatosCompletos")
+                    .HasDatabaseName("ix_documentos_datos_completos")
+                    .HasFilter("datos_completos = false");
 
                 b.HasIndex("DocumentoOrigenId")
                     .HasDatabaseName("ix_documentos_documento_origen_id")

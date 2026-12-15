@@ -881,6 +881,9 @@ public static class Redaccion
             RedaccionRevision.Anotar(db, b, yo, TiposEventoBorrador.Emision, null, reloj);
             // Las personas destinatarias quedan como destinos desde la emisión (se ven en el borrador aunque falte la firma).
             await RedaccionFormulario.SumarDestinatariosAsync(db, b, ct);
+            // Va a las unidades de sus destinos (si no tiene, a la suya al guardar); con remitente y destinatario es correspondencia.
+            doc.UnidadesDestino = RedaccionFormulario.Lista<DestinoEnvio>(b.Destinos).Select(x => x.UnidadId).Distinct().ToList();
+            doc.EsCorrespondencia = !string.IsNullOrWhiteSpace(doc.Remitente) && !string.IsNullOrWhiteSpace(doc.Destinatario);
             try
             {
                 await db.SaveChangesAsync(ct);

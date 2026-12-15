@@ -40,6 +40,13 @@ public sealed class InterceptorAuditoria(IContextoUsuario contexto, TimeProvider
         foreach (var e in db.ChangeTracker.Entries().ToList())
         {
             if (e.Entity is IConCreacion c && e.State == EntityState.Added) c.CreadoEn = ahora;
+            // Todo documento queda con sus datos obligatorios evaluados (y con los valores por omisión al crearse).
+            if (e.Entity is Sgdi.Dominio.Documentos.Documento doc && e.State is EntityState.Added or EntityState.Modified)
+            {
+                if (e.State == EntityState.Added) Sgdi.Dominio.Documentos.ReglasDocumento.CompletarAlCrear(doc);
+                Sgdi.Dominio.Documentos.ReglasDocumento.Recalcular(doc);
+                e.DetectChanges();
+            }
             if (e.Entity is IConFechas f)
             {
                 if (e.State == EntityState.Modified) f.ModificadoEn = ahora;
