@@ -294,6 +294,7 @@ VersionesPublicasApi.Mapear(app);
 ArchivoAutomaticoApi.Mapear(app);
 RegistroExternoApi.Mapear(app);
 ExploracionArchivo.Mapear(app);
+ExploradorUnidadApi.Mapear(app);
 PreservacionApi.Mapear(app);
 CapturaCorreoApi.Mapear(app);
 IaApi.Mapear(app);

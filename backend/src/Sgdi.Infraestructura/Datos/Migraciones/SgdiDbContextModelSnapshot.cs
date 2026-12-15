@@ -18,7 +18,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261215013100_DatosObligatoriosDocumento";
+    public override string LastMigrationId => "20261215020923_VistasGuardadas";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -4009,6 +4009,61 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("versiones_documento");
             });
 
+        modelBuilder.Entity("Sgdi.Dominio.Documentos.VistaGuardada", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<bool>("Compartida")
+                    .HasColumnType("boolean")
+                    .HasColumnName("compartida");
+
+                b.Property<DateTimeOffset>("CreadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("creado_en");
+
+                b.Property<string>("Definicion")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("definicion");
+
+                b.Property<string>("Descripcion")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("descripcion");
+
+                b.Property<DateTimeOffset?>("ModificadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("modificado_en");
+
+                b.Property<string>("Nombre")
+                    .IsRequired()
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)")
+                    .HasColumnName("nombre");
+
+                b.Property<Guid?>("UnidadId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("unidad_id");
+
+                b.Property<Guid>("UsuarioId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("usuario_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_vistas_guardadas");
+
+                b.HasIndex("UsuarioId")
+                    .HasDatabaseName("ix_vistas_guardadas_usuario_id");
+
+                b.HasIndex("UnidadId", "Compartida")
+                    .HasDatabaseName("ix_vistas_guardadas_unidad_id_compartida");
+
+                b.ToTable("vistas_guardadas");
+            });
+
         modelBuilder.Entity("Sgdi.Dominio.FirmaDigital.AvisoRubrica", b =>
             {
                 b.Property<string>("EventoId")
@@ -7031,6 +7086,16 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasConstraintName("fk_versiones_documento_documentos_documento_id");
 
                 b.Navigation("Documento");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Documentos.VistaGuardada", b =>
+            {
+                b.HasOne("Sgdi.Dominio.Seguridad.Usuario", null)
+                    .WithMany()
+                    .HasForeignKey("UsuarioId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_vistas_guardadas_usuarios_usuario_id");
             });
 
         modelBuilder.Entity("Sgdi.Dominio.FirmaDigital.FirmaCertificada", b =>

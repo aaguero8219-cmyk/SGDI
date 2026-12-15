@@ -63,6 +63,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<ImportacionMigracion> Importaciones => Set<ImportacionMigracion>();
     public DbSet<NivelEstructura> NivelesEstructura => Set<NivelEstructura>();
     public DbSet<NodoProductor> NodosProductores => Set<NodoProductor>();
+    public DbSet<VistaGuardada> VistasGuardadas => Set<VistaGuardada>();
     public DbSet<SerieProductor> SeriesProductores => Set<SerieProductor>();
     public DbSet<MiembroComite> MiembrosComite => Set<MiembroComite>();
     public DbSet<SesionComite> SesionesComite => Set<SesionComite>();
@@ -766,6 +767,16 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.HasOne(x => x.Usuario).WithMany().HasForeignKey(x => x.UsuarioId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(x => x.Unidad).WithMany().HasForeignKey(x => x.UnidadId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(x => x.Rol).WithMany().HasForeignKey(x => x.RolId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        m.Entity<VistaGuardada>(e =>
+        {
+            e.ToTable("vistas_guardadas");
+            e.Property(x => x.Nombre).HasMaxLength(120);
+            e.Property(x => x.Descripcion).HasMaxLength(500);
+            e.HasIndex(x => x.UsuarioId);
+            e.HasIndex(x => new { x.UnidadId, x.Compartida });
+            e.HasOne<Usuario>().WithMany().HasForeignKey(x => x.UsuarioId).OnDelete(DeleteBehavior.Cascade);
         });
 
         m.Entity<Notificacion>(e =>

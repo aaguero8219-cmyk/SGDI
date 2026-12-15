@@ -62,7 +62,9 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
         new("daniel.quiros", "Daniel Quirós Arias", "gestor_documental", "Gestor documental", "ARC", "Gestor documental",
             "Administra expedientes y documentos, recepción, accesos, digitalización y versiones públicas."),
         new("mariela.jimenez", "Mariela Jiménez Brenes", "jefatura", "Jefatura", "FIN", "Jefa de Finanzas",
-            "Revisa y firma los documentos de su unidad, atiende su bandeja y consulta reportes."),
+            "Revisa y firma los documentos de su unidad, ve toda su información en el explorador de la unidad, atiende su bandeja y consulta reportes."),
+        new("silvia.navarro", "Silvia Navarro Rojas", "administrativo_unidad", "Administrativo de unidad", "FIN", "Asistente administrativa de Finanzas",
+            "Consulta y organiza toda la información de Finanzas (también la confidencial y restringida) desde el explorador de la unidad; registra documentos, pero no revisa ni firma."),
         new("jose.chaves", "José Chaves Ulate", "colaborador", "Colaborador", "FIN", "Analista financiero",
             "Registra y consulta documentos de su unidad, redacta borradores y solicita préstamos."),
         new("sofia.campos", "Sofía Campos Rojas", "archivista", "Archivista", "ARC", "Archivista",
@@ -152,6 +154,7 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
         await DescripcionAsync(ct);
         await FlujosAsync(ct);
         await NotificacionesAsync(ct);
+        VistasExplorador();
 
         // Los documentos de la historia se crean sin indicar si son correspondencia (al guardar quedan en «no»):
         // lo es todo el que lleva De y Para.
@@ -1897,6 +1900,22 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
     }
 
     // ───────────── Avisos ─────────────
+
+    /// <summary>Vistas guardadas del explorador de la unidad: dos compartidas por la jefatura de Finanzas y una personal.</summary>
+    private void VistasExplorador()
+    {
+        static string Def(string ambito, string condiciones, string orden = "recientes", string vista = "archivo")
+            => $$"""{"ambito":"{{ambito}}","vista":"{{vista}}","carpeta":null,"combinar":"todas","condiciones":{{condiciones}},"texto":"","orden":"{{orden}}"}""";
+        db.VistasGuardadas.AddRange(
+            new VistaGuardada { UsuarioId = U("mariela.jimenez"), UnidadId = _un["FIN"].Id, Compartida = true, Nombre = "Correspondencia recibida este año",
+                Descripcion = "Lo que otras unidades y entes externos dirigieron a Finanzas en el año.",
+                Definicion = Def("recibidos", """[{"campo":"correspondencia","operador":"es","valor":"si"},{"campo":"registrado","operador":"este_anio"}]""") },
+            new VistaGuardada { UsuarioId = U("mariela.jimenez"), UnidadId = _un["FIN"].Id, Compartida = true, Nombre = "Confidenciales y restringidos de Finanzas",
+                Definicion = Def("unidad", """[{"campo":"nivel","operador":"uno_de","valores":["CON","RES"]}]""") },
+            new VistaGuardada { UsuarioId = U("silvia.navarro"), UnidadId = _un["FIN"].Id, Nombre = "Pendientes de completar",
+                Descripcion = "Documentos de la unidad a los que les falta algún dato obligatorio.",
+                Definicion = Def("unidad", """[{"campo":"completos","operador":"es","valor":"no"}]""", "antiguos") });
+    }
 
     private async Task NotificacionesAsync(CancellationToken ct)
     {

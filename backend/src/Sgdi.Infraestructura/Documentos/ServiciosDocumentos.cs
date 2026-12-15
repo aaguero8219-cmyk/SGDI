@@ -120,6 +120,7 @@ public sealed record AccesoPorTipo(string Tipo, Guid? UnidadDocumento, NivelPerm
 /// 1) Por atributos (ABAC) sobre el nivel de acceso y la unidad: público e interno → cualquiera con documentos.ver;
 ///    confidencial → su unidad, quien lo registró, quien lo recibió por distribución o documentos.confidenciales;
 ///    restringido → documentos.restringidos y (su unidad, autoría o distribución). Un préstamo digital vigente concede lectura.
+///    Con documentos.unidad (jefatura, administrativo de unidad) se ve todo lo de la propia unidad, en cualquier nivel.
 /// 2) Permisos explícitos por documento o expediente (persona, unidad o rol; con vencimiento), que amplían el acceso, y
 ///    negaciones explícitas, que lo quitan por completo (la negación gana siempre). Los documentos heredan los de su expediente.
 /// El nivel efectivo (Ver, Descargar, Editar, Administrar) se combina con los permisos globales del rol: el rol dice qué
@@ -150,6 +151,8 @@ public sealed class ControlAccesoDocumentos(SgdiDbContext db, ServicioPermisos p
     {
         var conf = s.Permisos.Contains(Permisos.DocumentosConfidenciales);
         var rest = s.Permisos.Contains(Permisos.DocumentosRestringidos);
+        // Jefatura y administrativos de unidad: todo lo de su propia unidad, en cualquier nivel.
+        var todaUnidad = s.UnidadId != null && s.Permisos.Contains(Permisos.DocumentosUnidad);
         var prest = s.Prestados;
         var hayPrestamos = prest.Length > 0;
         var u = s.UsuarioId;
@@ -163,6 +166,7 @@ public sealed class ControlAccesoDocumentos(SgdiDbContext db, ServicioPermisos p
         if (!conExplicitos)
             return q.Where(d =>
                 d.NivelAcceso == NivelesAcceso.Publico || d.NivelAcceso == NivelesAcceso.Interno
+                || (todaUnidad && d.UnidadId == unidad)
                 || (hayPrestamos && d.ExpedienteId != null && prest.Contains(d.ExpedienteId.Value) && (d.NivelAcceso != NivelesAcceso.Restringido || rest))
                 || (d.NivelAcceso == NivelesAcceso.Confidencial && (conf || d.CreadoPor == u || (unidad != null && d.UnidadId == unidad)
                     || d.Distribuciones.Any(x => x.Estado != EstadoDistribucion.Devuelta && (x.UsuarioDestinoId == u || (x.UsuarioDestinoId == null && unidad != null && x.UnidadDestinoId == unidad)))))
@@ -177,6 +181,7 @@ public sealed class ControlAccesoDocumentos(SgdiDbContext db, ServicioPermisos p
                 && (p.UsuarioId == u || (unidad != null && p.UnidadId == unidad) || (p.RolId != null && roles.Contains(p.RolId.Value)))))
             && (
                 d.NivelAcceso == NivelesAcceso.Publico || d.NivelAcceso == NivelesAcceso.Interno
+                || (todaUnidad && d.UnidadId == unidad)
                 || (hayPrestamos && d.ExpedienteId != null && prest.Contains(d.ExpedienteId.Value) && (d.NivelAcceso != NivelesAcceso.Restringido || rest))
                 || (d.NivelAcceso == NivelesAcceso.Confidencial && (conf || d.CreadoPor == u || (unidad != null && d.UnidadId == unidad)
                     || d.Distribuciones.Any(x => x.Estado != EstadoDistribucion.Devuelta && (x.UsuarioDestinoId == u || (x.UsuarioDestinoId == null && unidad != null && x.UnidadDestinoId == unidad)))))
@@ -199,6 +204,8 @@ public sealed class ControlAccesoDocumentos(SgdiDbContext db, ServicioPermisos p
     {
         var conf = s.Permisos.Contains(Permisos.DocumentosConfidenciales);
         var rest = s.Permisos.Contains(Permisos.DocumentosRestringidos);
+        // Jefatura y administrativos de unidad: todo lo de su propia unidad, en cualquier nivel.
+        var todaUnidad = s.UnidadId != null && s.Permisos.Contains(Permisos.DocumentosUnidad);
         var prest = s.Prestados;
         var hayPrestamos = prest.Length > 0;
         var u = s.UsuarioId;
@@ -208,6 +215,7 @@ public sealed class ControlAccesoDocumentos(SgdiDbContext db, ServicioPermisos p
         if (!conExplicitos)
             return q.Where(e =>
                 e.NivelAcceso == NivelesAcceso.Publico || e.NivelAcceso == NivelesAcceso.Interno
+                || (todaUnidad && e.UnidadId == unidad)
                 || (hayPrestamos && prest.Contains(e.Id))
                 || (e.NivelAcceso == NivelesAcceso.Confidencial && (conf || e.CreadoPor == u || e.ResponsableId == u || (unidad != null && e.UnidadId == unidad)))
                 || (e.NivelAcceso == NivelesAcceso.Restringido && rest && (e.CreadoPor == u || e.ResponsableId == u || (unidad != null && e.UnidadId == unidad))));
@@ -217,6 +225,7 @@ public sealed class ControlAccesoDocumentos(SgdiDbContext db, ServicioPermisos p
                 && (p.UsuarioId == u || (unidad != null && p.UnidadId == unidad) || (p.RolId != null && roles.Contains(p.RolId.Value))))
             && (
                 e.NivelAcceso == NivelesAcceso.Publico || e.NivelAcceso == NivelesAcceso.Interno
+                || (todaUnidad && e.UnidadId == unidad)
                 || (hayPrestamos && prest.Contains(e.Id))
                 || (e.NivelAcceso == NivelesAcceso.Confidencial && (conf || e.CreadoPor == u || e.ResponsableId == u || (unidad != null && e.UnidadId == unidad)))
                 || (e.NivelAcceso == NivelesAcceso.Restringido && rest && (e.CreadoPor == u || e.ResponsableId == u || (unidad != null && e.UnidadId == unidad)))

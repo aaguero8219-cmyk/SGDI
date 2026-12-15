@@ -31,7 +31,7 @@ public static class Segregacion
         new("SOD-06", "Administración técnica y acceso al contenido sensible",
             "Una cuenta con privilegios técnicos no debe ver documentos confidenciales o restringidos de otras unidades.",
             [Permisos.ParametrosGestionar, Permisos.IntegracionesGestionar, Permisos.MigracionEjecutar],
-            [Permisos.DocumentosRestringidos, Permisos.DocumentosConfidenciales], false, "ISO/IEC 27001 A.8.2 · NIST AC-6 · Ley 8968"),
+            [Permisos.DocumentosRestringidos, Permisos.DocumentosConfidenciales, Permisos.DocumentosUnidad], false, "ISO/IEC 27001 A.8.2 · NIST AC-6 · Ley 8968"),
         new("SOD-07", "Ejecutar la disposición y levantar bloqueos legales",
             "Quien ejecuta eliminaciones podría levantar la retención legal que las impide.",
             [Permisos.DisposicionGestionar], [Permisos.BloqueoLegal], false, "ISO 15489-1 · ISO 16175"),
@@ -77,6 +77,7 @@ public static class RolesSistema
     public const string ComiteDisposicion = "comite_disposicion";
     public const string Transparencia = "transparencia";
     public const string Jefatura = "jefatura";
+    public const string AdministrativoUnidad = "administrativo_unidad";
     public const string Colaborador = "colaborador";
     public const string Consulta = "consulta";
 
@@ -134,9 +135,14 @@ public static class RolesSistema
             [Permisos.DocumentosVer, Permisos.DocumentosCrear, Permisos.DocumentosDescargar, Permisos.ExpedientesVer, Permisos.SolicitudesGestionar,
              Permisos.SolicitudesAtender, Permisos.ReportesVer]),
         new(Jefatura, "Jefatura", Categorias.Negocio,
-            "Revisa y firma los documentos de su unidad, atiende las solicitudes asignadas y consulta reportes.",
+            "Revisa y firma los documentos de su unidad, ve toda su información (explorador de la unidad), atiende las solicitudes asignadas y consulta reportes.",
             [Permisos.DocumentosVer, Permisos.DocumentosCrear, Permisos.DocumentosDescargar, Permisos.ExpedientesVer, Permisos.ExpedientesGestionar,
-             Permisos.PrestamosSolicitar, Permisos.DocumentosRevisar, Permisos.DocumentosFirmar, Permisos.ReportesVer, Permisos.SolicitudesAtender]),
+             Permisos.PrestamosSolicitar, Permisos.DocumentosRevisar, Permisos.DocumentosFirmar, Permisos.ReportesVer, Permisos.SolicitudesAtender,
+             Permisos.DocumentosUnidad]),
+        new(AdministrativoUnidad, "Administrativo de unidad", Categorias.Negocio,
+            "Apoya la gestión de su unidad: consulta y organiza toda la información de la unidad (en cualquier nivel de acceso) desde el explorador, registra documentos y solicita préstamos. No revisa ni firma.",
+            [Permisos.DocumentosVer, Permisos.DocumentosCrear, Permisos.DocumentosDescargar, Permisos.ExpedientesVer, Permisos.ExpedientesGestionar,
+             Permisos.PrestamosSolicitar, Permisos.SolicitudesAtender, Permisos.DocumentosUnidad]),
         new(Colaborador, "Colaborador", Categorias.Negocio,
             "Redacta, registra y consulta los documentos de su unidad y solicita préstamos.",
             [Permisos.DocumentosVer, Permisos.DocumentosCrear, Permisos.DocumentosDescargar, Permisos.ExpedientesVer, Permisos.ExpedientesGestionar,

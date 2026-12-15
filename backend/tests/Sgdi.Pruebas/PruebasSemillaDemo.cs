@@ -83,7 +83,7 @@ public sealed class PruebasSemillaDemo : IDisposable
             var contrasenas = alcance.ServiceProvider.GetRequiredService<ServicioContrasenas>();
             var cuentas = SemillaDemo.Cuentas.Select(c => c.Usuario).ToList();
             var demo = await db.Usuarios.Include(u => u.Roles).ThenInclude(r => r.Rol).Where(u => cuentas.Contains(u.NombreUsuario)).ToListAsync();
-            Assert.Equal(11, demo.Count);
+            Assert.Equal(SemillaDemo.Cuentas.Count, demo.Count);
             Assert.All(demo, u =>
             {
                 Assert.False(u.DebeCambiarContrasena);

@@ -489,6 +489,7 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         ("recepcion", "Recepción y distribución", GruposMenu.Produccion, "/recepcion", "mail-plus", Permisos.RecepcionGestionar, false),
         ("digitalizacion", "Digitalización", GruposMenu.Produccion, "/digitalizacion", "scan-line", Permisos.DigitalizacionGestionar + "|" + Permisos.DigitalizacionControlar, false),
         ("buscar", "Documentos", GruposMenu.Consulta, "/buscar", "search", Permisos.DocumentosVer, false),
+        ("explorador", "Explorador de la unidad", GruposMenu.Consulta, "/explorador", "folder-tree", Permisos.DocumentosUnidad, false),
         ("expedientes", "Expedientes", GruposMenu.Consulta, "/expedientes", "folder-open", Permisos.ExpedientesVer, false),
         ("busqueda_ia", "Búsqueda inteligente", GruposMenu.Consulta, "/busqueda-inteligente", "sparkles", Permisos.DocumentosVer, false),
         ("tablero", "Tablero de gestión", GruposMenu.Consulta, "/tablero", "gauge", Permisos.ReportesVer, false),

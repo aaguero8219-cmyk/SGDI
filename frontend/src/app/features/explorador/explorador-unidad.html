@@ -1,0 +1,281 @@
+<div class="pagina-cab">
+  <div>
+    <div class="ceja">Consulta y análisis</div>
+    <h1>Explorador de la unidad</h1>
+    <p>Toda la información de {{ catalogo()?.unidad?.nombre ?? 'su unidad' }} acomodada por su estructura. Elija una carpeta y arme sus filtros,
+      o describa lo que busca y la IA los propone.</p>
+  </div>
+</div>
+
+<div class="exp">
+  <!-- ───── Panel izquierdo: ámbito, vista, carpetas y vistas guardadas ───── -->
+  <aside class="tarjeta exp-lado" aria-label="Carpetas y vistas">
+    <div class="segmentos" role="group" aria-label="Qué documentos">
+      <button type="button" [attr.aria-pressed]="ambito() === 'unidad'" (click)="cambiarAmbito('unidad')" [disabled]="!catalogo()?.unidad"
+        title="Lo producido por su unidad">Mi unidad</button>
+      <button type="button" [attr.aria-pressed]="ambito() === 'recibidos'" (click)="cambiarAmbito('recibidos')" [disabled]="!catalogo()?.unidad"
+        title="Lo que otras unidades dirigieron a la suya">Recibido</button>
+      <button type="button" [attr.aria-pressed]="ambito() === 'todo'" (click)="cambiarAmbito('todo')" title="Todo lo que usted puede ver">Todo</button>
+    </div>
+    <div class="segmentos" role="group" aria-label="Cómo acomodar las carpetas">
+      <button type="button" [attr.aria-pressed]="vistaArbol() === 'archivo'" (click)="cambiarVista('archivo')" title="Área productora › serie › expediente">
+        <app-icono nombre="network" [tam]="14" />Archivo</button>
+      <button type="button" [attr.aria-pressed]="vistaArbol() === 'unidades'" (click)="cambiarVista('unidades')" title="Unidad › tipo documental">
+        <app-icono nombre="building-2" [tam]="14" />Unidades</button>
+    </div>
+
+    @if ((arbol()?.nodos?.length ?? 0) > 8) {
+      <label class="buscar-arbol"><span class="sr">Buscar carpeta</span><app-icono nombre="search" [tam]="15" />
+        <input type="search" placeholder="Buscar carpeta" [ngModel]="filtroArbol()" (ngModelChange)="filtroArbol.set($event)" /></label>
+    }
+    <ul class="arbol-exp" [class.cargando]="cargandoArbol()" [attr.aria-busy]="cargandoArbol()" aria-label="Carpetas">
+      <li><div class="fila"><span class="hueco"></span>
+        <button type="button" class="nodo todos" [attr.aria-current]="!carpeta()" (click)="elegirCarpeta(null)">
+          <app-icono nombre="layout-dashboard" [tam]="15" /><span class="nom">Todo</span><span class="n">{{ arbol()?.total ?? 0 }}</span></button></div></li>
+      @for (n of raices(); track n.clave) { <ng-container *ngTemplateOutlet="nodoTpl; context: { $implicit: n }" /> }
+    </ul>
+    @if (!cargandoArbol() && arbol() && !arbol()!.nodos.length) { <p class="pequeno tenue">No hay documentos con estos filtros.</p> }
+
+    <div class="vistas">
+      <h2 class="sub"><app-icono nombre="bookmark" [tam]="15" />Vistas guardadas</h2>
+      @if (!vistas().length) { <p class="pequeno tenue">Arme un filtro y guárdelo para volver con un clic.</p> }
+      @if (vistasPropias().length) {
+        <span class="grupo-v">Mías</span>
+        <ul>
+          @for (v of vistasPropias(); track v.id) {
+            <li><button type="button" class="vista" [attr.aria-current]="vistaActual()?.id === v.id" (click)="abrirVista(v)" [title]="v.descripcion ?? v.nombre">
+              <app-icono [nombre]="v.compartida ? 'share-2' : 'bookmark'" [tam]="14" /><span class="nom">{{ v.nombre }}</span></button>
+              <button type="button" class="quitar" (click)="eliminarVista(v, $event)" [attr.aria-label]="'Eliminar la vista ' + v.nombre"><app-icono nombre="trash-2" [tam]="13" /></button></li>
+          }
+        </ul>
+      }
+      @if (vistasUnidad().length) {
+        <span class="grupo-v">De la unidad</span>
+        <ul>
+          @for (v of vistasUnidad(); track v.id) {
+            <li><button type="button" class="vista" [attr.aria-current]="vistaActual()?.id === v.id" (click)="abrirVista(v)" [title]="(v.descripcion ?? v.nombre) + ' · de ' + v.autor">
+              <app-icono nombre="users" [tam]="14" /><span class="nom">{{ v.nombre }}</span></button></li>
+          }
+        </ul>
+      }
+    </div>
+  </aside>
+
+  <!-- ───── Panel derecho: filtros y resultados ───── -->
+  <section class="exp-centro">
+    @if (ia.estado()?.configurado) {
+      <form class="tarjeta ia-barra" (submit)="$event.preventDefault(); proponerConIa()">
+        <app-icono nombre="sparkles" [tam]="18" />
+        <label class="sr" for="pedido-ia">Describa lo que busca</label>
+        <input id="pedido-ia" type="text" maxlength="500" autocomplete="off" [ngModel]="pedidoIa()" (ngModelChange)="pedidoIa.set($event)" name="pedido"
+          placeholder="Describa lo que busca, p. ej.: oficios que recibimos de Hacienda este año sin expediente" />
+        <button class="btn chico" type="submit" [disabled]="pedidoIa().trim().length < 3 || pensando()">
+          @if (pensando()) { Armando… } @else { <app-icono nombre="wand-sparkles" [tam]="14" />Armar filtro }</button>
+      </form>
+    }
+
+    <div class="atajos" aria-label="Atajos">
+      @for (a of atajos; track a.nombre) {
+        <button type="button" class="atajo" (click)="usarAtajo(a)"><app-icono [nombre]="a.icono" [tam]="13" />{{ a.nombre }}</button>
+      }
+    </div>
+
+    <div class="tarjeta filtros">
+      <div class="filtros-cab">
+        <label class="buscar"><span class="sr">Buscar</span><app-icono nombre="search" [tam]="16" />
+          <input type="search" placeholder="Título, código, asunto, remitente o palabra clave" [ngModel]="texto()" (ngModelChange)="texto.set($event); pagina.set(1)" /></label>
+        <button type="button" class="btn fantasma chico" (click)="panelFiltros.set(!panelFiltros())" [attr.aria-expanded]="panelFiltros()">
+          <app-icono nombre="sliders-horizontal" [tam]="14" />Condiciones @if (aplicadas().length) { <span class="cuenta">{{ aplicadas().length }}</span> }</button>
+        <label class="orden"><span class="sr">Ordenar</span>
+          <select [ngModel]="orden()" (ngModelChange)="orden.set($event); pagina.set(1)">
+            <option value="recientes">Registrados recientemente</option>
+            <option value="antiguos">Registrados hace más tiempo</option>
+            <option value="fecha">Fecha del documento</option>
+            <option value="titulo">Título (A-Z)</option>
+            <option value="codigo">Código</option>
+          </select></label>
+      </div>
+
+      @if (explicacionIa()) {
+        <div class="aviso-ia" role="status"><app-icono nombre="sparkles" [tam]="14" /><span>{{ explicacionIa() }}</span>
+          @if (hayDeshacer()) { <button type="button" class="btn fantasma chico" (click)="deshacerIa()"><app-icono nombre="undo-2" [tam]="13" />Deshacer</button> }
+          <button type="button" class="cerrar-aviso" (click)="explicacionIa.set(null)" aria-label="Ocultar la explicación"><app-icono nombre="x" [tam]="13" /></button></div>
+      }
+
+      @if (panelFiltros()) {
+        <div class="condiciones">
+          @if (condiciones().length > 1) {
+            <div class="combinar">Mostrar los que cumplen
+              <select [ngModel]="combinar()" (ngModelChange)="combinar.set($event); pagina.set(1)" aria-label="Cómo combinar las condiciones">
+                <option value="todas">todas</option><option value="cualquiera">cualquiera</option>
+              </select> de estas condiciones:</div>
+          }
+          @for (c of condiciones(); track $index; let i = $index) {
+            @let cf = campo(c.campo);
+            <div class="cond" [class.incompleta]="!completa(c)">
+              <select class="c-campo" [ngModel]="c.campo" (ngModelChange)="cambiarCampo(i, $event)" [attr.aria-label]="'Campo de la condición ' + (i + 1)">
+                @for (f of campos(); track f.codigo) { <option [value]="f.codigo">{{ f.nombre }}</option> }
+              </select>
+              <select class="c-op" [ngModel]="c.operador" (ngModelChange)="cambiarOperador(i, $event)" [attr.aria-label]="'Operador de la condición ' + (i + 1)">
+                @for (o of cf?.operadores ?? []; track o) { <option [value]="o">{{ nombreOperador(o) }}</option> }
+              </select>
+              <div class="c-valor">
+                @if (!sinValor(c.operador)) {
+                  @switch (cf?.tipo) {
+                    @case ('lista') {
+                      @if (c.operador === 'uno_de' || c.operador === 'ninguno_de') {
+                        <app-selector multiple [opciones]="opcionesSel()[c.campo] ?? []" [etiqueta]="cf?.nombre ?? ''" placeholder="Elija uno o varios"
+                          [ngModel]="c.valores ?? []" (ngModelChange)="actualizar(i, { valores: $event ?? [] })" />
+                      } @else {
+                        <app-selector [opciones]="opcionesSel()[c.campo] ?? []" [etiqueta]="cf?.nombre ?? ''" placeholder="Elija…"
+                          [ngModel]="c.valor ?? null" (ngModelChange)="actualizar(i, { valor: $event })" />
+                      }
+                    }
+                    @case ('fecha') {
+                      @if (c.operador === 'ultimos_dias') {
+                        <input type="number" min="1" max="3650" [ngModel]="c.valor" (ngModelChange)="actualizar(i, { valor: $event?.toString() ?? null })" aria-label="Días" /> <span class="pequeno tenue">días</span>
+                      } @else {
+                        <input type="date" [ngModel]="c.valor" (ngModelChange)="actualizar(i, { valor: $event })" aria-label="Fecha" />
+                        @if (c.operador === 'entre') { <span class="pequeno tenue">y</span>
+                          <input type="date" [ngModel]="c.valor2" (ngModelChange)="actualizar(i, { valor2: $event })" aria-label="Fecha final" /> }
+                      }
+                    }
+                    @case ('si_no') {
+                      <select [ngModel]="c.valor ?? ''" (ngModelChange)="actualizar(i, { valor: $event || null })" aria-label="Valor">
+                        <option value="">Elija…</option><option value="si">Sí</option><option value="no">No</option>
+                      </select>
+                    }
+                    @default {
+                      <input type="text" maxlength="300" placeholder="Escriba…" [ngModel]="c.valor ?? ''" (ngModelChange)="actualizar(i, { valor: $event })" aria-label="Valor" />
+                    }
+                  }
+                }
+              </div>
+              <button type="button" class="quitar" (click)="quitarCondicion(i)" [attr.aria-label]="'Quitar la condición ' + (i + 1)"><app-icono nombre="x" [tam]="14" /></button>
+            </div>
+          }
+          <div class="cond-pie">
+            <button type="button" class="btn fantasma chico" (click)="agregarCondicion()"><app-icono nombre="plus" [tam]="14" />Agregar condición</button>
+            @if (incompletas()) { <span class="pequeno tenue">{{ incompletas() }} condición(es) sin completar: aún no filtran.</span> }
+          </div>
+        </div>
+      }
+
+      @if (hayFiltros() || vistaActual()) {
+        <div class="acciones-filtro">
+          @if (vistaActual(); as v) {
+            <span class="pastilla info"><app-icono [nombre]="v.propia ? 'bookmark' : 'users'" [tam]="12" />{{ v.nombre }}@if (modificada()) { · con cambios }</span>
+          }
+          <span class="espacio"></span>
+          <button type="button" class="btn fantasma chico" (click)="limpiar()">Limpiar</button>
+          <button type="button" class="btn sec chico" (click)="pedirGuardar()" [disabled]="!hayFiltros() && !carpeta()">
+            <app-icono nombre="save" [tam]="14" />{{ vistaActual()?.propia ? (modificada() ? 'Guardar cambios' : 'Editar vista') : 'Guardar vista' }}</button>
+        </div>
+      }
+    </div>
+
+    <div class="migas-fila">
+      <nav class="ruta-carpeta" aria-label="Carpeta">
+        <button type="button" (click)="elegirCarpeta(null)">Todo</button>
+        @for (m of migas(); track m.clave) { <app-icono nombre="chevron-right" [tam]="12" /><button type="button" (click)="elegirCarpeta(m.clave)">{{ m.nombre }}</button> }
+      </nav>
+      <span class="pequeno tenue">{{ resultado()?.total ?? 0 }} documento(s)</span>
+      <button type="button" class="btn fantasma chico" (click)="exportar()" [disabled]="exportando() || !(resultado()?.total)" title="Hasta 5000 documentos; la exportación queda en la bitácora">
+        <app-icono nombre="file-down" [tam]="14" />{{ exportando() ? 'Exportando…' : 'Exportar' }}</button>
+    </div>
+
+    @if (resultado(); as r) {
+      @if (r.tipos.length > 1 || r.niveles.length > 1) {
+        <div class="facetas" aria-label="Afinar">
+          @for (f of r.tipos; track f.valor) {
+            <button type="button" class="faceta" (click)="filtrarPorFaceta('tipo', f.valor)" [title]="'Solo ' + f.nombre">{{ f.nombre }} <b>{{ f.n }}</b></button>
+          }
+          @if (r.niveles.length > 1) { <span class="sep"></span>
+            @for (f of r.niveles; track f.valor) {
+              <button type="button" class="faceta" (click)="filtrarPorFaceta('nivel', f.valor)" [title]="'Solo ' + f.nombre">{{ f.nombre }} <b>{{ f.n }}</b></button>
+            }
+          }
+        </div>
+      }
+    }
+
+    @if (error()) { <div class="error-lista" role="alert">{{ error() }}</div> }
+
+    <div class="tabla-envoltura" [class.cargando]="cargando()" [attr.aria-busy]="cargando()">
+      <table class="tabla">
+        <thead><tr><th>Documento</th><th class="ocultar-movil">Tipo</th><th>Nivel</th><th class="ocultar-movil">Fecha</th><th class="ocultar-movil">Ubicación</th></tr></thead>
+        <tbody>
+          @for (d of resultado()?.elementos; track d.id) {
+            <tr class="fila-click" (click)="abrir(d)" [class.anulado]="d.estado === 'Anulado'">
+              <td><div class="doc"><b><button type="button" class="enlace-fila" (click)="abrir(d); $event.stopPropagation()">{{ d.titulo }}</button>
+                @if (d.estado !== 'Registrado') { <span class="pastilla error">{{ d.estado }}</span> }
+                @else if (d.datosCompletos === false) { <span class="pastilla aviso">Datos incompletos</span> }
+                @if (d.esCorrespondencia) { <span class="pastilla">Correspondencia</span> }</b>
+                <small>@if (d.numeroOficial) { <span class="mono">{{ d.numeroOficial }}</span> · }<span class="mono">{{ d.codigo }}</span>@if (d.remitente) { · De: {{ d.remitente }} }@if (d.destinatario) { · Para: {{ d.destinatario }} }</small></div></td>
+              <td class="ocultar-movil">{{ nombreTipo(d.tipoDocumental) }}</td>
+              <td><app-nivel [codigo]="d.nivelAcceso" /></td>
+              <td class="ocultar-movil pequeno">{{ d.fechaDocumento ? (d.fechaDocumento | fecha: false) : '—' }}</td>
+              <td class="ocultar-movil pequeno">@if (d.expediente) { <span class="mono">{{ d.expediente }}</span> } @else { <span class="tenue">Suelto</span> }
+                @if (d.unidad) { <br /><span class="tenue">{{ d.unidad }}</span> }</td>
+            </tr>
+          } @empty {
+            <tr><td colspan="5">@if (!cargando()) {
+              <app-vacio icono="folder-open" titulo="No hay documentos aquí" texto="Pruebe con otra carpeta, quite alguna condición o cambie entre «Mi unidad», «Recibido» y «Todo»." /> }</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <app-paginador [pagina]="pagina()" (paginaChange)="pagina.set($event)" [total]="resultado()?.total ?? 0" [tamano]="25" />
+  </section>
+</div>
+
+<ng-template #nodoTpl let-n>
+  <li>
+    <div class="fila">
+      @if (hijos(n.clave).length) {
+        <button type="button" class="alt" (click)="alternar(n.clave)" [attr.aria-expanded]="expandido(n.clave)" [attr.aria-label]="(expandido(n.clave) ? 'Contraer ' : 'Expandir ') + n.nombre">
+          <app-icono [nombre]="expandido(n.clave) ? 'chevron-down' : 'chevron-right'" [tam]="14" /></button>
+      } @else { <span class="hueco"></span> }
+      <button type="button" class="nodo" [class.sin]="n.tipo === 'sin'" [attr.aria-current]="carpeta() === n.clave" (click)="elegirCarpeta(n.clave)"
+        [title]="(n.codigo ? n.codigo + ' · ' : '') + n.nombre">
+        <app-icono [nombre]="icono(n)" [tam]="15" /><span class="nom">{{ n.nombre }}</span><span class="n">{{ n.total }}</span></button>
+    </div>
+    @if (hijos(n.clave).length && expandido(n.clave)) {
+      <ul>@for (h of hijos(n.clave); track h.clave) { <ng-container *ngTemplateOutlet="nodoTpl; context: { $implicit: h }" /> }</ul>
+    }
+  </li>
+</ng-template>
+
+<app-cajon [abierto]="!!guardando()" [titulo]="guardando()?.nueva === false ? 'Editar la vista' : 'Guardar vista'" ceja="Explorador de la unidad" (cerrar)="guardando.set(null)">
+  @if (guardando(); as g) {
+    <form class="form-vista" (submit)="$event.preventDefault(); guardar()">
+      <label class="campo"><span>Nombre *</span>
+        <input type="text" maxlength="120" name="nombre" [ngModel]="g.nombre" (ngModelChange)="editarGuardado({ nombre: $event })" required /></label>
+      <label class="campo"><span>Descripción</span>
+        <textarea rows="3" maxlength="500" name="descripcion" [ngModel]="g.descripcion" (ngModelChange)="editarGuardado({ descripcion: $event })"
+          placeholder="Para qué sirve esta vista"></textarea></label>
+      @if (catalogo()?.unidad) {
+        <label class="interruptor"><input type="checkbox" name="compartida" [ngModel]="g.compartida" (ngModelChange)="editarGuardado({ compartida: $event })" />
+          <span>Compartir con {{ catalogo()!.unidad!.nombre }}</span></label>
+        <p class="pequeno tenue">Quien la abra solo verá los documentos a los que su propio acceso le alcanza.</p>
+      }
+      <div class="resumen-vista">
+        <b>Guarda:</b>
+        <ul>
+          <li>{{ ambito() === 'unidad' ? 'Lo producido por la unidad' : ambito() === 'recibidos' ? 'Lo recibido por la unidad' : 'Todo lo que puede ver' }}
+            @if (migas().length) { · carpeta «{{ migas()[migas().length - 1].nombre }}» }</li>
+          @for (c of aplicadas(); track $index) { <li>{{ resumen(c) }}</li> }
+          @if (texto().trim()) { <li>Texto: «{{ texto().trim() }}»</li> }
+        </ul>
+      </div>
+      <div class="fila-btn">
+        @if (vistaActual()?.propia) {
+          <label class="interruptor"><input type="checkbox" name="nueva" [ngModel]="g.nueva" (ngModelChange)="editarGuardado({ nueva: $event })" /><span>Guardar como una vista nueva</span></label>
+        }
+        <span class="espacio"></span>
+        <button type="button" class="btn fantasma" (click)="guardando.set(null)">Cancelar</button>
+        <button type="submit" class="btn" [disabled]="!g.nombre.trim()"><app-icono nombre="save" [tam]="15" />Guardar</button>
+      </div>
+    </form>
+  }
+</app-cajon>
