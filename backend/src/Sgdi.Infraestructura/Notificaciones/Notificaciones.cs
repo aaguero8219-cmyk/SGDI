@@ -72,7 +72,8 @@ public sealed class CorreoSmtp(IConfiguration config) : IProveedorCorreo
 }
 
 /// <param name="ForzarCorreo">Va por correo aunque la persona haya desactivado esa categoría (asignaciones con plazo y sus recordatorios).</param>
-public sealed record Aviso(string Tipo, string Titulo, string? Mensaje, string? Enlace, bool ForzarCorreo = false);
+/// <param name="Datos">Variables de la plantilla del tipo (ver <see cref="CatalogoPlantillas"/>). Título y mensaje quedan como respaldo y como {titulo} y {mensaje}.</param>
+public sealed record Aviso(string Tipo, string Titulo, string? Mensaje, string? Enlace, bool ForzarCorreo = false, IReadOnlyDictionary<string, string?>? Datos = null);
 
 /// <summary>Crea avisos para personas, unidades o quienes tengan un permiso. Excluye a quien provoca el evento.</summary>
 public sealed class ServicioNotificaciones(SgdiDbContext db, IServicioParametros parametros, IProveedorCorreo correo)
@@ -87,13 +88,15 @@ public sealed class ServicioNotificaciones(SgdiDbContext db, IServicioParametros
         if (ids.Length == 0) return;
         var conCorreo = await parametros.BooleanoAsync(ClavesParametro.CorreoHabilitado, false, ct);
         var destinos = await db.Usuarios.AsNoTracking().Where(u => ids.Contains(u.Id) && u.Activo)
-            .Select(u => new { u.Id, u.NotificarPorCorreo, u.CorreoCategoriasDesactivadas }).ToListAsync(ct);
+            .Select(u => new { u.Id, u.NombreCompleto, u.NotificarPorCorreo, u.CorreoCategoriasDesactivadas }).ToListAsync(ct);
+        var plantilla = await PlantillaAsync(aviso.Tipo, ct);
         foreach (var d in destinos)
         {
             var porCorreo = conCorreo && (aviso.ForzarCorreo || CatalogoAvisos.VaPorCorreo(aviso.Tipo, d.NotificarPorCorreo, d.CorreoCategoriasDesactivadas));
+            var (titulo, mensaje) = Aplicar(plantilla, aviso, d.NombreCompleto, DateTimeOffset.UtcNow);
             db.Notificaciones.Add(new Notificacion
             {
-                UsuarioId = d.Id, Tipo = aviso.Tipo, Titulo = Recortar(aviso.Titulo, 300), Mensaje = aviso.Mensaje is null ? null : Recortar(aviso.Mensaje, 1000), Enlace = aviso.Enlace,
+                UsuarioId = d.Id, Tipo = aviso.Tipo, Titulo = Recortar(titulo, 300), Mensaje = mensaje is null ? null : Recortar(mensaje, 1000), Enlace = aviso.Enlace,
                 Correo = porCorreo ? (correo.Configurado ? EstadoCorreo.Pendiente : EstadoCorreo.Error) : EstadoCorreo.NoAplica,
                 ErrorCorreo = porCorreo && !correo.Configurado ? "El servicio de correo no está configurado." : null,
             });
@@ -124,6 +127,30 @@ public sealed class ServicioNotificaciones(SgdiDbContext db, IServicioParametros
         var ids = await db.Usuarios.Where(u => u.Activo && u.Roles.Any(r => (r.VigenteHasta == null || r.VigenteHasta > ahora) && r.Rol!.Activo && r.Rol.Permisos.Any(p => p.PermisoCodigo == permiso)))
             .Select(u => u.Id).ToListAsync(ct);
         await AUsuariosAsync(ids, aviso, excepto, ct);
+    }
+
+    /// <summary>La plantilla personalizada del tipo o, si no hay, la del catálogo (null si el tipo no tiene plantilla).</summary>
+    private async Task<(string Titulo, string? Mensaje)?> PlantillaAsync(string tipo, CancellationToken ct)
+    {
+        var propia = await db.PlantillasNotificacion.AsNoTracking().Where(p => p.Tipo == tipo).Select(p => new { p.Titulo, p.Mensaje }).FirstOrDefaultAsync(ct);
+        if (propia is not null) return (propia.Titulo, propia.Mensaje);
+        return CatalogoPlantillas.De(tipo) is { } d ? (d.Titulo, d.Mensaje) : null;
+    }
+
+    /// <summary>
+    /// Aplica la plantilla con las variables del aviso, el nombre de quien lo recibe y la fecha. Si el texto usa una variable que el
+    /// aviso no trae, o queda vacío, se usa el texto que armó el sistema: el aviso nunca sale a medias.
+    /// </summary>
+    public static (string Titulo, string? Mensaje) Aplicar((string Titulo, string? Mensaje)? plantilla, Aviso aviso, string destinatario, DateTimeOffset cuando)
+    {
+        if (plantilla is not { } p) return (aviso.Titulo, aviso.Mensaje);
+        var valores = new Dictionary<string, string?>(aviso.Datos ?? new Dictionary<string, string?>())
+        {
+            ["titulo"] = aviso.Titulo, ["mensaje"] = aviso.Mensaje, ["destinatario"] = destinatario, ["fecha"] = cuando.ToString("dd/MM/yyyy"),
+        };
+        var titulo = CatalogoPlantillas.RenderizarCompleto(p.Titulo, valores);
+        var mensaje = string.IsNullOrWhiteSpace(p.Mensaje) ? null : CatalogoPlantillas.RenderizarCompleto(p.Mensaje, valores);
+        return (string.IsNullOrWhiteSpace(titulo) ? aviso.Titulo : titulo, string.IsNullOrWhiteSpace(mensaje) ? (string.IsNullOrWhiteSpace(p.Mensaje) ? null : aviso.Mensaje) : mensaje);
     }
 
     private static string Recortar(string t, int n) => t.Length <= n ? t : t[..(n - 1)] + "…";
@@ -344,7 +371,8 @@ public sealed class ResumenDiario(IServiceScopeFactory fabrica, ILogger<ResumenD
             if (firmar.GetValueOrDefault(u.Id) is > 0 and var f) partes.Add($"{f} documento(s) aprobado(s) esperando su firma");
             if (partes.Count == 0) continue;
             var enlace = mias.Count > 0 ? "/bandeja" : revisar.ContainsKey(u.Id) ? "/redactar?bandeja=revisar" : firmar.ContainsKey(u.Id) ? "/redactar?bandeja=firmar" : "/prestamos";
-            await servicio.AUsuariosAsync([u.Id], new Aviso("resumen.diario", "Resumen de sus pendientes", string.Join(" · ", partes) + ".", enlace), null, ct);
+            await servicio.AUsuariosAsync([u.Id], new Aviso("resumen.diario", "Resumen de sus pendientes", string.Join(" · ", partes) + ".", enlace,
+                Datos: new Dictionary<string, string?> { ["pendientes"] = string.Join(" · ", partes) }), null, ct);
             creados++;
         }
 
@@ -380,12 +408,9 @@ public sealed class ResumenDiario(IServiceScopeFactory fabrica, ILogger<ResumenD
             if (!TocaRecordatorio(dias)) continue;
             var doc = d.Documento!;
             var etiqueta = doc.NivelAcceso is NivelesAcceso.Confidencial or NivelesAcceso.Restringido ? doc.Codigo : $"{doc.Codigo} «{doc.Titulo}»";
-            var cuando = dias > 0 ? $"vence en {dias} días" : dias == 0 ? "vence hoy" : $"venció hace {-dias} día(s)";
-            await servicio.AUsuariosAsync([d.UsuarioDestinoId!.Value], new Aviso("distribucion.recordatorio", $"Recordatorio: {etiqueta} {cuando}",
-                $"Tiene asignado este documento con fecha límite {d.FechaLimite:dd/MM/yyyy}. Indicación: {d.Instruccion}", "/bandeja", ForzarCorreo: true), null, ct);
+            await servicio.AUsuariosAsync([d.UsuarioDestinoId!.Value], AvisosBandeja.Recordatorio(etiqueta, dias, d.FechaLimite.Value, d.Instruccion), null, ct);
             if (dias == -1)
-                await servicio.AUsuariosAsync([d.EnviadoPor], new Aviso("distribucion.vencida", $"Venció la asignación de {doc.Codigo}",
-                    $"{d.UsuarioDestino?.NombreCompleto} no la ha atendido; la fecha límite era el {d.FechaLimite:dd/MM/yyyy}.", $"/documentos/{d.DocumentoId}"), d.UsuarioDestinoId, ct);
+                await servicio.AUsuariosAsync([d.EnviadoPor], AvisosBandeja.Vencida(doc.Codigo, d.UsuarioDestino?.NombreCompleto, d.FechaLimite.Value, $"/documentos/{d.DocumentoId}"), d.UsuarioDestinoId, ct);
             d.UltimoRecordatorio = hoy;
             creados++;
         }

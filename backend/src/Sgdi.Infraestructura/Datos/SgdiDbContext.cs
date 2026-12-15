@@ -65,6 +65,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<NodoProductor> NodosProductores => Set<NodoProductor>();
     public DbSet<VistaGuardada> VistasGuardadas => Set<VistaGuardada>();
     public DbSet<AcuseUnidad> AcusesUnidad => Set<AcuseUnidad>();
+    public DbSet<PlantillaNotificacion> PlantillasNotificacion => Set<PlantillaNotificacion>();
     public DbSet<SerieProductor> SeriesProductores => Set<SerieProductor>();
     public DbSet<MiembroComite> MiembrosComite => Set<MiembroComite>();
     public DbSet<SesionComite> SesionesComite => Set<SesionComite>();
@@ -779,6 +780,15 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.HasIndex(x => x.UsuarioId);
             e.HasIndex(x => new { x.UnidadId, x.Compartida });
             e.HasOne<Usuario>().WithMany().HasForeignKey(x => x.UsuarioId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        m.Entity<PlantillaNotificacion>(e =>
+        {
+            e.ToTable("plantillas_notificacion");
+            e.HasKey(x => x.Tipo);
+            e.Property(x => x.Tipo).HasMaxLength(60);
+            e.Property(x => x.Titulo).HasMaxLength(300);
+            e.Property(x => x.Mensaje).HasMaxLength(1000);
         });
 
         m.Entity<AcuseUnidad>(e =>

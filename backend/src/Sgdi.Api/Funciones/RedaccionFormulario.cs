@@ -317,8 +317,7 @@ public static partial class RedaccionFormulario
             var avisos = sp.GetRequiredService<ServicioNotificaciones>();
             var etiqueta = reservado ? numeroDoc : $"{numeroDoc} «{doc.Titulo}»";
             foreach (var n in distribuidas)
-                await avisos.ADestinoAsync(n.UnidadDestinoId, n.UsuarioDestinoId, new Aviso("distribucion.recibida",
-                    $"{(n.Tipo == TipoDistribucion.Tramite ? "Para trámite" : "Copia para su información")}: {etiqueta}", n.Instruccion ?? "Revíselo en su bandeja.", "/bandeja"), actor, ct);
+                await avisos.ADestinoAsync(n.UnidadDestinoId, n.UsuarioDestinoId, AvisosBandeja.Recibida(etiqueta, n.Tipo, n.Instruccion, n.FechaLimite, null), actor, ct);
         }
 
         // Correo directo a cada persona destinataria: con el PDF adjunto, o solo el aviso si el documento es confidencial o restringido.

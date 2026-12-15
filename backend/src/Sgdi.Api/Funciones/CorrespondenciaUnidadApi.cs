@@ -86,7 +86,7 @@ public static class CorrespondenciaUnidad
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "documento.acuse_unidad", Descripcion: $"Acuse de recibo de {c.Codigo} en {unidad}.",
             EntidadTipo: "Documento", EntidadId: id.ToString(), Detalle: new { unidad = c.Unidad, distribuciones = r.Count }), ct);
         if (r.Count > 0)
-            await avisos.AUsuariosAsync(r, new Aviso("distribucion.acuse", $"{unidad} acusó recibo de {c.Codigo}", null, $"/documentos/{id}"), c.Sol.UsuarioId, ct);
+            await avisos.AUsuariosAsync(r, AvisosBandeja.Acuse(c.Codigo, unidad, $"/documentos/{id}"), c.Sol.UsuarioId, ct);
         return Results.NoContent();
     }
 
@@ -155,21 +155,14 @@ public static class CorrespondenciaUnidad
         if (avisar is { Count: > 0 })
         {
             var unidad = await db.Unidades.AsNoTracking().Where(u => u.Id == c.Unidad).Select(u => u.Nombre).FirstOrDefaultAsync(ct);
-            await avisos.AUsuariosAsync(avisar, new Aviso("distribucion.acuse", $"{unidad} acusó recibo de {c.Codigo}", null, $"/documentos/{id}"), c.Sol.UsuarioId, ct);
+            await avisos.AUsuariosAsync(avisar, AvisosBandeja.Acuse(c.Codigo, unidad, $"/documentos/{id}"), c.Sol.UsuarioId, ct);
         }
         return Results.Ok(new { id = nueva.Id });
     }
 
     /// <summary>Aviso (y correo obligatorio) de una asignación: indicación, plazo y quién la asigna. Lo confidencial no lleva título.</summary>
     internal static Aviso AvisoAsignacion(string codigo, string titulo, string nivel, string instruccion, DateOnly limite, DateOnly hoy, string asignador)
-    {
-        var etiqueta = nivel is NivelesAcceso.Confidencial or NivelesAcceso.Restringido ? codigo : $"{codigo} «{titulo}»";
-        var dias = limite.DayNumber - hoy.DayNumber;
-        var plazo = dias == 0 ? "hoy" : dias == 1 ? "mañana" : $"en {dias} días";
-        return new Aviso("distribucion.asignada", $"Se le asignó {etiqueta}",
-            $"{asignador} le asignó este documento. Indicación: {instruccion} Plazo: del {hoy:dd/MM/yyyy} al {limite:dd/MM/yyyy} (vence {plazo}).",
-            "/bandeja", ForzarCorreo: true);
-    }
+        => AvisosBandeja.Asignada(nivel is NivelesAcceso.Confidencial or NivelesAcceso.Restringido ? codigo : $"{codigo} «{titulo}»", instruccion, limite, hoy, asignador);
 
     private static string Recortar(string t, int n) => t.Length <= n ? t : t[..n] + "…";
 }

@@ -308,6 +308,6 @@ export class Shell {
 
   private tituloActual(): string {
     const url = this.router.url.split('?')[0];
-    return this.sesion.menu().find((o) => url.startsWith(o.ruta))?.titulo ?? (url.startsWith('/perfil') ? 'Mi perfil' : url.startsWith('/manual') ? 'Manual interactivo' : '');
+    return this.sesion.menu().filter((o) => url === o.ruta || url.startsWith(o.ruta + '/') || url.startsWith(o.ruta + '?')).sort((a, b) => b.ruta.length - a.ruta.length)[0]?.titulo ?? (url.startsWith('/perfil') ? 'Mi perfil' : url.startsWith('/manual') ? 'Manual interactivo' : '');
   }
 }

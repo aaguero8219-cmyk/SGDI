@@ -1,0 +1,164 @@
+using System.Text.RegularExpressions;
+
+namespace Sgdi.Infraestructura.Notificaciones;
+
+public sealed record VariablePlantilla(string Codigo, string Descripcion, string Ejemplo);
+
+/// <summary>Plantilla predeterminada de un tipo de aviso.</summary>
+public sealed record DefinicionPlantilla(string Tipo, string Nombre, string Descripcion, string Titulo, string Mensaje, IReadOnlyList<VariablePlantilla> Variables);
+
+/// <summary>
+/// Plantillas de todos los avisos que emite el sistema (campana y correo). Cada una tiene variables entre llaves, por ejemplo
+/// <c>{documento}</c>. Todas aceptan además <c>{destinatario}</c>, <c>{fecha}</c>, <c>{titulo}</c> y <c>{mensaje}</c> (el texto
+/// que arma el sistema). La persona administradora puede personalizarlas; si no, rige la de este catálogo.
+/// </summary>
+public static partial class CatalogoPlantillas
+{
+    public const int MaxTitulo = 300;
+    public const int MaxMensaje = 1000;
+
+    private static VariablePlantilla V(string c, string d, string e) => new(c, d, e);
+
+    private static DefinicionPlantilla Texto(string tipo, string nombre, string descripcion, string ejTitulo, string ejMensaje)
+        => new(tipo, nombre, descripcion, "{titulo}", "{mensaje}",
+            [V("titulo", "Título que arma el sistema", ejTitulo), V("mensaje", "Detalle que arma el sistema", ejMensaje)]);
+
+    private static readonly VariablePlantilla[] Comunes =
+    [
+        V("destinatario", "Nombre de quien recibe el aviso", "José Chaves Ulate"),
+        V("fecha", "Fecha del aviso", "14/12/2026"),
+    ];
+
+    private static readonly VariablePlantilla Doc = V("documento", "Código del documento (y su título, salvo confidenciales y restringidos)", "DOC-2026-000076 «Requerimiento de información tributaria»");
+
+    public static readonly IReadOnlyList<DefinicionPlantilla> Todas =
+    [
+        // ── Bandeja y correspondencia ──
+        new("distribucion.recibida", "Documento distribuido", "Le llega a una persona o a su unidad cuando le distribuyen un documento.",
+            "{tipo_envio}: {documento}", "{indicacion}",
+            [Doc, V("tipo_envio", "«Para trámite» o «Copia para su información»", "Para trámite"), V("indicacion", "Instrucción de quien distribuye (o el plazo)", "Preparar la información tributaria requerida."),
+             V("fecha_limite", "Fecha límite, si la hay", "17/12/2026"), V("enviado_por", "Quien distribuyó", "Daniel Quirós Arias")]),
+        new("distribucion.asignada", "Asignación a un funcionario", "La jefatura o el personal administrativo asigna un documento con indicaciones y plazo. Siempre va por correo.",
+            "Se le asignó {documento}", "{asignado_por} le asignó este documento. Indicación: {indicacion} Plazo: del {fecha_inicio} al {fecha_limite} (vence {plazo}).",
+            [Doc, V("asignado_por", "Quien asignó", "Mariela Jiménez Brenes"), V("indicacion", "Indicaciones", "Prepare un borrador de respuesta para mi firma."),
+             V("fecha_inicio", "Fecha de la asignación", "14/12/2026"), V("fecha_limite", "Fecha límite", "17/12/2026"), V("plazo", "Cuándo vence, en palabras", "en 3 días")]),
+        new("distribucion.recordatorio", "Recordatorio de asignación", "Dos días antes, el día del vencimiento y mientras siga vencida. Siempre va por correo.",
+            "Recordatorio: {documento} {cuando}", "Tiene asignado este documento con fecha límite {fecha_limite}. Indicación: {indicacion}",
+            [Doc, V("cuando", "«vence en 2 días», «vence hoy» o «venció hace 3 día(s)»", "vence en 2 días"), V("fecha_limite", "Fecha límite", "17/12/2026"),
+             V("indicacion", "Indicaciones de la asignación", "Prepare un borrador de respuesta para mi firma.")]),
+        new("distribucion.vencida", "Asignación vencida (a quien asignó)", "Al día siguiente del vencimiento, a la jefatura o asistente que asignó.",
+            "Venció la asignación de {documento}", "{funcionario} no la ha atendido; la fecha límite era el {fecha_limite}.",
+            [V("documento", "Código del documento", "DOC-2026-000076"), V("funcionario", "Funcionario asignado", "José Chaves Ulate"), V("fecha_limite", "Fecha límite", "17/12/2026")]),
+        new("distribucion.acuse", "Acuse de recibido de la unidad", "A quien distribuyó el documento, cuando la unidad da el acuse de recibido.",
+            "{unidad} acusó recibo de {documento}", "",
+            [V("documento", "Código del documento", "DOC-2026-000076"), V("unidad", "Unidad que acusó recibo", "Finanzas")]),
+        new("distribucion.atendida", "Documento atendido", "A quien distribuyó o asignó, cuando se atiende.",
+            "{documento} fue atendido", "{respuesta}",
+            [V("documento", "Código del documento", "DOC-2026-000076"), V("respuesta", "Respuesta o gestión realizada", "Se envió la información a la Administración Tributaria."),
+             V("atendido_por", "Quien lo atendió", "José Chaves Ulate")]),
+        new("distribucion.devuelta", "Documento devuelto", "A quien distribuyó o asignó, cuando la persona lo devuelve.",
+            "{documento} le fue devuelto", "{motivo}",
+            [V("documento", "Código del documento", "DOC-2026-000076"), V("motivo", "Motivo de la devolución", "Corresponde a Operaciones."), V("devuelto_por", "Quien lo devolvió", "José Chaves Ulate")]),
+        Texto("solicitud.asignada", "Solicitud de información asignada", "Se le asigna la atención de una solicitud de información.", "Solicitud de información asignada", "Plazos promedio de pago a proveedores."),
+        Texto("solicitud.portal", "Solicitud recibida por el portal", "Entra una solicitud de información por el portal ciudadano.", "Nueva solicitud de información SOL-2026-0012", "Recibida por el portal ciudadano."),
+        Texto("solicitud.prorrogada", "Solicitud prorrogada", "Se prorroga el plazo de una solicitud de información.", "Se prorrogó la solicitud SOL-2026-0012", "Nuevo plazo: 22/12/2026."),
+        Texto("solicitud.respondida", "Solicitud respondida", "Se responde una solicitud de información.", "Se respondió la solicitud SOL-2026-0012", "Respuesta enviada a la persona solicitante."),
+        Texto("solicitud.desistida", "Desistimiento de solicitud", "La persona solicitante desiste.", "Se registró el desistimiento de la solicitud SOL-2026-0012", "La persona ya no requiere la información."),
+        // ── Redacción y firma ──
+        Texto("borrador.revision", "Borrador por revisar", "Le envían un borrador para su revisión.", "Borrador por revisar", "Oficio de respuesta a la Administración Tributaria."),
+        Texto("borrador.devuelto", "Borrador devuelto", "Le devuelven un borrador con observaciones.", "Borrador devuelto con observaciones", "Ajuste el segundo párrafo."),
+        Texto("borrador.firma", "Documento por firmar", "Un documento aprobado espera su firma.", "Borrador aprobado: listo para firmar", "Circular sobre la transferencia anual de documentos."),
+        Texto("documento.emitido", "Documento emitido", "Se emite (firma y numera) un documento que usted redactó.", "Se emitió OF-FIN-2026-0042", "Ya tiene número oficial y quedó registrado."),
+        Texto("documento.envio_fallido", "Envío fallido", "No se pudo enviar un documento emitido a sus destinatarios.", "No se pudo enviar OF-FIN-2026-0042", "El correo de un destinatario rechazó el mensaje."),
+        Texto("documento.anulado", "Documento anulado", "Se anula un documento que usted registró o tiene en su bandeja.", "Se anuló DOC-2026-000076", "Motivo: registro duplicado."),
+        Texto("documento.bloqueo_legal", "Bloqueo legal de documento", "Se aplica un bloqueo legal a un documento.", "Bloqueo legal en DOC-2026-000076", "No se puede eliminar mientras dure el bloqueo."),
+        Texto("documento.bloqueo_levantado", "Bloqueo legal levantado", "Se levanta el bloqueo legal de un documento.", "Se levantó el bloqueo legal de DOC-2026-000076", "Vuelve a seguir su plazo normal."),
+        // ── Flujos ──
+        Texto("flujo.tarea", "Tarea de flujo asignada", "Le asignan una tarea en un flujo de trabajo.", "Tarea de flujo: aprobar", "Aprobación de oficios · DOC-2026-000076."),
+        Texto("flujo.fin", "Flujo finalizado", "Termina un flujo que usted inició.", "Finalizó el flujo «Aprobación de oficios»", "Resultado: aprobado."),
+        // ── Préstamos ──
+        Texto("prestamo.solicitado", "Préstamo por aprobar", "Alguien solicita un préstamo que usted debe aprobar.", "Préstamo físico por aprobar", "Correspondencia con clientes corporativos 2023."),
+        Texto("prestamo.aprobado", "Préstamo aprobado", "Se aprueba su solicitud de préstamo.", "Préstamo digital aprobado", "Liquidación presupuestaria 2025, por 7 días."),
+        Texto("prestamo.rechazado", "Préstamo rechazado", "Se rechaza su solicitud de préstamo.", "Préstamo rechazado", "El expediente está en consulta del comité."),
+        // ── Accesos ──
+        Texto("acceso.compartido", "Acceso compartido", "Le comparten un documento o expediente, o un acceso por tipo documental.", "Acceso otorgado a un expediente", "Expediente de personal (30 días)."),
+        // ── Gestión de archivo ──
+        Texto("expediente.cerrado", "Expediente cerrado", "Se cierra un expediente.", "Se cerró el expediente EXP-2026-0142", "Ya no admite documentos nuevos."),
+        Texto("expediente.reabierto", "Expediente reabierto", "Se reabre un expediente.", "Se reabrió el expediente EXP-2026-0142", "Vuelve a admitir documentos."),
+        Texto("expediente.bloqueo_legal", "Bloqueo legal de expediente", "Se aplica un bloqueo legal a un expediente.", "Bloqueo legal en el expediente EXP-2026-0142", "No se puede eliminar ni transferir."),
+        Texto("expediente.bloqueo_levantado", "Bloqueo de expediente levantado", "Se levanta el bloqueo legal de un expediente.", "Se levantó el bloqueo legal del expediente EXP-2026-0142", "Vuelve a seguir su plazo."),
+        Texto("plazos.propuesta", "Propuesta de plazos", "Llega una propuesta de tabla de plazos al comité.", "Propuesta de tabla de plazos", "Serie Correspondencia (CORR)."),
+        Texto("plazos.aprobada", "Tabla de plazos aprobada", "Se aprueba una tabla de plazos.", "Se aprobó la tabla de plazos", "Rige desde hoy."),
+        Texto("comite.convocatoria", "Convocatoria del comité", "Se convoca a sesión del comité de archivo.", "Convocatoria a sesión del comité", "Sesión ordinaria con un acta en agenda."),
+        Texto("acta.propuesta", "Acta por aprobar", "Se propone un acta de disposición.", "Acta por aprobar", "Transferencia de correspondencia 2024."),
+        Texto("acta.aprobada", "Acta aprobada", "Se aprueba un acta de disposición.", "Acta aprobada en sesión", "Lista para ejecutarse."),
+        Texto("acta.rechazada", "Acta rechazada", "Se rechaza un acta de disposición.", "Acta rechazada", "Falta la valoración de la serie."),
+        Texto("transferencia.programada", "Transferencia programada", "Se programa una transferencia al archivo central.", "Transferencia programada", "Correspondencia 2024, el 20/01/2027."),
+        Texto("transferencia.recibida", "Transferencia recibida", "El archivo central recibe una transferencia.", "Transferencia recibida", "42 expedientes recibidos."),
+        // ── Digitalización ──
+        Texto("lote.captura", "Lote de captura", "Avance de un lote de captura o digitalización.", "Lote en control de calidad", "Facturas físicas recibidas en noviembre."),
+        // ── Administración del sistema ──
+        Texto("preservacion.formatos", "Formatos en riesgo", "La revisión de preservación encuentra formatos en riesgo.", "Formatos en riesgo de obsolescencia", "3 archivos en formatos no recomendados."),
+        Texto("preservacion.integridad", "Falla de integridad", "Una versión no coincide con su huella.", "Falla de integridad en un archivo", "La huella SHA-256 no coincide."),
+        Texto("almacenamiento.sincronizacion", "Copia secundaria", "Resultado de la sincronización con el repositorio secundario.", "Falló la copia secundaria", "2 archivos no se copiaron."),
+        // ── Resumen ──
+        new("resumen.diario", "Resumen diario de pendientes", "Un aviso por la mañana con lo vencido o por vencer.",
+            "Resumen de sus pendientes", "{pendientes}.",
+            [V("pendientes", "Lista de pendientes", "1 trámite(s) vencido(s) en su bandeja · 2 borrador(es) esperando su revisión")]),
+        // ── Seguridad de la cuenta ──
+        Texto("seguridad.ingreso_firma", "Ingreso con firma digital", "Ingresó a su cuenta con firma digital.", "Ingreso con su firma digital", "Desde Chrome en Windows, a las 08:15."),
+        Texto("seguridad.usuario_alta", "Cuenta creada", "Se creó su cuenta.", "Se creó su cuenta", "Ya tiene acceso al sistema."),
+        Texto("seguridad.contrasena_cambiada", "Contraseña cambiada", "Se cambió la contraseña de su cuenta.", "Se cambió la contraseña de su cuenta", "Se cerraron las demás sesiones."),
+        Texto("seguridad.contrasena_restablecida", "Contraseña restablecida", "Una persona administradora restableció su contraseña.", "Se restableció su contraseña", "Cámbiela al ingresar."),
+        Texto("seguridad.cuenta_bloqueada", "Cuenta bloqueada", "La cuenta se bloquea por intentos fallidos.", "Su cuenta se bloqueó temporalmente", "Hubo varios intentos de ingreso fallidos."),
+        Texto("seguridad.usuario_desbloqueado", "Cuenta desbloqueada", "Se desbloquea su cuenta.", "Se desbloqueó su cuenta", "Ya puede ingresar."),
+        Texto("seguridad.usuario_activado", "Cuenta reactivada", "Se reactiva su cuenta.", "Se reactivó su cuenta", "Ya puede ingresar."),
+        Texto("seguridad.mfa_activado", "Verificación en dos pasos activada", "Activó la verificación en dos pasos.", "Activó la verificación en dos pasos", "Se le pedirá el código al ingresar."),
+        Texto("seguridad.mfa_desactivado", "Verificación en dos pasos desactivada", "Se desactivó la verificación en dos pasos.", "Se desactivó la verificación en dos pasos", "Le recomendamos volver a activarla."),
+        Texto("seguridad.mfa_restablecido", "Verificación en dos pasos quitada", "Una persona administradora quitó su verificación.", "Se quitó su verificación en dos pasos", "Configúrela de nuevo."),
+        Texto("seguridad.sesiones_revocadas", "Sesiones cerradas", "Se cerraron todas sus sesiones.", "Se cerraron sus sesiones abiertas", "Deberá ingresar de nuevo."),
+        Texto("seguridad.usuario_roles_cambiados", "Roles cambiados", "Cambiaron sus roles.", "Cambiaron sus roles en el sistema", "Se actualizaron sus accesos."),
+        Texto("seguridad.rol_emergencia_otorgada", "Acceso de emergencia", "Se le otorgó un acceso de emergencia.", "Se le otorgó acceso de emergencia", "Todo lo que haga queda registrado."),
+        Texto("seguridad.usuario_identificacion", "Identificación registrada", "Se registró o cambió su identificación.", "Se registró su identificación", "La usa el ingreso con firma digital."),
+    ];
+
+    private static readonly Dictionary<string, DefinicionPlantilla> PorTipo = Todas.ToDictionary(d => d.Tipo, StringComparer.Ordinal);
+
+    public static DefinicionPlantilla? De(string tipo) => PorTipo.GetValueOrDefault(tipo);
+
+    /// <summary>Variables que acepta un tipo: las suyas, las comunes y siempre {titulo} y {mensaje}.</summary>
+    public static IReadOnlyList<VariablePlantilla> VariablesDe(DefinicionPlantilla d)
+    {
+        var lista = d.Variables.ToList();
+        var propios = d.Variables.ToDictionary(v => v.Codigo, v => (string?)v.Ejemplo);
+        if (lista.All(v => v.Codigo != "titulo")) lista.Add(V("titulo", "Título que arma el sistema", Renderizar(d.Titulo, propios)));
+        if (lista.All(v => v.Codigo != "mensaje")) lista.Add(V("mensaje", "Detalle que arma el sistema", Renderizar(d.Mensaje, propios)));
+        lista.AddRange(Comunes);
+        return lista;
+    }
+
+    [GeneratedRegex(@"\{([a-z_]+)\}")]
+    private static partial Regex Variable();
+
+    /// <summary>Como <see cref="Renderizar"/>, pero null si el texto usa una variable que no se entregó (ni siquiera vacía).</summary>
+    public static string? RenderizarCompleto(string plantilla, IReadOnlyDictionary<string, string?> valores)
+        => Variable().Matches(plantilla).All(m => valores.ContainsKey(m.Groups[1].Value)) ? Renderizar(plantilla, valores) : null;
+
+    /// <summary>Reemplaza las variables; las que no tienen valor quedan vacías. Colapsa espacios dobles.</summary>
+    public static string Renderizar(string plantilla, IReadOnlyDictionary<string, string?> valores)
+    {
+        var r = Variable().Replace(plantilla, m => valores.TryGetValue(m.Groups[1].Value, out var v) ? v ?? "" : m.Value);
+        return Regex.Replace(r, @"[ \t]{2,}", " ").Trim();
+    }
+
+    /// <summary>Variables usadas en el texto que el tipo no admite.</summary>
+    public static IReadOnlyList<string> Desconocidas(DefinicionPlantilla d, string texto)
+    {
+        var validas = VariablesDe(d).Select(v => v.Codigo).ToHashSet();
+        return Variable().Matches(texto).Select(m => m.Groups[1].Value).Where(c => !validas.Contains(c)).Distinct().ToList();
+    }
+
+    /// <summary>Valores de ejemplo para la vista previa.</summary>
+    public static Dictionary<string, string?> Ejemplo(DefinicionPlantilla d)
+        => VariablesDe(d).GroupBy(v => v.Codigo).ToDictionary(g => g.Key, g => (string?)g.First().Ejemplo);
+}

@@ -107,10 +107,9 @@ public static class RecepcionDistribucion
             Detalle: nuevas.Select(n => new { n.UnidadDestinoId, n.UsuarioDestinoId, tipo = n.Tipo.ToString(), n.FechaLimite })), ct);
         // El aviso no revela el título de lo confidencial o restringido: solo el código.
         var etiqueta = doc.NivelAcceso is "CON" or "RES" ? doc.Codigo : $"{doc.Codigo} «{doc.Titulo}»";
+        var quien = await db.Usuarios.AsNoTracking().Where(u => u.Id == sol.UsuarioId).Select(u => u.NombreCompleto).FirstOrDefaultAsync(ct);
         foreach (var n in nuevas)
-            await avisos.ADestinoAsync(n.UnidadDestinoId, n.UsuarioDestinoId, new Aviso("distribucion.recibida",
-                $"{(n.Tipo == TipoDistribucion.Tramite ? "Para trámite" : "Copia para su información")}: {etiqueta}",
-                n.Instruccion ?? (n.FechaLimite is { } fl ? $"Atender antes del {fl:dd/MM/yyyy}." : "Revíselo en su bandeja."), "/bandeja"), sol.UsuarioId, ct);
+            await avisos.ADestinoAsync(n.UnidadDestinoId, n.UsuarioDestinoId, AvisosBandeja.Recibida(etiqueta, n.Tipo, n.Instruccion, n.FechaLimite, quien), sol.UsuarioId, ct);
         return Results.Ok(new { distribuidas = nuevas.Count });
     }
 
@@ -195,6 +194,22 @@ public static class RecepcionDistribucion
         return Results.NoContent();
     }
 
+    /// <summary>
+    /// Acuse automático: cuando la persona abre un documento que le distribuyeron o asignaron a ella (no a su unidad en general),
+    /// lo que tenía sin leer pasa a recibido. Queda en la bitácora como acuse automático.
+    /// </summary>
+    internal static async Task<int> AcusarAlAbrirAsync(SgdiDbContext db, IRegistroBitacora bitacora, Guid usuario, Guid documento, string codigo, CancellationToken ct)
+    {
+        var pendientes = await db.Distribuciones.Where(x => x.DocumentoId == documento && x.UsuarioDestinoId == usuario && x.Estado == EstadoDistribucion.Pendiente).ToListAsync(ct);
+        if (pendientes.Count == 0) return 0;
+        var ahora = DateTimeOffset.UtcNow;
+        foreach (var x in pendientes) { x.Estado = EstadoDistribucion.Recibida; x.RecibidoEn = ahora; x.RecibidoPor = usuario; }
+        await db.SaveChangesAsync(ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "distribucion.recibo", Descripcion: $"Acuse de recibo automático de {codigo} al abrirlo.",
+            EntidadTipo: "Documento", EntidadId: documento.ToString(), Detalle: new { automatico = true, distribuciones = pendientes.Count }), ct);
+        return pendientes.Count;
+    }
+
     private static async Task<IResult> Atender(Guid id, SolicitudAtender s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora,
         TimeProvider reloj, ServicioNotificaciones avisos, CancellationToken ct)
     {
@@ -207,9 +222,9 @@ public static class RecepcionDistribucion
         var origen = await CerrarOrigenAsync(db, d, ahora, ct);
         await db.SaveChangesAsync(ct);
         if (origen is not null && origen.EnviadoPor != d.EnviadoPor)
-            await avisos.AUsuariosAsync([origen.EnviadoPor], new Aviso("distribucion.atendida", $"{d.Documento!.Codigo} fue atendido", Recortar(d.Respuesta, 300),
+            await avisos.AUsuariosAsync([origen.EnviadoPor], AvisosBandeja.Atendida(d.Documento!.Codigo, d.Respuesta, await NombreAsync(db, sol.UsuarioId, ct),
                 $"/documentos/{d.DocumentoId}"), sol.UsuarioId, ct);
-        await avisos.AUsuariosAsync([d.EnviadoPor], new Aviso("distribucion.atendida", $"{d.Documento!.Codigo} fue atendido", Recortar(d.Respuesta, 300), $"/documentos/{d.DocumentoId}"), sol.UsuarioId, ct);
+        await avisos.AUsuariosAsync([d.EnviadoPor], AvisosBandeja.Atendida(d.Documento!.Codigo, d.Respuesta, await NombreAsync(db, sol.UsuarioId, ct), $"/documentos/{d.DocumentoId}"), sol.UsuarioId, ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "distribucion.atencion", Descripcion: $"Atención de {d.Documento!.Codigo}: {Recortar(d.Respuesta, 200)}",
             EntidadTipo: "Documento", EntidadId: d.DocumentoId.ToString()), ct);
         return Results.NoContent();
@@ -223,7 +238,7 @@ public static class RecepcionDistribucion
         if (d.Estado is EstadoDistribucion.Atendida or EstadoDistribucion.Devuelta) return Respuestas.Error("La distribución ya se cerró.", 409);
         d.Estado = EstadoDistribucion.Devuelta; d.AtendidoEn = reloj.GetUtcNow(); d.AtendidoPor = sol.UsuarioId; d.Respuesta = s.Motivo.Trim();
         await db.SaveChangesAsync(ct);
-        await avisos.AUsuariosAsync([d.EnviadoPor], new Aviso("distribucion.devuelta", $"{d.Documento!.Codigo} le fue devuelto", Recortar(d.Respuesta, 300), $"/documentos/{d.DocumentoId}"), sol.UsuarioId, ct);
+        await avisos.AUsuariosAsync([d.EnviadoPor], AvisosBandeja.Devuelta(d.Documento!.Codigo, d.Respuesta, await NombreAsync(db, sol.UsuarioId, ct), $"/documentos/{d.DocumentoId}"), sol.UsuarioId, ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "distribucion.devolucion", Severidad: SeveridadEvento.Media,
             Descripcion: $"Devolución de {d.Documento!.Codigo} a quien lo distribuyó: {Recortar(d.Respuesta, 200)}", EntidadTipo: "Documento", EntidadId: d.DocumentoId.ToString()), ct);
         return Results.NoContent();
@@ -245,6 +260,9 @@ public static class RecepcionDistribucion
         origen.Estado = EstadoDistribucion.Atendida; origen.AtendidoEn = ahora; origen.AtendidoPor = d.AtendidoPor; origen.Respuesta = d.Respuesta;
         return origen;
     }
+
+    private static Task<string?> NombreAsync(SgdiDbContext db, Guid id, CancellationToken ct)
+        => db.Usuarios.AsNoTracking().Where(u => u.Id == id).Select(u => u.NombreCompleto).FirstOrDefaultAsync(ct);
 
     private static string Recortar(string t, int n) => t.Length <= n ? t : t[..n] + "…";
 }

@@ -515,6 +515,7 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         ("alta", "Alta de la institución", GruposMenu.Administracion, "/alta", "rocket", Permisos.ParametrosGestionar, false),
         ("parametros", "Parametrización", GruposMenu.Administracion, "/parametros", "sliders-horizontal", Permisos.ParametrosVer, false),
         ("plantillas", "Plantillas", GruposMenu.Administracion, "/plantillas", "file-text", Permisos.PlantillasGestionar, false),
+        ("plantillas_notificacion", "Plantillas de notificación", GruposMenu.Administracion, "/plantillas-notificacion", "mail-check", Permisos.ParametrosVer, false),
         ("flujos", "Flujos de trabajo", GruposMenu.Administracion, "/flujos", "workflow", Permisos.FlujosGestionar, false),
         ("integraciones", "Integraciones", GruposMenu.Administracion, "/integraciones", "plug", Permisos.IntegracionesGestionar, false),
         ("sistemas", "Sistemas conectados", GruposMenu.Administracion, "/sistemas", "key-round", Permisos.IntegracionesGestionar, false),

@@ -18,7 +18,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261215025919_AsignacionesUnidad";
+    public override string LastMigrationId => "20261215033001_PlantillasNotificacion";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -5005,6 +5005,38 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasName("pk_pendientes_pospuestos");
 
                 b.ToTable("pendientes_pospuestos");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Notificaciones.PlantillaNotificacion", b =>
+            {
+                b.Property<string>("Tipo")
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("tipo");
+
+                b.Property<string>("Mensaje")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("mensaje");
+
+                b.Property<DateTimeOffset>("ModificadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("modificado_en");
+
+                b.Property<Guid?>("ModificadoPor")
+                    .HasColumnType("uuid")
+                    .HasColumnName("modificado_por");
+
+                b.Property<string>("Titulo")
+                    .IsRequired()
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("titulo");
+
+                b.HasKey("Tipo")
+                    .HasName("pk_plantillas_notificacion");
+
+                b.ToTable("plantillas_notificacion");
             });
 
         modelBuilder.Entity("Sgdi.Dominio.Notificaciones.TareaProgramada", b =>

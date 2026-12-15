@@ -1,0 +1,59 @@
+using Sgdi.Dominio.Archivo;
+
+namespace Sgdi.Infraestructura.Notificaciones;
+
+/// <summary>Avisos de la bandeja con las variables de su plantilla (título y mensaje armados quedan de respaldo).</summary>
+public static class AvisosBandeja
+{
+    private static string Fecha(DateOnly d) => d.ToString("dd/MM/yyyy");
+
+    public static Aviso Recibida(string documento, TipoDistribucion tipo, string? instruccion, DateOnly? limite, string? enviadoPor)
+    {
+        var tipoEnvio = tipo == TipoDistribucion.Tramite ? "Para trámite" : "Copia para su información";
+        var indicacion = instruccion ?? (limite is { } fl ? $"Atender antes del {Fecha(fl)}." : "Revíselo en su bandeja.");
+        return new Aviso("distribucion.recibida", $"{tipoEnvio}: {documento}", indicacion, "/bandeja", Datos: new Dictionary<string, string?>
+        {
+            ["documento"] = documento, ["tipo_envio"] = tipoEnvio, ["indicacion"] = indicacion,
+            ["fecha_limite"] = limite is { } l ? Fecha(l) : null, ["enviado_por"] = enviadoPor,
+        });
+    }
+
+    public static Aviso Asignada(string documento, string indicacion, DateOnly limite, DateOnly hoy, string asignador)
+    {
+        var dias = limite.DayNumber - hoy.DayNumber;
+        var plazo = dias == 0 ? "hoy" : dias == 1 ? "mañana" : $"en {dias} días";
+        return new Aviso("distribucion.asignada", $"Se le asignó {documento}",
+            $"{asignador} le asignó este documento. Indicación: {indicacion} Plazo: del {Fecha(hoy)} al {Fecha(limite)} (vence {plazo}).",
+            "/bandeja", ForzarCorreo: true, Datos: new Dictionary<string, string?>
+            {
+                ["documento"] = documento, ["asignado_por"] = asignador, ["indicacion"] = indicacion,
+                ["fecha_inicio"] = Fecha(hoy), ["fecha_limite"] = Fecha(limite), ["plazo"] = plazo,
+            });
+    }
+
+    public static Aviso Recordatorio(string documento, int dias, DateOnly limite, string? indicacion)
+    {
+        var cuando = dias > 0 ? $"vence en {dias} días" : dias == 0 ? "vence hoy" : $"venció hace {-dias} día(s)";
+        return new Aviso("distribucion.recordatorio", $"Recordatorio: {documento} {cuando}",
+            $"Tiene asignado este documento con fecha límite {Fecha(limite)}. Indicación: {indicacion}", "/bandeja", ForzarCorreo: true,
+            Datos: new Dictionary<string, string?> { ["documento"] = documento, ["cuando"] = cuando, ["fecha_limite"] = Fecha(limite), ["indicacion"] = indicacion });
+    }
+
+    public static Aviso Vencida(string codigo, string? funcionario, DateOnly limite, string enlace)
+        => new("distribucion.vencida", $"Venció la asignación de {codigo}", $"{funcionario} no la ha atendido; la fecha límite era el {Fecha(limite)}.", enlace,
+            Datos: new Dictionary<string, string?> { ["documento"] = codigo, ["funcionario"] = funcionario, ["fecha_limite"] = Fecha(limite) });
+
+    public static Aviso Acuse(string codigo, string? unidad, string enlace)
+        => new("distribucion.acuse", $"{unidad} acusó recibo de {codigo}", null, enlace,
+            Datos: new Dictionary<string, string?> { ["documento"] = codigo, ["unidad"] = unidad });
+
+    public static Aviso Atendida(string codigo, string respuesta, string? atendidoPor, string enlace)
+        => new("distribucion.atendida", $"{codigo} fue atendido", Recortar(respuesta, 300), enlace,
+            Datos: new Dictionary<string, string?> { ["documento"] = codigo, ["respuesta"] = Recortar(respuesta, 600), ["atendido_por"] = atendidoPor });
+
+    public static Aviso Devuelta(string codigo, string motivo, string? devueltoPor, string enlace)
+        => new("distribucion.devuelta", $"{codigo} le fue devuelto", Recortar(motivo, 300), enlace,
+            Datos: new Dictionary<string, string?> { ["documento"] = codigo, ["motivo"] = Recortar(motivo, 600), ["devuelto_por"] = devueltoPor });
+
+    private static string Recortar(string t, int n) => t.Length <= n ? t : t[..n] + "…";
+}
