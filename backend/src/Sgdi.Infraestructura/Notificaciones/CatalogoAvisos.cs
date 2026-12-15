@@ -14,7 +14,7 @@ public static class CatalogoAvisos
     public static readonly IReadOnlyList<CategoriaAviso> Categorias =
     [
         new("bandeja", "Bandeja y trámites", "Documentos que le distribuyen, devoluciones, atenciones y solicitudes asignadas.", "#1e4fd8",
-            false, ["distribucion.", "solicitud."]),
+            false, ["distribucion.", "solicitud.", "delegacion."]),
         new("redaccion", "Redacción y firma", "Borradores que debe revisar o firmar, devoluciones, emisión y envío de documentos.", "#6d4bd8",
             false, ["borrador.", "documento."]),
         new("flujos", "Flujos de trabajo", "Tareas de flujo asignadas y flujos finalizados.", "#0d7680", false, ["flujo."]),

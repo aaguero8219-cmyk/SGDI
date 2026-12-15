@@ -8,6 +8,7 @@ import { ConfiguracionService } from '@core/configuracion.service';
 import { mensajeError } from '@core/interceptor';
 import { Pagina } from '@core/modelos';
 import { NotificacionesService } from '@core/notificaciones.service';
+import { SuplenciasService, diaCorto } from '@core/suplencias.service';
 import { FechaPipe, Paginador, Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { Nivel } from '@shared/nivel';
@@ -23,6 +24,12 @@ type Filtro = 'pendientes' | 'atendidas' | 'devueltas' | 'todas';
       <div><div class="ceja">Mi trabajo</div><h1>Mi bandeja</h1>
         <p>Documentos distribuidos a usted o a su unidad. Acuse el recibo, atiéndalos con una respuesta o devuélvalos si no le corresponden.</p></div>
     </div>
+    @for (a of suplencias.atiende(); track a.delegacionId) {
+      <p class="tarjeta" role="status" style="margin:0 0 1rem;display:flex;gap:.6rem;align-items:center;padding:.8rem 1rem;font-size:.9rem"><app-icono nombre="user-check" [tam]="18" />
+        <span>
+        Hoy también atiende la bandeja de <b>{{ a.titular }}</b>{{ a.unidad ? ' y la jefatura de ' + a.unidad : '' }} hasta el {{ corto(a.hasta) }}.
+        Sus pendientes aparecen marcados «En suplencia». <a routerLink="/suplencias">Ver suplencias</a></span></p>
+    }
     @if (resumen(); as r) {
       <section class="rejilla r-4 kpis" style="margin-bottom:1.2rem">
         <div class="tarjeta kpi compacto" [class.aviso]="r.pendientes > 0"><span class="etq"><app-icono nombre="inbox" />Sin leer</span><span class="val">{{ r.pendientes }}</span><small>pendientes de acuse</small></div>
@@ -43,12 +50,13 @@ type Filtro = 'pendientes' | 'atendidas' | 'devueltas' | 'todas';
             <span class="ico-c" [class.error]="d.vencida"><app-icono [nombre]="d.tipo === 'Tramite' ? 'file-text' : 'copy'" /></span>
             <span class="txt">
               <b><a [routerLink]="['/documentos', d.documentoId]">{{ d.tituloDocumento }}</a>
-                @if (d.asignacion) { <span class="pastilla oro">Asignado a usted</span> }
+                @if (d.suplencia) { <span class="pastilla aviso">En suplencia de {{ d.suplencia }}</span> }
+                @if (d.asignacion) { <span class="pastilla oro">{{ d.suplencia ? 'Asignado a ' + d.usuarioDestino : 'Asignado a usted' }}</span> }
                 @if (d.estado === 'Pendiente') { <span class="pastilla info">Nuevo</span> }
                 @if (d.vencida) { <span class="pastilla error">Vencida</span> }</b>
               <small><span class="mono">{{ d.documento }}</span> · {{ d.tipo === 'Tramite' ? 'Para trámite' : 'Copia informativa' }}
                 @if (d.remitente) { · De: {{ d.remitente }} } · {{ d.asignacion ? 'Asignó' : 'Envió' }} {{ d.enviadoPor }} {{ d.creadoEn | fecha }}
-                @if (d.usuarioDestino) { · A usted } @else { · A {{ d.unidadDestino }} }</small>
+                @if (d.usuarioDestino) { · A {{ d.suplencia ? d.usuarioDestino : 'usted' }} } @else { · A {{ d.unidadDestino }} }</small>
               @if (d.instruccion) { <small><b>{{ d.asignacion ? 'Indicaciones' : 'Instrucción' }}:</b> {{ d.instruccion }}</small> }
               @if (d.fechaLimite && (d.estado === 'Pendiente' || d.estado === 'Recibida')) { <small><b>Fecha límite:</b> {{ d.fechaLimite | fecha: false }}</small> }
               @if (d.respuesta) { <small><b>{{ d.estado === 'Devuelta' ? 'Devuelta' : 'Respuesta' }}:</b> {{ d.respuesta }} — {{ d.atendidoPor }}, {{ d.atendidoEn | fecha }}</small> }
@@ -91,6 +99,8 @@ export class Bandeja {
   private readonly http = inject(HttpClient);
   private readonly avisos = inject(NotificacionesService);
   private readonly config = inject(ConfiguracionService);
+  protected readonly suplencias = inject(SuplenciasService);
+  protected readonly corto = diaCorto;
   protected readonly dlg = viewChild<ElementRef<HTMLDialogElement>>('dlg');
   protected readonly filtros: { v: Filtro; t: string }[] = [{ v: 'pendientes', t: 'Pendientes' }, { v: 'atendidas', t: 'Atendidas' }, { v: 'devueltas', t: 'Devueltas' }, { v: 'todas', t: 'Todas' }];
   protected readonly filtro = signal<Filtro>('pendientes');

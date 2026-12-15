@@ -41,7 +41,7 @@ export function diaMas(dias: number, desde = new Date()): string {
       @if (e.llega || e.propia) {
         <section class="tarjeta" aria-labelledby="tit-corr-unidad">
           <div class="tarjeta-cab">
-            <h2 id="tit-corr-unidad">Correspondencia en {{ e.unidad }}</h2>
+            <h2 id="tit-corr-unidad">Correspondencia en {{ e.unidad }} @if (e.suplencia) { <span class="pastilla oro">En suplencia de {{ e.suplencia }}</span> }</h2>
             <p>{{ e.llega ? 'Llegó a su unidad. Dé el acuse de recibo y asígnelo a quien deba atenderlo.' : 'Documento de su unidad. Puede asignarlo a un funcionario para su atención.' }}</p>
           </div>
 

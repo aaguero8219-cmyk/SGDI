@@ -66,6 +66,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<VistaGuardada> VistasGuardadas => Set<VistaGuardada>();
     public DbSet<AcuseUnidad> AcusesUnidad => Set<AcuseUnidad>();
     public DbSet<PlantillaNotificacion> PlantillasNotificacion => Set<PlantillaNotificacion>();
+    public DbSet<Delegacion> Delegaciones => Set<Delegacion>();
     public DbSet<SerieProductor> SeriesProductores => Set<SerieProductor>();
     public DbSet<MiembroComite> MiembrosComite => Set<MiembroComite>();
     public DbSet<SesionComite> SesionesComite => Set<SesionComite>();
@@ -780,6 +781,16 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.HasIndex(x => x.UsuarioId);
             e.HasIndex(x => new { x.UnidadId, x.Compartida });
             e.HasOne<Usuario>().WithMany().HasForeignKey(x => x.UsuarioId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        m.Entity<Delegacion>(e =>
+        {
+            e.ToTable("delegaciones");
+            e.Property(x => x.Motivo).HasMaxLength(300);
+            e.HasOne(x => x.Titular).WithMany().HasForeignKey(x => x.TitularId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Suplente).WithMany().HasForeignKey(x => x.SuplenteId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.SuplenteId, x.Hasta });
+            e.HasIndex(x => new { x.TitularId, x.Hasta });
         });
 
         m.Entity<PlantillaNotificacion>(e =>

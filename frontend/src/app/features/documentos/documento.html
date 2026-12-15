@@ -293,7 +293,7 @@
     </div>
 
     <div class="pila">
-    @if (sesion.tiene('documentos.unidad')) { <app-correspondencia-unidad [documentoId]="d.id" [nivelAcceso]="d.nivelAcceso" (cambio)="cargar()" /> }
+    @if (sesion.tiene('documentos.unidad') || suplencias.jefaturaSuplida()) { <app-correspondencia-unidad [documentoId]="d.id" [nivelAcceso]="d.nivelAcceso" (cambio)="cargar()" /> }
     @if (distribuciones().length) {
       <section class="tarjeta">
         <div class="tarjeta-cab"><h2>Distribución</h2><p>A quién se envió y cómo lo atendió.</p></div>

@@ -61,6 +61,8 @@ export interface Distribucion {
   unidadDestino: string | null; usuarioDestinoId: string | null; usuarioDestino: string | null; tipo: TipoDistribucion; instruccion: string | null;
   fechaLimite: string | null; estado: EstadoDistribucion; vencida: boolean; enviadoPor: string | null; atendidoPor: string | null; recibidoEn: string | null;
   atendidoEn: string | null; respuesta: string | null; creadoEn: string; asignacion?: boolean;
+  /** Titular a quien la persona suple, si la ve por una suplencia. */
+  suplencia?: string | null;
 }
 export interface Destinatario { id: string; nombre: string; cargo: string | null; unidadId: string | null; }
 export interface ResumenBandeja { pendientes: number; recibidas: number; vencidas: number; porVencer: number; asignadas?: number; }
@@ -68,6 +70,8 @@ export interface FuncionarioUnidad { id: string; nombre: string; cargo: string |
 export interface CorrespondenciaUnidad {
   unidadId: string; unidad: string | null; llega: boolean; propia: boolean; puedeAsignar: boolean;
   acuse: { usuario: string | null; fecha: string } | null; asignaciones: Distribucion[]; funcionarios: FuncionarioUnidad[];
+  /** Titular cuya jefatura se ejerce por suplencia. */
+  suplencia?: string | null;
 }
 export interface Recepcion {
   id: string; codigo: string; titulo: string; remitente: string | null; canalRecepcion: string | null; nivelAcceso: string; fechaDocumento: string | null;

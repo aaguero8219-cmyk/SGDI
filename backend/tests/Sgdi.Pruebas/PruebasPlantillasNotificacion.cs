@@ -1,3 +1,4 @@
+using Sgdi.Infraestructura.Documentos;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Sgdi.Api.Funciones;
@@ -127,13 +128,13 @@ public class PruebasPlantillasNotificacion
         db.Distribuciones.AddRange(mia, deUnidad, deOtro);
         await db.SaveChangesAsync();
         var b = new Bitacora();
-        Assert.Equal(1, await RecepcionDistribucion.AcusarAlAbrirAsync(db, b, yo, doc, "DOC-1", CancellationToken.None));
+        Assert.Equal(1, await RecepcionDistribucion.AcusarAlAbrirAsync(db, b, new Solicitante(yo, unidad, new HashSet<string>()), doc, "DOC-1", CancellationToken.None));
         Assert.Equal(EstadoDistribucion.Recibida, mia.Estado);
         Assert.Equal(yo, mia.RecibidoPor);
         Assert.Equal(EstadoDistribucion.Pendiente, deUnidad.Estado);
         Assert.Equal(EstadoDistribucion.Pendiente, deOtro.Estado);
         Assert.Contains("automático", b.Eventos.Single().Descripcion);
         // La segunda vez no hay nada que acusar.
-        Assert.Equal(0, await RecepcionDistribucion.AcusarAlAbrirAsync(db, b, yo, doc, "DOC-1", CancellationToken.None));
+        Assert.Equal(0, await RecepcionDistribucion.AcusarAlAbrirAsync(db, b, new Solicitante(yo, unidad, new HashSet<string>()), doc, "DOC-1", CancellationToken.None));
     }
 }

@@ -166,7 +166,7 @@ public static class Documentos
             NivelPermiso.Ninguno, x.HeredaPermisos, x.AreaProductoraId, null, x.ProcesoProductorId, null, null, x.NumeroOficial))
             .FirstOrDefaultAsync(ct);
         if (d is null) return await NoVisibleAsync(bitacora, "Documento", id, ct);
-        await RecepcionDistribucion.AcusarAlAbrirAsync(db, bitacora, s.UsuarioId, id, d.Codigo, ct);
+        await RecepcionDistribucion.AcusarAlAbrirAsync(db, bitacora, s, id, d.Codigo, ct);
         var adicionales = await db.Documentos.AsNoTracking().Where(x => x.Id == id).Select(x => x.AreasProductorasAdicionales).FirstAsync(ct);
         var regla = await db.Documentos.AsNoTracking().Where(x => x.Id == id)
             .Select(x => new { x.EsCorrespondencia, x.UnidadesDestino, x.TipoDocumental, Productor = x.AreaProductoraId ?? x.ProcesoProductorId }).FirstAsync(ct);

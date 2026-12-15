@@ -14,7 +14,7 @@ namespace Sgdi.Api.Funciones;
 public sealed record AcuseUnidadDto(string? Usuario, DateTimeOffset Fecha);
 public sealed record FuncionarioUnidad(Guid Id, string Nombre, string? Cargo, bool Restringidos);
 public sealed record CorrespondenciaUnidadDto(Guid UnidadId, string? Unidad, bool Llega, bool Propia, bool PuedeAsignar, AcuseUnidadDto? Acuse,
-    IReadOnlyList<DistribucionDto> Asignaciones, IReadOnlyList<FuncionarioUnidad> Funcionarios);
+    IReadOnlyList<DistribucionDto> Asignaciones, IReadOnlyList<FuncionarioUnidad> Funcionarios, string? Suplencia = null);
 public sealed record SolicitudAsignarDocumento(Guid UsuarioId, string? Instruccion, DateOnly FechaLimite);
 
 /// <summary>
@@ -28,31 +28,45 @@ public static class CorrespondenciaUnidad
 
     public static void Mapear(IEndpointRouteBuilder app)
     {
-        var g = app.MapGroup("/api/documentos/{id:guid}/unidad").WithTags("Recepción y distribución").RequierePermiso(Permisos.DocumentosUnidad);
+        var g = app.MapGroup("/api/documentos/{id:guid}/unidad").WithTags("Recepción y distribución").RequierePermiso(Permisos.DocumentosVer);
         g.MapGet("/", Estado);
         g.MapPost("/acuse", Acusar);
         g.MapPost("/asignaciones", Asignar);
     }
 
-    private sealed record Contexto(Solicitante Sol, Guid Unidad, string Codigo, string Titulo, string Nivel, EstadoDocumento Estado, bool Llega, bool Propia);
+    /// <param name="Suplencia">Titular cuya jefatura se ejerce por suplencia, si la unidad es la de otra persona.</param>
+    private sealed record Contexto(Solicitante Sol, Guid Unidad, string Codigo, string Titulo, string Nivel, EstadoDocumento Estado, bool Llega, bool Propia,
+        string? Suplencia = null);
 
-    /// <summary>El documento visible y su relación con la unidad de la persona (llegó a ella o es suyo).</summary>
+    /// <summary>
+    /// El documento visible y su relación con la unidad a cargo de la persona (llegó a ella o es suyo). La unidad a cargo es la propia,
+    /// con el permiso de correspondencia de la unidad, o la del titular cuya jefatura suple; si hay varias, la del documento.
+    /// </summary>
     private static async Task<(Contexto? C, IResult? Error)> ContextoAsync(Guid id, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, CancellationToken ct)
     {
         var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
-        if (sol.UnidadId is not { } unidad) return (null, Respuestas.Error("Su cuenta no tiene una unidad asignada.", 409));
+        var unidades = new List<Guid>();
+        if (sol.UnidadId is { } propia && sol.Permisos.Contains(Permisos.DocumentosUnidad)) unidades.Add(propia);
+        unidades.AddRange(sol.UnidadesSuplidas);
+        if (unidades.Count == 0)
+            return (null, sol.UnidadId is null ? Respuestas.Error("Su cuenta no tiene una unidad asignada.", 409) : Respuestas.Error("No tiene a cargo la correspondencia de una unidad.", 403));
         var d = await ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), sol).Where(x => x.Id == id)
             .Select(x => new
             {
-                x.Codigo, x.Titulo, x.NivelAcceso, x.Estado, x.UnidadId,
-                // Llega: se la distribuyeron, otra unidad se la dirigió, o es correspondencia entrante registrada para ella.
-                Llega = x.Distribuciones.Any(t => t.Estado != EstadoDistribucion.Devuelta && t.UnidadDestinoId == unidad && !t.Asignacion)
-                    || (x.UnidadesDestino.Contains(unidad) && x.UnidadId != unidad)
-                    || (x.CanalRecepcion != null && (x.UnidadId == unidad || x.UnidadesDestino.Contains(unidad))),
+                x.Codigo, x.Titulo, x.NivelAcceso, x.Estado, x.UnidadId, x.UnidadesDestino, x.CanalRecepcion,
+                Distribuidas = x.Distribuciones.Where(t => t.Estado != EstadoDistribucion.Devuelta && !t.Asignacion).Select(t => t.UnidadDestinoId).ToList(),
             }).FirstOrDefaultAsync(ct);
         if (d is null) return (null, Respuestas.NoEncontrado("El documento"));
-        return (new Contexto(sol, unidad, d.Codigo, d.Titulo, d.NivelAcceso, d.Estado, d.Llega, !d.Llega && d.UnidadId == unidad), null);
+        // Llega: se la distribuyeron, otra unidad se la dirigió, o es correspondencia entrante registrada para ella.
+        bool Llega(Guid u) => d.Distribuidas.Contains(u) || (d.UnidadesDestino.Contains(u) && d.UnidadId != u)
+            || (d.CanalRecepcion != null && (d.UnidadId == u || d.UnidadesDestino.Contains(u)));
+        var unidad = unidades.FirstOrDefault(u => Llega(u) || d.UnidadId == u, unidades[0]);
+        var llega = Llega(unidad);
+        var suplencia = sol.UnidadesSuplidas.Contains(unidad) ? sol.Suplencias.FirstOrDefault(x => x.UnidadJefatura == unidad)?.Titular : null;
+        return (new Contexto(sol, unidad, d.Codigo, d.Titulo, d.NivelAcceso, d.Estado, llega, !llega && d.UnidadId == unidad, suplencia), null);
     }
+
+    private static string EnSuplencia(Contexto c) => c.Suplencia is null ? "" : $" (en suplencia de {c.Suplencia})";
 
     private static async Task<IResult> Estado(Guid id, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, TimeProvider reloj, CancellationToken ct)
     {
@@ -69,7 +83,7 @@ public static class CorrespondenciaUnidad
             .ToListAsync(ct);
         var unidad = await db.Unidades.AsNoTracking().Where(u => u.Id == c.Unidad).Select(u => u.Nombre).FirstOrDefaultAsync(ct);
         return Results.Ok(new CorrespondenciaUnidadDto(c.Unidad, unidad, c.Llega, c.Propia, (c.Llega || c.Propia) && c.Estado == EstadoDocumento.Registrado,
-            acuse, asignaciones, funcionarios));
+            acuse, asignaciones, funcionarios, c.Suplencia));
     }
 
     /// <summary>Acuse de recibo de la unidad. Marca como recibidas las distribuciones a la unidad que estaban sin leer.</summary>
@@ -83,7 +97,7 @@ public static class CorrespondenciaUnidad
         if (r is null) return Results.NoContent();
         await db.SaveChangesAsync(ct);
         var unidad = await db.Unidades.AsNoTracking().Where(u => u.Id == c.Unidad).Select(u => u.Nombre).FirstOrDefaultAsync(ct);
-        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "documento.acuse_unidad", Descripcion: $"Acuse de recibo de {c.Codigo} en {unidad}.",
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "documento.acuse_unidad", Descripcion: $"Acuse de recibo de {c.Codigo} en {unidad}{EnSuplencia(c)}.",
             EntidadTipo: "Documento", EntidadId: id.ToString(), Detalle: new { unidad = c.Unidad, distribuciones = r.Count }), ct);
         if (r.Count > 0)
             await avisos.AUsuariosAsync(r, AvisosBandeja.Acuse(c.Codigo, unidad, $"/documentos/{id}"), c.Sol.UsuarioId, ct);
@@ -147,9 +161,10 @@ public static class CorrespondenciaUnidad
         }
 
         var asignador = await db.Usuarios.AsNoTracking().Where(u => u.Id == c.Sol.UsuarioId).Select(u => u.NombreCompleto).FirstAsync(ct);
+        if (c.Suplencia is not null) asignador = $"{asignador}, en suplencia de {c.Suplencia}";
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "distribucion.asignacion",
             Severidad: c.Nivel is NivelesAcceso.Confidencial or NivelesAcceso.Restringido ? SeveridadEvento.Media : SeveridadEvento.Info,
-            Descripcion: $"Asignación de {c.Codigo} a {funcionario!.NombreCompleto}, con fecha límite {s.FechaLimite:dd/MM/yyyy}.",
+            Descripcion: $"Asignación de {c.Codigo} a {funcionario!.NombreCompleto}, con fecha límite {s.FechaLimite:dd/MM/yyyy}{EnSuplencia(c)}.",
             EntidadTipo: "Documento", EntidadId: id.ToString(), Detalle: new { usuario = s.UsuarioId, s.FechaLimite, instruccion = Recortar(instruccion, 200) }), ct);
         await avisos.AUsuariosAsync([s.UsuarioId], AvisoAsignacion(c.Codigo, c.Titulo, c.Nivel, instruccion, s.FechaLimite, hoy, asignador), c.Sol.UsuarioId, ct);
         if (avisar is { Count: > 0 })

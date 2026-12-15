@@ -82,7 +82,14 @@ public sealed class ServicioNotificaciones(SgdiDbContext db, IServicioParametros
     /// Avisa a las personas indicadas (activas). Cada aviso queda en la campana; además va a la cola de correo si el envío está
     /// habilitado y la persona no desactivó el correo o esa categoría (los de seguridad van siempre).
     /// </summary>
-    public async Task AUsuariosAsync(IEnumerable<Guid> usuarios, Aviso aviso, Guid? excepto, CancellationToken ct)
+    public Task AUsuariosAsync(IEnumerable<Guid> usuarios, Aviso aviso, Guid? excepto, CancellationToken ct)
+        => EnviarAsync(usuarios, aviso, excepto, copiarASuplentes: true, ct);
+
+    /// <param name="copiarASuplentes">
+    /// Los avisos de la bandeja dirigidos a una persona que está ausente con suplencia vigente también le llegan al suplente, con el
+    /// prefijo «Suplencia de …». No aplica a los avisos a toda una unidad (esos llegan a quien suple la jefatura) ni a los de la suplencia misma.
+    /// </param>
+    private async Task EnviarAsync(IEnumerable<Guid> usuarios, Aviso aviso, Guid? excepto, bool copiarASuplentes, CancellationToken ct)
     {
         var ids = usuarios.Where(u => u != excepto).Distinct().ToArray();
         if (ids.Length == 0) return;
@@ -101,6 +108,30 @@ public sealed class ServicioNotificaciones(SgdiDbContext db, IServicioParametros
                 ErrorCorreo = porCorreo && !correo.Configurado ? "El servicio de correo no está configurado." : null,
             });
         }
+        if (copiarASuplentes && CatalogoAvisos.De(aviso.Tipo).Codigo == "bandeja" && !aviso.Tipo.StartsWith("delegacion.", StringComparison.Ordinal))
+        {
+            var suplencias = await Seguridad.Suplencias.SuplentesDeAsync(db, destinos.Select(d => d.Id).ToList(), DateTimeOffset.UtcNow, ct);
+            var copias = suplencias.SelectMany(kv => kv.Value).Where(x => !ids.Contains(x.Suplente) && x.Suplente != excepto).DistinctBy(x => x.Suplente).ToList();
+            if (copias.Count > 0)
+            {
+                var sup = copias.Select(x => x.Suplente).ToList();
+                var datos = await db.Usuarios.AsNoTracking().Where(u => sup.Contains(u.Id) && u.Activo)
+                    .Select(u => new { u.Id, u.NombreCompleto, u.NotificarPorCorreo, u.CorreoCategoriasDesactivadas }).ToListAsync(ct);
+                foreach (var d in datos)
+                {
+                    var titular = copias.First(x => x.Suplente == d.Id).Titular;
+                    var porCorreo = conCorreo && (aviso.ForzarCorreo || CatalogoAvisos.VaPorCorreo(aviso.Tipo, d.NotificarPorCorreo, d.CorreoCategoriasDesactivadas));
+                    var (titulo, mensaje) = Aplicar(plantilla, aviso, d.NombreCompleto, DateTimeOffset.UtcNow);
+                    db.Notificaciones.Add(new Notificacion
+                    {
+                        UsuarioId = d.Id, Tipo = aviso.Tipo, Titulo = Recortar($"Suplencia de {titular}: {titulo}", 300), Mensaje = mensaje is null ? null : Recortar(mensaje, 1000),
+                        Enlace = aviso.Enlace,
+                        Correo = porCorreo ? (correo.Configurado ? EstadoCorreo.Pendiente : EstadoCorreo.Error) : EstadoCorreo.NoAplica,
+                        ErrorCorreo = porCorreo && !correo.Configurado ? "El servicio de correo no está configurado." : null,
+                    });
+                }
+            }
+        }
         await db.SaveChangesAsync(ct);
     }
 
@@ -117,8 +148,13 @@ public sealed class ServicioNotificaciones(SgdiDbContext db, IServicioParametros
     /// <summary>La persona indicada o, si no hay, todos los integrantes activos de la unidad.</summary>
     public async Task ADestinoAsync(Guid unidadId, Guid? usuarioId, Aviso aviso, Guid? excepto, CancellationToken ct)
     {
-        var ids = usuarioId is { } u ? [u] : await db.Usuarios.Where(x => x.UnidadId == unidadId && x.Activo).Select(x => x.Id).ToListAsync(ct);
-        await AUsuariosAsync(ids, aviso, excepto, ct);
+        if (usuarioId is { } u) { await AUsuariosAsync([u], aviso, excepto, ct); return; }
+        var ids = await db.Usuarios.Where(x => x.UnidadId == unidadId && x.Activo).Select(x => x.Id).ToListAsync(ct);
+        // Quien suple la jefatura de la unidad también recibe lo que llega a ella.
+        var hoy = Seguridad.Suplencias.Dia(DateTimeOffset.UtcNow);
+        ids.AddRange(await db.Delegaciones.AsNoTracking().Where(d => d.Jefatura && d.Titular!.UnidadId == unidadId && d.RevocadaEn == null && d.Desde <= hoy && d.Hasta >= hoy)
+            .Select(d => d.SuplenteId).ToListAsync(ct));
+        await EnviarAsync(ids, aviso, excepto, copiarASuplentes: false, ct);
     }
 
     public async Task APermisoAsync(string permiso, Aviso aviso, Guid? excepto, CancellationToken ct)

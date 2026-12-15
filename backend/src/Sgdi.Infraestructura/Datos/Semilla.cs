@@ -484,6 +484,7 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         ("inicio", "Inicio", GruposMenu.Trabajo, "/inicio", "house", null, false),
         ("bandeja", "Mi bandeja", GruposMenu.Trabajo, "/bandeja", "inbox", Permisos.DocumentosVer, false),
         ("tareas", "Tareas de flujo", GruposMenu.Trabajo, "/tareas", "list-checks", Permisos.DocumentosVer, false),
+        ("suplencias", "Suplencias", GruposMenu.Trabajo, "/suplencias", "user-check", Permisos.DocumentosVer + "|" + Permisos.UsuariosGestionar, false),
         ("redactar", "Redactar documento", GruposMenu.Produccion, "/redactar", "pen-line", Permisos.DocumentosCrear, false),
         ("captura", "Registrar documento", GruposMenu.Produccion, "/captura", "file-plus-2", Permisos.DocumentosCrear, false),
         ("recepcion", "Recepción y distribución", GruposMenu.Produccion, "/recepcion", "mail-plus", Permisos.RecepcionGestionar, false),

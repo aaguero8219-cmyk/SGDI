@@ -96,6 +96,22 @@ public sealed record Solicitante(Guid UsuarioId, Guid? UnidadId, IReadOnlySet<st
 {
     public Solicitante(Guid usuarioId, Guid? unidadId, IReadOnlySet<string> permisos) : this(usuarioId, unidadId, permisos, [], [], DateTimeOffset.UtcNow) { }
 
+    /// <summary>Titulares cuya bandeja personal atiende hoy la persona como suplente.</summary>
+    public Guid[] Suplidos { get; init; } = [];
+
+    /// <summary>Unidades cuya jefatura ejerce hoy la persona por suplencia (sin contar la propia si ya la tiene).</summary>
+    public Guid[] UnidadesSuplidas { get; init; } = [];
+
+    /// <summary>Detalle de las suplencias vigentes (para mostrar «en suplencia de»).</summary>
+    public IReadOnlyList<SuplenciaActiva> Suplencias { get; init; } = [];
+
+    /// <summary>Nombre del titular si la distribución es de la bandeja personal de alguien a quien la persona suple.</summary>
+    public string? TitularSuplido(Guid? usuarioDestino, Guid unidadDestino)
+    {
+        if (usuarioDestino is { } u) return u == UsuarioId ? null : Suplencias.FirstOrDefault(x => x.TitularId == u)?.Titular;
+        return UnidadesSuplidas.Contains(unidadDestino) ? Suplencias.FirstOrDefault(x => x.UnidadJefatura == unidadDestino)?.Titular : null;
+    }
+
     /// <summary>El mismo solicitante sin los accesos concedidos por préstamo (para decidir si puede aprobar o gestionar).</summary>
     public Solicitante SinPrestamos() => this with { Prestados = [] };
 
@@ -143,7 +159,14 @@ public sealed class ControlAccesoDocumentos(SgdiDbContext db, ServicioPermisos p
             .Where(r => (r.VenceEn == null || r.VenceEn > ahora)
                 && (r.UsuarioId == usuarioId || (unidad != null && r.UnidadId == unidad) || (r.RolId != null && roles.Contains(r.RolId.Value))))
             .Select(r => new AccesoPorTipo(r.TipoDocumental, r.UnidadDocumentoId, r.Nivel)).ToArrayAsync(ct);
-        return new Solicitante(usuarioId, unidad, estado.Permisos, prestados, roles, ahora, porTipo);
+        var suplencias = await Seguridad.Suplencias.ComoSuplenteAsync(db, permisos, usuarioId, ahora, ct);
+        var propiaJefatura = unidad != null && estado.Permisos.Contains(Permisos.DocumentosUnidad);
+        return new Solicitante(usuarioId, unidad, estado.Permisos, prestados, roles, ahora, porTipo)
+        {
+            Suplidos = [.. suplencias.Select(x => x.TitularId).Distinct()],
+            UnidadesSuplidas = [.. suplencias.Where(x => x.UnidadJefatura != null && !(propiaJefatura && x.UnidadJefatura == unidad)).Select(x => x.UnidadJefatura!.Value).Distinct().Take(Seguridad.Suplencias.MaxJefaturasSuplidas)],
+            Suplencias = suplencias,
+        };
     }
 
     /// <summary>Documentos visibles: (ABAC o permiso explícito) y sin negación explícita.</summary>
@@ -152,6 +175,16 @@ public sealed class ControlAccesoDocumentos(SgdiDbContext db, ServicioPermisos p
         var conf = s.Permisos.Contains(Permisos.DocumentosConfidenciales);
         var rest = s.Permisos.Contains(Permisos.DocumentosRestringidos);
         // Jefatura y administrativos de unidad: todo lo de su propia unidad y lo que llega a ella, en cualquier nivel.
+        // Suplencias: la bandeja personal del titular y, con jefatura, lo que llega a su unidad (lo restringido sigue exigiendo el permiso propio).
+        var sup = s.Suplidos;
+        var haySup = sup.Length > 0;
+        var unidSup = s.UnidadesSuplidas;
+        var hayUnidSup = unidSup.Length > 0;
+        // Comparación de la lista de destinos del documento con cada unidad por separado (traducible en todos los proveedores);
+        // nadie suple a la vez más de MaxJefaturasSuplidas jefaturas.
+        var us1 = unidSup.Length > 0 ? unidSup[0] : Guid.Empty;
+        var us2 = unidSup.Length > 1 ? unidSup[1] : Guid.Empty;
+        var us3 = unidSup.Length > 2 ? unidSup[2] : Guid.Empty;
         var todaUnidad = s.UnidadId != null && s.Permisos.Contains(Permisos.DocumentosUnidad);
         var unidadId = s.UnidadId ?? Guid.Empty;
         var prest = s.Prestados;
@@ -167,6 +200,10 @@ public sealed class ControlAccesoDocumentos(SgdiDbContext db, ServicioPermisos p
         if (!conExplicitos)
             return q.Where(d =>
                 d.NivelAcceso == NivelesAcceso.Publico || d.NivelAcceso == NivelesAcceso.Interno
+                || (haySup && (d.NivelAcceso != NivelesAcceso.Restringido || rest)
+                    && d.Distribuciones.Any(x => x.Estado != EstadoDistribucion.Devuelta && x.UsuarioDestinoId != null && sup.Contains(x.UsuarioDestinoId.Value)))
+                || (hayUnidSup && (d.NivelAcceso != NivelesAcceso.Restringido || rest) && ((d.UnidadId != null && unidSup.Contains(d.UnidadId.Value))
+                    || d.UnidadesDestino.Contains(us1) || d.UnidadesDestino.Contains(us2) || d.UnidadesDestino.Contains(us3) || d.Distribuciones.Any(x => x.Estado != EstadoDistribucion.Devuelta && unidSup.Contains(x.UnidadDestinoId))))
                 || (todaUnidad && (d.UnidadId == unidad || d.UnidadesDestino.Contains(unidadId)
                     || d.Distribuciones.Any(x => x.Estado != EstadoDistribucion.Devuelta && x.UnidadDestinoId == unidadId)))
                 || (hayPrestamos && d.ExpedienteId != null && prest.Contains(d.ExpedienteId.Value) && (d.NivelAcceso != NivelesAcceso.Restringido || rest))
@@ -183,6 +220,10 @@ public sealed class ControlAccesoDocumentos(SgdiDbContext db, ServicioPermisos p
                 && (p.UsuarioId == u || (unidad != null && p.UnidadId == unidad) || (p.RolId != null && roles.Contains(p.RolId.Value)))))
             && (
                 d.NivelAcceso == NivelesAcceso.Publico || d.NivelAcceso == NivelesAcceso.Interno
+                || (haySup && (d.NivelAcceso != NivelesAcceso.Restringido || rest)
+                    && d.Distribuciones.Any(x => x.Estado != EstadoDistribucion.Devuelta && x.UsuarioDestinoId != null && sup.Contains(x.UsuarioDestinoId.Value)))
+                || (hayUnidSup && (d.NivelAcceso != NivelesAcceso.Restringido || rest) && ((d.UnidadId != null && unidSup.Contains(d.UnidadId.Value))
+                    || d.UnidadesDestino.Contains(us1) || d.UnidadesDestino.Contains(us2) || d.UnidadesDestino.Contains(us3) || d.Distribuciones.Any(x => x.Estado != EstadoDistribucion.Devuelta && unidSup.Contains(x.UnidadDestinoId))))
                 || (todaUnidad && (d.UnidadId == unidad || d.UnidadesDestino.Contains(unidadId)
                     || d.Distribuciones.Any(x => x.Estado != EstadoDistribucion.Devuelta && x.UnidadDestinoId == unidadId)))
                 || (hayPrestamos && d.ExpedienteId != null && prest.Contains(d.ExpedienteId.Value) && (d.NivelAcceso != NivelesAcceso.Restringido || rest))

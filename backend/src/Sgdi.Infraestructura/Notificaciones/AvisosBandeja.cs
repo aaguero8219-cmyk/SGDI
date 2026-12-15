@@ -57,3 +57,33 @@ public static class AvisosBandeja
 
     private static string Recortar(string t, int n) => t.Length <= n ? t : t[..n] + "…";
 }
+
+/// <summary>Avisos de suplencias, con las variables de su plantilla.</summary>
+public static class AvisosSuplencia
+{
+    private static string F(DateOnly d) => d.ToString("dd/MM/yyyy");
+
+    public static Aviso Asignada(string titular, DateOnly desde, DateOnly hasta, string? unidadJefatura, string motivo, string registradaPor)
+    {
+        var jef = unidadJefatura is null ? "" : $", con la jefatura de {unidadJefatura}";
+        return new Aviso("delegacion.asignada", $"Atenderá la suplencia de {titular}", $"Del {F(desde)} al {F(hasta)}{jef}. Motivo: {motivo}", "/suplencias",
+            ForzarCorreo: true, Datos: new Dictionary<string, string?>
+            {
+                ["titular"] = titular, ["desde"] = F(desde), ["hasta"] = F(hasta), ["jefatura"] = jef, ["motivo"] = motivo, ["registrada_por"] = registradaPor,
+            });
+    }
+
+    public static Aviso Registrada(string suplente, DateOnly desde, DateOnly hasta, string? unidadJefatura, string registradaPor)
+    {
+        var jef = unidadJefatura is null ? "" : $", con la jefatura de {unidadJefatura}";
+        return new Aviso("delegacion.registrada", "Se registró su suplencia", $"{suplente} atenderá su bandeja del {F(desde)} al {F(hasta)}{jef}. Registrada por {registradaPor}.",
+            "/suplencias", ForzarCorreo: true, Datos: new Dictionary<string, string?>
+            {
+                ["suplente"] = suplente, ["desde"] = F(desde), ["hasta"] = F(hasta), ["jefatura"] = jef, ["registrada_por"] = registradaPor,
+            });
+    }
+
+    public static Aviso Revocada(string titular, string suplente, string revocadaPor)
+        => new("delegacion.revocada", $"Terminó la suplencia de {titular}", $"{suplente} ya no atiende la bandeja de {titular}. La terminó {revocadaPor}.", "/suplencias",
+            Datos: new Dictionary<string, string?> { ["titular"] = titular, ["suplente"] = suplente, ["revocada_por"] = revocadaPor });
+}

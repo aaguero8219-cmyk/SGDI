@@ -14,7 +14,8 @@ namespace Sgdi.Api.Funciones;
 
 public sealed record DistribucionDto(Guid Id, Guid DocumentoId, string Documento, string? TituloDocumento, string? Remitente, string NivelAcceso, Guid UnidadDestinoId,
     string? UnidadDestino, Guid? UsuarioDestinoId, string? UsuarioDestino, TipoDistribucion Tipo, string? Instruccion, DateOnly? FechaLimite, EstadoDistribucion Estado,
-    bool Vencida, string? EnviadoPor, string? AtendidoPor, DateTimeOffset? RecibidoEn, DateTimeOffset? AtendidoEn, string? Respuesta, DateTimeOffset CreadoEn, bool Asignacion = false);
+    bool Vencida, string? EnviadoPor, string? AtendidoPor, DateTimeOffset? RecibidoEn, DateTimeOffset? AtendidoEn, string? Respuesta, DateTimeOffset CreadoEn, bool Asignacion = false,
+    string? Suplencia = null);
 public sealed record DestinoDistribucion(Guid UnidadId, Guid? UsuarioId, TipoDistribucion Tipo, [MaxLength(1000)] string? Instruccion, DateOnly? FechaLimite);
 public sealed record SolicitudDistribuir([Required, MinLength(1), MaxLength(50)] DestinoDistribucion[] Destinos);
 public sealed record SolicitudAtender([Required, MinLength(3), MaxLength(2000)] string Respuesta);
@@ -54,11 +55,38 @@ public static class RecepcionDistribucion
     /// <summary>
     /// Distribuciones dirigidas a la persona o, sin persona, a su unidad. Las de la unidad que la jefatura ya asignó a un funcionario
     /// salen de la bandeja de los demás: se siguen por la asignación (y vuelven si el funcionario la devuelve).
+    /// Con suplencia vigente incluye la bandeja personal del titular y, si suple la jefatura, lo que llega a la unidad del titular.
     /// </summary>
     internal static IQueryable<Dominio.Archivo.Distribucion> Mias(SgdiDbContext db, Solicitante s)
-        => db.Distribuciones.AsNoTracking().Where(x => x.UsuarioDestinoId == s.UsuarioId
-            || (x.UsuarioDestinoId == null && s.UnidadId != null && x.UnidadDestinoId == s.UnidadId
+    {
+        var sup = s.Suplidos;
+        var haySup = sup.Length > 0;
+        var unidSup = s.UnidadesSuplidas;
+        var hayUnidSup = unidSup.Length > 0;
+        return db.Distribuciones.AsNoTracking().Where(x => x.UsuarioDestinoId == s.UsuarioId
+            || (haySup && x.UsuarioDestinoId != null && sup.Contains(x.UsuarioDestinoId.Value))
+            || (x.UsuarioDestinoId == null && ((s.UnidadId != null && x.UnidadDestinoId == s.UnidadId) || (hayUnidSup && unidSup.Contains(x.UnidadDestinoId)))
                 && !db.Distribuciones.Any(a => a.OrigenId == x.Id && a.Estado != EstadoDistribucion.Devuelta)));
+    }
+
+    /// <summary>Marca «en suplencia de …» lo que la persona ve por una suplencia.</summary>
+    internal static List<DistribucionDto> Marcar(List<DistribucionDto> lista, Solicitante s)
+        => s.Suplencias.Count == 0 ? lista : [.. lista.Select(x => x with { Suplencia = s.TitularSuplido(x.UsuarioDestinoId, x.UnidadDestinoId) })];
+
+    /// <summary>¿La persona puede actuar sobre esta distribución? (suya, de su unidad o de alguien a quien suple).</summary>
+    private static bool Alcanza(Dominio.Archivo.Distribucion x, Solicitante s)
+        => x.UsuarioDestinoId == s.UsuarioId || (x.UsuarioDestinoId is { } u && s.Suplidos.Contains(u))
+            || (x.UsuarioDestinoId == null && (x.UnidadDestinoId == s.UnidadId || s.UnidadesSuplidas.Contains(x.UnidadDestinoId)));
+
+    /// <summary>Nombre para avisos y bitácora: «José Chaves» o «José Chaves, en suplencia de Mariela Jiménez».</summary>
+    private static async Task<string?> ActorAsync(SgdiDbContext db, Solicitante s, Dominio.Archivo.Distribucion d, CancellationToken ct)
+    {
+        var nombre = await NombreAsync(db, s.UsuarioId, ct);
+        return s.TitularSuplido(d.UsuarioDestinoId, d.UnidadDestinoId) is { } t ? $"{nombre}, en suplencia de {t}" : nombre;
+    }
+
+    private static string EnSuplencia(Solicitante s, Dominio.Archivo.Distribucion d)
+        => s.TitularSuplido(d.UsuarioDestinoId, d.UnidadDestinoId) is { } t ? $" (en suplencia de {t})" : "";
 
     internal static DateOnly Hoy(TimeProvider reloj) => DateOnly.FromDateTime(reloj.GetUtcNow().UtcDateTime);
 
@@ -147,7 +175,8 @@ public static class RecepcionDistribucion
         pagina = Math.Max(1, pagina);
         var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
         var q = Mias(db, sol);
-        if (asignadas) q = q.Where(x => x.Asignacion && x.UsuarioDestinoId == sol.UsuarioId);
+        var sup = sol.Suplidos;
+        if (asignadas) q = q.Where(x => x.Asignacion && x.UsuarioDestinoId != null && (x.UsuarioDestinoId == sol.UsuarioId || sup.Contains(x.UsuarioDestinoId.Value)));
         q = estado switch
         {
             "atendidas" => q.Where(x => x.Estado == EstadoDistribucion.Atendida),
@@ -158,7 +187,7 @@ public static class RecepcionDistribucion
         var total = await q.CountAsync(ct);
         var lista = await Proyectar(db, q.OrderBy(x => x.FechaLimite == null).ThenBy(x => x.FechaLimite).ThenByDescending(x => x.CreadoEn)
             .Skip((pagina - 1) * tamano).Take(tamano), Hoy(reloj)).ToListAsync(ct);
-        return Results.Ok(new Pagina<DistribucionDto>(lista, total, pagina, tamano));
+        return Results.Ok(new Pagina<DistribucionDto>(Marcar(lista, sol), total, pagina, tamano));
     }
 
     private static async Task<IResult> Resumen(HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, TimeProvider reloj, CancellationToken ct)
@@ -166,20 +195,20 @@ public static class RecepcionDistribucion
         var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
         var hoy = Hoy(reloj);
         var abiertas = Mias(db, sol).Where(x => x.Estado == EstadoDistribucion.Pendiente || x.Estado == EstadoDistribucion.Recibida);
+        var sup = sol.Suplidos;
         return Results.Ok(new ResumenBandeja(
             await abiertas.CountAsync(x => x.Estado == EstadoDistribucion.Pendiente, ct),
             await abiertas.CountAsync(x => x.Estado == EstadoDistribucion.Recibida, ct),
             await abiertas.CountAsync(x => x.FechaLimite != null && x.FechaLimite < hoy, ct),
             await abiertas.CountAsync(x => x.FechaLimite != null && x.FechaLimite >= hoy && x.FechaLimite <= hoy.AddDays(2), ct),
-            await abiertas.CountAsync(x => x.Asignacion && x.UsuarioDestinoId == sol.UsuarioId, ct)));
+            await abiertas.CountAsync(x => x.Asignacion && x.UsuarioDestinoId != null && (x.UsuarioDestinoId == sol.UsuarioId || sup.Contains(x.UsuarioDestinoId.Value)), ct)));
     }
 
     private static async Task<(Dominio.Archivo.Distribucion? D, Solicitante S)> PropiaAsync(Guid id, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, CancellationToken ct)
     {
         var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
-        var d = await db.Distribuciones.Include(x => x.Documento)
-            .FirstOrDefaultAsync(x => x.Id == id && (x.UsuarioDestinoId == sol.UsuarioId || (x.UsuarioDestinoId == null && sol.UnidadId != null && x.UnidadDestinoId == sol.UnidadId)), ct);
-        return (d, sol);
+        var d = await db.Distribuciones.Include(x => x.Documento).FirstOrDefaultAsync(x => x.Id == id, ct);
+        return (d is not null && Alcanza(d, sol) ? d : null, sol);
     }
 
     private static async Task<IResult> Recibir(Guid id, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora, TimeProvider reloj, CancellationToken ct)
@@ -189,7 +218,7 @@ public static class RecepcionDistribucion
         if (d.Estado != EstadoDistribucion.Pendiente) return Results.NoContent();
         d.Estado = EstadoDistribucion.Recibida; d.RecibidoEn = reloj.GetUtcNow(); d.RecibidoPor = sol.UsuarioId;
         await db.SaveChangesAsync(ct);
-        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "distribucion.recibo", Descripcion: $"Acuse de recibo de {d.Documento!.Codigo}.",
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "distribucion.recibo", Descripcion: $"Acuse de recibo de {d.Documento!.Codigo}{EnSuplencia(sol, d)}.",
             EntidadTipo: "Documento", EntidadId: d.DocumentoId.ToString()), ct);
         return Results.NoContent();
     }
@@ -197,16 +226,22 @@ public static class RecepcionDistribucion
     /// <summary>
     /// Acuse automático: cuando la persona abre un documento que le distribuyeron o asignaron a ella (no a su unidad en general),
     /// lo que tenía sin leer pasa a recibido. Queda en la bitácora como acuse automático.
+    /// Con suplencia, abrir el documento también acusa lo que era para el titular (lo recibe su oficina, en manos del suplente).
     /// </summary>
-    internal static async Task<int> AcusarAlAbrirAsync(SgdiDbContext db, IRegistroBitacora bitacora, Guid usuario, Guid documento, string codigo, CancellationToken ct)
+    internal static async Task<int> AcusarAlAbrirAsync(SgdiDbContext db, IRegistroBitacora bitacora, Solicitante sol, Guid documento, string codigo, CancellationToken ct)
     {
-        var pendientes = await db.Distribuciones.Where(x => x.DocumentoId == documento && x.UsuarioDestinoId == usuario && x.Estado == EstadoDistribucion.Pendiente).ToListAsync(ct);
+        var usuario = sol.UsuarioId;
+        var sup = sol.Suplidos;
+        var pendientes = await db.Distribuciones.Where(x => x.DocumentoId == documento && x.UsuarioDestinoId != null
+            && (x.UsuarioDestinoId == usuario || sup.Contains(x.UsuarioDestinoId.Value)) && x.Estado == EstadoDistribucion.Pendiente).ToListAsync(ct);
         if (pendientes.Count == 0) return 0;
         var ahora = DateTimeOffset.UtcNow;
         foreach (var x in pendientes) { x.Estado = EstadoDistribucion.Recibida; x.RecibidoEn = ahora; x.RecibidoPor = usuario; }
         await db.SaveChangesAsync(ct);
-        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "distribucion.recibo", Descripcion: $"Acuse de recibo automático de {codigo} al abrirlo.",
-            EntidadTipo: "Documento", EntidadId: documento.ToString(), Detalle: new { automatico = true, distribuciones = pendientes.Count }), ct);
+        var suplidos = pendientes.Select(x => sol.TitularSuplido(x.UsuarioDestinoId, x.UnidadDestinoId)).OfType<string>().Distinct().ToList();
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "distribucion.recibo",
+            Descripcion: $"Acuse de recibo automático de {codigo} al abrirlo{(suplidos.Count > 0 ? $" (en suplencia de {string.Join(", ", suplidos)})" : "")}.",
+            EntidadTipo: "Documento", EntidadId: documento.ToString(), Detalle: new { automatico = true, distribuciones = pendientes.Count, suplencia = suplidos }), ct);
         return pendientes.Count;
     }
 
@@ -221,11 +256,11 @@ public static class RecepcionDistribucion
         d.Estado = EstadoDistribucion.Atendida; d.AtendidoEn = ahora; d.AtendidoPor = sol.UsuarioId; d.Respuesta = s.Respuesta.Trim();
         var origen = await CerrarOrigenAsync(db, d, ahora, ct);
         await db.SaveChangesAsync(ct);
+        var actor = await ActorAsync(db, sol, d, ct);
         if (origen is not null && origen.EnviadoPor != d.EnviadoPor)
-            await avisos.AUsuariosAsync([origen.EnviadoPor], AvisosBandeja.Atendida(d.Documento!.Codigo, d.Respuesta, await NombreAsync(db, sol.UsuarioId, ct),
-                $"/documentos/{d.DocumentoId}"), sol.UsuarioId, ct);
-        await avisos.AUsuariosAsync([d.EnviadoPor], AvisosBandeja.Atendida(d.Documento!.Codigo, d.Respuesta, await NombreAsync(db, sol.UsuarioId, ct), $"/documentos/{d.DocumentoId}"), sol.UsuarioId, ct);
-        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "distribucion.atencion", Descripcion: $"Atención de {d.Documento!.Codigo}: {Recortar(d.Respuesta, 200)}",
+            await avisos.AUsuariosAsync([origen.EnviadoPor], AvisosBandeja.Atendida(d.Documento!.Codigo, d.Respuesta, actor, $"/documentos/{d.DocumentoId}"), sol.UsuarioId, ct);
+        await avisos.AUsuariosAsync([d.EnviadoPor], AvisosBandeja.Atendida(d.Documento!.Codigo, d.Respuesta, actor, $"/documentos/{d.DocumentoId}"), sol.UsuarioId, ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "distribucion.atencion", Descripcion: $"Atención de {d.Documento!.Codigo}{EnSuplencia(sol, d)}: {Recortar(d.Respuesta, 200)}",
             EntidadTipo: "Documento", EntidadId: d.DocumentoId.ToString()), ct);
         return Results.NoContent();
     }
@@ -238,9 +273,9 @@ public static class RecepcionDistribucion
         if (d.Estado is EstadoDistribucion.Atendida or EstadoDistribucion.Devuelta) return Respuestas.Error("La distribución ya se cerró.", 409);
         d.Estado = EstadoDistribucion.Devuelta; d.AtendidoEn = reloj.GetUtcNow(); d.AtendidoPor = sol.UsuarioId; d.Respuesta = s.Motivo.Trim();
         await db.SaveChangesAsync(ct);
-        await avisos.AUsuariosAsync([d.EnviadoPor], AvisosBandeja.Devuelta(d.Documento!.Codigo, d.Respuesta, await NombreAsync(db, sol.UsuarioId, ct), $"/documentos/{d.DocumentoId}"), sol.UsuarioId, ct);
+        await avisos.AUsuariosAsync([d.EnviadoPor], AvisosBandeja.Devuelta(d.Documento!.Codigo, d.Respuesta, await ActorAsync(db, sol, d, ct), $"/documentos/{d.DocumentoId}"), sol.UsuarioId, ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "distribucion.devolucion", Severidad: SeveridadEvento.Media,
-            Descripcion: $"Devolución de {d.Documento!.Codigo} a quien lo distribuyó: {Recortar(d.Respuesta, 200)}", EntidadTipo: "Documento", EntidadId: d.DocumentoId.ToString()), ct);
+            Descripcion: $"Devolución de {d.Documento!.Codigo}{EnSuplencia(sol, d)} a quien lo distribuyó: {Recortar(d.Respuesta, 200)}", EntidadTipo: "Documento", EntidadId: d.DocumentoId.ToString()), ct);
         return Results.NoContent();
     }
 

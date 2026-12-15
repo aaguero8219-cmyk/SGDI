@@ -18,13 +18,13 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261215033001_PlantillasNotificacion";
+    public override string LastMigrationId => "20261215165733_Suplencias";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
         modelBuilder
-            .HasAnnotation("ProductVersion", "11.0.0")
+            .HasAnnotation("ProductVersion", "11.0.1")
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -5871,6 +5871,67 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("plantillas");
             });
 
+        modelBuilder.Entity("Sgdi.Dominio.Seguridad.Delegacion", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("CreadaEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("creada_en");
+
+                b.Property<Guid>("CreadaPor")
+                    .HasColumnType("uuid")
+                    .HasColumnName("creada_por");
+
+                b.Property<DateOnly>("Desde")
+                    .HasColumnType("date")
+                    .HasColumnName("desde");
+
+                b.Property<DateOnly>("Hasta")
+                    .HasColumnType("date")
+                    .HasColumnName("hasta");
+
+                b.Property<bool>("Jefatura")
+                    .HasColumnType("boolean")
+                    .HasColumnName("jefatura");
+
+                b.Property<string>("Motivo")
+                    .IsRequired()
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("motivo");
+
+                b.Property<DateTimeOffset?>("RevocadaEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("revocada_en");
+
+                b.Property<Guid?>("RevocadaPor")
+                    .HasColumnType("uuid")
+                    .HasColumnName("revocada_por");
+
+                b.Property<Guid>("SuplenteId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("suplente_id");
+
+                b.Property<Guid>("TitularId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("titular_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_delegaciones");
+
+                b.HasIndex("SuplenteId", "Hasta")
+                    .HasDatabaseName("ix_delegaciones_suplente_id_hasta");
+
+                b.HasIndex("TitularId", "Hasta")
+                    .HasDatabaseName("ix_delegaciones_titular_id_hasta");
+
+                b.ToTable("delegaciones");
+            });
+
         modelBuilder.Entity("Sgdi.Dominio.Seguridad.Permiso", b =>
             {
                 b.Property<string>("Codigo")
@@ -7600,6 +7661,27 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Docx");
 
                 b.Navigation("Fondo");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Seguridad.Delegacion", b =>
+            {
+                b.HasOne("Sgdi.Dominio.Seguridad.Usuario", "Suplente")
+                    .WithMany()
+                    .HasForeignKey("SuplenteId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_delegaciones_usuarios_suplente_id");
+
+                b.HasOne("Sgdi.Dominio.Seguridad.Usuario", "Titular")
+                    .WithMany()
+                    .HasForeignKey("TitularId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_delegaciones_usuarios_titular_id");
+
+                b.Navigation("Suplente");
+
+                b.Navigation("Titular");
             });
 
         modelBuilder.Entity("Sgdi.Dominio.Seguridad.RolPermiso", b =>

@@ -38,6 +38,7 @@ interface Edicion {
 import { Productor } from '@shared/productor';
 import { OpcionProductor } from '@core/estructura';
 import { Selector } from '@shared/selector';
+import { SuplenciasService } from '@core/suplencias.service';
 import { Corresponsales } from '@shared/corresponsales';
 import { FuentesService, opcionDe } from '@core/fuentes';
 @Component({
@@ -55,6 +56,7 @@ export class Documento {
   private readonly avisos = inject(NotificacionesService);
   private readonly catalogos = inject(CatalogosService);
   protected readonly sesion = inject(SesionService);
+  protected readonly suplencias = inject(SuplenciasService);
   protected readonly tamano = tamanoLegible;
   protected readonly proveedor = (c: string) => NOMBRES_PROVEEDOR[c] ?? c;
 
