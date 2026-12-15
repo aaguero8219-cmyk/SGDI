@@ -18,7 +18,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261215020923_VistasGuardadas";
+    public override string LastMigrationId => "20261215025919_AsignacionesUnidad";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -303,6 +303,45 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasDatabaseName("ix_actas_expedientes_expediente_id");
 
                 b.ToTable("actas_expedientes");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Archivo.AcuseUnidad", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid>("DocumentoId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("documento_id");
+
+                b.Property<DateTimeOffset>("Fecha")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("fecha");
+
+                b.Property<Guid>("UnidadId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("unidad_id");
+
+                b.Property<Guid>("UsuarioId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("usuario_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_acuses_unidad");
+
+                b.HasIndex("UnidadId")
+                    .HasDatabaseName("ix_acuses_unidad_unidad_id");
+
+                b.HasIndex("UsuarioId")
+                    .HasDatabaseName("ix_acuses_unidad_usuario_id");
+
+                b.HasIndex("DocumentoId", "UnidadId")
+                    .IsUnique()
+                    .HasDatabaseName("ix_acuses_unidad_documento_id_unidad_id");
+
+                b.ToTable("acuses_unidad");
             });
 
         modelBuilder.Entity("Sgdi.Dominio.Archivo.AsistenciaSesion", b =>
@@ -847,6 +886,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("id");
 
+                b.Property<bool>("Asignacion")
+                    .HasColumnType("boolean")
+                    .HasColumnName("asignacion");
+
                 b.Property<DateTimeOffset?>("AtendidoEn")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("atendido_en");
@@ -886,9 +929,17 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("modificado_en");
 
+                b.Property<Guid?>("OrigenId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("origen_id");
+
                 b.Property<DateTimeOffset?>("RecibidoEn")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("recibido_en");
+
+                b.Property<Guid?>("RecibidoPor")
+                    .HasColumnType("uuid")
+                    .HasColumnName("recibido_por");
 
                 b.Property<string>("Respuesta")
                     .HasMaxLength(2000)
@@ -900,6 +951,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(10)
                     .HasColumnType("character varying(10)")
                     .HasColumnName("tipo");
+
+                b.Property<DateOnly?>("UltimoRecordatorio")
+                    .HasColumnType("date")
+                    .HasColumnName("ultimo_recordatorio");
 
                 b.Property<Guid>("UnidadDestinoId")
                     .HasColumnType("uuid")
@@ -917,6 +972,9 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("EnviadoPor")
                     .HasDatabaseName("ix_distribuciones_enviado_por");
+
+                b.HasIndex("Asignacion", "Estado")
+                    .HasDatabaseName("ix_distribuciones_asignacion_estado");
 
                 b.HasIndex("UnidadDestinoId", "Estado")
                     .HasDatabaseName("ix_distribuciones_unidad_destino_id_estado");
@@ -6416,6 +6474,32 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Acta");
 
                 b.Navigation("Expediente");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Archivo.AcuseUnidad", b =>
+            {
+                b.HasOne("Sgdi.Dominio.Documentos.Documento", null)
+                    .WithMany()
+                    .HasForeignKey("DocumentoId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_acuses_unidad_documentos_documento_id");
+
+                b.HasOne("Sgdi.Dominio.Seguridad.Unidad", null)
+                    .WithMany()
+                    .HasForeignKey("UnidadId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_acuses_unidad_unidades_unidad_id");
+
+                b.HasOne("Sgdi.Dominio.Seguridad.Usuario", "Usuario")
+                    .WithMany()
+                    .HasForeignKey("UsuarioId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_acuses_unidad_usuarios_usuario_id");
+
+                b.Navigation("Usuario");
             });
 
         modelBuilder.Entity("Sgdi.Dominio.Archivo.AsistenciaSesion", b =>

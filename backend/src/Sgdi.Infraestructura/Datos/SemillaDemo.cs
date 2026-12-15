@@ -1473,6 +1473,20 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
             db.Distribuciones.Add(Fecha(d, enviado));
         }
         await db.SaveChangesAsync(ct);
+
+        // La jefatura de Finanzas acusó recibo del requerimiento tributario y se lo asignó a un analista con plazo.
+        var fin = _un["FIN"].Id;
+        var origen = db.Distribuciones.Local.Single(x => x.DocumentoId == _docs["S03"].Id && x.UnidadDestinoId == fin);
+        var acuse = Hace(8, 9);
+        origen.Estado = EstadoDistribucion.Recibida; origen.RecibidoEn = acuse; origen.RecibidoPor = U("mariela.jimenez");
+        db.AcusesUnidad.Add(new AcuseUnidad { DocumentoId = _docs["S03"].Id, UnidadId = fin, UsuarioId = U("mariela.jimenez"), Fecha = acuse });
+        db.Distribuciones.Add(Fecha(new Distribucion
+        {
+            DocumentoId = _docs["S03"].Id, UnidadDestinoId = fin, UsuarioDestinoId = U("jose.chaves"), Tipo = TipoDistribucion.Tramite, Asignacion = true, OrigenId = origen.Id,
+            Instruccion = "Prepare la información tributaria requerida y un borrador de respuesta para mi firma.", FechaLimite = _hoy.AddDays(2),
+            EnviadoPor = U("mariela.jimenez"),
+        }, acuse.AddMinutes(20)));
+        await db.SaveChangesAsync(ct);
     }
 
     // ───────────── Producción documental ─────────────

@@ -262,6 +262,7 @@ Clasificacion.Mapear(app);
 Disposicion.Mapear(app);
 Prestamos.Mapear(app);
 RecepcionDistribucion.Mapear(app);
+CorrespondenciaUnidad.Mapear(app);
 Redaccion.Mapear(app);
 Firmas.Mapear(app);
 BusquedaReportes.Mapear(app);

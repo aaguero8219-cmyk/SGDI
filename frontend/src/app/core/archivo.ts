@@ -60,10 +60,15 @@ export interface Distribucion {
   id: string; documentoId: string; documento: string; tituloDocumento: string | null; remitente: string | null; nivelAcceso: string; unidadDestinoId: string;
   unidadDestino: string | null; usuarioDestinoId: string | null; usuarioDestino: string | null; tipo: TipoDistribucion; instruccion: string | null;
   fechaLimite: string | null; estado: EstadoDistribucion; vencida: boolean; enviadoPor: string | null; atendidoPor: string | null; recibidoEn: string | null;
-  atendidoEn: string | null; respuesta: string | null; creadoEn: string;
+  atendidoEn: string | null; respuesta: string | null; creadoEn: string; asignacion?: boolean;
 }
 export interface Destinatario { id: string; nombre: string; cargo: string | null; unidadId: string | null; }
-export interface ResumenBandeja { pendientes: number; recibidas: number; vencidas: number; porVencer: number; }
+export interface ResumenBandeja { pendientes: number; recibidas: number; vencidas: number; porVencer: number; asignadas?: number; }
+export interface FuncionarioUnidad { id: string; nombre: string; cargo: string | null; restringidos: boolean; }
+export interface CorrespondenciaUnidad {
+  unidadId: string; unidad: string | null; llega: boolean; propia: boolean; puedeAsignar: boolean;
+  acuse: { usuario: string | null; fecha: string } | null; asignaciones: Distribucion[]; funcionarios: FuncionarioUnidad[];
+}
 export interface Recepcion {
   id: string; codigo: string; titulo: string; remitente: string | null; canalRecepcion: string | null; nivelAcceso: string; fechaDocumento: string | null;
   creadoEn: string; distribuciones: number; pendientes: number;

@@ -183,6 +183,23 @@ public sealed class Distribucion : Entidad, IAuditable, IConFechas
     public DateTimeOffset? RecibidoEn { get; set; }
     public DateTimeOffset? AtendidoEn { get; set; }
     public string? Respuesta { get; set; }
+    /// <summary>Asignación interna: la jefatura o la persona administrativa la dirige a un funcionario de su unidad, con plazo.</summary>
+    public bool Asignacion { get; set; }
+    /// <summary>Distribución a la unidad de la que salió la asignación: se cierra cuando el funcionario la atiende.</summary>
+    public Guid? OrigenId { get; set; }
+    public Guid? RecibidoPor { get; set; }
+    /// <summary>Último día en que se envió un recordatorio de esta asignación.</summary>
+    public DateOnly? UltimoRecordatorio { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }
+}
+
+/// <summary>Acuse de recibo de un documento que llegó a una unidad, dado por su jefatura o su personal administrativo.</summary>
+public sealed class AcuseUnidad : Entidad
+{
+    public Guid DocumentoId { get; set; }
+    public Guid UnidadId { get; set; }
+    public Guid UsuarioId { get; set; }
+    public Usuario? Usuario { get; set; }
+    public DateTimeOffset Fecha { get; set; }
 }

@@ -64,6 +64,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<NivelEstructura> NivelesEstructura => Set<NivelEstructura>();
     public DbSet<NodoProductor> NodosProductores => Set<NodoProductor>();
     public DbSet<VistaGuardada> VistasGuardadas => Set<VistaGuardada>();
+    public DbSet<AcuseUnidad> AcusesUnidad => Set<AcuseUnidad>();
     public DbSet<SerieProductor> SeriesProductores => Set<SerieProductor>();
     public DbSet<MiembroComite> MiembrosComite => Set<MiembroComite>();
     public DbSet<SesionComite> SesionesComite => Set<SesionComite>();
@@ -543,6 +544,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.HasOne(x => x.UnidadDestino).WithMany().HasForeignKey(x => x.UnidadDestinoId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.UsuarioDestino).WithMany().HasForeignKey(x => x.UsuarioDestinoId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Remitente).WithMany().HasForeignKey(x => x.EnviadoPor).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => new { x.Asignacion, x.Estado });
         });
 
         m.Entity<Plantilla>(e =>
@@ -777,6 +779,15 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.HasIndex(x => x.UsuarioId);
             e.HasIndex(x => new { x.UnidadId, x.Compartida });
             e.HasOne<Usuario>().WithMany().HasForeignKey(x => x.UsuarioId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        m.Entity<AcuseUnidad>(e =>
+        {
+            e.ToTable("acuses_unidad");
+            e.HasIndex(x => new { x.DocumentoId, x.UnidadId }).IsUnique();
+            e.HasOne<Documento>().WithMany().HasForeignKey(x => x.DocumentoId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Unidad>().WithMany().HasForeignKey(x => x.UnidadId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Usuario).WithMany().HasForeignKey(x => x.UsuarioId).OnDelete(DeleteBehavior.Restrict);
         });
 
         m.Entity<Notificacion>(e =>

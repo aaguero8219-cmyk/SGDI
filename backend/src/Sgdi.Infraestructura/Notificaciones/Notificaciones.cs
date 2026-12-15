@@ -8,6 +8,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using MimeKit;
 using Sgdi.Dominio.Archivo;
+using Sgdi.Dominio.Documentos;
 using Sgdi.Dominio.Notificaciones;
 using Sgdi.Dominio.Produccion;
 using Sgdi.Infraestructura.Datos;
@@ -70,7 +71,8 @@ public sealed class CorreoSmtp(IConfiguration config) : IProveedorCorreo
     }
 }
 
-public sealed record Aviso(string Tipo, string Titulo, string? Mensaje, string? Enlace);
+/// <param name="ForzarCorreo">Va por correo aunque la persona haya desactivado esa categoría (asignaciones con plazo y sus recordatorios).</param>
+public sealed record Aviso(string Tipo, string Titulo, string? Mensaje, string? Enlace, bool ForzarCorreo = false);
 
 /// <summary>Crea avisos para personas, unidades o quienes tengan un permiso. Excluye a quien provoca el evento.</summary>
 public sealed class ServicioNotificaciones(SgdiDbContext db, IServicioParametros parametros, IProveedorCorreo correo)
@@ -88,7 +90,7 @@ public sealed class ServicioNotificaciones(SgdiDbContext db, IServicioParametros
             .Select(u => new { u.Id, u.NotificarPorCorreo, u.CorreoCategoriasDesactivadas }).ToListAsync(ct);
         foreach (var d in destinos)
         {
-            var porCorreo = conCorreo && CatalogoAvisos.VaPorCorreo(aviso.Tipo, d.NotificarPorCorreo, d.CorreoCategoriasDesactivadas);
+            var porCorreo = conCorreo && (aviso.ForzarCorreo || CatalogoAvisos.VaPorCorreo(aviso.Tipo, d.NotificarPorCorreo, d.CorreoCategoriasDesactivadas));
             db.Notificaciones.Add(new Notificacion
             {
                 UsuarioId = d.Id, Tipo = aviso.Tipo, Titulo = Recortar(aviso.Titulo, 300), Mensaje = aviso.Mensaje is null ? null : Recortar(aviso.Mensaje, 1000), Enlace = aviso.Enlace,
@@ -297,7 +299,8 @@ public sealed class ResumenDiario(IServiceScopeFactory fabrica, ILogger<ResumenD
         await using var alcance = fabrica.CreateAsyncScope();
         var db = alcance.ServiceProvider.GetRequiredService<SgdiDbContext>();
         var parametros = alcance.ServiceProvider.GetRequiredService<IServicioParametros>();
-        if (!forzar && !await parametros.BooleanoAsync(ClavesParametro.CorreoResumenDiario, true, ct)) return 0;
+        // Los recordatorios de asignaciones salen siempre; el resumen, si está habilitado.
+        var conResumen = forzar || await parametros.BooleanoAsync(ClavesParametro.CorreoResumenDiario, true, ct);
         TimeZoneInfo zona;
         try { zona = TimeZoneInfo.FindSystemTimeZoneById(await parametros.TextoAsync(ClavesParametro.ZonaHoraria, ct) ?? "UTC"); }
         catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException) { zona = TimeZoneInfo.Utc; }
@@ -314,8 +317,11 @@ public sealed class ResumenDiario(IServiceScopeFactory fabrica, ILogger<ResumenD
         await db.SaveChangesAsync(ct);
 
         var hoy = DateOnly.FromDateTime(local.DateTime);
+        var creados = await RecordarAsignacionesAsync(db, alcance.ServiceProvider.GetRequiredService<ServicioNotificaciones>(), hoy, ct);
+        if (!conResumen) return creados;
         var abiertas = await db.Distribuciones.AsNoTracking()
-            .Where(d => (d.Estado == EstadoDistribucion.Pendiente || d.Estado == EstadoDistribucion.Recibida) && d.FechaLimite != null && d.FechaLimite <= hoy.AddDays(2))
+            .Where(d => (d.Estado == EstadoDistribucion.Pendiente || d.Estado == EstadoDistribucion.Recibida) && d.FechaLimite != null && d.FechaLimite <= hoy.AddDays(2)
+                && !(d.UsuarioDestinoId == null && db.Distribuciones.Any(a => a.OrigenId == d.Id && a.Estado != EstadoDistribucion.Devuelta)))
             .Select(d => new { d.UnidadDestinoId, d.UsuarioDestinoId, Vencida = d.FechaLimite < hoy }).ToListAsync(ct);
         var usuarios = await db.Usuarios.AsNoTracking().Where(u => u.Activo).Select(u => new { u.Id, u.UnidadId }).ToListAsync(ct);
         var prestamos = await db.Prestamos.AsNoTracking()
@@ -327,7 +333,6 @@ public sealed class ResumenDiario(IServiceScopeFactory fabrica, ILogger<ResumenD
             .GroupBy(b => b.FirmanteId ?? b.AutorId).Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N, ct);
 
         var servicio = alcance.ServiceProvider.GetRequiredService<ServicioNotificaciones>();
-        var creados = 0;
         foreach (var u in usuarios)
         {
             var mias = abiertas.Where(d => d.UsuarioDestinoId == u.Id || (d.UsuarioDestinoId == null && u.UnidadId != null && d.UnidadDestinoId == u.UnidadId)).ToList();
@@ -351,6 +356,40 @@ public sealed class ResumenDiario(IServiceScopeFactory fabrica, ILogger<ResumenD
                 .Select(g => (nombres.GetValueOrDefault(g.Key) ?? "Sin unidad", g.Count(d => d.Vencida), g.Count(d => !d.Vencida))).ToList();
             if (ResumenTeams.Construir(porUnidad, prestamos.Values.Sum()) is { } aviso) await teams.EncolarAsync(aviso, ct);
         }
+        return creados;
+    }
+
+    /// <summary>¿Toca recordar una asignación que vence en <paramref name="dias"/> días? Dos días antes, el día, y vencida al 1.º, 3.º y cada 7 días.</summary>
+    public static bool TocaRecordatorio(int dias) => dias is 2 or 0 || (dias < 0 && (-dias is 1 or 3 || -dias % 7 == 0));
+
+    /// <summary>
+    /// Recordatorios (con correo) de las asignaciones abiertas a funcionarios. Al vencer, también se avisa a quien asignó.
+    /// Cada asignación recibe a lo sumo un recordatorio por día.
+    /// </summary>
+    public static async Task<int> RecordarAsignacionesAsync(SgdiDbContext db, ServicioNotificaciones servicio, DateOnly hoy, CancellationToken ct)
+    {
+        var lista = await db.Distribuciones.Include(d => d.Documento).Include(d => d.UsuarioDestino)
+            .Where(d => d.Asignacion && d.UsuarioDestinoId != null && d.FechaLimite != null
+                && (d.Estado == EstadoDistribucion.Pendiente || d.Estado == EstadoDistribucion.Recibida)
+                && (d.UltimoRecordatorio == null || d.UltimoRecordatorio < hoy))
+            .ToListAsync(ct);
+        var creados = 0;
+        foreach (var d in lista)
+        {
+            var dias = d.FechaLimite!.Value.DayNumber - hoy.DayNumber;
+            if (!TocaRecordatorio(dias)) continue;
+            var doc = d.Documento!;
+            var etiqueta = doc.NivelAcceso is NivelesAcceso.Confidencial or NivelesAcceso.Restringido ? doc.Codigo : $"{doc.Codigo} «{doc.Titulo}»";
+            var cuando = dias > 0 ? $"vence en {dias} días" : dias == 0 ? "vence hoy" : $"venció hace {-dias} día(s)";
+            await servicio.AUsuariosAsync([d.UsuarioDestinoId!.Value], new Aviso("distribucion.recordatorio", $"Recordatorio: {etiqueta} {cuando}",
+                $"Tiene asignado este documento con fecha límite {d.FechaLimite:dd/MM/yyyy}. Indicación: {d.Instruccion}", "/bandeja", ForzarCorreo: true), null, ct);
+            if (dias == -1)
+                await servicio.AUsuariosAsync([d.EnviadoPor], new Aviso("distribucion.vencida", $"Venció la asignación de {doc.Codigo}",
+                    $"{d.UsuarioDestino?.NombreCompleto} no la ha atendido; la fecha límite era el {d.FechaLimite:dd/MM/yyyy}.", $"/documentos/{d.DocumentoId}"), d.UsuarioDestinoId, ct);
+            d.UltimoRecordatorio = hoy;
+            creados++;
+        }
+        await db.SaveChangesAsync(ct);
         return creados;
     }
 }

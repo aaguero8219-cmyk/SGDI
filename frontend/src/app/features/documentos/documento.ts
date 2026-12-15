@@ -15,6 +15,7 @@ import { Icono } from '@shared/icono';
 import { Nivel } from '@shared/nivel';
 import { Distribucion } from '@core/archivo';
 import { Distribuir } from '../recepcion/distribuir';
+import { CorrespondenciaUnidad } from './correspondencia-unidad';
 import { Firma } from '@core/produccion';
 import { CredencialFirma, Reautenticar } from '@shared/reautenticar';
 import { Compartir, NOMBRE_NIVEL, alcanza } from '@shared/compartir';
@@ -41,7 +42,7 @@ import { Corresponsales } from '@shared/corresponsales';
 import { FuentesService, opcionDe } from '@core/fuentes';
 @Component({
   selector: 'app-documento',
-  imports: [FormsModule, RouterLink, Icono, FechaPipe, HacePipe, Nivel, Distribuir, Reautenticar, Compartir, Visor, AgenteFirma, ResultadoFirmas, Productor, Declaratoria, Selector, Corresponsales],
+  imports: [FormsModule, RouterLink, Icono, FechaPipe, HacePipe, Nivel, Distribuir, Reautenticar, Compartir, Visor, AgenteFirma, ResultadoFirmas, Productor, Declaratoria, Selector, Corresponsales, CorrespondenciaUnidad],
   templateUrl: './documento.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

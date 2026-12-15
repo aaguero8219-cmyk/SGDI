@@ -43,12 +43,13 @@ type Filtro = 'pendientes' | 'atendidas' | 'devueltas' | 'todas';
             <span class="ico-c" [class.error]="d.vencida"><app-icono [nombre]="d.tipo === 'Tramite' ? 'file-text' : 'copy'" /></span>
             <span class="txt">
               <b><a [routerLink]="['/documentos', d.documentoId]">{{ d.tituloDocumento }}</a>
+                @if (d.asignacion) { <span class="pastilla oro">Asignado a usted</span> }
                 @if (d.estado === 'Pendiente') { <span class="pastilla info">Nuevo</span> }
                 @if (d.vencida) { <span class="pastilla error">Vencida</span> }</b>
               <small><span class="mono">{{ d.documento }}</span> · {{ d.tipo === 'Tramite' ? 'Para trámite' : 'Copia informativa' }}
-                @if (d.remitente) { · De: {{ d.remitente }} } · Envió {{ d.enviadoPor }} {{ d.creadoEn | fecha }}
+                @if (d.remitente) { · De: {{ d.remitente }} } · {{ d.asignacion ? 'Asignó' : 'Envió' }} {{ d.enviadoPor }} {{ d.creadoEn | fecha }}
                 @if (d.usuarioDestino) { · A usted } @else { · A {{ d.unidadDestino }} }</small>
-              @if (d.instruccion) { <small><b>Instrucción:</b> {{ d.instruccion }}</small> }
+              @if (d.instruccion) { <small><b>{{ d.asignacion ? 'Indicaciones' : 'Instrucción' }}:</b> {{ d.instruccion }}</small> }
               @if (d.fechaLimite && (d.estado === 'Pendiente' || d.estado === 'Recibida')) { <small><b>Fecha límite:</b> {{ d.fechaLimite | fecha: false }}</small> }
               @if (d.respuesta) { <small><b>{{ d.estado === 'Devuelta' ? 'Devuelta' : 'Respuesta' }}:</b> {{ d.respuesta }} — {{ d.atendidoPor }}, {{ d.atendidoEn | fecha }}</small> }
             </span>

@@ -151,8 +151,9 @@ public sealed class ControlAccesoDocumentos(SgdiDbContext db, ServicioPermisos p
     {
         var conf = s.Permisos.Contains(Permisos.DocumentosConfidenciales);
         var rest = s.Permisos.Contains(Permisos.DocumentosRestringidos);
-        // Jefatura y administrativos de unidad: todo lo de su propia unidad, en cualquier nivel.
+        // Jefatura y administrativos de unidad: todo lo de su propia unidad y lo que llega a ella, en cualquier nivel.
         var todaUnidad = s.UnidadId != null && s.Permisos.Contains(Permisos.DocumentosUnidad);
+        var unidadId = s.UnidadId ?? Guid.Empty;
         var prest = s.Prestados;
         var hayPrestamos = prest.Length > 0;
         var u = s.UsuarioId;
@@ -166,7 +167,8 @@ public sealed class ControlAccesoDocumentos(SgdiDbContext db, ServicioPermisos p
         if (!conExplicitos)
             return q.Where(d =>
                 d.NivelAcceso == NivelesAcceso.Publico || d.NivelAcceso == NivelesAcceso.Interno
-                || (todaUnidad && d.UnidadId == unidad)
+                || (todaUnidad && (d.UnidadId == unidad || d.UnidadesDestino.Contains(unidadId)
+                    || d.Distribuciones.Any(x => x.Estado != EstadoDistribucion.Devuelta && x.UnidadDestinoId == unidadId)))
                 || (hayPrestamos && d.ExpedienteId != null && prest.Contains(d.ExpedienteId.Value) && (d.NivelAcceso != NivelesAcceso.Restringido || rest))
                 || (d.NivelAcceso == NivelesAcceso.Confidencial && (conf || d.CreadoPor == u || (unidad != null && d.UnidadId == unidad)
                     || d.Distribuciones.Any(x => x.Estado != EstadoDistribucion.Devuelta && (x.UsuarioDestinoId == u || (x.UsuarioDestinoId == null && unidad != null && x.UnidadDestinoId == unidad)))))
@@ -181,7 +183,8 @@ public sealed class ControlAccesoDocumentos(SgdiDbContext db, ServicioPermisos p
                 && (p.UsuarioId == u || (unidad != null && p.UnidadId == unidad) || (p.RolId != null && roles.Contains(p.RolId.Value)))))
             && (
                 d.NivelAcceso == NivelesAcceso.Publico || d.NivelAcceso == NivelesAcceso.Interno
-                || (todaUnidad && d.UnidadId == unidad)
+                || (todaUnidad && (d.UnidadId == unidad || d.UnidadesDestino.Contains(unidadId)
+                    || d.Distribuciones.Any(x => x.Estado != EstadoDistribucion.Devuelta && x.UnidadDestinoId == unidadId)))
                 || (hayPrestamos && d.ExpedienteId != null && prest.Contains(d.ExpedienteId.Value) && (d.NivelAcceso != NivelesAcceso.Restringido || rest))
                 || (d.NivelAcceso == NivelesAcceso.Confidencial && (conf || d.CreadoPor == u || (unidad != null && d.UnidadId == unidad)
                     || d.Distribuciones.Any(x => x.Estado != EstadoDistribucion.Devuelta && (x.UsuarioDestinoId == u || (x.UsuarioDestinoId == null && unidad != null && x.UnidadDestinoId == unidad)))))
