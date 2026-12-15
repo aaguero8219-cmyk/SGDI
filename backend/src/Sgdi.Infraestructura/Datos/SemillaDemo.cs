@@ -153,6 +153,11 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
         await FlujosAsync(ct);
         await NotificacionesAsync(ct);
 
+        // Los documentos de la historia se crean sin indicar si son correspondencia (al guardar quedan en «no»):
+        // lo es todo el que lleva De y Para.
+        foreach (var d in db.Documentos.Local)
+            d.EsCorrespondencia = !string.IsNullOrWhiteSpace(d.Remitente) && !string.IsNullOrWhiteSpace(d.Destinatario);
+
         db.Tareas.Add(new TareaProgramada { Codigo = Marca, UltimaEjecucion = _ahora });
         await db.SaveChangesAsync(ct);
         // La infraestructura pone la fecha de creación al guardar: se ajustan después a las fechas de la historia ficticia.

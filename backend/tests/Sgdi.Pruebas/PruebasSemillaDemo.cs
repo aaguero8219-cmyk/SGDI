@@ -121,6 +121,12 @@ public sealed class PruebasSemillaDemo : IDisposable
             Assert.False(await db.Recepciones.AnyAsync(r => r.DocumentoId != null && (r.CodigoDocumento == null || r.CodigoDocumento == "")));
             Assert.Empty(await db.Documentos.Where(d => d.ExpedienteId != null && d.Folio == null).ToListAsync());
 
+            // Datos obligatorios: la correspondencia de la historia (con De y Para) queda señalada como tal.
+            var documentos = await db.Documentos.ToListAsync();
+            Assert.Contains(documentos, d => d.EsCorrespondencia == true);
+            Assert.All(documentos, d => Assert.Equal(!string.IsNullOrWhiteSpace(d.Remitente) && !string.IsNullOrWhiteSpace(d.Destinatario), d.EsCorrespondencia));
+            Assert.All(documentos, d => Assert.True(d.DatosCompletos, $"{d.Codigo} incompleto: {string.Join(", ", ReglasDocumento.Faltantes(d))}"));
+
             // El contenido se guardó cifrado y se descifra con su huella.
             var almacenamiento = alcance.ServiceProvider.GetRequiredService<ServicioAlmacenamiento>();
             var version = await db.Versiones.FirstAsync(v => v.DestruidaEn == null && v.TipoContenido == "application/pdf");
