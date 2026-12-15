@@ -202,3 +202,28 @@ public sealed class ServicioParametros(IServiceScopeFactory fabrica, IMemoryCach
         return null;
     }
 }
+
+/// <summary>
+/// Extensiones de archivo que se aceptan al subir. Si el parámetro queda vacío rige la lista predeterminada (no «todo permitido»), y los
+/// tipos ejecutables o con contenido activo se rechazan siempre, aunque alguien los agregue al parámetro.
+/// </summary>
+public static class ExtensionesArchivo
+{
+    public const string Predeterminadas = "pdf,docx,doc,xlsx,xls,pptx,odt,ods,txt,csv,png,jpg,jpeg,tif,tiff,xml,zip,msg,eml";
+
+    public static readonly IReadOnlySet<string> Prohibidas = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "exe", "dll", "com", "scr", "msi", "msp", "bat", "cmd", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "jar",
+        "sh", "cpl", "lnk", "reg", "html", "htm", "xhtml", "svg", "mht", "mhtml", "php", "asp", "aspx", "jsp", "py", "pl", "rb",
+    };
+
+    public static async Task<string[]> PermitidasAsync(this IServicioParametros parametros, CancellationToken ct = default)
+        => Filtrar(await parametros.TextoAsync(ClavesParametro.ExtensionesPermitidas, ct));
+
+    public static string[] Filtrar(string? csv)
+    {
+        var lista = (csv ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(e => e.TrimStart('.').ToLowerInvariant()).Where(e => e.Length > 0 && !Prohibidas.Contains(e)).Distinct().ToArray();
+        return lista.Length > 0 ? lista : Predeterminadas.Split(',');
+    }
+}

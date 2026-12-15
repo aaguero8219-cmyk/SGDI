@@ -19,7 +19,7 @@ var config = builder.Configuration;
 
 // Archivos grandes: el límite real por archivo es un parámetro (almacenamiento.tamano_maximo_mb).
 const long LimiteCuerpo = 2L * 1024 * 1024 * 1024;
-builder.WebHost.ConfigureKestrel(k => k.Limits.MaxRequestBodySize = LimiteCuerpo);
+builder.WebHost.ConfigureKestrel(k => { k.Limits.MaxRequestBodySize = LimiteCuerpo; k.AddServerHeader = false; });
 builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(o => o.MultipartBodyLengthLimit = LimiteCuerpo);
 
 // ── Configuración obligatoria ─────────────────────────────────────────────
@@ -109,7 +109,8 @@ builder.Services.AddAuthentication(o => { o.DefaultScheme = "Sgdi"; o.DefaultCha
 builder.Services.AddSingleton<IAuthorizationPolicyProvider, ProveedorPoliticasPermiso>();
 builder.Services.AddScoped<IAuthorizationHandler, ManejadorPermiso>();
 builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationMiddlewareResultHandler, ResultadoAutorizacionAuditado>();
-builder.Services.AddAuthorization();
+// Red de seguridad: una ruta nueva que olvide declarar su permiso exige al menos una sesión (las públicas llevan AllowAnonymous).
+builder.Services.AddAuthorization(o => o.FallbackPolicy = new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
 builder.Services.AddHttpClient("oidc", c => c.Timeout = TimeSpan.FromSeconds(15));
 builder.Services.AddScoped<ServicioIndice>();
 builder.Services.AddScoped<ServicioMigracion>();
@@ -244,7 +245,7 @@ app.Use(async (http, siguiente) =>
 });
 app.UseAuthorization();
 
-if (app.Environment.IsDevelopment()) app.MapOpenApi();
+if (app.Environment.IsDevelopment()) app.MapOpenApi().AllowAnonymous();
 app.MapHealthChecks("/salud").AllowAnonymous();
 
 Autenticacion.Mapear(app);

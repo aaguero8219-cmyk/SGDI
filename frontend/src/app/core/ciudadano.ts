@@ -65,7 +65,7 @@ export class CiudadanoService {
   registrar(datos: { nombreCompleto: string; identificacion: string; correo: string; telefono: string; contrasena: string; aceptaCondiciones: boolean }) {
     return firstValueFrom(this.http.post<{ mensaje: string }>('/api/ciudadano/registro', datos));
   }
-  async verificar(correo: string, codigo: string) { this.guardar(await firstValueFrom(this.http.post<SesionCiudadana>('/api/ciudadano/verificar', { correo, codigo }))); }
+  async verificar(correo: string, codigo: string, contrasena: string) { this.guardar(await firstValueFrom(this.http.post<SesionCiudadana>('/api/ciudadano/verificar', { correo, codigo, contrasena }))); }
   reenviar(correo: string) { return firstValueFrom(this.http.post('/api/ciudadano/reenviar', { correo })); }
   async ingresar(correo: string, contrasena: string) { this.guardar(await firstValueFrom(this.http.post<SesionCiudadana>('/api/ciudadano/ingresar', { correo, contrasena }))); }
   recuperar(correo: string) { return firstValueFrom(this.http.post('/api/ciudadano/recuperar', { correo })); }

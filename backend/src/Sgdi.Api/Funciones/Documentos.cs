@@ -289,9 +289,9 @@ public static class Documentos
         if (archivo is null || archivo.Length == 0) return Respuestas.Validacion("archivo", "Adjunte el archivo del documento.");
         var maxMb = await parametros.EnteroAsync(ClavesParametro.TamanoMaximoMb, 50, ct);
         if (archivo.Length > maxMb * 1024L * 1024L) return Respuestas.Validacion("archivo", $"El archivo supera el máximo de {maxMb} MB.");
-        var permitidas = (await parametros.TextoAsync(ClavesParametro.ExtensionesPermitidas, ct) ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var permitidas = await parametros.PermitidasAsync(ct);
         var ext = Path.GetExtension(archivo.FileName).TrimStart('.').ToLowerInvariant();
-        if (permitidas.Length > 0 && !permitidas.Contains(ext, StringComparer.OrdinalIgnoreCase))
+        if (!permitidas.Contains(ext, StringComparer.OrdinalIgnoreCase))
             return Respuestas.Validacion("archivo", $"El tipo «.{ext}» no está permitido. Permitidos: {string.Join(", ", permitidas)}.");
         return null;
     }

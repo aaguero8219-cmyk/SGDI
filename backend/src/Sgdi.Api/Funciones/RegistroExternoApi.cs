@@ -172,7 +172,7 @@ public static class RegistroExternoApi
             archivo = new
             {
                 tamanoMaximoMb = await parametros.EnteroAsync(ClavesParametro.TamanoMaximoMb, 50, ct),
-                extensiones = (await parametros.TextoAsync(ClavesParametro.ExtensionesPermitidas, ct) ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+                extensiones = await parametros.PermitidasAsync(ct),
             },
         });
     }
@@ -310,9 +310,9 @@ public static class RegistroExternoApi
             var maxMb = await parametros.EnteroAsync(ClavesParametro.TamanoMaximoMb, 50, ct);
             if (archivo.Bytes.Length == 0) Error("archivo", "El archivo está vacío.");
             if (archivo.Bytes.Length > maxMb * 1024L * 1024L) Error("archivo", $"El archivo supera el máximo de {maxMb} MB.");
-            var permitidas = (await parametros.TextoAsync(ClavesParametro.ExtensionesPermitidas, ct) ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var permitidas = await parametros.PermitidasAsync(ct);
             var ext = Path.GetExtension(archivo.Nombre).TrimStart('.').ToLowerInvariant();
-            if (permitidas.Length > 0 && !permitidas.Contains(ext, StringComparer.OrdinalIgnoreCase))
+            if (!permitidas.Contains(ext, StringComparer.OrdinalIgnoreCase))
                 Error(req.HasFormContentType ? "archivo" : "nombreArchivo", $"El tipo «.{ext}» no está permitido. Permitidos: {string.Join(", ", permitidas)}.");
             huella = Convert.ToHexString(SHA256.HashData(archivo.Bytes)).ToLowerInvariant();
             if (!string.IsNullOrWhiteSpace(s.Sha256) && !huella.Equals(s.Sha256.Trim(), StringComparison.OrdinalIgnoreCase))

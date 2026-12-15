@@ -13,10 +13,14 @@ using Sgdi.Infraestructura.Parametrizacion;
 
 namespace Sgdi.Infraestructura.Seguridad;
 
-/// <summary>Hash de contraseñas (PBKDF2-HMAC-SHA512, 100 000 iteraciones, de ASP.NET Core Identity) y política parametrizable.</summary>
+/// <summary>
+/// Hash de contraseñas (PBKDF2-HMAC-SHA512 de ASP.NET Core Identity, 210 000 iteraciones según OWASP) y política parametrizable.
+/// Los hashes con menos iteraciones se rehacen solos en el siguiente ingreso correcto.
+/// </summary>
 public sealed class ServicioContrasenas(IServicioParametros parametros)
 {
-    private readonly PasswordHasher<Usuario> _hasher = new();
+    public const int Iteraciones = 210_000;
+    private readonly PasswordHasher<Usuario> _hasher = new(Microsoft.Extensions.Options.Options.Create(new PasswordHasherOptions { IterationCount = Iteraciones }));
 
     public string Hash(Usuario u, string contrasena) => _hasher.HashPassword(u, contrasena);
 

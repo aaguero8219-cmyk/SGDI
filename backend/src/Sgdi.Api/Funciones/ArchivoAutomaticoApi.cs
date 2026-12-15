@@ -159,7 +159,7 @@ public static partial class ArchivoAutomaticoApi
             archivo = new
             {
                 tamanoMaximoMb = await parametros.EnteroAsync(ClavesParametro.TamanoMaximoMb, 50, ct),
-                extensiones = Lista(await parametros.TextoAsync(ClavesParametro.ExtensionesPermitidas, ct)),
+                extensiones = await parametros.PermitidasAsync(ct),
             },
             versiones = p.PermitirVersiones ? "Un archivo distinto con la misma referencia se guarda como versión nueva." : "Un archivo distinto con la misma referencia se rechaza.",
         });
@@ -229,9 +229,9 @@ public static partial class ArchivoAutomaticoApi
             var maxMb = await parametros.EnteroAsync(ClavesParametro.TamanoMaximoMb, 50, ct);
             if (archivo.Contenido.Length == 0) Error("archivo", "El archivo está vacío.");
             if (archivo.Contenido.Length > maxMb * 1024L * 1024L) Error("archivo", $"El archivo supera el máximo de {maxMb} MB.");
-            var permitidas = Lista(await parametros.TextoAsync(ClavesParametro.ExtensionesPermitidas, ct));
+            var permitidas = await parametros.PermitidasAsync(ct);
             var ext = Path.GetExtension(nombre).TrimStart('.').ToLowerInvariant();
-            if (permitidas.Length > 0 && !permitidas.Contains(ext, StringComparer.OrdinalIgnoreCase))
+            if (!permitidas.Contains(ext, StringComparer.OrdinalIgnoreCase))
                 Error(string.IsNullOrWhiteSpace(s.NombreArchivo) && !req.HasFormContentType ? "nombreArchivo" : "archivo", $"El tipo «.{ext}» no está permitido. Permitidos: {string.Join(", ", permitidas)}.");
             if (!string.IsNullOrWhiteSpace(s.Sha256) && !Convert.ToHexString(SHA256.HashData(archivo.Contenido)).Equals(s.Sha256.Trim(), StringComparison.OrdinalIgnoreCase))
                 Error("sha256", "La huella SHA-256 no coincide con el archivo recibido (se alteró o se cortó en el camino).");

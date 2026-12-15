@@ -153,6 +153,7 @@ public static class NotificacionesApi
     {
         var secreto = config["Correo:InnovaSoft:SecretoWebhook"];
         if (string.IsNullOrWhiteSpace(secreto)) return Results.NotFound();
+        if (req.ContentLength is > 64_000) return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
         using var lector = new StreamReader(req.Body);
         var cuerpo = await lector.ReadToEndAsync(ct);
         if (cuerpo.Length > 64_000 || !CorreoInnovaSoft.FirmaValida(cuerpo, req.Headers["X-Correo-Firma"].FirstOrDefault(), secreto)) return Results.Unauthorized();

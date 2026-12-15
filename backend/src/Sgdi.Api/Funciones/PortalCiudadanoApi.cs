@@ -25,7 +25,7 @@ namespace Sgdi.Api.Funciones;
 
 public sealed record CiudadanoRegistro([Required, MaxLength(200)] string NombreCompleto, [MaxLength(40)] string? Identificacion, [Required, MaxLength(254), EmailAddress] string Correo,
     [MaxLength(40)] string? Telefono, [Required, MaxLength(200)] string Contrasena, bool AceptaCondiciones);
-public sealed record CiudadanoCodigo([Required, MaxLength(254)] string Correo, [Required, MaxLength(10)] string Codigo);
+public sealed record CiudadanoCodigo([Required, MaxLength(254)] string Correo, [Required, MaxLength(10)] string Codigo, [MaxLength(200)] string? Contrasena = null);
 public sealed record CiudadanoCorreo([Required, MaxLength(254)] string Correo);
 public sealed record CiudadanoIngreso([Required, MaxLength(254)] string Correo, [Required, MaxLength(200)] string Contrasena);
 public sealed record CiudadanoRestablecer([Required, MaxLength(254)] string Correo, [Required, MaxLength(10)] string Codigo, [Required, MaxLength(200)] string Contrasena);
@@ -51,7 +51,7 @@ public static class PortalCiudadanoApi
     public const string Canal = "Portal ciudadano";
     private const string ReclamoCuenta = "cid";
     private const string ReclamoTipo = "tipo";
-    private static readonly PasswordHasher<CuentaCiudadana> Hasher = new();
+    private static readonly PasswordHasher<CuentaCiudadana> Hasher = new(Microsoft.Extensions.Options.Options.Create(new PasswordHasherOptions { IterationCount = ServicioContrasenas.Iteraciones }));
     private static readonly string HashFicticio = Hasher.HashPassword(new CuentaCiudadana { Correo = "-", NombreCompleto = "-", HashContrasena = "-" }, Guid.NewGuid().ToString());
     private static readonly TimeSpan VigenciaCodigo = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan VigenciaSesion = TimeSpan.FromHours(8);
@@ -265,6 +265,16 @@ public static class PortalCiudadanoApi
         var ahora = reloj.GetUtcNow();
         var c = await db.CuentasCiudadanas.FirstOrDefaultAsync(x => x.Correo == correo, ct);
         if (c is null || c.CorreoVerificadoEn is not null) return Respuestas.Validacion("codigo", "El código no es válido o ya venció.");
+        // La contraseña prueba que quien confirma es quien hizo el registro: si otra persona volvió a registrar el mismo correo
+        // pendiente con su propia contraseña, el código que llega al buzón legítimo no activa la cuenta con la contraseña ajena.
+        if (string.IsNullOrEmpty(s.Contrasena) || Hasher.VerifyHashedPassword(c, c.HashContrasena, s.Contrasena) == PasswordVerificationResult.Failed)
+        {
+            CodigoValido(c, "verificar", "", ahora); // cuenta como intento fallido del código
+            await db.SaveChangesAsync(ct);
+            await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Seguridad, "ciudadano.verificacion_fallida", ResultadoEvento.Fallo, SeveridadEvento.Media,
+                $"Confirmación de correo con contraseña distinta a la del registro: {correo}.", "CuentaCiudadana", c.Id.ToString(), Usuario: "ciudadano:" + correo), ct);
+            return Respuestas.Validacion("codigo", "El código o la contraseña no coinciden. Si se equivocó al registrarse, regístrese de nuevo.");
+        }
         var ok = CodigoValido(c, "verificar", s.Codigo, ahora);
         if (!ok) { await db.SaveChangesAsync(ct); return Respuestas.Validacion("codigo", "El código no es válido o ya venció."); }
         c.CorreoVerificadoEn = ahora;

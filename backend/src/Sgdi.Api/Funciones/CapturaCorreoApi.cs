@@ -82,7 +82,7 @@ public static class CapturaCorreoApi
                 .Where(x => x.SistemaOrigenId == null && x.ReferenciaExterna == referencia && x.Estado == EstadoDocumento.Registrado).Select(x => x.Codigo).FirstOrDefaultAsync(ct) is { } ya)
             return Respuestas.Error($"Este correo ya se capturó como {ya}.", 409, extra: new Dictionary<string, object?> { ["documento"] = ya });
 
-        var permitidas = (await parametros.TextoAsync(ClavesParametro.ExtensionesPermitidas, ct) ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var permitidas = await parametros.PermitidasAsync(ct);
         var omitidos = m.Omitidos.ToList();
         var adjuntos = new List<AdjuntoCorreo>();
         if (d.Adjuntos)
@@ -91,7 +91,7 @@ public static class CapturaCorreoApi
                 var e = Path.GetExtension(a.Nombre).TrimStart('.').ToLowerInvariant();
                 if (a.Contenido.Length == 0) omitidos.Add($"{a.Nombre} (vacío)");
                 else if (a.Contenido.Length > maxMb * 1024L * 1024L) omitidos.Add($"{a.Nombre} (supera {maxMb} MB)");
-                else if (permitidas.Length > 0 && !permitidas.Contains(e, StringComparer.OrdinalIgnoreCase)) omitidos.Add($"{a.Nombre} (tipo .{e} no permitido)");
+                else if (!permitidas.Contains(e, StringComparer.OrdinalIgnoreCase)) omitidos.Add($"{a.Nombre} (tipo .{e} no permitido)");
                 else adjuntos.Add(a);
             }
 

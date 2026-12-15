@@ -24,7 +24,8 @@ public sealed record OpcionMenuDto(string Codigo, string Titulo, string Grupo, s
 
 public static class Autenticacion
 {
-    // Un solo mensaje para usuario inexistente, contraseña errada y cuenta bloqueada: no revela cuál de los tres ocurrió.
+    // Un solo mensaje para usuario inexistente, contraseña errada y cuenta bloqueada: no revela cuál de los tres ocurrió.
+
     private const string MensajeGenerico = "Usuario o contraseña incorrectos. Tras varios intentos fallidos la cuenta se bloquea unos minutos.";
 
     public static void Mapear(IEndpointRouteBuilder app)
@@ -113,7 +114,9 @@ public static class Autenticacion
         }
 
         if (rehash) u.HashContrasena = contrasenas.Hash(u, s.Contrasena);
-        u.IntentosFallidos = 0;
+        // Con MFA, el contador de fallos solo vuelve a cero al completar el segundo factor: si no, repetir «contraseña correcta +
+        // códigos errados» permitiría adivinar el TOTP sin llegar nunca al bloqueo.
+        if (!u.MfaActivo) u.IntentosFallidos = 0;
         await db.SaveChangesAsync(ct);
 
         if (u.MfaActivo)

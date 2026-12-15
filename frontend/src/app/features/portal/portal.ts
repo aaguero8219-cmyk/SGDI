@@ -93,7 +93,8 @@ const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
               @if (aviso()) { <div class="aviso-banda ok" role="status"><app-icono nombre="circle-check" /><div>{{ aviso() }}</div></div> }
               @if (!correoFijo()) { <label class="campo"><span>Correo electrónico</span><input name="correo" type="email" required [ngModel]="correo()" (ngModelChange)="correo.set($event)" /></label> }
               <label class="campo pt-codigo"><span>Código</span><input name="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required [ngModel]="codigo()" (ngModelChange)="codigo.set($event)" /></label>
-              <button class="btn" type="submit" [disabled]="ocupado() || codigo().trim().length !== 6"><app-icono nombre="circle-check" [tam]="16" />Confirmar y entrar</button>
+              <label class="campo"><span>Contraseña que eligió</span><input name="contrasena" type="password" autocomplete="current-password" required [ngModel]="contrasena()" (ngModelChange)="contrasena.set($event)" /></label>
+              <button class="btn" type="submit" [disabled]="ocupado() || codigo().trim().length !== 6 || !contrasena()"><app-icono nombre="circle-check" [tam]="16" />Confirmar y entrar</button>
               <p class="pt-alterno">¿No le llegó? <a href="" (click)="$event.preventDefault(); reenviar()">Enviar otro código</a></p>
             </form>
           </div>
@@ -363,7 +364,8 @@ export class Portal {
   protected async verificar(): Promise<void> {
     this.ocupado.set(true); this.error.set(''); this.aviso.set('');
     try {
-      await this.ciudadano.verificar(this.correo().trim(), this.codigo().trim());
+      await this.ciudadano.verificar(this.correo().trim(), this.codigo().trim(), this.contrasena());
+      this.contrasena.set('');
       await this.router.navigateByUrl('/portal/solicitudes');
     } catch (e) { this.fallo(e); } finally { this.ocupado.set(false); }
   }
