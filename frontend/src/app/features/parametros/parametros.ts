@@ -239,7 +239,8 @@ export class Parametros {
     const e = this.elemento();
     if (!e) return;
     const cat = e.nuevoCatalogo !== undefined ? e.nuevoCatalogo.trim().toLowerCase().replace(/\s+/g, '_') : this.catalogo();
-    const cuerpo = { codigo: e.codigo, nombre: e.nombre, descripcion: e.descripcion || null, color: e.color || null, orden: Number(e.orden ?? 0), activo: e.activo ?? true };
+    const cuerpo = { codigo: e.codigo, nombre: e.nombre, descripcion: e.descripcion || null, color: e.color || null, orden: Number(e.orden ?? 0), activo: e.activo ?? true,
+      plazoDias: cat === 'tipo_documental' && e.plazoDias ? Number(e.plazoDias) : null };
     try {
       if (e.id) await firstValueFrom(this.http.put(`/api/catalogos/${cat}/${e.id}`, cuerpo));
       else await firstValueFrom(this.http.post(`/api/catalogos/${cat}`, cuerpo));

@@ -15,6 +15,8 @@ import { Nivel } from '@shared/nivel';
 
 type Filtro = 'pendientes' | 'atendidas' | 'devueltas' | 'todas';
 
+interface RespuestaTipo { id: string; uso: string; titulo: string; texto: string; institucional: boolean; }
+
 @Component({
   selector: 'app-bandeja',
   imports: [FormsModule, RouterLink, Icono, Paginador, Vacio, FechaPipe, Nivel],
@@ -86,6 +88,25 @@ type Filtro = 'pendientes' | 'atendidas' | 'devueltas' | 'todas';
             <label class="campo"><span>{{ modo() === 'atender' ? 'Respuesta o gestión realizada' : 'Motivo' }} <em>*</em></span>
               <textarea name="t" rows="4" maxlength="2000" [ngModel]="texto()" (ngModelChange)="texto.set($event)"
                 [placeholder]="modo() === 'atender' ? (s.d.tipo === 'Copia' ? 'Ej.: Leído, sin acciones.' : 'Qué se hizo, documento de respuesta…') : 'Mínimo 10 caracteres'"></textarea></label>
+            @if (respuestasDelModo().length) {
+              <div class="resp-tipo" role="group" aria-label="Respuestas tipo">
+                @for (r of respuestasDelModo(); track r.id) {
+                  <span class="chip"><button type="button" class="enlace" (click)="usarRespuesta(r.texto)" [title]="r.texto">{{ r.titulo }}</button>
+                    @if (!r.institucional) { <button type="button" (click)="borrarRespuesta(r)" [attr.aria-label]="'Borrar la respuesta ' + r.titulo"><app-icono nombre="x" [tam]="11" /></button> }</span>
+                }
+              </div>
+            }
+            @if (texto().trim().length >= 3) {
+              @if (nombrandoRespuesta()) {
+                <div class="resp-guardar">
+                  <input class="entrada compacta" name="tituloResp" maxlength="80" placeholder="Nombre corto" [ngModel]="tituloRespuesta()" (ngModelChange)="tituloRespuesta.set($event)" aria-label="Nombre de la respuesta tipo" />
+                  <button class="btn sec chico" type="button" (click)="guardarRespuesta()" [disabled]="!tituloRespuesta().trim()">Guardar</button>
+                  <button class="btn fantasma chico" type="button" (click)="nombrandoRespuesta.set(false)">Cancelar</button>
+                </div>
+              } @else {
+                <button type="button" class="btn fantasma chico" style="align-self:flex-start" (click)="nombrandoRespuesta.set(true)"><app-icono nombre="message-square-quote" [tam]="14" />Guardar como respuesta tipo</button>
+              }
+            }
             @if (error()) { <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ error() }}</div></div> }
           </div>
           <div class="dlg-pie"><button class="btn sec" type="button" (click)="dlg.close()">Cancelar</button>
@@ -148,7 +169,37 @@ export class Bandeja {
     }
   }
 
+  // ── Respuestas tipo ──
+  protected readonly respuestas = signal<RespuestaTipo[]>([]);
+  private respuestasCargadas = false;
+  protected readonly respuestasDelModo = computed(() => this.respuestas().filter((r) => r.uso === this.modo() || r.uso === 'ambos'));
+  protected readonly nombrandoRespuesta = signal(false);
+  protected readonly tituloRespuesta = signal('');
+
+  protected usarRespuesta(t: string): void {
+    const actual = this.texto().trim();
+    this.texto.set(actual ? `${actual}\n${t}` : t);
+  }
+
+  protected async guardarRespuesta(): Promise<void> {
+    try {
+      const r = await firstValueFrom(this.http.post<RespuestaTipo>('/api/respuestas-tipo', { uso: this.modo(), titulo: this.tituloRespuesta().trim(), texto: this.texto().trim(), institucional: false }));
+      this.respuestas.update((l) => [...l, r]);
+      this.nombrandoRespuesta.set(false); this.tituloRespuesta.set('');
+    } catch (e) { this.error.set(mensajeError(e)); }
+  }
+
+  protected async borrarRespuesta(r: RespuestaTipo): Promise<void> {
+    try { await firstValueFrom(this.http.delete(`/api/respuestas-tipo/${r.id}`)); this.respuestas.update((l) => l.filter((x) => x.id !== r.id)); }
+    catch (e) { this.error.set(mensajeError(e)); }
+  }
+
   protected abrir(d: Distribucion, modo: 'atender' | 'devolver'): void {
+    if (!this.respuestasCargadas) {
+      this.respuestasCargadas = true;
+      void firstValueFrom(this.http.get<RespuestaTipo[]>('/api/respuestas-tipo')).then((l) => this.respuestas.set(l)).catch(() => (this.respuestasCargadas = false));
+    }
+    this.nombrandoRespuesta.set(false);
     this.sel.set({ d });
     this.modo.set(modo);
     this.texto.set('');

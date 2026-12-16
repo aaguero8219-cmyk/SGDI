@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
+import { CatalogosService } from '@core/documentos';
 import { CalendarioService } from '@core/calendario.service';
 import { CorrespondenciaUnidad as Estado } from '@core/archivo';
 import { erroresCampo, mensajeError } from '@core/interceptor';
@@ -83,7 +84,7 @@ export function diaMas(dias: number, desde = new Date()): string {
                 <label class="campo"><span>Funcionario <em>*</em></span>
                   <select name="usuario" [ngModel]="usuarioId()" (ngModelChange)="usuarioId.set($event)" [attr.aria-invalid]="!!errores()['usuarioId']">
                     <option value="">Elija a quién asignarlo…</option>
-                    @for (f of e.funcionarios; track f.id) { <option [value]="f.id">{{ f.nombre }}@if (f.cargo) { — {{ f.cargo }} }</option> }
+                    @for (f of e.funcionarios; track f.id) { <option [value]="f.id">{{ f.nombre }}@if (f.cargo) { — {{ f.cargo }} } · {{ carga(f) }}</option> }
                   </select>
                   @if (errores()['usuarioId']) { <small class="error-campo">{{ errores()['usuarioId'] }}</small> }
                   @if (sinRestringidos()) { <small class="error-campo">Esta persona no tiene permiso para documentos restringidos.</small> }
@@ -95,6 +96,7 @@ export function diaMas(dias: number, desde = new Date()): string {
                 <div class="campo"><span id="et-asig-limite">Fecha límite <em>*</em></span>
                   <input aria-labelledby="et-asig-limite" type="date" name="limite" [min]="hoy" [ngModel]="limite()" (ngModelChange)="limite.set($event)" [attr.aria-invalid]="!!errores()['fechaLimite']" />
                   <div class="plazos" role="group" aria-label="Plazos frecuentes">
+                    @if (plazoTipo(); as pt) { <button type="button" [attr.aria-pressed]="limite() === dia(pt.dias)" (click)="limite.set(dia(pt.dias))" title="Plazo del tipo documental">{{ pt.texto }}</button> }
                     @for (p of plazos; track p.dias) { <button type="button" [attr.aria-pressed]="limite() === dia(p.dias)" (click)="limite.set(dia(p.dias))">{{ p.texto }}</button> }
                   </div>
                   @if (calendario.habiles()) { <small class="ayuda">Plazos en días hábiles: sin fines de semana ni feriados.</small> }
@@ -118,11 +120,21 @@ export function diaMas(dias: number, desde = new Date()): string {
 export class CorrespondenciaUnidad {
   readonly documentoId = input.required<string>();
   readonly nivelAcceso = input<string>('');
+  /** Para proponer la fecha límite según el plazo del tipo documental. */
+  readonly tipoDocumental = input<string | null | undefined>(null);
+  private readonly catalogos = inject(CatalogosService);
+  protected readonly plazoTipo = signal<{ dias: number; texto: string } | null>(null);
   /** Avisa a la ficha para recargar la distribución y el historial. */
   readonly cambio = output<void>();
 
   private readonly http = inject(HttpClient);
   private readonly avisos = inject(NotificacionesService);
+
+  /** Carga actual de la persona, para repartir con criterio. */
+  protected carga(f: { abiertos?: number; vencidos?: number }): string {
+    const a = f.abiertos ?? 0;
+    return a === 0 ? 'sin trámites' : `${a} abierto${a === 1 ? '' : 's'}${f.vencidos ? `, ${f.vencidos} vencido${f.vencidos === 1 ? '' : 's'}` : ''}`;
+  }
 
   protected readonly estado = signal<Estado | null>(null);
   protected readonly abierto = signal(false);
@@ -155,6 +167,11 @@ export class CorrespondenciaUnidad {
     this.usuarioId.set('');
     this.instruccion.set('');
     this.limite.set(diaMas(3));
+    void this.catalogos.lista('tipo_documental').then((l) => {
+      const t = l.find((x) => x.codigo === this.tipoDocumental());
+      this.plazoTipo.set(t?.plazoDias ? { dias: t.plazoDias, texto: `${t.nombre}: ${t.plazoDias} día${t.plazoDias === 1 ? '' : 's'}` } : null);
+      if (t?.plazoDias) this.limite.set(this.dia(t.plazoDias));
+    }).catch(() => undefined);
     this.errores.set({});
     this.error.set('');
     this.abierto.set(true);

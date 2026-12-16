@@ -405,6 +405,7 @@ public sealed class ResumenDiario(IServiceScopeFactory fabrica, ILogger<ResumenD
             alcance.ServiceProvider.GetRequiredService<ServicioPermisos>(), await parametros.EnteroAsync(ClavesParametro.EscalamientoDias, 3, ct), hoy, ct, feriados);
         creados += await InformeJefaturas.EnviarSiTocaAsync(db, alcance.ServiceProvider.GetRequiredService<ServicioNotificaciones>(),
             alcance.ServiceProvider.GetRequiredService<ServicioPermisos>(), parametros, hoy, feriados, forzar, ct);
+        creados += await FeriadosCostaRica.RecordarProximoAnioAsync(db, alcance.ServiceProvider.GetRequiredService<ServicioNotificaciones>(), hoy, ct);
         if (!conResumen) return creados;
         var limite = CalendarioHabil.Mas(hoy, 2, feriados);
         var abiertas = await db.Distribuciones.AsNoTracking()

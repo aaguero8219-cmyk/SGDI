@@ -122,6 +122,8 @@ public sealed class Documento : Entidad, IAuditable, IConFechas
     public Guid? DocumentoOrigenId { get; set; }
     /// <summary>Documento al que este responde (respuesta redactada desde el botón «Responder»).</summary>
     public Guid? RespondeAId { get; set; }
+    /// <summary>Huella de la clave con la que quien lo presentó consulta su estado en el portal, sin cuenta (correspondencia recibida).</summary>
+    public string? ClaveConsultaHuella { get; set; }
     /// <summary>Correo capturado del que este documento es un adjunto.</summary>
     public Guid? CorreoOrigenId { get; set; }
     public int? VersionOrigen { get; set; }

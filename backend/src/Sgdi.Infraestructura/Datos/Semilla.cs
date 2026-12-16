@@ -28,6 +28,7 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         await PlantillasAsync(ct);
         await MenuAsync(ct);
         await EstructuraAsync(ct);
+        await RespuestasTipoAsync(ct);
         await AdministradorAsync(ct);
     }
 
@@ -556,6 +557,25 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
     /// (Fondo › Sección › Subsección). Los expedientes y documentos existentes reciben el área de su unidad; lo que no se
     /// pueda deducir queda pendiente para asignarlo a mano.
     /// </summary>
+    /// <summary>Textos institucionales de partida para atender y devolver (solo si aún no hay ninguno).</summary>
+    private async Task RespuestasTipoAsync(CancellationToken ct)
+    {
+        if (await db.RespuestasTipo.AnyAsync(r => r.UsuarioId == null, ct)) return;
+        (string Uso, string Titulo, string Texto)[] base_ =
+        [
+            ("atender", "Leído, sin acciones", "Leído. No requiere acciones de esta unidad."),
+            ("atender", "Respondido con oficio", "Se atendió mediante el oficio de respuesta adjunto en el expediente."),
+            ("atender", "Trasladado", "Se trasladó a la unidad competente para su atención y se informó al remitente."),
+            ("atender", "Para conocimiento", "Se tomó nota para conocimiento de la unidad."),
+            ("devolver", "No es competencia", "No corresponde a la competencia de esta unidad. Se sugiere enviarlo a la unidad responsable del tema."),
+            ("devolver", "Falta información", "El documento está incompleto: falta información o anexos para poder atenderlo."),
+            ("devolver", "Duplicado", "El documento ya fue recibido y se atiende en otro trámite."),
+        ];
+        var ahora = DateTimeOffset.UtcNow;
+        foreach (var (u, t, x) in base_) db.RespuestasTipo.Add(new RespuestaTipo { Uso = u, Titulo = t, Texto = x, CreadoEn = ahora });
+        await db.SaveChangesAsync(ct);
+    }
+
     private async Task EstructuraAsync(CancellationToken ct)
     {
         if (!await db.NivelesEstructura.AnyAsync(ct))

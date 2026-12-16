@@ -61,6 +61,7 @@ public static class Reasignacion
             .Select(x => new FuncionarioUnidad(x.Id, x.NombreCompleto, x.Cargo,
                 x.Roles.Any(r => (r.VigenteHasta == null || r.VigenteHasta > ahora) && r.Rol!.Activo && r.Rol.Permisos.Any(p => p.PermisoCodigo == Permisos.DocumentosRestringidos))))
             .ToListAsync(ct);
+        funcionarios = await CargaPersonas.ConCargaAsync(db, u, funcionarios, DateOnly.FromDateTime(ahora.UtcDateTime), ct);
         var filas = await Abiertas(db, u).AsNoTracking().OrderBy(d => d.FechaLimite == null).ThenBy(d => d.FechaLimite).ThenBy(d => d.CreadoEn)
             .Select(d => new { d.Id, d.DocumentoId, Codigo = d.Documento!.NumeroOficial ?? d.Documento.Codigo, d.Documento.Titulo, d.Documento.NivelAcceso,
                 UsuarioId = d.UsuarioDestinoId!.Value, Usuario = d.UsuarioDestino!.NombreCompleto, d.Instruccion, d.FechaLimite, d.CreadoEn })

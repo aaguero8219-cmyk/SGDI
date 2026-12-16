@@ -484,3 +484,29 @@ dialog.ri[open] { display: flex; flex-direction: column; }
 .pz-unidad:hover b { text-decoration: underline; }
 .pz-det-fila > td { background: var(--sup-2); padding: .6rem .8rem; }
 .pz-det { margin-bottom: .4rem; font-size: .84rem; }
+
+/* Tendencia de 12 meses: barra de % en plazo; los meses sin datos se marcan con una raya, no con 0 %. */
+.tg-tendencia { height: 200px; margin-bottom: 2.2rem; }
+.tg-vacio { width: min(100%, 40px); height: 2px; background: var(--borde); }
+.tg-tabla-tend summary { cursor: pointer; font-size: .85rem; color: var(--texto-suave); }
+.tg-tabla-tend[open] summary { margin-bottom: .5rem; }
+
+.pz-exportar { gap: .4rem; align-items: center; flex-wrap: wrap; margin: .2rem 0 .6rem; }
+
+/* Búsquedas guardadas en Documentos */
+.guardadas { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: .2rem 0 .6rem; }
+.chip.guardada { gap: 2px; padding-inline: 4px; }
+.chip.guardada .enlace { width: auto; height: auto; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; padding: 2px 4px; }
+.chip.guardada button[aria-pressed="true"] { color: var(--azul); }
+.guardar-busqueda { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.guardar-busqueda input[name="nombreBusqueda"] { max-width: 16rem; }
+
+/* Respuestas tipo en atender / devolver */
+.resp-tipo { display: flex; flex-wrap: wrap; gap: 6px; margin-top: .3rem; }
+.resp-tipo .chip { gap: 2px; }
+.resp-tipo .enlace { width: auto; height: auto; white-space: nowrap; background: none; border: 0; color: inherit; font: inherit; cursor: pointer; padding: 2px 4px; }
+.resp-guardar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.resp-guardar input { max-width: 14rem; }
+
+/* Campos sueltos (fuera de .campo) con el estilo del sistema, en tamaño compacto */
+.entrada.compacta { width: auto; min-height: 34px; padding: .3rem .6rem; font-size: .84rem; }

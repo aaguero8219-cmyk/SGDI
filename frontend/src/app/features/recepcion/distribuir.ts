@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, output, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
+import { CatalogosService } from '@core/documentos';
 import { CalendarioService } from '@core/calendario.service';
 import { Destinatario, TipoDistribucion } from '@core/archivo';
 import { ConfiguracionService } from '@core/configuracion.service';
@@ -50,6 +51,7 @@ export function fechaEnDias(dias: number): string {
             <input [name]="'f' + i" type="date" [ngModel]="d.fechaLimite" (ngModelChange)="cambiar(i, 'fechaLimite', $event)" [disabled]="d.tipo === 'Copia'" />
             @if (d.tipo !== 'Copia') {
               <span class="plazos-rapidos" role="group" [attr.aria-label]="'Plazos del destino ' + (i + 1)">
+                @if (plazoTipo(); as pt) { <button type="button" class="del-tipo" [attr.aria-pressed]="d.fechaLimite === calendario.mas(pt.dias)" (click)="cambiar(i, 'fechaLimite', calendario.mas(pt.dias))" [title]="'Plazo de ' + pt.tipo">{{ pt.tipo }}: {{ pt.dias }}{{ calendario.habiles() ? ' háb.' : ' d' }}</button> }
                 @for (n of [3, 5, 10]; track n) { <button type="button" [attr.aria-pressed]="d.fechaLimite === calendario.mas(n)" (click)="cambiar(i, 'fechaLimite', calendario.mas(n))">{{ n }}{{ calendario.habiles() ? ' háb.' : ' d' }}</button> }
               </span>
               @if (calendario.inhabil(d.fechaLimite)) { <small class="ayuda">No es día hábil.</small> }
@@ -80,12 +82,25 @@ export class Destinos {
     void firstValueFrom(this.http.get<Destinatario[]>('/api/recepcion/destinatarios')).then((p) => this.personas.set(p)).catch(() => undefined);
   }
 
+  private readonly catalogos = inject(CatalogosService);
+  /** Plazo sugerido por el tipo documental del documento (días hábiles), si el tipo lo tiene. */
+  protected readonly plazoTipo = signal<{ dias: number; tipo: string } | null>(null);
+
   private nueva(): FilaDestino {
-    return { unidadId: '', usuarioId: '', tipo: 'Tramite', instruccion: '', fechaLimite: fechaEnDias(Number(this.config.parametro('archivo.distribucion_dias_atencion') ?? 5)) };
+    const p = this.plazoTipo();
+    return { unidadId: '', usuarioId: '', tipo: 'Tramite', instruccion: '',
+      fechaLimite: p ? this.calendario.mas(p.dias) : fechaEnDias(Number(this.config.parametro('archivo.distribucion_dias_atencion') ?? 5)) };
   }
 
-  reiniciar(): void {
+  async reiniciar(tipoDocumental?: string | null): Promise<void> {
+    this.plazoTipo.set(null);
     this.filas.set([this.nueva()]);
+    if (!tipoDocumental) return;
+    const t = (await this.catalogos.lista('tipo_documental').catch(() => [])).find((x) => x.codigo === tipoDocumental);
+    if (t?.plazoDias) {
+      this.plazoTipo.set({ dias: t.plazoDias, tipo: t.nombre });
+      this.filas.update((l) => l.map((f) => (f.tipo === 'Tramite' ? { ...f, fechaLimite: this.calendario.mas(t.plazoDias!) } : f)));
+    }
   }
 
   protected readonly rapido = signal<string[]>([]);
@@ -177,11 +192,11 @@ export class Distribuir {
   private documentoId = '';
   protected readonly hayDestinos = computed(() => this.dest().filas().some((f) => f.unidadId));
 
-  abrir(documentoId: string, codigo: string): void {
+  abrir(documentoId: string, codigo: string, tipoDocumental?: string | null): void {
     this.documentoId = documentoId;
     this.codigo.set(codigo);
     this.error.set('');
-    this.dest().reiniciar();
+    void this.dest().reiniciar(tipoDocumental);
     this.dlg().nativeElement.showModal();
   }
 

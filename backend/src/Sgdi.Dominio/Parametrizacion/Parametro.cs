@@ -34,6 +34,8 @@ public sealed class ElementoCatalogo : Entidad, IAuditable, IConFechas
     public required string Nombre { get; set; }
     public string? Descripcion { get; set; }
     public string? Color { get; set; }
+    /// <summary>Tipos documentales: plazo de atención sugerido, en días hábiles, al distribuir o asignar uno de este tipo.</summary>
+    public int? PlazoDias { get; set; }
     public int Orden { get; set; }
     public bool Activo { get; set; } = true;
     public DateTimeOffset CreadoEn { get; set; }

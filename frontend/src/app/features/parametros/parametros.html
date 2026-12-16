@@ -295,6 +295,11 @@
             @if (erroresEl()['nombre']) { <small class="error-campo">{{ erroresEl()['nombre'] }}</small> }
           </label>
           <label class="campo"><span>Orden</span><input name="orden" type="number" [ngModel]="e.orden" (ngModelChange)="campoEl('orden', $event)" /></label>
+          @if (catalogo() === 'tipo_documental' && e.nuevoCatalogo === undefined) {
+            <label class="campo"><span>Plazo de atención (días hábiles)</span>
+              <input name="plazoDias" type="number" min="1" max="365" placeholder="Sin plazo sugerido" [ngModel]="e.plazoDias" (ngModelChange)="campoEl('plazoDias', $event)" />
+              <small class="ayuda">Se propone como fecha límite al distribuir o asignar un documento de este tipo.</small></label>
+          }
           <label class="campo"><span>Color (opcional)</span>
             <div class="fila-btn"><input type="color" name="colorSel" aria-label="Elegir color" [ngModel]="e.color || '#1e4fd8'" (ngModelChange)="campoEl('color', $event)" />
               <input name="color" class="mono" placeholder="#RRGGBB" aria-label="Color en hexadecimal (#RRGGBB)" [ngModel]="e.color" (ngModelChange)="campoEl('color', $event)" /></div>

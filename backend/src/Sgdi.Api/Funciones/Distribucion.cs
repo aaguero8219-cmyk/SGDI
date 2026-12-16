@@ -22,7 +22,7 @@ public sealed record SolicitudAtender([Required, MinLength(3), MaxLength(2000)] 
 public sealed record Destinatario(Guid Id, string Nombre, string? Cargo, Guid? UnidadId);
 public sealed record ResumenBandeja(int Pendientes, int Recibidas, int Vencidas, int PorVencer, int Asignadas = 0);
 public sealed record RecepcionDto(Guid Id, string Codigo, string Titulo, string? Remitente, string? CanalRecepcion, string NivelAcceso, DateOnly? FechaDocumento,
-    DateTimeOffset CreadoEn, int Distribuciones, int Pendientes);
+    DateTimeOffset CreadoEn, int Distribuciones, int Pendientes, string? TipoDocumental = null);
 
 /// <summary>Recepción de correspondencia, distribución a unidades o personas y bandeja de trabajo de cada quien.</summary>
 public static class RecepcionDistribucion
@@ -158,7 +158,7 @@ public static class RecepcionDistribucion
         var lista = await q.OrderByDescending(d => d.CreadoEn).Skip((pagina - 1) * tamano).Take(tamano)
             .Select(d => new RecepcionDto(d.Id, d.Codigo, d.Titulo, d.Remitente, d.CanalRecepcion, d.NivelAcceso, d.FechaDocumento, d.CreadoEn,
                 d.Distribuciones.Count(x => x.Estado != EstadoDistribucion.Devuelta),
-                d.Distribuciones.Count(x => x.Estado == EstadoDistribucion.Pendiente || x.Estado == EstadoDistribucion.Recibida)))
+                d.Distribuciones.Count(x => x.Estado == EstadoDistribucion.Pendiente || x.Estado == EstadoDistribucion.Recibida), d.TipoDocumental))
             .ToListAsync(ct);
         return Results.Ok(new Pagina<RecepcionDto>(lista, total, pagina, tamano));
     }

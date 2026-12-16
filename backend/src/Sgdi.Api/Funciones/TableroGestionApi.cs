@@ -13,7 +13,7 @@ using Sgdi.Infraestructura.Parametrizacion;
 namespace Sgdi.Api.Funciones;
 
 public sealed record IndicadorGestion(string Clave, string Etiqueta, double? Valor, double? Anterior, string Unidad, bool MayorEsMejor);
-public sealed record UnidadGestion(string Codigo, string Unidad, int Recibidos, int Atendidos, int Pendientes, int Vencidos, int? EnPlazoPct, double? DiasPromedio);
+public sealed record UnidadGestion(string Codigo, string Unidad, int Recibidos, int Atendidos, int Pendientes, int Vencidos, int? EnPlazoPct, double? DiasPromedio, Guid? UnidadId = null);
 public sealed record CuelloBotella(string Flujo, string Paso, int Atendidas, int Pendientes, int Vencidas, double? HorasPromedio, double? HorasMaximo);
 public sealed record MesGestion(string Mes, int Documentos, int Firmas, int Atendidos, int Vencidos);
 public sealed record AhorroPapel(int DocumentosElectronicos, int? PctElectronicos, long Paginas, long Hojas, double Arboles, double AguaLitros, double Co2Kg, double Colones,
@@ -25,6 +25,8 @@ public sealed record AhorroPapel(int DocumentosElectronicos, int? PctElectronico
 public sealed record PlazoUnidad(string Codigo, string Unidad, int Abiertos, int Vencidos, int VencenHoy, int Proximos, int EnPlazo, int SinFecha,
     int Escalados, int? MayorAtraso, int DiasEscalamiento, Guid? UnidadId = null);
 /// <summary>Un trámite abierto de la unidad en el detalle del tablero. El título solo va si quien consulta puede ver el documento.</summary>
+/// <summary>Un mes de la tendencia: lo recibido, lo atendido y, de lo atendido con fecha límite, cuánto se atendió a tiempo.</summary>
+public sealed record MesTendencia(string Mes, int Recibidos, int Atendidos, int ConLimite, int EnPlazo, int? PctEnPlazo);
 public sealed record TramiteAbierto(Guid DocumentoId, string Codigo, string? Titulo, string Responsable, DateTimeOffset Recibido, DateOnly? FechaLimite,
     int? Dias, int Escalamiento);
 public sealed record TableroGestion(int Meses, DateTimeOffset Desde, DateTimeOffset Hasta, IReadOnlyList<IndicadorGestion> Indicadores, IReadOnlyList<UnidadGestion> PorUnidad,
@@ -45,6 +47,7 @@ public static class TableroGestionApi
     public static void Mapear(IEndpointRouteBuilder app)
     {
         app.MapGet("/api/tablero/gestion", Obtener).WithTags("Reportes").RequierePermiso(Permisos.ReportesVer);
+        app.MapGet("/api/tablero/gestion/tendencia", Tendencia).WithTags("Reportes").RequierePermiso(Permisos.ReportesVer);
         app.MapGet("/api/tablero/gestion/unidades/{id:guid}/abiertos", Abiertos).WithTags("Reportes").RequierePermiso(Permisos.ReportesVer);
     }
 
@@ -72,6 +75,30 @@ public static class TableroGestionApi
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "tablero.detalle_unidad", Descripcion: $"Consulta de los trámites abiertos de {unidad} en el tablero.",
             EntidadTipo: "Unidad", EntidadId: id.ToString()), ct);
         return Results.Ok(new { unidad, habiles = feriados is not null, tramites = lista });
+    }
+
+    /// <summary>Tendencia de los últimos 12 meses (incluido el actual): recibidos, atendidos y porcentaje atendido en plazo; de toda la institución o de una unidad.</summary>
+    private static async Task<IResult> Tendencia(Guid? unidadId, SgdiDbContext db, TimeProvider reloj, CancellationToken ct)
+        => Results.Ok(await TendenciaAsync(db, unidadId, DateOnly.FromDateTime(reloj.GetUtcNow().UtcDateTime), ct));
+
+    public static async Task<List<MesTendencia>> TendenciaAsync(SgdiDbContext db, Guid? unidadId, DateOnly hoy, CancellationToken ct)
+    {
+        var primero = new DateOnly(hoy.Year, hoy.Month, 1).AddMonths(-11);
+        var inicio = new DateTimeOffset(primero.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var q = db.Distribuciones.AsNoTracking().Where(d => d.Tipo == TipoDistribucion.Tramite && (d.CreadoEn >= inicio || d.AtendidoEn >= inicio)
+            && !(d.UsuarioDestinoId == null && db.Distribuciones.Any(a => a.OrigenId == d.Id && a.Estado != EstadoDistribucion.Devuelta)));
+        if (unidadId is { } u) q = q.Where(d => d.UnidadDestinoId == u);
+        var filas = await q.Select(d => new { d.CreadoEn, d.AtendidoEn, d.FechaLimite, d.Estado }).ToListAsync(ct);
+        return Enumerable.Range(0, 12).Select(i =>
+        {
+            var mes = primero.AddMonths(i);
+            bool EnMes(DateTimeOffset? f) => f is { } x && x.UtcDateTime.Year == mes.Year && x.UtcDateTime.Month == mes.Month;
+            var atendidas = filas.Where(f => f.Estado == EstadoDistribucion.Atendida && EnMes(f.AtendidoEn)).ToList();
+            var conLimite = atendidas.Where(f => f.FechaLimite != null).ToList();
+            var enPlazo = conLimite.Count(f => DateOnly.FromDateTime(f.AtendidoEn!.Value.UtcDateTime) <= f.FechaLimite);
+            return new MesTendencia($"{mes:yyyy-MM}", filas.Count(f => EnMes(f.CreadoEn)), atendidas.Count, conLimite.Count, enPlazo,
+                conLimite.Count == 0 ? null : (int)Math.Round(100.0 * enPlazo / conLimite.Count));
+        }).ToList();
     }
 
     /// <summary>Trámites abiertos, sin contar dos veces lo enviado a una unidad que ya se asignó a una persona.</summary>
@@ -108,7 +135,7 @@ public static class TableroGestionApi
             var dias = atendidos.Where(d => d.AtendidoEn != null).Select(d => (d.AtendidoEn!.Value - d.CreadoEn).TotalDays).ToList();
             var (cod, nom) = unidades.GetValueOrDefault(g.Key, ("?", "Unidad eliminada"));
             return new UnidadGestion(cod, nom, g.Count(), atendidos.Count, g.Count(d => !Atendido(d.Estado)), g.Count(d => Vencido(d.Estado, d.FechaLimite)),
-                Pct(conLimite.Count(d => ATiempo(d.AtendidoEn, d.FechaLimite)), conLimite.Count), dias.Count == 0 ? null : Math.Round(dias.Average(), 1));
+                Pct(conLimite.Count(d => ATiempo(d.AtendidoEn, d.FechaLimite)), conLimite.Count), dias.Count == 0 ? null : Math.Round(dias.Average(), 1), g.Key);
         }).OrderByDescending(u => u.Vencidos).ThenBy(u => u.EnPlazoPct ?? 101).ThenByDescending(u => u.Recibidos).ToList();
 
         // ── Flujos de aprobación: tiempo de cada paso ──

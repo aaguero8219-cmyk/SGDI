@@ -12,11 +12,11 @@ public sealed record ParametroDto(string Clave, string Grupo, string Nombre, str
     string[]? Opciones, int? Minimo, int? Maximo, bool Editable, bool Publico, DateTimeOffset? ModificadoEn);
 public sealed record SolicitudValor([MaxLength(4000)] string? Valor);
 public sealed record CatalogoResumen(string Catalogo, int Elementos, int Activos, string Titulo = "", bool Sistema = false);
-public sealed record ElementoDto(Guid Id, string Catalogo, string Codigo, string Nombre, string? Descripcion, string? Color, int Orden, bool Activo);
+public sealed record ElementoDto(Guid Id, string Catalogo, string Codigo, string Nombre, string? Descripcion, string? Color, int Orden, bool Activo, int? PlazoDias = null);
 public sealed record SolicitudElemento(
     [Required, MaxLength(60), RegularExpression("^[A-Za-z0-9_-]{1,60}$")] string Codigo,
     [Required, MaxLength(160)] string Nombre, [MaxLength(500)] string? Descripcion,
-    [RegularExpression("^#[0-9a-fA-F]{6}$")] string? Color, int Orden = 0, bool Activo = true);
+    [RegularExpression("^#[0-9a-fA-F]{6}$")] string? Color, int Orden = 0, bool Activo = true, [Range(1, 365)] int? PlazoDias = null);
 public sealed record MenuDto(Guid Id, string Codigo, string Titulo, string Grupo, string Ruta, string Icono, int Orden, string? Permiso, bool Activa, bool EnConstruccion);
 public sealed record SolicitudMenu([Required, MaxLength(80)] string Titulo, [Required, MaxLength(80)] string Grupo, [Required, MaxLength(60)] string Icono,
     int Orden, [MaxLength(80)] string? Permiso, bool Activa);
@@ -104,7 +104,7 @@ public static class Parametrizacion
         var q = db.Catalogos.AsNoTracking().Where(c => c.Catalogo == catalogo);
         if (soloActivos) q = q.Where(c => c.Activo);
         return Results.Ok(await q.OrderBy(c => c.Orden).ThenBy(c => c.Nombre)
-            .Select(c => new ElementoDto(c.Id, c.Catalogo, c.Codigo, c.Nombre, c.Descripcion, c.Color, c.Orden, c.Activo)).ToListAsync(ct));
+            .Select(c => new ElementoDto(c.Id, c.Catalogo, c.Codigo, c.Nombre, c.Descripcion, c.Color, c.Orden, c.Activo, c.PlazoDias)).ToListAsync(ct));
     }
 
     private static async Task<IResult> CrearElemento(string catalogo, SolicitudElemento s, SgdiDbContext db, CancellationToken ct)
@@ -112,7 +112,8 @@ public static class Parametrizacion
         if (!System.Text.RegularExpressions.Regex.IsMatch(catalogo, "^[a-z0-9_]{2,60}$")) return Respuestas.Validacion("catalogo", "Nombre de catálogo no válido.");
         if (CatalogosSistema.EsSistema(catalogo)) return Respuestas.Error(MotivoSistema, 409);
         if (await db.Catalogos.AnyAsync(c => c.Catalogo == catalogo && c.Codigo == s.Codigo, ct)) return Respuestas.Validacion("codigo", "Ya existe ese código en el catálogo.");
-        var e = new ElementoCatalogo { Catalogo = catalogo, Codigo = s.Codigo, Nombre = s.Nombre.Trim(), Descripcion = s.Descripcion, Color = s.Color, Orden = s.Orden, Activo = s.Activo };
+        var e = new ElementoCatalogo { Catalogo = catalogo, Codigo = s.Codigo, Nombre = s.Nombre.Trim(), Descripcion = s.Descripcion, Color = s.Color, Orden = s.Orden, Activo = s.Activo,
+            PlazoDias = catalogo == "tipo_documental" ? s.PlazoDias : null };
         db.Catalogos.Add(e);
         await db.SaveChangesAsync(ct);
         return Results.Created($"/api/catalogos/{catalogo}/{e.Id}", new { e.Id });
@@ -125,6 +126,7 @@ public static class Parametrizacion
         if (CatalogosSistema.EsSistema(catalogo) && s.Codigo != e.Codigo) return Respuestas.Validacion("codigo", "El código de un catálogo del sistema no se puede cambiar.");
         if (await db.Catalogos.AnyAsync(c => c.Catalogo == catalogo && c.Codigo == s.Codigo && c.Id != id, ct)) return Respuestas.Validacion("codigo", "Ya existe ese código en el catálogo.");
         e.Codigo = s.Codigo; e.Nombre = s.Nombre.Trim(); e.Descripcion = s.Descripcion; e.Color = s.Color; e.Orden = s.Orden; e.Activo = s.Activo;
+        e.PlazoDias = catalogo == "tipo_documental" ? s.PlazoDias : null;
         await db.SaveChangesAsync(ct);
         return Results.NoContent();
     }

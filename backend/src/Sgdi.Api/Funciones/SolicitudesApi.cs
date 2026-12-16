@@ -7,6 +7,7 @@ using Sgdi.Dominio.Archivo;
 using Sgdi.Dominio.Bitacora;
 using Sgdi.Dominio.Documentos;
 using Sgdi.Dominio.Seguridad;
+using Sgdi.Infraestructura.Almacenamiento;
 using Sgdi.Infraestructura.Archivo;
 using Sgdi.Infraestructura.Bitacora;
 using Sgdi.Infraestructura.Datos;
@@ -55,6 +56,7 @@ public static class SolicitudesApi
         g.MapPost("/{id:guid}/responder", Responder).RequiereAlgunPermiso(Permisos.SolicitudesGestionar, Permisos.SolicitudesAtender);
         g.MapPost("/{id:guid}/desistir", Desistir).RequierePermiso(Permisos.SolicitudesGestionar);
         g.MapPost("/{id:guid}/clave-consulta", ClaveConsulta).RequierePermiso(Permisos.SolicitudesGestionar);
+        g.MapGet("/{id:guid}/adjuntos/{adjunto:guid}", DescargarAdjunto).RequiereAlgunPermiso(Permisos.SolicitudesGestionar, Permisos.SolicitudesAtender);
 
         var f = app.MapGroup("/api/feriados").WithTags("Solicitudes de información");
         f.MapGet("/", Feriados).RequireAuthorization();
@@ -65,6 +67,7 @@ public static class SolicitudesApi
             return Results.Ok(new { habiles = feriados is not null, feriados = (feriados ?? []).Select(x => new { x.Fecha, x.Anual }) });
         }).RequireAuthorization();
         f.MapPost("/", CrearFeriado).RequiereAlgunPermiso(Permisos.SolicitudesGestionar, Permisos.ParametrosGestionar);
+        f.MapPost("/costa-rica/{anio:int}", PrecargarFeriados).RequiereAlgunPermiso(Permisos.SolicitudesGestionar, Permisos.ParametrosGestionar);
         f.MapDelete("/{id:guid}", BorrarFeriado).RequiereAlgunPermiso(Permisos.SolicitudesGestionar, Permisos.ParametrosGestionar);
         app.MapGet("/api/calendario/vencimiento", Vencimiento).WithTags("Solicitudes de información").RequireAuthorization();
     }
@@ -193,6 +196,8 @@ public static class SolicitudesApi
             PuedeProrrogar = Abierta(s.Estado) && s.ProrrogaDias == 0 && r >= 0,
             PuedeComplementar = s.Estado == EstadoSolicitud.Atendida,
             DelPortal = s.CuentaCiudadanaId != null, ConClave = s.ClaveConsultaHuella != null,
+            Adjuntos = await db.AdjuntosSolicitud.AsNoTracking().Where(a => a.SolicitudId == s.Id).OrderBy(a => a.CreadoEn)
+                .Select(a => new { a.Id, a.NombreArchivo, a.TipoContenido, a.Archivo.Tamano }).ToListAsync(ct),
             ProrrogaMaxima = await parametros.EnteroAsync(ClavesParametro.SolicitudesProrrogaMaxima, 10, ct),
         });
     }
@@ -380,6 +385,21 @@ public static class SolicitudesApi
         return Results.Ok(new { sol.Codigo, clave = PortalCiudadanoApi.Formato(clave), enviada, renovada });
     }
 
+    /// <summary>Descarga de un archivo que la persona adjuntó en el portal (solo quien puede ver la solicitud). Queda en la bitácora.</summary>
+    private static async Task<IResult> DescargarAdjunto(Guid id, Guid adjunto, HttpContext http, SgdiDbContext db, ServicioAlmacenamiento almacenamiento,
+        IRegistroBitacora bitacora, CancellationToken ct)
+    {
+        var visibles = await VisiblesAsync(http, db, ct);
+        if (!await visibles.AnyAsync(s => s.Id == id, ct)) return Respuestas.NoEncontrado("La solicitud");
+        var a = await db.AdjuntosSolicitud.AsNoTracking().FirstOrDefaultAsync(x => x.Id == adjunto && x.SolicitudId == id, ct);
+        if (a is null) return Respuestas.NoEncontrado("El adjunto");
+        var bytes = await almacenamiento.LeerArchivoAsync(a.Archivo, ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "solicitud.adjunto_descarga",
+            Descripcion: $"Descarga del adjunto «{a.NombreArchivo}» de la solicitud.", EntidadTipo: "SolicitudInformacion", EntidadId: id.ToString()), ct);
+        http.Response.Headers.CacheControl = "no-store";
+        return Results.File(bytes, a.TipoContenido, a.NombreArchivo);
+    }
+
     private static async Task<IResult> Desistir(Guid id, SolicitudDesistir s, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora, TimeProvider reloj, CancellationToken ct)
     {
         var sol = await db.Solicitudes.FirstOrDefaultAsync(x => x.Id == id, ct);
@@ -415,6 +435,20 @@ public static class SolicitudesApi
 
     private static async Task<IResult> Feriados(SgdiDbContext db, CancellationToken ct)
         => Results.Ok(await db.Feriados.AsNoTracking().OrderBy(f => f.Anual ? 0 : 1).ThenBy(f => f.Fecha).Select(f => new { f.Id, f.Fecha, f.Nombre, f.Anual }).ToListAsync(ct));
+
+    /// <summary>Agrega los feriados de Costa Rica que falten: los fijos (anuales) y Jueves y Viernes Santo del año indicado.</summary>
+    private static async Task<IResult> PrecargarFeriados(int anio, SgdiDbContext db, IRegistroBitacora bitacora, TimeProvider reloj, CancellationToken ct)
+    {
+        var actual = reloj.GetUtcNow().Year;
+        if (anio < actual - 1 || anio > actual + 2) return Respuestas.Validacion("anio", $"Indique un año entre {actual - 1} y {actual + 2}.");
+        var nuevos = FeriadosCostaRica.Faltantes(anio, await db.Feriados.AsNoTracking().ToListAsync(ct));
+        if (nuevos.Count == 0) return Results.Ok(new { agregados = 0, nombres = Array.Empty<string>() });
+        db.Feriados.AddRange(nuevos);
+        await db.SaveChangesAsync(ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Configuracion, "feriado.precarga",
+            Descripcion: $"Se agregaron {nuevos.Count} feriado(s) de Costa Rica para {anio}: {string.Join(", ", nuevos.Select(n => n.Nombre))}.", EntidadTipo: "Feriado"), ct);
+        return Results.Ok(new { agregados = nuevos.Count, nombres = nuevos.Select(n => $"{n.Nombre} ({n.Fecha:dd/MM})") });
+    }
 
     private static async Task<IResult> CrearFeriado(FeriadoNuevo s, SgdiDbContext db, IRegistroBitacora bitacora, CancellationToken ct)
     {

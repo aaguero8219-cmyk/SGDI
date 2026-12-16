@@ -1,5 +1,6 @@
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { bajarArchivo } from '@core/archivo';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -8,7 +9,7 @@ import { erroresCampo, mensajeError } from '@core/interceptor';
 import { Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 
-interface Funcionario { id: string; nombre: string; cargo: string | null; restringidos: boolean; }
+interface Funcionario { id: string; nombre: string; cargo: string | null; restringidos: boolean; abiertos: number; vencidos: number; }
 interface Asignacion { id: string; documentoId: string; codigo: string; titulo: string | null; usuarioId: string; usuario: string; instruccion: string | null; fechaLimite: string | null; asignada: string; }
 interface Datos { unidadId: string; unidad: string; suplencia: string | null; funcionarios: Funcionario[]; asignaciones: Asignacion[]; }
 interface Resultado { reasignadas: number; omitidas: string[]; }
@@ -49,7 +50,7 @@ interface Resultado { reasignadas: number; omitidas: string[]; }
           <label class="campo"><span>Pasar a <em>*</em></span>
             <select name="a" [ngModel]="a()" (ngModelChange)="a.set($event)" [attr.aria-invalid]="!!errores()['usuarioId']">
               <option value="">Elija a quién</option>
-              @for (p of d.funcionarios; track p.id) { <option [value]="p.id" [disabled]="p.id === de()">{{ p.nombre }}{{ p.cargo ? ' · ' + p.cargo : '' }}</option> }
+              @for (p of d.funcionarios; track p.id) { <option [value]="p.id" [disabled]="p.id === de()">{{ p.nombre }} · {{ p.abiertos ? p.abiertos + ' abiertos' + (p.vencidos ? ', ' + p.vencidos + ' vencidos' : '') : 'sin trámites' }}</option> }
             </select>
             @if (errores()['usuarioId']) { <small class="error-campo">{{ errores()['usuarioId'] }}</small> }</label>
         </div>
@@ -91,6 +92,25 @@ interface Resultado { reasignadas: number; omitidas: string[]; }
           <app-vacio icono="inbox" titulo="Sin asignaciones abiertas" [texto]="de() ? 'Esta persona no tiene trámites asignados por atender.' : 'Nadie en la unidad tiene trámites asignados por atender.'" />
         }
       </section>
+      <section class="tarjeta" style="margin-top:1rem">
+        <div class="tarjeta-cab"><div><h2>Carga de trabajo de la unidad</h2><small class="tenue">Trámites asignados abiertos por persona, hoy</small></div>
+          <div class="barra" style="gap:.4rem">
+            <select class="entrada compacta" name="periodoInf" [ngModel]="periodoInf()" (ngModelChange)="periodoInf.set($event)" aria-label="Período del informe">
+              <option value="semana">Últimos 7 días</option><option value="mes">Mes anterior</option><option value="trimestre">Trimestre anterior</option>
+            </select>
+            <button class="btn sec chico" type="button" (click)="exportar('csv')" [disabled]="exportando()"><app-icono nombre="file-down" [tam]="14" />Excel</button>
+            <button class="btn sec chico" type="button" (click)="exportar('pdf')" [disabled]="exportando()"><app-icono nombre="file-down" [tam]="14" />PDF</button>
+          </div></div>
+        <div class="tabla-envoltura"><table class="tabla">
+          <caption class="sr">Carga de trabajo por persona en {{ d.unidad }}</caption>
+          <thead><tr><th>Persona</th><th class="num">Abiertos</th><th class="num">Vencidos</th><th></th></tr></thead>
+          <tbody>@for (p of porCarga(); track p.id) {
+            <tr><td>{{ p.nombre }}@if (p.cargo) { <small class="tenue"> · {{ p.cargo }}</small> }</td><td class="num">{{ p.abiertos }}</td>
+              <td class="num">@if (p.vencidos) { <span class="pastilla error">{{ p.vencidos }}</span> } @else { 0 }</td>
+              <td>@if (p.abiertos) { <button class="btn fantasma chico" type="button" (click)="elegirDe(p.id)">Ver sus trámites</button> }</td></tr>
+          }</tbody></table></div>
+        <small class="tenue">El informe compara lo recibido, atendido y atendido en plazo con el período anterior de igual duración.</small>
+      </section>
       @if (resultado(); as r) {
         <section class="tarjeta" role="status" style="margin-top:1rem">
           <p><b>{{ r.reasignadas }} trámite(s) reasignado(s).</b></p>
@@ -102,6 +122,23 @@ interface Resultado { reasignadas: number; omitidas: string[]; }
 })
 export class Reasignar {
   private readonly http = inject(HttpClient);
+  /** Desde la sugerencia al registrar una suplencia: ?de=titular&a=suplente. */
+  readonly deInicial = input<string | undefined>(undefined, { alias: 'de' });
+  readonly aInicial = input<string | undefined>(undefined, { alias: 'a' });
+  private aplicado = false;
+  protected readonly porCarga = computed(() => [...(this.datos()?.funcionarios ?? [])].sort((x, y) => y.vencidos - x.vencidos || y.abiertos - x.abiertos || x.nombre.localeCompare(y.nombre, 'es')));
+  protected readonly periodoInf = signal<'semana' | 'mes' | 'trimestre'>('mes');
+  protected readonly exportando = signal(false);
+
+  /** Informe de la unidad (Excel o PDF) comparado con el período anterior. */
+  protected async exportar(formato: 'csv' | 'pdf'): Promise<void> {
+    const d = this.datos();
+    if (!d) return;
+    this.exportando.set(true);
+    try { await bajarArchivo(this.http, `/api/tablero/gestion/unidades/${d.unidadId}/informe?periodo=${this.periodoInf()}&formato=${formato}`, `informe.${formato}`); }
+    catch (e) { this.error.set(mensajeError(e)); } finally { this.exportando.set(false); }
+  }
+
   protected readonly calendario = inject(CalendarioService);
   protected readonly datos = signal<Datos | null>(null);
   protected readonly de = signal('');
@@ -130,7 +167,15 @@ export class Reasignar {
   }
 
   private async cargar(): Promise<void> {
-    try { this.datos.set(await firstValueFrom(this.http.get<Datos>('/api/unidad/asignaciones'))); }
+    try {
+      this.datos.set(await firstValueFrom(this.http.get<Datos>('/api/unidad/asignaciones')));
+      if (!this.aplicado) {
+        this.aplicado = true;
+        const d = this.datos()!;
+        if (this.deInicial() && d.asignaciones.some((x) => x.usuarioId === this.deInicial())) this.elegirDe(this.deInicial()!);
+        if (this.aInicial() && this.aInicial() !== this.de() && d.funcionarios.some((f) => f.id === this.aInicial())) this.a.set(this.aInicial()!);
+      }
+    }
     catch (e) { this.error.set(mensajeError(e)); }
   }
 

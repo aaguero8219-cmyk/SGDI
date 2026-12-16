@@ -66,7 +66,7 @@ export interface Distribucion {
 }
 export interface Destinatario { id: string; nombre: string; cargo: string | null; unidadId: string | null; }
 export interface ResumenBandeja { pendientes: number; recibidas: number; vencidas: number; porVencer: number; asignadas?: number; }
-export interface FuncionarioUnidad { id: string; nombre: string; cargo: string | null; restringidos: boolean; }
+export interface FuncionarioUnidad { id: string; nombre: string; cargo: string | null; restringidos: boolean; abiertos?: number; vencidos?: number; }
 export interface CorrespondenciaUnidad {
   unidadId: string; unidad: string | null; llega: boolean; propia: boolean; puedeAsignar: boolean;
   acuse: { usuario: string | null; fecha: string } | null; asignaciones: Distribucion[]; funcionarios: FuncionarioUnidad[];
@@ -75,7 +75,7 @@ export interface CorrespondenciaUnidad {
 }
 export interface Recepcion {
   id: string; codigo: string; titulo: string; remitente: string | null; canalRecepcion: string | null; nivelAcceso: string; fechaDocumento: string | null;
-  creadoEn: string; distribuciones: number; pendientes: number;
+  creadoEn: string; distribuciones: number; pendientes: number; tipoDocumental?: string | null;
 }
 
 export const NOMBRE_FASE: Record<FaseArchivo, string> = { Gestion: 'Archivo de gestión', Central: 'Archivo central', Historico: 'Archivo histórico', Eliminado: 'Eliminado' };
@@ -116,3 +116,16 @@ export interface UbicacionFisica {
 }
 export interface ExpedienteFisico { id: string; codigo: string; titulo: string | null; nivelAcceso: string; fase: string; prestadoA: string | null; }
 export interface MovimientoFisico { id: string; desde: string | null; hacia: string | null; motivo: string; acta: string | null; folios: number | null; usuario: string | null; creadoEn: string; }
+
+/** Descarga un archivo del API con la sesión (informes, adjuntos). */
+export async function bajarArchivo(http: import('@angular/common/http').HttpClient, url: string, nombre: string): Promise<void> {
+  const { firstValueFrom } = await import('rxjs');
+  const r = await firstValueFrom(http.get(url, { responseType: 'blob', observe: 'response' }));
+  const cd = r.headers.get('content-disposition') ?? '';
+  const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(r.body!);
+  a.download = m ? decodeURIComponent(m[1]!) : nombre;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}

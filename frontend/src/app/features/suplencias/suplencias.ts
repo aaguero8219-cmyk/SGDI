@@ -16,6 +16,7 @@ export interface Suplencia {
   jefatura: boolean; motivo: string; estado: 'vigente' | 'programada' | 'finalizada' | 'terminada'; creadaPor: string | null; creadaEn: string;
   revocadaEn: string | null; revocadaPor: string | null; puedeTerminar: boolean; firma?: boolean;
 }
+interface Sugerencia { reasignables: number; jefaturaAvisada?: boolean; titularId: string; suplenteId: string; mismaUnidad: boolean; titular: string; suplente: string; }
 interface Persona { id: string; nombre: string; cargo: string | null; unidad: string | null; }
 
 /** Fecha local en formato yyyy-mm-dd, sumando días. */
@@ -62,6 +63,16 @@ const ESTADOS: Record<Suplencia['estado'], { texto: string; clase: string }> = {
         <div class="txt"><b>Hoy atiende la bandeja de {{ a.titular }}</b>
           <p>Hasta el {{ corto(a.hasta) }}{{ a.unidad ? ' · con la jefatura de ' + a.unidad : '' }}. Sus pendientes aparecen en su bandeja marcados «En suplencia».</p></div>
         <a class="btn sec chico" routerLink="/bandeja"><app-icono nombre="inbox" [tam]="14" />Ir a la bandeja</a>
+      </div>
+    }
+
+    @if (sugerencia(); as g) {
+      <div class="atiende" role="status">
+        <app-icono nombre="arrow-right-left" [tam]="22" />
+        <div class="txt"><b>{{ g.titular }} tiene {{ g.reasignables }} trámite(s) asignado(s) sin atender</b>
+          <p>Durante la suplencia, {{ g.suplente }} los verá en su bandeja. Si la ausencia es larga o prefiere que pasen a otra persona, puede reasignarlos.</p></div>
+        <a class="btn sec chico" routerLink="/reasignar" [queryParams]="{ de: g.titularId, a: g.mismaUnidad ? g.suplenteId : null }"><app-icono nombre="arrow-right-left" [tam]="14" />Reasignar</a>
+        <button class="btn fantasma chico" type="button" (click)="sugerencia.set(null)" aria-label="Cerrar sugerencia"><app-icono nombre="x" [tam]="14" /></button>
       </div>
     }
 
@@ -198,17 +209,22 @@ export class Suplencias {
     }
   }
 
+  /** Tras registrar: trámites del titular que la jefatura podría reasignar. */
+  protected readonly sugerencia = signal<Sugerencia | null>(null);
+
   protected async registrar(): Promise<void> {
     if (!this.listo()) return;
     this.enviando.set(true);
     this.errores.set({});
     this.error.set('');
     try {
-      await firstValueFrom(this.http.post('/api/suplencias', {
+      const r = await firstValueFrom(this.http.post<Sugerencia>('/api/suplencias', {
         titularId: this.paraOtra() ? this.titular() : null, suplenteId: this.suplente(), desde: this.desde(), hasta: this.hasta(),
         jefatura: this.jefatura(), firma: this.firma(), motivo: this.motivo().trim(),
       }));
       this.avisos.ok('Suplencia registrada. Se avisó por correo a quien le suplirá.');
+      this.sugerencia.set(r?.reasignables ? r : null);
+      if (r?.jefaturaAvisada) this.avisos.ok(`${r.titular} tiene trámites asignados sin atender: se avisó a la jefatura de su unidad por si prefiere reasignarlos.`);
       this.suplente.set(''); this.titular.set(''); this.motivo.set(''); this.jefatura.set(false); this.firma.set(false);
       await this.cargar();
       void this.servicio.recargar();

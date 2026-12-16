@@ -32,7 +32,7 @@ interface SolicitudDetalle {
   asignadaA: string | null; asignado: string | null; resultado: Resultado | null; respuesta: string | null; fundamento: string | null; respondidaEn: string | null; respondio: string | null;
   documentoEntrada: { id: string; codigo: string; titulo: string } | null; documentoRespuesta: { id: string; codigo: string; titulo: string } | null;
   documentos: DocumentoEntregado[]; puedeProrrogar: boolean; prorrogaMaxima: number; puedeComplementar: boolean;
-  delPortal?: boolean; conClave?: boolean;
+  delPortal?: boolean; conClave?: boolean; adjuntos?: { id: string; nombreArchivo: string; tipoContenido: string; tamano: number }[];
 }
 interface Resumen { abiertas: number; vencidas: number; porVencer: number; atendidasMes: number; }
 interface Feriado { id: string; fecha: string; nombre: string; anual: boolean; }
@@ -113,7 +113,13 @@ function textoPlazo(s: { semaforo: Semaforo; restantes: number }): string {
       </section>
     } @else {
       <section class="tarjeta">
-        <div class="tarjeta-cab"><div><h2>Días no hábiles</h2><p class="pequeno tenue">Los plazos no cuentan sábados, domingos ni estos días. Los anuales se repiten cada año (feriados de fecha fija); los demás, solo esa fecha (asuetos, feriados móviles).</p></div></div>
+        <div class="tarjeta-cab"><div><h2>Días no hábiles</h2><p class="pequeno tenue">Los plazos no cuentan sábados, domingos ni estos días. Los anuales se repiten cada año (feriados de fecha fija); los demás, solo esa fecha (asuetos, feriados móviles).</p></div>
+          <div class="fila-entre" style="gap:.4rem">
+            <select class="entrada compacta" name="anioPrecarga" [ngModel]="anioPrecarga()" (ngModelChange)="anioPrecarga.set(+$event)" aria-label="Año a precargar">
+              @for (a of aniosPrecarga; track a) { <option [ngValue]="a">{{ a }}</option> }
+            </select>
+            <button class="btn sec chico" type="button" (click)="precargarFeriados()" [disabled]="precargando()" title="Feriados de fecha fija y Jueves y Viernes Santo del año"><app-icono nombre="calendar" [tam]="14" />Precargar feriados de Costa Rica</button>
+          </div></div>
         <form class="rejilla-campos" (ngSubmit)="agregarFeriado()" novalidate style="align-items:end;margin-bottom:1rem">
           <label class="campo"><span>Fecha <em>*</em></span><input type="date" name="fFecha" [ngModel]="fFecha()" (ngModelChange)="fFecha.set($event)" /></label>
           <label class="campo"><span>Nombre <em>*</em></span><input name="fNombre" maxlength="120" [ngModel]="fNombre()" (ngModelChange)="fNombre.set($event)" /></label>
@@ -207,8 +213,27 @@ export class Solicitudes implements OnInit {
       medioNotificacion: '', canal: '', asunto: '', detalle: '', recibidaEl: '', documentoEntrada: '' };
   }
 
+  /** ?pestana=calendario (desde el aviso de diciembre). */
+  readonly pestanaInicial = input<string | undefined>(undefined, { alias: 'pestana' });
+
   ngOnInit(): void {
     void this.cargar();
+    if (this.pestanaInicial() === 'calendario' && this.gestiona) void this.abrirCalendario();
+  }
+
+  protected readonly anioPrecarga = signal(new Date().getMonth() === 11 ? new Date().getFullYear() + 1 : new Date().getFullYear());
+  protected readonly aniosPrecarga = [new Date().getFullYear(), new Date().getFullYear() + 1];
+  protected readonly precargando = signal(false);
+
+  /** Agrega los feriados de Costa Rica que falten: los de fecha fija (anuales) y Jueves y Viernes Santo del año elegido. */
+  protected async precargarFeriados(): Promise<void> {
+    this.precargando.set(true);
+    try {
+      const r = await firstValueFrom(this.http.post<{ agregados: number; nombres: string[] }>(`/api/feriados/costa-rica/${this.anioPrecarga()}`, {}));
+      if (r.agregados) this.avisos.ok(`Se agregaron ${r.agregados} feriado(s): ${r.nombres.join(', ')}. Revise los traslados a lunes que disponga la ley para ese año.`);
+      else this.avisos.ok(`Los feriados de Costa Rica de ${this.anioPrecarga()} ya estaban registrados.`);
+      await this.abrirCalendario();
+    } catch (e) { this.avisos.error(mensajeError(e)); } finally { this.precargando.set(false); }
   }
 
   async cargar(): Promise<void> {
@@ -326,6 +351,14 @@ export class Solicitudes implements OnInit {
           <section class="tarjeta">
             <div class="tarjeta-cab"><h2>Solicitud</h2></div>
             <p style="white-space:pre-line;margin-bottom:1rem">{{ s.detalle }}</p>
+            @if (s.adjuntos?.length) {
+              <ul class="lista" aria-label="Archivos que adjuntó la persona" style="margin-bottom:1rem">
+                @for (a of s.adjuntos; track a.id) {
+                  <li class="fila-entre"><span><app-icono nombre="paperclip" [tam]="14" /> {{ a.nombreArchivo }} <small class="tenue">{{ kb(a.tamano) }} KB</small></span>
+                    <button class="btn fantasma chico" type="button" (click)="bajarAdjunto(s, a.id, a.nombreArchivo)"><app-icono nombre="download" [tam]="14" />Descargar</button></li>
+                }
+              </ul>
+            }
             <dl class="dl">
               <dt>Solicitante</dt><dd>{{ s.solicitanteNombre }}@if (s.solicitanteIdentificacion) { · {{ s.solicitanteIdentificacion }} }</dd>
               @if (s.solicitanteCorreo) { <dt>Correo</dt><dd>{{ s.solicitanteCorreo }}</dd> }
@@ -594,6 +627,17 @@ export class Solicitud implements OnInit {
       const c = erroresCampo(e);
       this.erroresResp.set(Object.keys(c).length ? c : { general: mensajeError(e) });
     }
+  }
+
+  protected kb(b: number): number { return Math.max(1, Math.round(b / 1024)); }
+
+  protected async bajarAdjunto(s: SolicitudDetalle, id: string, nombre: string): Promise<void> {
+    try {
+      const blob = await firstValueFrom(this.http.get(`/api/solicitudes/${s.id}/adjuntos/${id}`, { responseType: 'blob' }));
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = nombre; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) { this.avisos.error(mensajeError(e)); }
   }
 
   protected readonly claveNueva = signal<{ clave: string; enviada: boolean } | null>(null);

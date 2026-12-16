@@ -22,6 +22,8 @@ import { Agrupacion, Explorador, SeleccionGrupo } from '@shared/explorador';
 import { Selector } from '@shared/selector';
 import { opcionDe } from '@core/fuentes';
 
+interface BusquedaGuardada { id: string; nombre: string; filtros: string; alerta: boolean; }
+
 @Component({
   selector: 'app-documentos',
   imports: [FormsModule, RouterLink, Icono, Paginador, Vacio, FechaPipe, Nivel, AgenteFirma, Explorador, Selector],
@@ -109,6 +111,30 @@ import { opcionDe } from '@core/fuentes';
             @if (op.procesos.length && (vista() !== 'grupos' || por() !== 'proceso')) {
               <label class="campo"><span>Proceso</span>
                 <app-selector [etiqueta]="'Proceso'" [opciones]="optProcesosF()" placeholder="Todos" [ngModel]="proceso()" (ngModelChange)="filtrar(() => proceso.set($event))" /></label> }
+          }
+        </div>
+      }
+      @if (modo() === 'datos' && (guardadas().length || puedeGuardar())) {
+        <div class="guardadas" aria-label="Búsquedas guardadas">
+          @for (b of guardadas(); track b.id) {
+            <span class="chip guardada">
+              <button type="button" class="enlace" (click)="aplicar(b)" [title]="'Aplicar «' + b.nombre + '»'"><app-icono nombre="star" [tam]="12" />{{ b.nombre }}</button>
+              <button type="button" (click)="alternarAlerta(b)" [attr.aria-pressed]="b.alerta" [attr.aria-label]="(b.alerta ? 'Quitar la alerta de ' : 'Avisarme cuando llegue algo de ') + b.nombre"
+                [title]="b.alerta ? 'Le avisamos cuando llega un documento nuevo que la cumple' : 'Sin alerta'"><app-icono [nombre]="b.alerta ? 'bell-ring' : 'bell'" [tam]="12" /></button>
+              <button type="button" (click)="borrarGuardada(b)" [attr.aria-label]="'Borrar la búsqueda ' + b.nombre"><app-icono nombre="x" [tam]="12" /></button>
+            </span>
+          }
+          @if (puedeGuardar()) {
+            @if (guardando()) {
+              <form class="guardar-busqueda" (ngSubmit)="guardarBusqueda()">
+                <input class="entrada compacta" name="nombreBusqueda" maxlength="120" placeholder="Nombre, p. ej. «Contraloría»" [ngModel]="nombreBusqueda()" (ngModelChange)="nombreBusqueda.set($event)" aria-label="Nombre de la búsqueda" />
+                <label class="interruptor"><input type="checkbox" name="alertaBusqueda" [ngModel]="alertaBusqueda()" (ngModelChange)="alertaBusqueda.set($event)" /><span>Avisarme cuando llegue algo nuevo</span></label>
+                <button class="btn chico" type="submit" [disabled]="!nombreBusqueda().trim()">Guardar</button>
+                <button class="btn fantasma chico" type="button" (click)="guardando.set(false)">Cancelar</button>
+              </form>
+            } @else {
+              <button type="button" class="btn fantasma chico" (click)="guardando.set(true)"><app-icono nombre="star" [tam]="14" />Guardar esta búsqueda</button>
+            }
           }
         </div>
       }
@@ -288,6 +314,7 @@ export class Documentos {
 
   constructor() {
     void this.ia.cargar();
+    void this.cargarGuardadas();
     void this.catalogos.lista('tipo_documental').then((l) => this.tipos.set(l));
     void this.catalogos.lista('nivel_acceso').then((l) => this.niveles.set(l));
     void inject(SeriesService).lista().then((l) => this.series.set(l)).catch(() => undefined);
@@ -305,6 +332,59 @@ export class Documentos {
   protected buscarEnContenido(): void {
     this.modo.set('contenido');
     this.pagina.set(1);
+  }
+
+  // ── Búsquedas guardadas ──
+  protected readonly guardadas = signal<BusquedaGuardada[]>([]);
+  protected readonly guardando = signal(false);
+  protected readonly nombreBusqueda = signal('');
+  protected readonly alertaBusqueda = signal(true);
+  /** Se puede guardar cuando hay texto o algún filtro (en la búsqueda por datos; la de contenido no tiene alertas). */
+  protected readonly puedeGuardar = computed(() => this.modo() === 'datos' && !!this.filtrosGuardables());
+  private readonly filtrosGuardables = computed(() => {
+    let p = new HttpParams();
+    for (const [k, v] of [['texto', this.texto().trim()], ['tipo', this.tipo()], ['nivel', this.nivel()], ['estado', this.estado()], ['desde', this.desde()], ['hasta', this.hasta()],
+      ['fase', this.fase()], ['sueltos', this.sueltos()], ['incompletos', this.incompletos()], ['correspondencia', this.correspondencia()], ['area', this.area()], ['proceso', this.proceso()]])
+      if (v) p = p.set(k, v);
+    if (this.serie()) p = p.set('serie', this.serie()).set('subseries', 'true');
+    return p.toString();
+  });
+
+  private async cargarGuardadas(): Promise<void> {
+    try { this.guardadas.set(await firstValueFrom(this.http.get<BusquedaGuardada[]>('/api/busquedas-guardadas'))); } catch { /* opcional */ }
+  }
+
+  protected async guardarBusqueda(): Promise<void> {
+    try {
+      await firstValueFrom(this.http.post('/api/busquedas-guardadas', { nombre: this.nombreBusqueda().trim(), filtros: this.filtrosGuardables(), alerta: this.alertaBusqueda() }));
+      this.avisos.ok(this.alertaBusqueda() ? 'Búsqueda guardada. Le avisaremos cuando llegue un documento nuevo que la cumpla.' : 'Búsqueda guardada.');
+      this.guardando.set(false); this.nombreBusqueda.set('');
+      await this.cargarGuardadas();
+    } catch (e) { this.avisos.error(mensajeError(e)); }
+  }
+
+  protected aplicar(b: BusquedaGuardada): void {
+    const p = new HttpParams({ fromString: b.filtros });
+    this.filtrar(() => {
+      this.limpiar();
+      this.texto.set(p.get('texto') ?? '');
+      const mapa: [string, { set(v: string): void }][] = [['tipo', this.tipo], ['nivel', this.nivel], ['estado', this.estado], ['desde', this.desde], ['hasta', this.hasta],
+        ['fase', this.fase], ['sueltos', this.sueltos], ['incompletos', this.incompletos], ['correspondencia', this.correspondencia], ['area', this.area], ['proceso', this.proceso], ['serie', this.serie]];
+      for (const [k, s] of mapa) s.set(p.get(k) ?? '');
+    });
+  }
+
+  protected async alternarAlerta(b: BusquedaGuardada): Promise<void> {
+    try {
+      await firstValueFrom(this.http.put(`/api/busquedas-guardadas/${b.id}/alerta`, { alerta: !b.alerta }));
+      this.guardadas.update((l) => l.map((x) => (x.id === b.id ? { ...x, alerta: !b.alerta } : x)));
+    } catch (e) { this.avisos.error(mensajeError(e)); }
+  }
+
+  protected async borrarGuardada(b: BusquedaGuardada): Promise<void> {
+    if (!confirm(`¿Borrar la búsqueda «${b.nombre}»?`)) return;
+    try { await firstValueFrom(this.http.delete(`/api/busquedas-guardadas/${b.id}`)); this.guardadas.update((l) => l.filter((x) => x.id !== b.id)); }
+    catch (e) { this.avisos.error(mensajeError(e)); }
   }
 
   protected limpiar(): void {

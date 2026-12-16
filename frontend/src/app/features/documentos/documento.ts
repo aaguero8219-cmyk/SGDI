@@ -263,12 +263,31 @@ export class Documento {
     void this.cargar().then(() => this.retomarRubrica());
   }
 
+  protected readonly claveDoc = signal<{ disponible: boolean; conClave: boolean } | null>(null);
+  protected readonly claveDocNueva = signal<{ codigo: string; clave: string; enviada: boolean } | null>(null);
+  protected readonly correoClave = signal('');
+  protected readonly generandoClave = signal(false);
+
+  /** Clave para que quien presentó la correspondencia consulte su estado en el portal. Renovarla invalida la anterior. */
+  protected async generarClaveDoc(renovar: boolean): Promise<void> {
+    if (renovar && !confirm('La clave actual dejará de servir. ¿Generar una nueva?')) return;
+    this.generandoClave.set(true);
+    try {
+      const r = await firstValueFrom(this.http.post<{ codigo: string; clave: string; enviada: boolean }>(`/api/documentos/${this.id()}/clave-consulta`,
+        { correo: this.correoClave().trim() || null }));
+      this.claveDocNueva.set(r);
+      this.claveDoc.update((k) => (k ? { ...k, conClave: true } : k));
+    } catch (e) { this.avisos.error(mensajeError(e)); } finally { this.generandoClave.set(false); }
+  }
+
   async cargar(): Promise<void> {
     try {
       this.doc.set(await firstValueFrom(this.http.get<DocumentoDetalle>(`/api/documentos/${this.id()}`)));
       this.historial.set(await firstValueFrom(this.http.get<EventoHistorial[]>(`/api/documentos/${this.id()}/historial`)));
       this.distribuciones.set(await firstValueFrom(this.http.get<Distribucion[]>(`/api/documentos/${this.id()}/distribuciones`)).catch(() => []));
       this.firmas.set(await firstValueFrom(this.http.get<Firma[]>(`/api/documentos/${this.id()}/firmas`)).catch(() => []));
+      if (this.sesion.tiene('recepcion.gestionar') && this.doc()?.canalRecepcion)
+        this.claveDoc.set(await firstValueFrom(this.http.get<{ disponible: boolean; conClave: boolean }>(`/api/documentos/${this.id()}/clave-consulta`)).catch(() => null));
       this.firmasCert.set(await firstValueFrom(this.http.get<FirmaCertificada[]>(`/api/documentos/${this.id()}/firmas-certificadas`)).catch(() => []));
       this.publicas.set(this.doc()?.valoracion?.versionesPublicas
         ? await firstValueFrom(this.http.get<VersionPublicaResumen[]>(`/api/documentos/${this.id()}/versiones-publicas`)).catch(() => [])

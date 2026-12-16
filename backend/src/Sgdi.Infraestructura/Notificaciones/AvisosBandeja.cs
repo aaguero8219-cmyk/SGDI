@@ -79,6 +79,12 @@ public static class AvisosSuplencia
 {
     private static string F(DateOnly d) => d.ToString("dd/MM/yyyy");
 
+    /// <summary>A la jefatura: alguien de su unidad estará ausente con trámites asignados; puede reasignarlos.</summary>
+    public static Aviso Reasignar(string titular, string suplente, DateOnly desde, DateOnly hasta, int tramites, string enlace)
+        => new("suplencia.reasignar", $"{titular} tiene {tramites} trámite(s) sin atender y estará ausente",
+            $"{suplente} lo suple del {F(desde)} al {F(hasta)} y verá esos trámites en su bandeja. Si prefiere que pasen a otra persona, puede reasignarlos.", enlace,
+            Datos: new Dictionary<string, string?> { ["titular"] = titular, ["suplente"] = suplente, ["desde"] = F(desde), ["hasta"] = F(hasta), ["tramites"] = tramites.ToString() });
+
     public static Aviso Asignada(string titular, DateOnly desde, DateOnly hasta, string? unidadJefatura, string motivo, string registradaPor, bool firma = false)
     {
         var jef = (unidadJefatura is null ? "" : $", con la jefatura de {unidadJefatura}") + (firma ? ", con firma de documentos" : "");

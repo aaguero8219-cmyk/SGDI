@@ -4,7 +4,7 @@ import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import {
-  CiudadanoService, EstadoSolicitud, ResultadoSolicitud, SolicitudCiudadana, SolicitudCiudadanaDetalle, TIPOS_SOLICITUD, TipoSolicitud,
+  CiudadanoService, ConsultaDocumento, EstadoSolicitud, ResultadoSolicitud, SolicitudCiudadana, SolicitudCiudadanaDetalle, TIPOS_SOLICITUD, TipoSolicitud,
 } from '@core/ciudadano';
 import { ConfiguracionService } from '@core/configuracion.service';
 import { erroresCampo, mensajeError } from '@core/interceptor';
@@ -190,13 +190,48 @@ const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
         }
 
         @case ('consulta') {
-          @if (actual(); as s) {
+          @if (docConsulta(); as dc) {
+            <nav class="pt-migas" aria-label="Ruta"><a routerLink="/portal">Portal</a> › <a href="" (click)="$event.preventDefault(); docConsulta.set(null)">Consultar</a> › {{ dc.codigo }}</nav>
+            <div class="pt-cab">
+              <div><span class="pt-cod mono tenue">{{ dc.codigo }} · Documento recibido</span><h1>{{ dc.asunto ?? 'Su documento' }}</h1></div>
+              <span [class]="'pt-estado ' + (dc.estado === 'EnTramite' || dc.estado === 'Recibido' ? '' : 'ok')">{{ nombreEstadoDoc(dc.estado) }}</span>
+            </div>
+            <div class="pt-detalle">
+              <div class="pila">
+                <section class="pt-tarjeta">
+                  @if (dc.respuesta) {
+                    <div class="aviso-banda ok"><app-icono nombre="circle-check" /><div>La institución emitió la respuesta <b>{{ dc.respuesta }}</b>@if (dc.respondidoEn) { el {{ dc.respondidoEn | date: 'dd/MM/yyyy' }} }. Si no la ha recibido, comuníquese con la oficina indicando ese número.</div></div>
+                  } @else if (dc.estado === 'EnTramite') {
+                    <div class="aviso-banda info"><app-icono nombre="hourglass" /><div>Su documento está en trámite en {{ dc.unidades.join(', ') }}.@if (dc.fechaLimite) { La unidad tiene como fecha para atenderlo el {{ dc.fechaLimite | date: 'dd/MM/yyyy' }}. }</div></div>
+                  } @else if (dc.estado === 'Atendido') {
+                    <div class="aviso-banda ok"><app-icono nombre="circle-check" /><div>La unidad responsable lo atendió@if (dc.atendidoEn) { el {{ dc.atendidoEn | date: 'dd/MM/yyyy' }} }.</div></div>
+                  } @else {
+                    <div class="aviso-banda info"><app-icono nombre="inbox" /><div>Lo recibimos y está pendiente de enviarse a la unidad responsable.</div></div>
+                  }
+                </section>
+              </div>
+              <aside>
+                <section class="pt-tarjeta">
+                  <h2 style="margin:0 0 1rem;font-size:1rem">Recorrido</h2>
+                  <ol class="pt-linea">
+                    <li class="hecho"><span class="pt-punto"><app-icono nombre="check" [tam]="14" /></span><div><b>Recibido</b><small>{{ dc.recibido | date: 'dd/MM/yyyy HH:mm' }}</small></div></li>
+                    <li [class.hecho]="dc.estado !== 'Recibido'" [class.actual]="dc.estado === 'Recibido'"><span class="pt-punto"><app-icono nombre="workflow" [tam]="14" /></span>
+                      <div><b>En trámite</b><small>{{ dc.unidades.length ? dc.unidades.join(', ') : (dc.estado === 'Recibido' ? 'Pendiente de enviar' : 'Unidad responsable') }}</small></div></li>
+                    <li [class.hecho]="dc.estado === 'Atendido' || dc.estado === 'Respondido'" [class.ok]="dc.estado === 'Atendido' || dc.estado === 'Respondido'" [class.actual]="dc.estado === 'EnTramite'">
+                      <span class="pt-punto"><app-icono [nombre]="dc.estado === 'EnTramite' || dc.estado === 'Recibido' ? 'clock' : 'circle-check'" [tam]="14" /></span>
+                      <div><b>{{ nombreEstadoDoc(dc.estado) === 'En trámite' || dc.estado === 'Recibido' ? 'Atención' : nombreEstadoDoc(dc.estado) }}</b>
+                        <small>{{ dc.respondidoEn ? (dc.respondidoEn | date: 'dd/MM/yyyy') : dc.atendidoEn ? (dc.atendidoEn | date: 'dd/MM/yyyy') : dc.fechaLimite ? 'A más tardar el ' + (dc.fechaLimite | date: 'dd/MM/yyyy') : 'Pendiente' }}</small></div></li>
+                  </ol>
+                </section>
+              </aside>
+            </div>
+          } @else if (actual(); as s) {
             <nav class="pt-migas" aria-label="Ruta"><a routerLink="/portal">Portal</a> › <a href="" (click)="$event.preventDefault(); actual.set(null)">Consultar</a> › {{ s.codigo }}</nav>
             <ng-container *ngTemplateOutlet="detalleSol; context: { $implicit: s }" />
           } @else {
             <div class="pt-acceso-caja">
               <div class="pt-acceso-lado">
-                <div><h2>Consulte su solicitud</h2><p>Sin cuenta: con el número de la solicitud y la clave de consulta que le dimos al presentarla.</p></div>
+                <div><h2>Consulte su trámite</h2><p>Sin cuenta: con el número de su solicitud o del documento que presentó, y la clave de consulta que le dimos.</p></div>
                 <ul>
                   <li><app-icono nombre="mail" [tam]="18" />Ambos datos vienen en el correo de recibido.</li>
                   <li><app-icono nombre="key-round" [tam]="18" />Si perdió la clave, pídala de nuevo en la oficina: le darán una nueva.</li>
@@ -205,7 +240,7 @@ const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
               <form class="pt-acceso-form" (ngSubmit)="consultar()" novalidate>
                 <h1>Consultar</h1><p>Vea el estado, la respuesta y los documentos entregados.</p>
                 @if (error()) { <div class="aviso-banda error" role="alert"><app-icono nombre="circle-alert" /><div>{{ error() }}</div></div> }
-                <label class="campo"><span>Número de solicitud</span><input name="numero" autocomplete="off" maxlength="30" placeholder="SOL-2026-0001" required [ngModel]="numero()" (ngModelChange)="numero.set($event)" /></label>
+                <label class="campo"><span>Número de solicitud o documento</span><input name="numero" autocomplete="off" maxlength="30" placeholder="SOL-2026-0001" required [ngModel]="numero()" (ngModelChange)="numero.set($event)" /></label>
                 <label class="campo pt-codigo"><span>Clave de consulta</span><input name="clave" autocomplete="off" maxlength="20" placeholder="ABCDE-FGHJK" required [ngModel]="clave()" (ngModelChange)="clave.set($event)" />
                   @if (errores()['clave']) { <small class="error-campo">{{ errores()['clave'] }}</small> }</label>
                 <button class="btn" type="submit" [disabled]="ocupado() || numero().trim().length < 3 || clave().trim().length < 10"><app-icono nombre="search" [tam]="16" />{{ ocupado() ? 'Consultando…' : 'Consultar' }}</button>
@@ -233,7 +268,20 @@ const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
                 @if (error()) { <div class="aviso-banda error" role="alert"><app-icono nombre="circle-alert" /><div>{{ error() }}</div></div> }
                 <label class="campo pt-codigo"><span>Código</span><input name="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required [ngModel]="codigo()" (ngModelChange)="codigo.set($event)" />
                   @if (errores()['codigo']) { <small class="error-campo">{{ errores()['codigo'] }}</small> }</label>
-                <button class="btn" type="submit" [disabled]="ocupado() || codigo().trim().length !== 6"><app-icono nombre="circle-check" [tam]="16" />Confirmar y registrar</button>
+                <div class="campo"><span>Adjuntos (opcional)</span>
+                  <small class="ayuda">PDF, JPG o PNG, hasta 3 archivos de 10 MB.</small>
+                  @for (a of adjuntos(); track a.id) {
+                    <div class="pt-doc"><span class="pt-ico"><app-icono nombre="paperclip" [tam]="16" /></span>
+                      <span style="min-width:0"><b>{{ a.nombreArchivo }}</b><small>{{ tamano(a.tamano) }}</small></span>
+                      <button class="btn fantasma chico" type="button" (click)="quitarAdjunto(a.id)" [attr.aria-label]="'Quitar ' + a.nombreArchivo"><app-icono nombre="trash-2" [tam]="14" /></button></div>
+                  }
+                  @if (adjuntos().length < 3) {
+                    <input type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" [disabled]="subiendo()" (change)="adjuntar($event)" aria-label="Adjuntar un archivo" />
+                  }
+                  @if (subiendo()) { <small class="tenue">Subiendo…</small> }
+                  @if (errores()['archivo']) { <small class="error-campo">{{ errores()['archivo'] }}</small> }
+                </div>
+                <button class="btn" type="submit" [disabled]="ocupado() || subiendo() || codigo().trim().length !== 6"><app-icono nombre="circle-check" [tam]="16" />Confirmar y registrar</button>
                 <p class="pt-alterno"><a href="" (click)="$event.preventDefault(); pendiente.set(null)">Corregir los datos</a></p>
               </form>
             </div>
@@ -383,6 +431,9 @@ export class Portal {
   protected readonly pendiente = signal<string | null>(null);
   protected readonly recibo = signal<{ codigo: string; clave: string; vence: string } | null>(null);
   protected readonly copiado = signal(false);
+  protected readonly docConsulta = signal<ConsultaDocumento | null>(null);
+  protected readonly adjuntos = signal<{ id: string; nombreArchivo: string; tamano: number }[]>([]);
+  protected readonly subiendo = signal(false);
 
   protected readonly codigoRuta = computed(() => this.codigo_() ?? '');
   protected readonly correoFijo = computed(() => !!this.correoInicial());
@@ -404,7 +455,7 @@ export class Portal {
       if (v === 'nueva' && this.tipos.some((t) => t.valor === this.tipoInicial())) this.tipo.set(this.tipoInicial() as TipoSolicitud);
       if (v === 'solicitudes') void this.cargarLista();
       if (v === 'detalle' && this.codigo_()) void this.cargarDetalle(this.codigo_()!);
-      if (v === 'consulta' || v === 'sinCuenta') { this.actual.set(null); this.recibo.set(null); this.pendiente.set(null); }
+      if (v === 'consulta' || v === 'sinCuenta') { this.actual.set(null); this.docConsulta.set(null); this.recibo.set(null); this.pendiente.set(null); }
     });
   }
 
@@ -523,7 +574,11 @@ export class Portal {
 
   protected async consultar(): Promise<void> {
     this.ocupado.set(true); this.error.set(''); this.errores.set({});
-    try { this.actual.set(await this.ciudadano.consultar(this.numero().trim(), this.clave().trim())); } catch (e) { this.fallo(e); } finally { this.ocupado.set(false); }
+    try {
+      const r = await this.ciudadano.consultar(this.numero().trim(), this.clave().trim());
+      if ('clase' in r && r.clase === 'documento') { this.docConsulta.set(r); this.actual.set(null); }
+      else { this.actual.set(r as SolicitudCiudadanaDetalle); this.docConsulta.set(null); }
+    } catch (e) { this.fallo(e); } finally { this.ocupado.set(false); }
   }
 
   protected async descargarConClave(id: string, nombre: string | null): Promise<void> {
@@ -544,7 +599,7 @@ export class Portal {
     try {
       const r = await this.ciudadano.presentarSinCuenta({ tipo: this.tipo(), nombre: this.nombre().trim(), identificacion: this.identificacion().trim(), correo: this.correo().trim(),
         telefono: this.telefono().trim(), asunto: this.asunto().trim(), detalle: this.detalle().trim(), medioNotificacion: 'Correo electrónico', aceptaCondiciones: this.acepta() });
-      this.codigo.set(''); this.pendiente.set(r.id);
+      this.codigo.set(''); this.adjuntos.set([]); this.pendiente.set(r.id);
     } catch (e) { this.fallo(e); } finally { this.ocupado.set(false); }
   }
 
@@ -554,6 +609,24 @@ export class Portal {
       this.recibo.set(await this.ciudadano.confirmarSinCuenta(this.pendiente()!, this.codigo().trim()));
       this.asunto.set(''); this.detalle.set(''); this.pendiente.set(null);
     } catch (e) { this.fallo(e); } finally { this.ocupado.set(false); }
+  }
+
+  protected async adjuntar(ev: Event): Promise<void> {
+    const input = ev.target as HTMLInputElement;
+    const archivo = input.files?.[0];
+    input.value = '';
+    if (!archivo || !this.pendiente()) return;
+    if (archivo.size > 10 * 1024 * 1024) { this.errores.set({ archivo: 'El archivo supera el máximo de 10 MB.' }); return; }
+    this.subiendo.set(true); this.errores.set({});
+    try {
+      const a = await this.ciudadano.adjuntarSinCuenta(this.pendiente()!, archivo);
+      this.adjuntos.update((l) => [...l, a]);
+    } catch (e) { this.fallo(e); } finally { this.subiendo.set(false); }
+  }
+
+  protected async quitarAdjunto(id: string): Promise<void> {
+    try { await this.ciudadano.quitarAdjuntoSinCuenta(this.pendiente()!, id); this.adjuntos.update((l) => l.filter((x) => x.id !== id)); }
+    catch (e) { this.fallo(e); }
   }
 
   protected async copiarClave(codigo: string, clave: string): Promise<void> {
@@ -572,6 +645,10 @@ export class Portal {
     a.href = url; a.download = nombre ?? 'documento';
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  protected nombreEstadoDoc(e: ConsultaDocumento['estado']): string {
+    return { Recibido: 'Recibido', EnTramite: 'En trámite', Atendido: 'Atendido', Respondido: 'Respondido' }[e];
   }
 
   protected abierta(e: EstadoSolicitud): boolean { return e === 'Recibida' || e === 'EnTramite'; }

@@ -12,7 +12,8 @@ using Sgdi.Infraestructura.Notificaciones;
 namespace Sgdi.Api.Funciones;
 
 public sealed record AcuseUnidadDto(string? Usuario, DateTimeOffset Fecha);
-public sealed record FuncionarioUnidad(Guid Id, string Nombre, string? Cargo, bool Restringidos);
+/// <summary>Persona de la unidad, con su carga actual (trámites asignados abiertos y vencidos) para decidir a quién asignar.</summary>
+public sealed record FuncionarioUnidad(Guid Id, string Nombre, string? Cargo, bool Restringidos, int Abiertos = 0, int Vencidos = 0);
 public sealed record CorrespondenciaUnidadDto(Guid UnidadId, string? Unidad, bool Llega, bool Propia, bool PuedeAsignar, AcuseUnidadDto? Acuse,
     IReadOnlyList<DistribucionDto> Asignaciones, IReadOnlyList<FuncionarioUnidad> Funcionarios, string? Suplencia = null);
 public sealed record SolicitudAsignarDocumento(Guid UsuarioId, string? Instruccion, DateOnly FechaLimite);
@@ -81,6 +82,7 @@ public static class CorrespondenciaUnidad
             .Select(u => new FuncionarioUnidad(u.Id, u.NombreCompleto, u.Cargo,
                 u.Roles.Any(r => (r.VigenteHasta == null || r.VigenteHasta > ahora) && r.Rol!.Activo && r.Rol.Permisos.Any(p => p.PermisoCodigo == Permisos.DocumentosRestringidos))))
             .ToListAsync(ct);
+        funcionarios = await CargaPersonas.ConCargaAsync(db, c.Unidad, funcionarios, RecepcionDistribucion.Hoy(reloj), ct);
         var unidad = await db.Unidades.AsNoTracking().Where(u => u.Id == c.Unidad).Select(u => u.Nombre).FirstOrDefaultAsync(ct);
         return Results.Ok(new CorrespondenciaUnidadDto(c.Unidad, unidad, c.Llega, c.Propia, (c.Llega || c.Propia) && c.Estado == EstadoDocumento.Registrado,
             acuse, asignaciones, funcionarios, c.Suplencia));

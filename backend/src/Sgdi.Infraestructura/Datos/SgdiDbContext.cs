@@ -92,6 +92,9 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<EntregaArchivoNacional> EntregasArchivoNacional => Set<EntregaArchivoNacional>();
     public DbSet<SolicitudInformacion> Solicitudes => Set<SolicitudInformacion>();
     public DbSet<PresentacionPortal> PresentacionesPortal => Set<PresentacionPortal>();
+    public DbSet<AdjuntoSolicitud> AdjuntosSolicitud => Set<AdjuntoSolicitud>();
+    public DbSet<BusquedaGuardada> BusquedasGuardadas => Set<BusquedaGuardada>();
+    public DbSet<RespuestaTipo> RespuestasTipo => Set<RespuestaTipo>();
     public DbSet<CuentaCiudadana> CuentasCiudadanas => Set<CuentaCiudadana>();
     public DbSet<CorreoPortal> CorreosPortal => Set<CorreoPortal>();
     public DbSet<SolicitudDocumento> SolicitudesDocumentos => Set<SolicitudDocumento>();
@@ -306,6 +309,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
         {
             e.ToTable("documentos");
             e.Property(x => x.Codigo).HasMaxLength(30);
+            e.Property(x => x.ClaveConsultaHuella).HasMaxLength(64);
             e.Property(x => x.Titulo).HasMaxLength(300);
             e.Property(x => x.Asunto).HasMaxLength(2000);
             e.Property(x => x.TipoDocumental).HasMaxLength(60);
@@ -1192,6 +1196,31 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.ToTable("feriados");
             e.Property(x => x.Nombre).HasMaxLength(120);
             e.HasIndex(x => x.Fecha).IsUnique();
+        });
+        m.Entity<BusquedaGuardada>(e =>
+        {
+            e.ToTable("busquedas_guardadas");
+            e.Property(x => x.Nombre).HasMaxLength(120);
+            e.Property(x => x.Filtros).HasMaxLength(2000);
+            e.HasIndex(x => x.UsuarioId);
+            e.HasIndex(x => x.Alerta);
+        });
+        m.Entity<RespuestaTipo>(e =>
+        {
+            e.ToTable("respuestas_tipo");
+            e.Property(x => x.Uso).HasMaxLength(20);
+            e.Property(x => x.Titulo).HasMaxLength(80);
+            e.Property(x => x.Texto).HasMaxLength(2000);
+            e.HasIndex(x => x.UsuarioId);
+        });
+        m.Entity<AdjuntoSolicitud>(e =>
+        {
+            e.ToTable("adjuntos_solicitud");
+            e.Property(x => x.NombreArchivo).HasMaxLength(200);
+            e.Property(x => x.TipoContenido).HasMaxLength(100);
+            e.OwnsOne(x => x.Archivo, a => Archivo(a, "archivo_"));
+            e.HasIndex(x => x.PresentacionId);
+            e.HasIndex(x => x.SolicitudId);
         });
         m.Entity<PresentacionPortal>(e =>
         {

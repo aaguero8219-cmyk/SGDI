@@ -32,7 +32,7 @@
       @if (alcanza(nivel(), 'Editar')) {
         <button class="btn sec" type="button" (click)="compartir()?.abrir()"><app-icono nombre="users" [tam]="16" />Compartir</button> }
       @if (editable() && puedeDistribuir && alcanza(nivel(), 'Editar')) {
-        <button class="btn sec" type="button" (click)="dist()?.abrir(d.id, d.codigo)"><app-icono nombre="send" [tam]="16" />Distribuir</button> }
+        <button class="btn sec" type="button" (click)="dist()?.abrir(d.id, d.codigo, d.tipoDocumental)"><app-icono nombre="send" [tam]="16" />Distribuir</button> }
       @if (editable() && !d.valoracion?.origenId && sesion.tiene('documentos.version_publica') && alcanza(nivel(), 'Descargar') && tienePdf()) {
         <a class="btn sec" [routerLink]="['/documentos', d.id, 'version-publica']"><app-icono nombre="eraser" [tam]="16" />Versión pública</a> }
       @if (!d.expedienteId && sesion.tiene('disposicion.gestionar') && d.estado !== 'Eliminado') {
@@ -127,6 +127,20 @@
           <dt>Unidades destino</dt><dd>@for (u of d.unidadesDestino ?? []; track u.id) { {{ u.nombre }}@if (!$last) { <br /> } } @empty { Sin indicar }</dd>
           <dt>Fecha</dt><dd>{{ d.fechaDocumento ? (d.fechaDocumento | fecha: false) : '—' }}</dd>
           <dt>Canal</dt><dd>{{ canal() }}</dd>
+          @if (claveDoc(); as k) {
+            @if (k.disponible) {
+              <dt>Consulta del remitente</dt>
+              <dd>@if (claveDocNueva(); as n) {
+                    <span class="mono"><b>{{ n.codigo }} · {{ n.clave }}</b></span><br /><small class="tenue">Entréguela a quien presentó el documento: no se volverá a mostrar.{{ n.enviada ? ' También se envió por correo.' : '' }}</small>
+                  } @else {
+                    <small class="tenue">{{ k.conClave ? 'Tiene clave para consultar el estado en el portal.' : 'Sin clave de consulta.' }}</small>
+                    <span class="fila-entre" style="gap:.4rem;margin-top:.3rem;justify-content:flex-start">
+                      <input class="entrada compacta" type="email" name="correoClave" maxlength="254" placeholder="Correo (opcional)" style="max-width:14rem" [ngModel]="correoClave()" (ngModelChange)="correoClave.set($event)" aria-label="Correo para enviar la clave" />
+                      <button class="btn fantasma chico" type="button" (click)="generarClaveDoc(k.conClave)" [disabled]="generandoClave()"><app-icono nombre="key-round" [tam]="14" />{{ k.conClave ? 'Renovar clave' : 'Generar clave' }}</button>
+                    </span>
+                  }</dd>
+            }
+          }
           <dt>Soporte</dt><dd>{{ soporte() }}</dd>
           <dt>Expediente</dt><dd>@if (d.expedienteId) { <a [routerLink]="['/expedientes', d.expedienteId]">{{ d.expediente }}</a>@if (d.folio) { · folio <b>{{ d.folio }}</b> } } @else { Documento suelto }</dd>
           @if (!d.expedienteId) { <dt>Serie</dt><dd>{{ d.serie ?? 'Sin serie (no tiene plazo de retención)' }}</dd> }
@@ -309,7 +323,7 @@
     </div>
 
     <div class="pila">
-    @if (sesion.tiene('documentos.unidad') || suplencias.jefaturaSuplida()) { <app-correspondencia-unidad [documentoId]="d.id" [nivelAcceso]="d.nivelAcceso" (cambio)="cargar()" /> }
+    @if (sesion.tiene('documentos.unidad') || suplencias.jefaturaSuplida()) { <app-correspondencia-unidad [documentoId]="d.id" [nivelAcceso]="d.nivelAcceso" [tipoDocumental]="d.tipoDocumental" (cambio)="cargar()" /> }
     @if (distribuciones().length) {
       <section class="tarjeta">
         <div class="tarjeta-cab"><h2>Distribución</h2><p>A quién se envió y cómo lo atendió.</p></div>

@@ -39,6 +39,12 @@ export function cerrarSesionCiudadana(): void {
   try { localStorage.removeItem(CLAVE); } catch { /* sin almacenamiento */ }
 }
 
+/** Estado de un documento recibido (correspondencia de ventanilla), consultado sin cuenta. */
+export interface ConsultaDocumento {
+  clase: 'documento'; codigo: string; asunto: string | null; recibido: string; estado: 'Recibido' | 'EnTramite' | 'Atendido' | 'Respondido';
+  unidades: string[]; fechaLimite: string | null; atendidoEn: string | null; respuesta: string | null; respondidoEn: string | null;
+}
+
 @Injectable({ providedIn: 'root' })
 export class CiudadanoService {
   private readonly http = inject(HttpClient);
@@ -89,8 +95,15 @@ export class CiudadanoService {
   confirmarSinCuenta(id: string, codigo: string) {
     return firstValueFrom(this.http.post<{ codigo: string; clave: string; vence: string }>(`/api/ciudadano/sin-cuenta/solicitudes/${id}/confirmar`, { codigo }));
   }
+  adjuntarSinCuenta(id: string, archivo: File) {
+    const f = new FormData(); f.append('archivo', archivo);
+    return firstValueFrom(this.http.post<{ id: string; nombreArchivo: string; tamano: number }>(`/api/ciudadano/sin-cuenta/solicitudes/${id}/adjuntos`, f));
+  }
+  quitarAdjuntoSinCuenta(id: string, adjunto: string) {
+    return firstValueFrom(this.http.delete(`/api/ciudadano/sin-cuenta/solicitudes/${id}/adjuntos/${adjunto}`));
+  }
   consultar(codigo: string, clave: string) {
-    return firstValueFrom(this.http.post<SolicitudCiudadanaDetalle>('/api/ciudadano/consulta', { codigo, clave }));
+    return firstValueFrom(this.http.post<SolicitudCiudadanaDetalle | ConsultaDocumento>('/api/ciudadano/consulta', { codigo, clave }));
   }
   descargarConClave(codigo: string, clave: string, documentoId: string) {
     return firstValueFrom(this.http.post(`/api/ciudadano/consulta/documentos/${documentoId}`, { codigo, clave }, { responseType: 'blob' }));

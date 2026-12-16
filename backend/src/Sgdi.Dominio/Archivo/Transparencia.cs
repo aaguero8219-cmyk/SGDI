@@ -77,6 +77,20 @@ public sealed class SolicitudInformacion : Entidad, IAuditable, IConFechas
 }
 
 /// <summary>
+/// Archivo que la persona adjunta al presentar en el portal (PDF o imagen), cifrado como cualquier archivo del sistema.
+/// Mientras la presentación no se confirma solo tiene <see cref="PresentacionId"/>; al confirmarse se liga a la solicitud.
+/// </summary>
+public sealed class AdjuntoSolicitud : Entidad
+{
+    public Guid? PresentacionId { get; set; }
+    public Guid? SolicitudId { get; set; }
+    public required string NombreArchivo { get; set; }
+    public required string TipoContenido { get; set; }
+    public required Sgdi.Dominio.Produccion.ArchivoCifrado Archivo { get; set; }
+    public DateTimeOffset CreadoEn { get; set; }
+}
+
+/// <summary>
 /// Solicitud presentada en el portal sin cuenta, a la espera de que la persona confirme su correo con el código enviado.
 /// Al confirmarse se registra la solicitud; las no confirmadas vencen y se descartan.
 /// </summary>

@@ -174,7 +174,8 @@ public static class ExploracionArchivo
             q = db.Database.IsNpgsql()
                 ? q.Where(d => EF.Functions.ILike(d.Titulo, t) || EF.Functions.ILike(d.Codigo, t) || EF.Functions.ILike(d.Asunto!, t)
                     || EF.Functions.ILike(d.Remitente!, t) || EF.Functions.ILike(d.Destinatario!, t) || EF.Functions.ILike(d.PalabrasClave!, t))
-                : q.Where(d => d.Titulo.Contains(texto) || d.Codigo.Contains(texto) || (d.Asunto != null && d.Asunto.Contains(texto)));
+                : q.Where(d => d.Titulo.Contains(texto) || d.Codigo.Contains(texto) || (d.Asunto != null && d.Asunto.Contains(texto))
+                    || (d.Remitente != null && d.Remitente.Contains(texto, StringComparison.OrdinalIgnoreCase)));
         }
         if (f.Ids is not null) { var ids = ListaIds(f.Ids); q = q.Where(d => ids.Contains(d.Id)); }
         if (f.Codigos is not null) { var cods = Lista(f.Codigos); q = q.Where(d => cods.Contains(d.Codigo)); }

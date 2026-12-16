@@ -2,17 +2,20 @@ import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { mensajeError } from '@core/interceptor';
+import { FormsModule } from '@angular/forms';
+import { bajarArchivo } from '@core/archivo';
 import { RouterLink } from '@angular/router';
 import { Icono } from '@shared/icono';
 
 interface Indicador { clave: string; etiqueta: string; valor: number | null; anterior: number | null; unidad: string; mayorEsMejor: boolean; }
-interface UnidadG { codigo: string; unidad: string; recibidos: number; atendidos: number; pendientes: number; vencidos: number; enPlazoPct: number | null; diasPromedio: number | null; }
+interface UnidadG { codigo: string; unidad: string; recibidos: number; atendidos: number; pendientes: number; vencidos: number; enPlazoPct: number | null; diasPromedio: number | null; unidadId?: string | null; }
 interface Cuello { flujo: string; paso: string; atendidas: number; pendientes: number; vencidas: number; horasPromedio: number | null; horasMaximo: number | null; }
 interface Mes { mes: string; documentos: number; firmas: number; atendidos: number; vencidos: number; }
 interface Papel { documentosElectronicos: number; pctElectronicos: number | null; paginas: number; hojas: number; arboles: number; aguaLitros: number; co2Kg: number; colones: number; }
 interface PlazoU { codigo: string; unidad: string; abiertos: number; vencidos: number; vencenHoy: number; proximos: number; enPlazo: number; sinFecha: number;
   escalados: number; mayorAtraso: number | null; diasEscalamiento: number; unidadId?: string | null; }
 interface TramiteAbierto { documentoId: string; codigo: string; titulo: string | null; responsable: string; recibido: string; fechaLimite: string | null; dias: number | null; escalamiento: number; }
+interface MesTendencia { mes: string; recibidos: number; atendidos: number; conLimite: number; enPlazo: number; pctEnPlazo: number | null; }
 interface DetalleUnidad { unidad: string; habiles: boolean; tramites: TramiteAbierto[]; }
 interface DatosTablero { meses: number; desde: string; hasta: string; indicadores: Indicador[]; porUnidad: UnidadG[]; cuellos: Cuello[]; porMes: Mes[]; papel: Papel; generado: string;
   plazosHoy?: PlazoU[]; }
@@ -33,7 +36,7 @@ const SERIES: { clave: Serie; nombre: string }[] = [{ clave: 'documentos', nombr
  */
 @Component({
   selector: 'app-tablero',
-  imports: [Icono, RouterLink],
+  imports: [Icono, RouterLink, FormsModule],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
@@ -116,6 +119,14 @@ const SERIES: { clave: Serie; nombre: string }[] = [{ clave: 'documentos', nombr
                 @if (abierta() === p.unidadId) {
                   <tr class="pz-det-fila"><td colspan="6">
                     @if (detalle(); as dt) {
+                      <div class="barra pz-exportar">
+                        <small class="tenue">Informe de la unidad, comparado con el período anterior:</small>
+                        <select class="entrada compacta" [ngModel]="periodoInf()" (ngModelChange)="periodoInf.set($event)" aria-label="Período del informe">
+                          <option value="semana">Últimos 7 días</option><option value="mes">Mes anterior</option><option value="trimestre">Trimestre anterior</option>
+                        </select>
+                        <button class="btn sec chico" type="button" (click)="exportar('csv')"><app-icono nombre="file-down" [tam]="14" />Excel</button>
+                        <button class="btn sec chico" type="button" (click)="exportar('pdf')"><app-icono nombre="file-down" [tam]="14" />PDF</button>
+                      </div>
                       <table class="tabla pz-det">
                         <caption class="sr">Trámites abiertos de {{ dt.unidad }}</caption>
                         <thead><tr><th>Documento</th><th>A cargo de</th><th>Recibido</th><th>Fecha límite</th><th class="num">{{ dt.habiles ? 'Días hábiles' : 'Días' }}</th><th>Escalado</th></tr></thead>
@@ -139,6 +150,30 @@ const SERIES: { clave: Serie; nombre: string }[] = [{ clave: 'documentos', nombr
           </table></div>
           <small class="tenue">Los vencidos se avisan a la jefatura de la unidad al cumplir el plazo de escalamiento, y a la jefatura superior al doble. El plazo se ajusta por unidad en Parametrización.</small>
         } @else { <p class="tenue">No hay trámites abiertos en las unidades.</p> }
+      </section>
+
+      <section class="tarjeta">
+        <div class="tarjeta-cab tg-cab"><div><h2>Atendidos en plazo, últimos 12 meses</h2><small class="tenue">Porcentaje de lo atendido con fecha límite que se atendió a tiempo, por mes de atención</small></div>
+          <select class="entrada compacta" [ngModel]="unidadTendencia()" (ngModelChange)="verTendencia($event)" aria-label="Unidad de la tendencia">
+            <option value="">Toda la institución</option>
+            @for (u of unidadesTendencia(); track u.id) { <option [value]="u.id">{{ u.nombre }}</option> }
+          </select></div>
+        @if (meses12().length) {
+          <div class="tg-barras tg-tendencia" role="list" aria-label="Porcentaje atendido en plazo por mes">
+            @for (m of barrasTendencia(); track m.mes) {
+              <div class="tg-col" role="listitem" tabindex="0" [attr.aria-label]="m.largo + ': ' + (m.pctEnPlazo === null ? 'sin atendidos con fecha límite' : m.pctEnPlazo + ' % en plazo, ' + m.enPlazo + ' de ' + m.conLimite)">
+                <span class="tg-val">{{ m.pctEnPlazo === null ? '' : m.pctEnPlazo + '%' }}</span>
+                @if (m.pctEnPlazo === null) { <span class="tg-vacio" aria-hidden="true"></span> } @else { <span class="tg-fill" [style.height.%]="m.alto"></span> }
+                <span class="tg-mes">{{ m.corto }}</span>
+                <span class="tg-tip" aria-hidden="true"><b>{{ m.largo }}</b>@if (m.pctEnPlazo !== null) { {{ m.enPlazo }} de {{ m.conLimite }} en plazo ({{ m.pctEnPlazo }} %)<br /> } @else { Sin atendidos con fecha límite<br /> }{{ m.recibidos }} recibidos · {{ m.atendidos }} atendidos</span>
+              </div>
+            }
+          </div>
+          <details class="tg-tabla-tend"><summary>Ver como tabla</summary>
+            <div class="tabla-envoltura"><table class="tabla"><thead><tr><th>Mes</th><th class="num">Recibidos</th><th class="num">Atendidos</th><th class="num">En plazo</th><th class="num">%</th></tr></thead>
+              <tbody>@for (m of barrasTendencia(); track m.mes) { <tr><td>{{ m.largo }}</td><td class="num">{{ m.recibidos }}</td><td class="num">{{ m.atendidos }}</td><td class="num">{{ m.enPlazo }} de {{ m.conLimite }}</td><td class="num">{{ m.pctEnPlazo === null ? '—' : m.pctEnPlazo + ' %' }}</td></tr> }</tbody></table></div>
+          </details>
+        } @else { <p class="tenue">Cargando…</p> }
       </section>
 
       <section class="tarjeta">
@@ -213,7 +248,29 @@ export class Tablero {
   });
   private readonly maxHoras = computed(() => Math.max(1, ...(this.t()?.cuellos ?? []).map((c) => c.horasPromedio ?? 0)));
 
-  constructor() { void this.cargar(6); }
+  constructor() { void this.cargar(6); void this.verTendencia(''); }
+
+  protected readonly meses12 = signal<MesTendencia[]>([]);
+  protected readonly unidadTendencia = signal('');
+  /** Unidades que aparecen en el tablero (con trámites en el período o abiertos hoy). */
+  protected readonly unidadesTendencia = computed(() => {
+    const m = new Map<string, string>();
+    for (const u of this.t()?.porUnidad ?? []) if (u.unidadId) m.set(u.unidadId, u.unidad);
+    for (const p of this.t()?.plazosHoy ?? []) if (p.unidadId) m.set(p.unidadId, p.unidad);
+    return [...m].map(([id, nombre]) => ({ id, nombre })).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  });
+  protected readonly barrasTendencia = computed(() => this.meses12().map((x) => {
+    const [a, mm] = x.mes.split('-').map(Number);
+    return { ...x, alto: x.pctEnPlazo === null ? 0 : Math.max(3, x.pctEnPlazo), corto: MESES[mm! - 1], largo: `${MESES[mm! - 1]} ${a}` };
+  }));
+
+  protected async verTendencia(unidad: string): Promise<void> {
+    this.unidadTendencia.set(unidad);
+    try {
+      const r = await firstValueFrom(this.http.get<MesTendencia[]>('/api/tablero/gestion/tendencia' + (unidad ? `?unidadId=${unidad}` : '')));
+      if (this.unidadTendencia() === unidad) this.meses12.set(r);
+    } catch (e) { this.error.set(mensajeError(e)); }
+  }
 
   protected async cargar(m: number): Promise<void> {
     this.meses.set(m);
@@ -237,6 +294,14 @@ export class Tablero {
     const cuanto = k.unidad === '%' ? `${abs} pts` : k.unidad === 'días' ? `${abs.toFixed(1)} d` : k.anterior ? `${Math.round((abs / k.anterior) * 100)} %` : this.n(abs);
     return { delta, bien, texto: delta === 0 ? 'igual que el período anterior' : `${delta > 0 ? '+' : '−'}${cuanto} vs. período anterior` };
   }
+  protected readonly periodoInf = signal<'semana' | 'mes' | 'trimestre'>('mes');
+  protected async exportar(formato: 'csv' | 'pdf'): Promise<void> {
+    const id = this.abierta();
+    if (!id) return;
+    try { await bajarArchivo(this.http, `/api/tablero/gestion/unidades/${id}/informe?periodo=${this.periodoInf()}&formato=${formato}`, `informe.${formato}`); }
+    catch (e) { this.errorDetalle.set(mensajeError(e)); }
+  }
+
   /** Abre (o cierra) el detalle de los trámites abiertos de una unidad. */
   protected async verUnidad(id: string): Promise<void> {
     if (this.abierta() === id) { this.abierta.set(null); return; }

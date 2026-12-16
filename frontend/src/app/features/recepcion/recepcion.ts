@@ -42,7 +42,7 @@ import { Distribuir } from './distribuir';
                 <td>@if (!r.distribuciones) { <span class="pastilla aviso">Sin distribuir</span> }
                   @else if (r.pendientes) { <span class="pastilla info">{{ r.pendientes }} de {{ r.distribuciones }} en trámite</span> }
                   @else { <span class="pastilla ok"><app-icono nombre="check" [tam]="12" />{{ r.distribuciones }} atendidas</span> }</td>
-                <td><button class="btn sec chico" type="button" (click)="dist.abrir(r.id, r.codigo)"><app-icono nombre="send" [tam]="14" />Distribuir</button></td>
+                <td><button class="btn sec chico" type="button" (click)="dist.abrir(r.id, r.codigo, r.tipoDocumental)"><app-icono nombre="send" [tam]="14" />Distribuir</button></td>
               </tr>
             } @empty {
               <tr><td colspan="6">@if (!cargando()) { <app-vacio icono="inbox" titulo="No hay correspondencia registrada" texto="Registre lo recibido por ventanilla, correo, portal o mensajería." /> }</td></tr>

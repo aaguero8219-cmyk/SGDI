@@ -1,10 +1,12 @@
 using System.ComponentModel.DataAnnotations;
 using Microsoft.EntityFrameworkCore;
 using Sgdi.Api.Web;
+using Sgdi.Dominio.Archivo;
 using Sgdi.Dominio.Bitacora;
 using Sgdi.Dominio.Seguridad;
 using Sgdi.Infraestructura.Bitacora;
 using Sgdi.Infraestructura.Datos;
+using Sgdi.Infraestructura.Documentos;
 using Sgdi.Infraestructura.Notificaciones;
 using Sgdi.Infraestructura.Seguridad;
 
@@ -113,7 +115,7 @@ public static class SuplenciasApi
         var titular = await db.Usuarios.AsNoTracking().Where(u => u.Id == titularId && u.Activo)
             .Select(u => new { u.Id, u.NombreCompleto, u.UnidadId, Unidad = u.Unidad != null ? u.Unidad.Nombre : null }).FirstOrDefaultAsync(ct);
         if (titular is null) errores["titularId"] = ["Elija una persona activa como titular."];
-        var suplente = await db.Usuarios.AsNoTracking().Where(u => u.Id == s.SuplenteId && u.Activo).Select(u => new { u.Id, u.NombreCompleto }).FirstOrDefaultAsync(ct);
+        var suplente = await db.Usuarios.AsNoTracking().Where(u => u.Id == s.SuplenteId && u.Activo).Select(u => new { u.Id, u.NombreCompleto, u.UnidadId }).FirstOrDefaultAsync(ct);
         if (suplente is null) errores["suplenteId"] = ["Elija una persona activa como suplente."];
         else if (s.SuplenteId == titularId) errores["suplenteId"] = ["Una persona no puede suplirse a sí misma."];
         else if (!(await permisos.EstadoAsync(s.SuplenteId, ct)).Permisos.Contains(Permisos.DocumentosVer))
@@ -155,7 +157,32 @@ public static class SuplenciasApi
         await avisos.AUsuariosAsync([s.SuplenteId], AvisosSuplencia.Asignada(titular.NombreCompleto, s.Desde, s.Hasta, unidadJefatura, motivo, registra, s.Firma), yo, ct);
         if (titularId != yo)
             await avisos.AUsuariosAsync([titularId], AvisosSuplencia.Registrada(suplente.NombreCompleto, s.Desde, s.Hasta, unidadJefatura, registra, s.Firma), yo, ct);
-        return Results.Ok(new { id = d.Id });
+        // Trámites asignados al titular en su unidad: la suplencia ya se los muestra al suplente, pero la jefatura puede preferir
+        // reasignarlos (por ejemplo, en ausencias largas). Se ofrece solo a quien puede reasignar en esa unidad.
+        var reasignables = 0;
+        var puedeReasignar = false;
+        var jefaturaAvisada = false;
+        if (titular.UnidadId is { } ut)
+        {
+            var solYo = await http.RequestServices.GetRequiredService<ControlAccesoDocumentos>().SolicitanteAsync(yo, ct);
+            puedeReasignar = (solYo.UnidadId == ut && solYo.Permisos.Contains(Permisos.DocumentosUnidad)) || solYo.UnidadesSuplidas.Contains(ut);
+            reasignables = await db.Distribuciones.CountAsync(x => x.Asignacion && x.UsuarioDestinoId == titularId && x.UnidadDestinoId == ut
+                && (x.Estado == EstadoDistribucion.Pendiente || x.Estado == EstadoDistribucion.Recibida), ct);
+            // Si quien registra no puede reasignar (p. ej. administración funcional), se le sugiere a la jefatura de la unidad.
+            if (reasignables > 0 && !puedeReasignar)
+            {
+                var jefaturas = new List<Guid>();
+                foreach (var p in await db.Usuarios.AsNoTracking().Where(u => u.Activo && u.UnidadId == ut && u.Id != titularId).Select(u => u.Id).ToListAsync(ct))
+                    if ((await permisos.EstadoAsync(p, ct)).Permisos.Contains(Permisos.DocumentosUnidad)) jefaturas.Add(p);
+                jefaturaAvisada = jefaturas.Count > 0;
+                if (jefaturaAvisada)
+                    await avisos.AUsuariosAsync(jefaturas, AvisosSuplencia.Reasignar(titular.NombreCompleto, suplente!.NombreCompleto, s.Desde, s.Hasta, reasignables,
+                        $"/reasignar?de={titularId}" + (titular.UnidadId == suplente.UnidadId ? $"&a={s.SuplenteId}" : "")), yo, ct);
+            }
+            if (!puedeReasignar) reasignables = 0;
+        }
+        return Results.Ok(new { id = d.Id, reasignables, jefaturaAvisada, titularId, suplenteId = s.SuplenteId, mismaUnidad = titular.UnidadId != null && titular.UnidadId == suplente!.UnidadId,
+            titular = titular.NombreCompleto, suplente = suplente!.NombreCompleto });
     }
 
     private static async Task<IResult> Terminar(Guid id, HttpContext http, SgdiDbContext db, ServicioPermisos permisos, IRegistroBitacora bitacora,
