@@ -96,6 +96,10 @@ public static partial class CatalogoPlantillas
         // ── Redacción y firma ──
         Texto("borrador.revision", "Borrador por revisar", "Le envían un borrador para su revisión.", "Borrador por revisar", "Oficio de respuesta a la Administración Tributaria."),
         Texto("borrador.devuelto", "Borrador devuelto", "Le devuelven un borrador con observaciones.", "Borrador devuelto con observaciones", "Ajuste el segundo párrafo."),
+        Texto("correo.prueba_fallida", "Falla la prueba diaria del correo", "A quienes administran los parámetros, si el correo de prueba diario no sale.",
+            "El correo de prueba no salió", "La prueba diaria del correo falló: el servidor rechazó la conexión. Las personas podrían no estar recibiendo sus avisos."),
+        Texto("seguridad.archivo_bloqueado", "Archivo bloqueado por el antivirus", "A quienes revisan la bitácora, cuando el antivirus rechaza un archivo subido.",
+            "Archivo bloqueado por el antivirus", "Se rechazó un archivo con «Eicar-Test-Signature» en el registro de documentos (subido por jose.chaves). No se guardó."),
         Texto("borrador.firma", "Documento por firmar", "Un documento aprobado espera su firma.", "Borrador aprobado: listo para firmar", "Circular sobre la transferencia anual de documentos."),
         Texto("documento.firma_suplencia", "Firmado en su suplencia", "Su suplente firma un documento que esperaba su firma.", "Firmado en su suplencia: OF-FIN-2026-0042",
             "Ana Rojas firmó «Respuesta a la consulta» en su suplencia."),

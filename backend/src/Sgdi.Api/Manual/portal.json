@@ -1,0 +1,255 @@
+{
+ "version": 1,
+ "capitulos": [
+  {
+   "clave": "solicitar",
+   "titulo": "Presentar una solicitud",
+   "icono": "send",
+   "permiso": null,
+   "resumen": "Cómo pedir información o hacer un trámite en línea, con o sin cuenta.",
+   "secciones": [
+    {
+     "clave": "tipos",
+     "titulo": "Qué puedo solicitar",
+     "pregunta": "¿Qué tipo de solicitud debo elegir?",
+     "resumen": "El portal recibe seis tipos de solicitud: información pública, derecho de petición, acceso a mis datos personales, corregir mis datos, eliminar mis datos y oponerme a un uso de mis datos.",
+     "pasos": [
+      "Información pública: documentos, datos o actos de la institución.",
+      "Derecho de petición: una gestión o un pronunciamiento de la institución.",
+      "Mis datos personales: saber qué datos suyos conserva la institución.",
+      "Corregir, eliminar u oponerse: para pedir que se corrijan datos inexactos, se supriman los que ya no corresponde tener o no se usen para un fin concreto."
+     ],
+     "notas": [
+      "Si duda, elija «Derecho de petición» y explique lo que necesita: la institución lo tramita igual."
+     ],
+     "ruta": "/portal/solicitudes/nueva",
+     "etiquetas": "tipo informacion publica peticion datos personales rectificacion cancelacion oposicion"
+    },
+    {
+     "clave": "con-cuenta",
+     "titulo": "Solicitar con una cuenta",
+     "pregunta": "¿Cómo presento una solicitud con mi cuenta?",
+     "resumen": "Con una cuenta del portal ve todas sus solicitudes en un solo lugar y descarga las respuestas sin claves.",
+     "pasos": [
+      "Ingrese al portal con su correo y contraseña (o cree una cuenta).",
+      "Elija «Solicitar información» o «Nueva solicitud».",
+      "Escoja el tipo, escriba un asunto corto y describa con claridad lo que necesita: período, tema o documento.",
+      "Pulse «Enviar solicitud». Verá el número de la solicitud y la fecha en que vence el plazo de respuesta."
+     ],
+     "notas": [
+      "El plazo corre en días hábiles desde el día en que la presenta."
+     ],
+     "ruta": "/portal/solicitudes/nueva",
+     "etiquetas": "nueva solicitud cuenta presentar enviar"
+    },
+    {
+     "clave": "sin-cuenta",
+     "titulo": "Solicitar sin cuenta",
+     "pregunta": "¿Puedo presentar una solicitud sin crear una cuenta?",
+     "resumen": "Sí. Presenta la solicitud con su nombre y correo, confirma el correo con un código y recibe un número y una clave de consulta.",
+     "pasos": [
+      "En el portal elija «Presentar sin cuenta».",
+      "Complete sus datos, el tipo, el asunto y el detalle, y acepte el tratamiento de sus datos.",
+      "Revise su correo: le llega un código de confirmación. Escríbalo en el portal antes de que venza (tiene 30 minutos).",
+      "Puede adjuntar hasta 3 archivos de 10 MB cada uno antes de confirmar.",
+      "Al confirmar recibe el número de la solicitud y una clave de consulta de 10 caracteres (ABCDE-FGHJK). Guárdela: no se vuelve a mostrar, aunque también llega a su correo."
+     ],
+     "notas": [
+      "Con un mismo correo se pueden presentar hasta 3 solicitudes sin cuenta en 24 horas. Si necesita más, cree una cuenta."
+     ],
+     "ruta": "/portal/presentar",
+     "etiquetas": "sin cuenta codigo confirmacion clave adjuntar archivos"
+    },
+    {
+     "clave": "plazos",
+     "titulo": "Plazos y prórrogas",
+     "pregunta": "¿Cuánto tarda la respuesta?",
+     "resumen": "El plazo depende del tipo de solicitud y se cuenta en días hábiles (sin fines de semana ni feriados). Al presentarla se le muestra la fecha de vencimiento.",
+     "pasos": [
+      "La fecha de vencimiento aparece en el comprobante y en el detalle de la solicitud.",
+      "Si la institución necesita más tiempo puede prorrogar el plazo: usted recibe un correo con la nueva fecha y el motivo."
+     ],
+     "notas": null,
+     "ruta": null,
+     "etiquetas": "plazo dias habiles vence prorroga cuanto tarda fecha"
+    }
+   ]
+  },
+  {
+   "clave": "seguimiento",
+   "titulo": "Consultar y dar seguimiento",
+   "icono": "search",
+   "permiso": null,
+   "resumen": "Ver en qué etapa está un trámite y descargar la respuesta.",
+   "secciones": [
+    {
+     "clave": "consulta-clave",
+     "titulo": "Consultar con número y clave",
+     "pregunta": "¿Cómo veo el estado de mi solicitud sin cuenta?",
+     "resumen": "Con el número de la solicitud y la clave de consulta ve la etapa, la respuesta y los documentos entregados.",
+     "pasos": [
+      "En el portal elija «Consultar sin cuenta».",
+      "Escriba el número (por ejemplo, SOL-2026-0001) y la clave de 10 caracteres; los guiones y espacios no importan.",
+      "Si la solicitud ya fue atendida, ahí mismo puede leer la respuesta y descargar los documentos."
+     ],
+     "notas": [
+      "Si escanea el código QR del comprobante, el número y la clave se completan solos.",
+      "Si perdió la clave, comuníquese con la institución: por seguridad el portal no la recupera."
+     ],
+     "ruta": "/portal/consulta",
+     "etiquetas": "consultar estado clave numero qr seguimiento"
+    },
+    {
+     "clave": "documento-recibido",
+     "titulo": "Consultar un documento que entregué",
+     "pregunta": "Entregué un documento en la oficina, ¿cómo sé qué pasó con él?",
+     "resumen": "Si al entregar un documento le dieron un número y una clave de consulta, puede ver en qué unidad está y si ya se atendió o respondió.",
+     "pasos": [
+      "Elija «Consultar sin cuenta» y use el número y la clave que le entregaron.",
+      "Verá si está recibido, en trámite (y en qué unidad), atendido o respondido.",
+      "Si dejó su correo, le avisamos por correo cada vez que cambia de estado."
+     ],
+     "notas": null,
+     "ruta": "/portal/consulta",
+     "etiquetas": "documento entregado correspondencia oficina recibido tramite unidad"
+    },
+    {
+     "clave": "mis-solicitudes",
+     "titulo": "Mis solicitudes",
+     "pregunta": "¿Dónde veo mis solicitudes si tengo cuenta?",
+     "resumen": "En «Mis solicitudes» aparece cada trámite con su etapa, la fecha de vencimiento y, cuando se atiende, la respuesta.",
+     "pasos": [
+      "Ingrese al portal y abra «Mis solicitudes».",
+      "Toque una solicitud para ver el detalle, la respuesta y descargar los documentos entregados."
+     ],
+     "notas": null,
+     "ruta": "/portal/solicitudes",
+     "etiquetas": "mis solicitudes cuenta ver respuesta descargar"
+    },
+    {
+     "clave": "avisos",
+     "titulo": "Avisos por correo, SMS o WhatsApp",
+     "pregunta": "¿Cómo me entero de los cambios?",
+     "resumen": "Siempre le avisamos por correo cuando su solicitud cambia (prórroga, respuesta o documentos adicionales). Si la institución lo habilitó, también puede recibir un mensaje de texto (SMS) o por WhatsApp.",
+     "pasos": [
+      "Con cuenta: en «Mis solicitudes», sección «¿Cómo le avisamos?», escriba su teléfono y elija el canal; se aplica también a las solicitudes en curso.",
+      "Sin cuenta: al presentar la solicitud, escriba su teléfono y elija «Correo y SMS» o «Correo y WhatsApp»."
+     ],
+     "notas": [
+      "Si esas opciones no aparecen, la institución todavía no ofrece avisos por SMS o WhatsApp."
+     ],
+     "ruta": "/portal/solicitudes",
+     "etiquetas": "avisos notificaciones sms whatsapp telefono mensaje correo"
+    },
+    {
+     "clave": "encuesta",
+     "titulo": "Opinar sobre la atención",
+     "pregunta": "¿Puedo calificar la atención?",
+     "resumen": "Cuando su solicitud se cierra, el portal le ofrece una encuesta breve de satisfacción (de 1 a 5 y un comentario opcional).",
+     "pasos": [
+      "Abra la solicitud cerrada (con su cuenta o con número y clave).",
+      "Califique la atención, indique si se resolvió lo que pedía y, si quiere, deje un comentario."
+     ],
+     "notas": null,
+     "ruta": null,
+     "etiquetas": "encuesta opinion calificar satisfaccion"
+    }
+   ]
+  },
+  {
+   "clave": "cuenta",
+   "titulo": "Su cuenta del portal",
+   "icono": "circle-user",
+   "permiso": null,
+   "resumen": "Crear la cuenta, ingresar y recuperar la contraseña.",
+   "secciones": [
+    {
+     "clave": "crear",
+     "titulo": "Crear una cuenta",
+     "pregunta": "¿Cómo creo una cuenta?",
+     "resumen": "La cuenta se crea con su nombre, correo y una contraseña; el correo se confirma con un código.",
+     "pasos": [
+      "En el portal elija «Crear cuenta».",
+      "Complete su nombre, correo, identificación y teléfono (estos dos son opcionales) y una contraseña de al menos 10 caracteres con letras y números.",
+      "Escriba el código que le llega al correo para confirmar la cuenta."
+     ],
+     "notas": [
+      "El código vence en 15 minutos; si no llegó, revise la carpeta de correo no deseado o pida que se lo reenvíen."
+     ],
+     "ruta": "/portal/registro",
+     "etiquetas": "crear cuenta registro contrasena codigo"
+    },
+    {
+     "clave": "recuperar",
+     "titulo": "Olvidé mi contraseña",
+     "pregunta": "¿Qué hago si olvidé la contraseña?",
+     "resumen": "Puede crear una contraseña nueva con un código que le llega al correo.",
+     "pasos": [
+      "En «Ingresar» elija «¿Olvidó su contraseña?».",
+      "Escriba su correo y luego el código que recibe, junto con la contraseña nueva."
+     ],
+     "notas": [
+      "Al cambiar la contraseña se cierran las sesiones abiertas en otros dispositivos.",
+      "Si varios intentos fallan, la cuenta se bloquea por un tiempo por seguridad."
+     ],
+     "ruta": "/portal/recuperar",
+     "etiquetas": "olvide contrasena recuperar codigo bloqueo ingresar"
+    }
+   ]
+  },
+  {
+   "clave": "otros",
+   "titulo": "Otros servicios",
+   "icono": "landmark",
+   "permiso": null,
+   "resumen": "Citas para la ventanilla, verificar documentos y el archivo histórico.",
+   "secciones": [
+    {
+     "clave": "citas",
+     "titulo": "Cita para la ventanilla",
+     "pregunta": "¿Cómo reservo una cita para la oficina?",
+     "resumen": "Si la institución lo habilitó, puede reservar un espacio para la ventanilla y evitar la fila. Recibe la confirmación y un recordatorio el día hábil anterior.",
+     "pasos": [
+      "En el portal elija «Cita para la ventanilla».",
+      "Escoja el día y la hora libres, el motivo y sus datos, y pulse «Reservar cita».",
+      "Guarde el número (CIT-…) y la clave: con ellos consulta o cancela la cita en la misma página.",
+      "Puede agregar la cita a su calendario con el botón «Agregar a mi calendario»."
+     ],
+     "notas": [
+      "Con un mismo correo puede tener hasta dos citas reservadas a la vez.",
+      "Si no puede asistir, cancélela para liberar el espacio."
+     ],
+     "ruta": "/portal/cita",
+     "etiquetas": "cita ventanilla reservar cancelar recordatorio oficina horario"
+    },
+    {
+     "clave": "verificar",
+     "titulo": "Verificar un documento",
+     "pregunta": "¿Cómo sé si un documento de la institución es auténtico?",
+     "resumen": "En «Verificar un documento» compruebe un documento firmado por la institución con el código impreso en su bloque de firma o validando el PDF.",
+     "pasos": [
+      "Elija «Verificar un documento» en el portal.",
+      "Escriba el código impreso en el bloque de firma (formato XXXX-XXXX-XXXX); si quiere, compare además su archivo con el original.",
+      "También puede subir un PDF firmado para validar sus firmas."
+     ],
+     "notas": null,
+     "ruta": "/verificar",
+     "etiquetas": "verificar autenticidad documento firma codigo pdf"
+    },
+    {
+     "clave": "historico",
+     "titulo": "Archivo histórico",
+     "pregunta": "¿Puedo consultar el archivo histórico?",
+     "resumen": "El archivo histórico publica las descripciones de los fondos, series y expedientes de conservación permanente que la institución abre a consulta.",
+     "pasos": [
+      "Elija «Archivo histórico» en el portal y explore o busque por tema."
+     ],
+     "notas": null,
+     "ruta": "/consulta",
+     "etiquetas": "archivo historico fondos series consulta investigacion"
+    }
+   ]
+  }
+ ],
+ "recorridos": []
+}

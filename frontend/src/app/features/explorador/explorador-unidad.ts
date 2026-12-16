@@ -451,11 +451,11 @@ export class ExploradorUnidad {
   protected async exportar(): Promise<void> {
     this.exportando.set(true);
     try {
-      const blob = await firstValueFrom(this.http.post('/api/explorador/exportar', { ...this.consultaBase(), carpeta: this.carpeta(), orden: this.orden() }, { responseType: 'blob' }));
+      const blob = await firstValueFrom(this.http.post('/api/explorador/exportar?hoja=xlsx', { ...this.consultaBase(), carpeta: this.carpeta(), orden: this.orden() }, { responseType: 'blob' }));
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `explorador-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.download = `explorador-${new Date().toISOString().slice(0, 10)}.xlsx`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 2000);
     } catch (e) {

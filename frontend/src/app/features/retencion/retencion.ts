@@ -178,7 +178,7 @@ type Dialogo =
         }
         <div class="fila-btn" style="margin-bottom:.8rem">
           <button class="btn sec chico" type="button" (click)="remision(a, 'pdf')"><app-icono nombre="file-down" [tam]="14" />{{ a.tipo === 'Eliminacion' ? 'Inventario del acta' : 'Lista de remisión' }}</button>
-          <button class="btn fantasma chico" type="button" (click)="remision(a, 'csv')">CSV</button>
+          <button class="btn fantasma chico" type="button" (click)="remision(a, 'xlsx')">Excel</button>
         </div>
         <h3 style="font-size:.9rem;margin-bottom:.4rem">Expedientes ({{ a.expedientes.length }})</h3>
         <ul class="lista" style="margin-bottom:1.2rem">
@@ -358,9 +358,9 @@ export class Retencion {
     }
   }
 
-  protected async remision(a: ActaDetalle, formato: 'pdf' | 'csv'): Promise<void> {
+  protected async remision(a: ActaDetalle, formato: 'pdf' | 'xlsx'): Promise<void> {
     try {
-      await descargarProtegido(this.http, `/api/transferencias/actas/${a.id}/remision?formato=${formato}`, `remision-${a.codigo}.${formato}`);
+      await descargarProtegido(this.http, `/api/transferencias/actas/${a.id}/remision?formato=${formato === 'xlsx' ? 'csv&hoja=xlsx' : formato}`, `remision-${a.codigo}.${formato}`);
     } catch (e) {
       this.avisos.error(mensajeError(e));
     }

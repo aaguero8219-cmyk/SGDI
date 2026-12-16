@@ -197,6 +197,7 @@ public static class FirmaDigitalApi
         var identificacion = await db.Usuarios.AsNoTracking().Where(u => u.Id == yo).Select(u => u.Identificacion).FirstOrDefaultAsync(ct);
         if (await FirmasPrevias.YaFirmoAsync(db, id, yo, identificacion, ct))
             return (Respuestas.Error($"{doc.Codigo}: {FirmasPrevias.Mensaje.Replace("este documento", "el documento")}", 409), null, null);
+        if (await RedaccionFormulario.ValidarTurnoAsync(db, id, yo, ct) is { } turno) return (turno, null, null);
         return (null, doc, ultima);
     }
 

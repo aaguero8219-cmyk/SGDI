@@ -35,7 +35,9 @@ public sealed record CiudadanoSolicitud(TipoSolicitud Tipo, [Required, MinLength
 
 public sealed record SinCuentaSolicitud(TipoSolicitud Tipo, [Required, MinLength(3), MaxLength(200)] string Nombre, [MaxLength(40)] string? Identificacion,
     [Required, MaxLength(254), EmailAddress] string Correo, [MaxLength(40)] string? Telefono, [Required, MinLength(5), MaxLength(300)] string Asunto,
-    [Required, MinLength(20), MaxLength(4000)] string Detalle, [MaxLength(300)] string? MedioNotificacion, bool AceptaCondiciones);
+    [Required, MinLength(20), MaxLength(4000)] string Detalle, [MaxLength(300)] string? MedioNotificacion, bool AceptaCondiciones, [MaxLength(10)] string? CanalAvisoMovil = null);
+/// <summary>Preferencia de avisos de la cuenta: teléfono y canal móvil («sms», «whatsapp» o vacío = solo correo).</summary>
+public sealed record CiudadanoAvisos([MaxLength(40)] string? Telefono, [MaxLength(10)] string? CanalAvisoMovil);
 public sealed record SinCuentaConfirmar([Required, MaxLength(10)] string Codigo);
 /// <summary>Encuesta al cerrar: con número y clave (sin cuenta) o, con sesión del portal, solo el número de la solicitud propia.</summary>
 public sealed record EncuestaCiudadana([Required, MaxLength(30)] string Codigo, [MaxLength(20)] string? Clave, [Range(1, 5)] int Puntaje, bool? Resuelto, [MaxLength(1000)] string? Comentario);
@@ -96,10 +98,13 @@ public static class PortalCiudadanoApi
         p.MapPost("/consulta", ConsultarSinCuenta);
         p.MapPost("/encuesta", Opinar);
         p.MapPost("/consulta/documentos/{documentoId:guid}", DescargarSinCuenta);
+        // Canales móviles habilitados (SMS/WhatsApp): el portal solo los ofrece si la institución los configuró.
+        app.MapGet("/api/ciudadano/canales", (IProveedorMensajeria m) => Results.Ok(new { canales = m.Canales })).WithTags("Portal ciudadano").AllowAnonymous();
 
         var g = app.MapGroup("/api/ciudadano").WithTags("Portal ciudadano")
             .RequireAuthorization(new AuthorizationPolicyBuilder(Esquema).RequireAuthenticatedUser().RequireClaim(ReclamoTipo, "ciudadano").Build());
         g.MapGet("/yo", Yo);
+        g.MapPut("/yo/avisos", CambiarAvisos);
         g.MapGet("/solicitudes", MisSolicitudes);
         g.MapPost("/solicitudes", Solicitar).RequireRateLimiting("auth");
         g.MapGet("/solicitudes/{codigo}", MiSolicitud);
@@ -182,6 +187,7 @@ public static class PortalCiudadanoApi
         var correo = sp.GetRequiredService<IProveedorCorreo>();
         var parametros = sp.GetRequiredService<IServicioParametros>();
         var log = sp.GetRequiredService<ILoggerFactory>().CreateLogger("PortalCiudadano");
+        if (solicitud is { } sid && tipo.StartsWith("solicitud.", StringComparison.Ordinal)) await AvisarMovilAsync(sp, sid, titulo, enlace, log, ct);
         if (!correo.Configurado)
         {
             if (sp.GetRequiredService<IHostEnvironment>().IsDevelopment()) log.LogWarning("Correo sin configurar. Código para {Correo}: {Codigo}", para, codigo);
@@ -219,6 +225,56 @@ public static class PortalCiudadanoApi
             log.LogError(ex, "No se pudo enviar el correo del portal ciudadano a {Correo}", para);
             if (codigo is not null && sp.GetRequiredService<IHostEnvironment>().IsDevelopment()) log.LogWarning("Código para {Correo}: {Codigo}", para, codigo);
             await RegistrarCorreoAsync(sp, para, nombre, asunto, tipo, cuenta, solicitud, null, ex.Message, ct);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Aviso corto por SMS o WhatsApp a quien eligió ese canal (además del correo). Nunca hace fallar la operación: si el canal
+    /// ya no está habilitado o el proveedor rechaza el mensaje, queda en el registro y en la bitácora.
+    /// </summary>
+    internal static async Task AvisarMovilAsync(IServiceProvider sp, Guid solicitudId, string titulo, string? enlace, ILogger log, CancellationToken ct)
+    {
+        try
+        {
+            var mensajeria = sp.GetRequiredService<IProveedorMensajeria>();
+            if (mensajeria.Canales.Count == 0) return;
+            var db = sp.GetRequiredService<SgdiDbContext>();
+            var s = await db.Solicitudes.AsNoTracking().Where(x => x.Id == solicitudId).Select(x => new { x.CanalAvisoMovil, x.SolicitanteTelefono }).FirstOrDefaultAsync(ct);
+            if (s?.CanalAvisoMovil is not { } canal || string.IsNullOrWhiteSpace(s.SolicitanteTelefono)) return;
+            var parametros = sp.GetRequiredService<IServicioParametros>();
+            var empresa = await parametros.TextoAsync(ClavesParametro.NombreEmpresa, ct) ?? "Empresa";
+            var url = (await parametros.TextoAsync(ClavesParametro.UrlPublica, ct))?.TrimEnd('/');
+            var texto = $"{empresa}: {titulo}." + (enlace is not null && url is not null ? $" Detalle: {url}{enlace}" : " Detalle en el portal.");
+            await EnviarMovilAsync(sp, canal, s.SolicitanteTelefono, texto, "Solicitud", solicitudId.ToString(), titulo, log, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { log.LogWarning(ex, "Fallo al preparar el aviso móvil."); }
+    }
+
+    /// <summary>Envía un mensaje por SMS/WhatsApp y deja constancia en la bitácora (sin el número completo). Nunca lanza.</summary>
+    internal static async Task<bool> EnviarMovilAsync(IServiceProvider sp, string canal, string telefono, string texto, string entidadTipo, string entidadId, string resumen,
+        ILogger log, CancellationToken ct)
+    {
+        var mensajeria = sp.GetRequiredService<IProveedorMensajeria>();
+        var bitacora = sp.GetRequiredService<IRegistroBitacora>();
+        var numero = ProveedorMensajeria.Enmascarar(ProveedorMensajeria.Normalizar(telefono) ?? telefono);
+        try
+        {
+            if (!mensajeria.Disponible(canal)) throw new InvalidOperationException($"El canal {canal} ya no está habilitado.");
+            await mensajeria.EnviarAsync(canal, telefono, texto, ct);
+            await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "portal.aviso_movil", Descripcion: $"Aviso por {canal} a {numero}: {resumen}.",
+                EntidadTipo: entidadTipo, EntidadId: entidadId), ct);
+            return true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            log.LogWarning(ex, "No se pudo enviar el aviso por {Canal} ({Entidad} {Id})", canal, entidadTipo, entidadId);
+            try
+            {
+                await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "portal.aviso_movil_fallido", Resultado: ResultadoEvento.Fallo,
+                    Descripcion: $"No se pudo avisar por {canal} a {numero}: {ex.Message}", EntidadTipo: entidadTipo, EntidadId: entidadId), ct);
+            }
+            catch (Exception ex2) when (ex2 is not OperationCanceledException) { log.LogWarning(ex2, "No se pudo registrar el fallo del aviso móvil."); }
             return false;
         }
     }
@@ -411,8 +467,33 @@ public static class PortalCiudadanoApi
     {
         var id = Cuenta(http.User);
         var c = await db.CuentasCiudadanas.AsNoTracking().Where(x => x.Id == id)
-            .Select(x => new { x.NombreCompleto, x.Correo, x.Identificacion, x.Telefono, x.CreadoEn }).FirstAsync(ct);
+            .Select(x => new { x.NombreCompleto, x.Correo, x.Identificacion, x.Telefono, x.CanalAvisoMovil, x.CreadoEn }).FirstAsync(ct);
         return Results.Ok(c);
+    }
+
+    /// <summary>Valida el canal móvil pedido: debe estar habilitado y haber un teléfono válido.</summary>
+    private static IResult? ValidarCanal(string? canal, string? telefono, IProveedorMensajeria mensajeria)
+    {
+        if (string.IsNullOrWhiteSpace(canal)) return null;
+        if (!CanalesMoviles.Valido(canal) || !mensajeria.Disponible(canal)) return Respuestas.Validacion("canalAvisoMovil", "Ese canal de aviso no está disponible.");
+        if (ProveedorMensajeria.Normalizar(telefono) is null) return Respuestas.Validacion("telefono", "Indique un teléfono válido para recibir los avisos.");
+        return null;
+    }
+
+    private static async Task<IResult> CambiarAvisos(CiudadanoAvisos s, HttpContext http, SgdiDbContext db, IProveedorMensajeria mensajeria, IRegistroBitacora bitacora, CancellationToken ct)
+    {
+        if (ValidarCanal(s.CanalAvisoMovil, s.Telefono, mensajeria) is { } error) return error;
+        var id = Cuenta(http.User);
+        var c = await db.CuentasCiudadanas.FirstAsync(x => x.Id == id, ct);
+        c.Telefono = string.IsNullOrWhiteSpace(s.Telefono) ? null : s.Telefono.Trim();
+        c.CanalAvisoMovil = string.IsNullOrWhiteSpace(s.CanalAvisoMovil) ? null : s.CanalAvisoMovil;
+        // Las solicitudes en curso siguen la nueva preferencia.
+        foreach (var sol in await db.Solicitudes.Where(x => x.CuentaCiudadanaId == id && x.Estado != EstadoSolicitud.Atendida && x.Estado != EstadoSolicitud.Rechazada).ToListAsync(ct))
+        { sol.CanalAvisoMovil = c.CanalAvisoMovil; sol.SolicitanteTelefono = c.Telefono; }
+        await db.SaveChangesAsync(ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "portal.avisos", Descripcion: $"La persona ciudadana cambió sus avisos: {c.CanalAvisoMovil ?? "solo correo"}.",
+            EntidadTipo: "CuentaCiudadana", EntidadId: id.ToString()), ct);
+        return Results.NoContent();
     }
 
     private static async Task<IResult> MisSolicitudes(HttpContext http, SgdiDbContext db, CancellationToken ct)
@@ -442,7 +523,7 @@ public static class PortalCiudadanoApi
             Codigo = await consecutivos.SiguienteAsync("solicitud", ct), Tipo = s.Tipo, SolicitanteNombre = c.NombreCompleto, SolicitanteIdentificacion = c.Identificacion,
             SolicitanteCorreo = c.Correo, SolicitanteTelefono = c.Telefono, MedioNotificacion = string.IsNullOrWhiteSpace(s.MedioNotificacion) ? "Correo y portal ciudadano" : s.MedioNotificacion.Trim(),
             Canal = Canal, Asunto = s.Asunto.Trim(), Detalle = s.Detalle.Trim(), RecibidaEn = ahora, PlazoDias = plazo, Vence = CalendarioHabil.Sumar(hoy, plazo, feriados),
-            CreadoPor = Guid.Empty, CuentaCiudadanaId = id,
+            CreadoPor = Guid.Empty, CuentaCiudadanaId = id, CanalAvisoMovil = c.Telefono is null ? null : c.CanalAvisoMovil,
         };
         db.Solicitudes.Add(sol);
         await db.SaveChangesAsync(ct);
@@ -524,7 +605,7 @@ public static class PortalCiudadanoApi
         return (clave, HuellaClave(codigo, clave));
     }
 
-    private static string HuellaClave(string codigo, string clave)
+    internal static string HuellaClave(string codigo, string clave)
         => Huellas.Sha256("consulta:" + codigo.Trim().ToUpperInvariant() + ":" + clave.Trim().Replace("-", "").Replace(" ", "").ToUpperInvariant());
 
     /// <summary>Muestra la clave en dos grupos (ABCDE-FGHJK) para dictarla o copiarla sin errores.</summary>
@@ -534,9 +615,11 @@ public static class PortalCiudadanoApi
     /// Paso 1 sin cuenta: guarda la solicitud como pendiente y envía un código al correo. Hasta confirmarlo no se registra:
     /// así nadie presenta a nombre de un correo ajeno. Máximo 3 por correo en 24 horas.
     /// </summary>
-    private static async Task<IResult> PresentarSinCuenta(SinCuentaSolicitud s, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora, TimeProvider reloj, CancellationToken ct)
+    private static async Task<IResult> PresentarSinCuenta(SinCuentaSolicitud s, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora, TimeProvider reloj,
+        IProveedorMensajeria mensajeria, CancellationToken ct)
     {
         if (!Enum.IsDefined(s.Tipo)) return Respuestas.Validacion("tipo", "Tipo de solicitud no válido.");
+        if (ValidarCanal(s.CanalAvisoMovil, s.Telefono, mensajeria) is { } errorCanal) return errorCanal;
         if (!s.AceptaCondiciones) return Respuestas.Validacion("aceptaCondiciones", "Debe aceptar el tratamiento de sus datos para presentar la solicitud.");
         var correo = Normalizar(s.Correo);
         var ahora = reloj.GetUtcNow();
@@ -547,6 +630,7 @@ public static class PortalCiudadanoApi
         db.PresentacionesPortal.Add(new PresentacionPortal
         {
             Id = id, Tipo = s.Tipo, Nombre = s.Nombre.Trim(), Identificacion = s.Identificacion?.Trim(), Correo = correo, Telefono = s.Telefono?.Trim(),
+            CanalAvisoMovil = string.IsNullOrWhiteSpace(s.CanalAvisoMovil) ? null : s.CanalAvisoMovil,
             Asunto = s.Asunto.Trim(), Detalle = s.Detalle.Trim(), MedioNotificacion = s.MedioNotificacion?.Trim(),
             CodigoHuella = Huellas.Sha256(id + ":presentar:" + codigo), CreadaEn = ahora, Vence = ahora + VigenciaPresentacion,
         });
@@ -591,7 +675,7 @@ public static class PortalCiudadanoApi
         var sol = new SolicitudInformacion
         {
             Codigo = numero, Tipo = pr.Tipo, SolicitanteNombre = pr.Nombre, SolicitanteIdentificacion = pr.Identificacion, SolicitanteCorreo = pr.Correo,
-            SolicitanteTelefono = pr.Telefono, MedioNotificacion = string.IsNullOrWhiteSpace(pr.MedioNotificacion) ? "Correo electrónico" : pr.MedioNotificacion,
+            SolicitanteTelefono = pr.Telefono, CanalAvisoMovil = pr.CanalAvisoMovil, MedioNotificacion = string.IsNullOrWhiteSpace(pr.MedioNotificacion) ? "Correo electrónico" : pr.MedioNotificacion,
             Canal = Canal + " (sin cuenta)", Asunto = pr.Asunto, Detalle = pr.Detalle, RecibidaEn = ahora, PlazoDias = plazo, Vence = CalendarioHabil.Sumar(hoy, plazo, feriados),
             CreadoPor = Guid.Empty, ClaveConsultaHuella = huella,
         };

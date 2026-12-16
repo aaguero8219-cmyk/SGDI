@@ -34,7 +34,7 @@ const ICONO_TIPO: Record<TipoNodo, string> = { Seccion: 'folder-tree', Serie: 'f
       <div><div class="ceja">Gestión de archivo</div><h1>Cuadro de clasificación</h1>
         <p>Secciones, series y subseries documentales con su tabla de retención: cuánto tiempo se conserva cada serie y qué pasa al final.</p></div>
       <div class="fila-btn">
-        <button class="btn sec" type="button" (click)="exportar()"><app-icono nombre="file-down" [tam]="16" />Exportar tabla</button>
+        <button class="btn sec" type="button" (click)="exportar()"><app-icono nombre="file-down" [tam]="16" />Exportar tabla (Excel)</button>
         @if (puedeGestionar) { <button class="btn" type="button" (click)="nuevo(null)"><app-icono nombre="plus" [tam]="16" />Nueva sección</button> }
       </div>
     </div>
@@ -421,7 +421,7 @@ export class Clasificacion {
 
   protected async exportar(): Promise<void> {
     try {
-      await descargarProtegido(this.http, '/api/clasificacion/exportar', 'tabla-retencion.csv');
+      await descargarProtegido(this.http, '/api/clasificacion/exportar?hoja=xlsx', 'tabla-retencion.xlsx');
     } catch (e) {
       this.avisos.error(mensajeError(e));
     }

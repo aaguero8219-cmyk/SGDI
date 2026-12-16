@@ -154,6 +154,12 @@ public sealed class AlertasBusqueda(IServiceScopeFactory fabrica, ILogger<Alerta
                     (correo, nombre, e, c) => PortalCiudadanoApi.AvisarEstadoDocumentoAsync(sp, correo, nombre, e, c), ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException) { log.LogWarning(ex, "Fallo al avisar cambios de estado de la correspondencia."); }
+            try
+            {
+                await using var alcance = fabrica.CreateAsyncScope();
+                await CitasVentanillaApi.RecordarAsync(alcance.ServiceProvider, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException) { log.LogWarning(ex, "Fallo al recordar las citas de ventanilla."); }
             await Task.Delay(TimeSpan.FromMinutes(10), ct);
         }
     }

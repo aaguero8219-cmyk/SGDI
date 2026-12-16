@@ -105,6 +105,14 @@ public static class ClavesParametro
     public const string SolicitudesPlazoDatos = "solicitudes.plazo_datos";
     public const string SolicitudesProrrogaMaxima = "solicitudes.prorroga_maxima";
     public const string PortalAdjuntosDias = "portal.adjuntos_dias";
+    public const string PapeleraDias = "papelera.dias";
+    public const string CitasHabilitadas = "citas.habilitadas";
+    public const string CitasHorario = "citas.horario";
+    public const string CitasMinutos = "citas.minutos";
+    public const string CitasCupos = "citas.cupos";
+    public const string CitasDias = "citas.dias_adelanto";
+    public const string CitasMotivos = "citas.motivos";
+    public const string CorreoPruebaDestino = "correo.prueba_destino";
     public const string SolicitudesAvisoDias = "solicitudes.aviso_dias";
     public const string PrefijoSolicitud = "solicitudes.prefijo";
     public const string FirmaDigitalHabilitada = "firma_digital.habilitada";

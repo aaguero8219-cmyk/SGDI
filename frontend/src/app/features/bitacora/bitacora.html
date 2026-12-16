@@ -6,7 +6,8 @@
   </div>
   <div class="fila-btn">
     @if (sesion.tiene('bitacora.exportar')) {
-      <button class="btn sec" type="button" (click)="exportar()" [disabled]="exportando()"><app-icono nombre="download" [tam]="16" />Exportar CSV</button>
+      <button class="btn sec" type="button" (click)="exportar(true)" [disabled]="exportando()"><app-icono nombre="download" [tam]="16" />Exportar a Excel</button>
+      <button class="btn fantasma" type="button" (click)="exportar(false)" [disabled]="exportando()">CSV</button>
     }
     @if (sesion.tiene('bitacora.verificar')) {
       <button class="btn" type="button" (click)="verificar()" [disabled]="verificando()">

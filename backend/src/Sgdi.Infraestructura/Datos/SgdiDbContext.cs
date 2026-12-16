@@ -20,6 +20,10 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<RolPermiso> RolesPermisos => Set<RolPermiso>();
     public DbSet<UsuarioRol> UsuariosRoles => Set<UsuarioRol>();
     public DbSet<Sesion> Sesiones => Set<Sesion>();
+    public DbSet<LlaveAcceso> LlavesAcceso => Set<LlaveAcceso>();
+    public DbSet<ChequeoServicio> ChequeosServicio => Set<ChequeoServicio>();
+    public DbSet<ModeloExpediente> ModelosExpediente => Set<ModeloExpediente>();
+    public DbSet<CitaVentanilla> CitasVentanilla => Set<CitaVentanilla>();
     public DbSet<Parametro> Parametros => Set<Parametro>();
     public DbSet<ElementoCatalogo> Catalogos => Set<ElementoCatalogo>();
     public DbSet<EnteExterno> EntesExternos => Set<EnteExterno>();
@@ -194,6 +198,47 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.HasOne(x => x.Rol).WithMany().HasForeignKey(x => x.RolId).OnDelete(DeleteBehavior.Cascade);
         });
 
+        m.Entity<CitaVentanilla>(e =>
+        {
+            e.ToTable("citas_ventanilla");
+            e.Property(x => x.Codigo).HasMaxLength(20);
+            e.HasIndex(x => x.Codigo).IsUnique();
+            e.HasIndex(x => new { x.Fecha, x.Hora });
+            e.Property(x => x.Motivo).HasMaxLength(120);
+            e.Property(x => x.Detalle).HasMaxLength(500);
+            e.Property(x => x.Nombre).HasMaxLength(200);
+            e.Property(x => x.Correo).HasMaxLength(254);
+            e.Property(x => x.Telefono).HasMaxLength(40);
+            e.Property(x => x.CanalAvisoMovil).HasMaxLength(10);
+            e.Property(x => x.ClaveHuella).HasMaxLength(64);
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(20);
+        });
+        m.Entity<ModeloExpediente>(e =>
+        {
+            e.ToTable("modelos_expediente");
+            e.Property(x => x.Nombre).HasMaxLength(150);
+            e.Property(x => x.Descripcion).HasMaxLength(1000);
+            e.Property(x => x.Serie).HasMaxLength(60);
+            e.Property(x => x.NivelAcceso).HasMaxLength(10);
+            e.Property(x => x.Requisitos).HasMaxLength(20000);
+        });
+        m.Entity<ChequeoServicio>(e =>
+        {
+            e.ToTable("chequeos_servicio");
+            e.Property(x => x.Servicio).HasMaxLength(40);
+            e.Property(x => x.Detalle).HasMaxLength(500);
+            e.HasIndex(x => x.Servicio).IsUnique();
+        });
+        m.Entity<LlaveAcceso>(e =>
+        {
+            e.ToTable("llaves_acceso");
+            e.Property(x => x.CredencialId).HasMaxLength(1024);
+            e.Property(x => x.Nombre).HasMaxLength(100);
+            e.Property(x => x.Transportes).HasMaxLength(100);
+            e.HasIndex(x => x.CredencialId).IsUnique();
+            e.HasIndex(x => x.UsuarioId);
+            e.HasOne(x => x.Usuario).WithMany().HasForeignKey(x => x.UsuarioId).OnDelete(DeleteBehavior.Cascade);
+        });
         m.Entity<Sesion>(e =>
         {
             e.ToTable("sesiones");
@@ -1257,6 +1302,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.Identificacion).HasMaxLength(40);
             e.Property(x => x.Correo).HasMaxLength(254);
             e.Property(x => x.Telefono).HasMaxLength(40);
+            e.Property(x => x.CanalAvisoMovil).HasMaxLength(10);
             e.Property(x => x.Asunto).HasMaxLength(300);
             e.Property(x => x.Detalle).HasMaxLength(4000);
             e.Property(x => x.MedioNotificacion).HasMaxLength(300);
@@ -1275,6 +1321,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.SolicitanteIdentificacion).HasMaxLength(40);
             e.Property(x => x.SolicitanteCorreo).HasMaxLength(200);
             e.Property(x => x.SolicitanteTelefono).HasMaxLength(40);
+            e.Property(x => x.CanalAvisoMovil).HasMaxLength(10);
             e.Property(x => x.MedioNotificacion).HasMaxLength(300);
             e.Property(x => x.Canal).HasMaxLength(60);
             e.Property(x => x.Asunto).HasMaxLength(300);
@@ -1299,6 +1346,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.NombreCompleto).HasMaxLength(200);
             e.Property(x => x.Identificacion).HasMaxLength(40);
             e.Property(x => x.Telefono).HasMaxLength(40);
+            e.Property(x => x.CanalAvisoMovil).HasMaxLength(10);
             e.Property(x => x.HashContrasena).HasMaxLength(200);
             e.Property(x => x.CodigoHuella).HasMaxLength(64);
             e.Property(x => x.CodigoProposito).HasMaxLength(20);

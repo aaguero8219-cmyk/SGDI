@@ -1,4 +1,5 @@
 using Sgdi.Dominio.Documentos;
+using Sgdi.Infraestructura.Antivirus;
 using Sgdi.Infraestructura.Parametrizacion;
 
 namespace Sgdi.Infraestructura.Almacenamiento;
@@ -9,7 +10,8 @@ public sealed record ArchivoGuardado(string Proveedor, string Ubicacion, Resulta
 /// Elige el proveedor según el nivel de acceso (reglas en Parametrización), cifra el archivo y lo guarda.
 /// El archivo en claro solo existe en memoria por segmentos: nunca toca el disco ni el proveedor sin cifrar.
 /// </summary>
-public sealed class ServicioAlmacenamiento(IEnumerable<IProveedorAlmacenamiento> proveedores, CifradoEnvolvente cifrado, IServicioParametros parametros, TimeProvider reloj)
+public sealed class ServicioAlmacenamiento(IEnumerable<IProveedorAlmacenamiento> proveedores, CifradoEnvolvente cifrado, IServicioParametros parametros, TimeProvider reloj,
+    IAnalizadorAntivirus? antivirus = null)
 {
     public IReadOnlyList<IProveedorAlmacenamiento> Proveedores { get; } = proveedores.ToList();
 
@@ -39,7 +41,15 @@ public sealed class ServicioAlmacenamiento(IEnumerable<IProveedorAlmacenamiento>
         // El contenido cifrado se prepara en un temporal propio (se borra al cerrar) para conocer su largo exacto.
         var temporal = Path.Combine(Path.GetTempPath(), $"sgdi-{Guid.NewGuid():N}.tmp");
         await using var buffer = new FileStream(temporal, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.DeleteOnClose | FileOptions.Asynchronous);
-        var r = await cifrado.CifrarAsync(contenido, buffer, ct);
+        // El antivirus recibe el contenido a medida que se cifra; se guarda en el proveedor solo si salió limpio.
+        await using var sesion = antivirus is null ? null : await antivirus.AbrirAsync(ct);
+        var r = await cifrado.CifrarAsync(sesion is null ? contenido : new FlujoAnalizado(contenido, sesion), buffer, ct);
+        if (sesion is not null)
+        {
+            var veredicto = await sesion.TerminarAsync(ct);
+            if (!veredicto.Limpio) throw new ArchivoInfectadoException(veredicto.Amenaza ?? "desconocida");
+            if (!veredicto.Analizado && antivirus!.Obligatorio) throw new AntivirusNoDisponibleException(veredicto.Detalle ?? "sin respuesta");
+        }
         buffer.Position = 0;
         await proveedor.GuardarAsync(ubicacion, buffer, buffer.Length, ct);
         return new ArchivoGuardado(proveedor.Codigo, ubicacion, r);

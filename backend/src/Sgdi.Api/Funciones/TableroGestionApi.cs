@@ -123,7 +123,7 @@ public static class TableroGestionApi
     }
 
     /// <summary>Trámites abiertos, sin contar dos veces lo enviado a una unidad que ya se asignó a una persona.</summary>
-    private static IQueryable<Distribucion> AbiertasQuery(SgdiDbContext db)
+    internal static IQueryable<Distribucion> AbiertasQuery(SgdiDbContext db)
         => db.Distribuciones.AsNoTracking().Where(d => d.Tipo == TipoDistribucion.Tramite
             && (d.Estado == EstadoDistribucion.Pendiente || d.Estado == EstadoDistribucion.Recibida)
             && !(d.UsuarioDestinoId == null && db.Distribuciones.Any(a => a.OrigenId == d.Id && a.Estado != EstadoDistribucion.Devuelta)));

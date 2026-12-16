@@ -22,7 +22,13 @@ import { Selector } from '@shared/selector';
 import { ResumenExpedienteIa } from './resumen-expediente';
 import { opcionDe, opcionesSeries, FuentesService } from '@core/fuentes';
 
+export interface ModeloExpediente { id: string; nombre: string; descripcion: string | null; serie: string | null; nivelAcceso: string;
+  requisitos: { nombre: string; tipoDocumental: string; obligatorio: boolean }[]; activo: boolean; expedientes: number; }
+interface EstadoRequisito { nombre: string; tipoDocumental: string; tipoNombre: string | null; obligatorio: boolean; cantidad: number; documentos: string[]; cumple: boolean; }
+interface Requisitos { modeloId: string | null; modelo: string | null; requisitos: EstadoRequisito[]; faltanObligatorios: number; total: number; }
+
 interface FormExpediente {
+  modeloId?: string;
   id: string | null; titulo: string; descripcion: string; serie: string; nivelAcceso: string; unidadId: string;
   areaProductoraId: string; procesoProductorId: string; actuales: OpcionProductor[];
   /** Valores al abrir la edición: cambiar nivel o unidad es una reclasificación (Administrar y motivo). */
@@ -44,12 +50,29 @@ abstract class ConFormulario {
   protected readonly optSeriesAgr = computed(() => opcionesSeries(this.seriesAgr()));
   protected readonly optUnidades = computed(() => this.unidades().map(opcionDe.unidad));
   protected readonly errores = signal<Record<string, string>>({});
+  protected readonly modelos = signal<ModeloExpediente[]>([]);
   protected abstract readonly dlg: () => ElementRef<HTMLDialogElement> | undefined;
 
   constructor() {
     void inject(SeriesService).lista().then((l) => this.series.set(l)).catch(() => undefined);
     void this.catalogos.lista('nivel_acceso').then((l) => this.niveles.set(l.filter((n) => n.codigo !== 'RES' || this.sesion.tiene('documentos.restringidos'))));
     void firstValueFrom(this.http.get<Unidad[]>('/api/unidades')).then((u) => this.unidades.set(u.filter((x) => x.activa)));
+    void firstValueFrom(this.http.get<ModeloExpediente[]>('/api/modelos-expediente')).then((m) => this.modelos.set(m)).catch(() => undefined);
+  }
+
+  /** Al elegir un modelo para un expediente nuevo se proponen su serie y su nivel de acceso. */
+  protected elegirModelo(id: string): void {
+    const m = this.modelos().find((x) => x.id === id);
+    this.form.update((f) => (f ? { ...f, modeloId: id, ...(m ? { serie: m.serie ?? f.serie, nivelAcceso: this.niveles().some((n) => n.codigo === m.nivelAcceso) ? m.nivelAcceso : f.nivelAcceso,
+      titulo: f.titulo || m.nombre + ' — ', descripcion: f.descripcion || (m.descripcion ?? '') } : {}) } : f));
+  }
+
+  protected obligatorios(m: ModeloExpediente): number {
+    return m.requisitos.filter((r) => r.obligatorio).length;
+  }
+
+  protected modeloDe(id: string | undefined): ModeloExpediente | undefined {
+    return id ? this.modelos().find((m) => m.id === id) : undefined;
   }
 
   protected nombreSerie(c: string | null): string {
@@ -80,6 +103,7 @@ abstract class ConFormulario {
     const cuerpo = {
       titulo: f.titulo, descripcion: f.descripcion || null, serie: f.serie || null, nivelAcceso: f.nivelAcceso, unidadId: f.unidadId || null, responsableId: null,
       areaProductoraId: f.areaProductoraId || null, procesoProductorId: f.procesoProductorId || null, motivo: f.motivo?.trim() || null,
+      modeloId: f.modeloId || null,
     };
     try {
       let id = f.id;
@@ -107,6 +131,15 @@ const PLANTILLA_FORM = `
         <p>El código se asigna automáticamente con el consecutivo parametrizado.</p></div>
         <button class="cerrar" type="button" (click)="dlg.close()" aria-label="Cerrar"><app-icono nombre="x" /></button></div>
       <div class="dlg-cuerpo">
+        @if (!f.id && modelos().length) {
+          <label class="campo"><span>Expediente modelo</span>
+            <select name="modelo" [ngModel]="f.modeloId ?? ''" (ngModelChange)="elegirModelo($event)">
+              <option value="">Sin modelo</option>
+              @for (m of modelos(); track m.id) { <option [value]="m.id">{{ m.nombre }}</option> }
+            </select>
+            @if (modeloDe(f.modeloId); as m) { <small class="ayuda">Debe reunir {{ m.requisitos.length }} documentos ({{ obligatorios(m) }} obligatorios). Propone serie y nivel de acceso.</small> }
+            @else { <small class="ayuda">Con un modelo, el expediente muestra la lista de documentos que le faltan.</small> }</label>
+        }
         <label class="campo"><span>Título <em>*</em></span>
           <input name="titulo" maxlength="250" [ngModel]="f.titulo" (ngModelChange)="campo('titulo', $event)" [attr.aria-invalid]="!!errores()['titulo']" />
           @if (errores()['titulo']) { <small class="error-campo">{{ errores()['titulo'] }}</small> }</label>
@@ -148,7 +181,7 @@ const PLANTILLA_FORM = `
     <div class="pagina-cab">
       <div><div class="ceja">Consulta y análisis</div><h1>Expedientes</h1><p>Agrupan los documentos de un mismo trámite. Un expediente cerrado no admite documentos nuevos.</p></div>
       <div class="fila-btn">
-        <button class="btn sec" type="button" (click)="exportar()"><app-icono nombre="file-down" [tam]="16" />Exportar inventario</button>
+        <button class="btn sec" type="button" (click)="exportar()"><app-icono nombre="file-down" [tam]="16" />Exportar inventario (Excel)</button>
         @if (sesion.tiene('expedientes.gestionar')) { <button class="btn" type="button" (click)="nuevo()"><app-icono nombre="plus" [tam]="16" />Abrir expediente</button> }
       </div>
     </div>
@@ -394,7 +427,7 @@ export class Expedientes extends ConFormulario {
   protected async exportar(): Promise<void> {
     const p = this.parametrosLista().delete('pagina').delete('tamano');
     try {
-      await descargarProtegido(this.http, `/api/expedientes/exportar?${p.toString()}`, 'inventario-expedientes.csv');
+      await descargarProtegido(this.http, `/api/expedientes/exportar?${p.set('hoja', 'xlsx').toString()}`, 'inventario-expedientes.xlsx');
     } catch (e) {
       this.avisos.error(mensajeError(e));
     }
@@ -487,6 +520,22 @@ export class Expedientes extends ConFormulario {
           <div><b>Expediente eliminado por disposición documental.</b> Se conservan sus metadatos y la evidencia en la bitácora; el contenido de sus documentos ya no existe.</div></div> }
       <app-resumen-expediente [expedienteId]="e.id" [nivel]="e.nivelAcceso" />
       <div class="rejilla r-principal">
+        @if (requisitos(); as rq) { @if (rq.total) {
+          <section class="tarjeta">
+            <div class="tarjeta-cab"><div><h2>Lista de requisitos</h2><small class="tenue">Modelo «{{ rq.modelo }}» · se cumple con un documento vigente del tipo indicado</small></div>
+              @if (rq.faltanObligatorios) { <span class="pastilla aviso"><app-icono nombre="triangle-alert" [tam]="12" />Faltan {{ rq.faltanObligatorios }}</span> }
+              @else { <span class="pastilla ok"><app-icono nombre="circle-check" [tam]="12" />Completo</span> }</div>
+            <ul class="lista req-lista">
+              @for (r of rq.requisitos; track $index) {
+                <li [class.req-falta]="!r.cumple && r.obligatorio">
+                  <app-icono [nombre]="r.cumple ? 'circle-check' : 'circle'" [tam]="16" />
+                  <span><b>{{ r.nombre }}</b> @if (!r.obligatorio) { <small class="tenue">(opcional)</small> }<br />
+                    <small class="tenue">{{ r.tipoNombre ?? r.tipoDocumental }}@if (r.documentos.length) { · {{ r.documentos.join(', ') }} }@else if (r.cantidad) { · {{ r.cantidad }} sin acceso para usted }</small></span>
+                </li>
+              }
+            </ul>
+          </section>
+        } }
         <section class="tarjeta">
           <div class="tarjeta-cab"><h2>Documentos ({{ e.documentos.length }})</h2><p>En orden de folio. El índice electrónico se genera y sella al cerrar el expediente.</p></div>
           <ul class="lista">
@@ -782,9 +831,12 @@ export class Expediente extends ConFormulario {
     }
   }
 
+  protected readonly requisitos = signal<Requisitos | null>(null);
+
   async cargar(): Promise<void> {
     try {
       this.exp.set(await firstValueFrom(this.http.get<ExpedienteDetalle>(`/api/expedientes/${this.id()}`)));
+      this.requisitos.set(await firstValueFrom(this.http.get<Requisitos>(`/api/expedientes/${this.id()}/requisitos`)).catch(() => null));
     } catch (e) {
       this.error.set(mensajeError(e, 'No se pudo cargar el expediente.'));
     }

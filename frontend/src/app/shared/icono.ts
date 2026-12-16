@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, ElementRef, effect, inject, input } from '@angular/core';
 import {
-  Signpost, CalendarDays, CopyCheck, Accessibility, Archive, ArrowLeft, ArrowRight, ArrowRightLeft, CalendarClock, CircleX, FileDown, FolderTree, Gavel, Landmark, MailPlus, PackageCheck, Reply, Send, Stamp, Undo2, Bell, BookOpen, Building2, Calendar, ChartColumn, Check, ChevronDown, ChevronLeft, ChevronRight, Circle,
+  FolderCheck, Signpost, CalendarDays, CopyCheck, Accessibility, Archive, ArrowLeft, ArrowRight, ArrowRightLeft, CalendarClock, CircleX, FileDown, FolderTree, Gavel, Landmark, MailPlus, PackageCheck, Reply, Send, Stamp, Undo2, Bell, BookOpen, Building2, Calendar, ChartColumn, Check, ChevronDown, ChevronLeft, ChevronRight, Circle,
   CircleAlert, CircleCheck, CircleUser, Clock, Copy, Download, Eye, EyeOff, FilePlus2, FileText, Filter, Fingerprint, FolderOpen,
   HardDrive, Hash, Hourglass, House, Inbox, Info, KeyRound, LayoutDashboard, ListChecks, Lock, LockKeyhole, LogIn, LogOut, Mail,
   Menu, Monitor, Moon, Network, PenLine, Plus, RefreshCw, RotateCcw, Save, ScrollText, Search, Settings, ShieldAlert, ShieldCheck,
@@ -26,7 +26,7 @@ export const ICONOS: Record<string, IconNode> = {
   'file-down': FileDown, 'folder-tree': FolderTree, gavel: Gavel, landmark: Landmark, 'mail-plus': MailPlus, 'package-check': PackageCheck,
   reply: Reply, send: Send, stamp: Stamp, 'undo-2': Undo2, 'arrow-left': ArrowLeft, 'arrow-right': ArrowRight, bell: Bell, 'book-open': BookOpen, 'building-2': Building2, calendar: Calendar,
   'chart-column': ChartColumn, check: Check, 'chevron-down': ChevronDown, 'chevron-left': ChevronLeft, 'chevron-right': ChevronRight,
-  signpost: Signpost, 'calendar-days': CalendarDays, 'copy-check': CopyCheck, paperclip: Paperclip, 'bell-ring': BellRing, 'message-square-quote': MessageSquareQuote, circle: Circle, 'circle-alert': CircleAlert, 'circle-check': CircleCheck, 'circle-user': CircleUser, clock: Clock, copy: Copy,
+  'folder-check': FolderCheck, signpost: Signpost, 'calendar-days': CalendarDays, 'copy-check': CopyCheck, paperclip: Paperclip, 'bell-ring': BellRing, 'message-square-quote': MessageSquareQuote, circle: Circle, 'circle-alert': CircleAlert, 'circle-check': CircleCheck, 'circle-user': CircleUser, clock: Clock, copy: Copy,
   download: Download, eye: Eye, 'eye-off': EyeOff, 'file-plus-2': FilePlus2, 'file-text': FileText, filter: Filter, fingerprint: Fingerprint,
   'folder-open': FolderOpen, 'hard-drive': HardDrive, hash: Hash, hourglass: Hourglass, house: House, inbox: Inbox, info: Info,
   'key-round': KeyRound, 'layout-dashboard': LayoutDashboard, 'list-checks': ListChecks, lock: Lock, 'lock-keyhole': LockKeyhole,

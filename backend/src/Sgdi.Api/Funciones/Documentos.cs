@@ -571,6 +571,8 @@ public static class Documentos
         if (doc.Estado == EstadoDocumento.Eliminado) return Respuestas.Error("El documento fue eliminado por disposición.", 409);
         doc.Estado = EstadoDocumento.Anulado;
         doc.MotivoAnulacion = s.Motivo.Trim();
+        doc.AnuladoEn = DateTimeOffset.UtcNow;
+        doc.AnuladoPorId = sol.UsuarioId;
         await db.SaveChangesAsync(ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "documento.anulacion", Severidad: SeveridadEvento.Alta,
             Descripcion: $"Anulación de {doc.Codigo}: {doc.MotivoAnulacion}", EntidadTipo: "Documento", EntidadId: id.ToString()), ct);

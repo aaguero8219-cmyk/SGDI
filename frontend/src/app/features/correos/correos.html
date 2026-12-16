@@ -5,7 +5,8 @@
     <p>Cada aviso que el sistema envió por correo: a quién, a qué dirección, cuándo, si el servidor del destinatario lo recibió y si la persona lo leyó en SGDI. Use los filtros para comprobar si a alguien le llegó una notificación.</p>
   </div>
   <div class="fila-btn">
-    @if (vista() === 'internos') { <button class="btn sec" type="button" (click)="exportar()" [disabled]="exportando()"><app-icono nombre="download" [tam]="16" />Exportar CSV</button> }
+    @if (vista() === 'internos') { <button class="btn sec" type="button" (click)="exportar(true)" [disabled]="exportando()"><app-icono nombre="download" [tam]="16" />Exportar a Excel</button>
+      <button class="btn fantasma" type="button" (click)="exportar(false)" [disabled]="exportando()">CSV</button> }
   </div>
 </div>
 

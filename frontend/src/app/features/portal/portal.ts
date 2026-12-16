@@ -128,6 +128,21 @@ const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
             <div><h1>Mis solicitudes</h1><p>Hola {{ ciudadano.sesion()?.nombre }}. Aquí aparece cada trámite y, cuando se atiende, su respuesta.</p></div>
             <a class="btn" routerLink="/portal/solicitudes/nueva"><app-icono nombre="plus" [tam]="16" />Nueva solicitud</a>
           </div>
+          @if (canales().length) {
+            <form class="pt-tarjeta pt-avisos" (ngSubmit)="guardarAvisos()" novalidate>
+              <div><b>¿Cómo le avisamos?</b><p class="pequeno tenue">Siempre por correo. Si quiere, también por {{ listaCanales() }} cuando su trámite cambie.</p></div>
+              <label class="campo"><span>Teléfono</span><input name="telAviso" type="tel" autocomplete="tel" maxlength="40" [ngModel]="telefono()" (ngModelChange)="telefono.set($event)" />
+                @if (errores()['telefono']) { <small class="error-campo">{{ errores()['telefono'] }}</small> }</label>
+              <label class="campo"><span>Además del correo</span>
+                <select name="canalAviso" [ngModel]="canalMovil()" (ngModelChange)="canalMovil.set($event)">
+                  <option value="">Nada más</option>
+                  @for (c of canales(); track c) { <option [value]="c">{{ nombreCanal(c) }}</option> }
+                </select>
+                @if (errores()['canalAvisoMovil']) { <small class="error-campo">{{ errores()['canalAvisoMovil'] }}</small> }</label>
+              <button class="btn sec" type="submit" [disabled]="ocupado()">Guardar</button>
+              @if (aviso()) { <small class="pt-ok" role="status">{{ aviso() }}</small> }
+            </form>
+          }
           @if (cargando()) { <p class="tenue">Cargando…</p> }
           @else if (lista().length === 0) {
             <div class="pt-vacio"><span class="pt-ico"><app-icono nombre="inbox" [tam]="26" /></span><h2>Presente su primera solicitud</h2>
@@ -334,8 +349,16 @@ const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
                     @if (errores()['correo']) { <small class="error-campo">{{ errores()['correo'] }}</small> }</label>
                   <div class="pt-dos">
                     <label class="campo"><span>Identificación</span><input name="identificacion" maxlength="40" [ngModel]="identificacion()" (ngModelChange)="identificacion.set($event)" /></label>
-                    <label class="campo"><span>Teléfono</span><input name="telefono" type="tel" autocomplete="tel" maxlength="40" [ngModel]="telefono()" (ngModelChange)="telefono.set($event)" /></label>
+                    <label class="campo"><span>Teléfono</span><input name="telefono" type="tel" autocomplete="tel" maxlength="40" [ngModel]="telefono()" (ngModelChange)="telefono.set($event)" />
+                      @if (errores()['telefono']) { <small class="error-campo">{{ errores()['telefono'] }}</small> }</label>
                   </div>
+                  @if (canales().length) {
+                    <fieldset class="pt-canal"><legend>Avisos del trámite</legend>
+                      <label><input type="radio" name="canal" value="" [ngModel]="canalMovil()" (ngModelChange)="canalMovil.set($event)" /> Solo por correo</label>
+                      @for (c of canales(); track c) { <label><input type="radio" name="canal" [value]="c" [ngModel]="canalMovil()" (ngModelChange)="canalMovil.set($event)" /> Correo y {{ nombreCanal(c) }}</label> }
+                      @if (errores()['canalAvisoMovil']) { <small class="error-campo">{{ errores()['canalAvisoMovil'] }}</small> }
+                    </fieldset>
+                  }
                   <label class="pt-check"><input type="checkbox" name="acepta" [ngModel]="acepta()" (ngModelChange)="acepta.set($event)" />
                     <span>Acepto que {{ config.empresa() }} use mis datos para atender la solicitud y comunicarme la respuesta.</span></label>
                   @if (errores()['aceptaCondiciones']) { <small class="error-campo">{{ errores()['aceptaCondiciones'] }}</small> }
@@ -454,6 +477,10 @@ export class Portal {
   protected readonly nombre = signal('');
   protected readonly identificacion = signal('');
   protected readonly telefono = signal('');
+  protected readonly canales = signal<string[]>([]);
+  protected readonly canalMovil = signal('');
+  protected readonly listaCanales = computed(() => this.canales().map((c) => this.nombreCanal(c)).join(' o '));
+  protected nombreCanal(c: string): string { return c === 'whatsapp' ? 'WhatsApp' : c === 'sms' ? 'mensaje de texto (SMS)' : c; }
   protected readonly acepta = signal(false);
   protected readonly codigo = signal('');
   protected readonly codigoEnviado = signal(false);
@@ -490,6 +517,7 @@ export class Portal {
   });
 
   constructor() {
+    void this.ciudadano.canales().then((c) => { this.canales.set(c); if (this.vista() === 'solicitudes') void this.cargarAvisos(); });
     effect(() => {
       const v = this.vista();
       this.error.set(''); this.aviso.set(''); this.errores.set({});
@@ -499,7 +527,7 @@ export class Portal {
       }
       if (this.correoInicial()) this.correo.set(this.correoInicial()!);
       if (v === 'nueva' && this.tipos.some((t) => t.valor === this.tipoInicial())) this.tipo.set(this.tipoInicial() as TipoSolicitud);
-      if (v === 'solicitudes') void this.cargarLista();
+      if (v === 'solicitudes') { void this.cargarLista(); void this.cargarAvisos(); }
       if (v === 'detalle' && this.codigo_()) void this.cargarDetalle(this.codigo_()!);
       this.opinado.set(false); this.puntaje.set(0); this.resuelto.set(null); this.comentarioEnc.set('');
       if (v === 'consulta' || v === 'sinCuenta') { this.actual.set(null); this.docConsulta.set(null); this.recibo.set(null); this.pendiente.set(null); }
@@ -594,6 +622,22 @@ export class Portal {
     } catch (e) { this.fallo(e); } finally { this.ocupado.set(false); }
   }
 
+  private async cargarAvisos(): Promise<void> {
+    if (!this.canales().length) return;
+    try { const y = await this.ciudadano.yo(); this.telefono.set(y.telefono ?? ''); this.canalMovil.set(y.canalAvisoMovil ?? ''); } catch { /* sin datos */ }
+  }
+
+  protected async guardarAvisos(): Promise<void> {
+    this.ocupado.set(true); this.errores.set({}); this.aviso.set('');
+    try {
+      await this.ciudadano.cambiarAvisos(this.telefono(), this.canalMovil());
+      this.aviso.set('Listo: así le avisaremos.');
+    } catch (e) {
+      const c = erroresCampo(e);
+      this.errores.set(Object.keys(c).length ? c : { canalAvisoMovil: mensajeError(e) });
+    } finally { this.ocupado.set(false); }
+  }
+
   private async cargarLista(): Promise<void> {
     this.cargando.set(true);
     try { this.lista.set(await this.ciudadano.solicitudes()); } catch (e) { if (!this.sinSesion(e)) this.fallo(e); } finally { this.cargando.set(false); }
@@ -663,7 +707,8 @@ export class Portal {
     this.ocupado.set(true);
     try {
       const r = await this.ciudadano.presentarSinCuenta({ tipo: this.tipo(), nombre: this.nombre().trim(), identificacion: this.identificacion().trim(), correo: this.correo().trim(),
-        telefono: this.telefono().trim(), asunto: this.asunto().trim(), detalle: this.detalle().trim(), medioNotificacion: 'Correo electrónico', aceptaCondiciones: this.acepta() });
+        telefono: this.telefono().trim(), asunto: this.asunto().trim(), detalle: this.detalle().trim(), medioNotificacion: 'Correo electrónico', aceptaCondiciones: this.acepta(),
+        canalAvisoMovil: this.canalMovil() || null });
       this.codigo.set(''); this.adjuntos.set([]); this.pendiente.set(r.id);
     } catch (e) { this.fallo(e); } finally { this.ocupado.set(false); }
   }

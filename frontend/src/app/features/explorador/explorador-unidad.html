@@ -181,7 +181,7 @@
       </nav>
       <span class="pequeno tenue">{{ resultado()?.total ?? 0 }} documento(s)</span>
       <button type="button" class="btn fantasma chico" (click)="exportar()" [disabled]="exportando() || !(resultado()?.total)" title="Hasta 5000 documentos; la exportación queda en la bitácora">
-        <app-icono nombre="file-down" [tam]="14" />{{ exportando() ? 'Exportando…' : 'Exportar' }}</button>
+        <app-icono nombre="file-down" [tam]="14" />{{ exportando() ? 'Exportando…' : 'Exportar a Excel' }}</button>
     </div>
 
     @if (resultado(); as r) {

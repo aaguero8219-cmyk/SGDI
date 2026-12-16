@@ -47,14 +47,16 @@ public sealed record BorradorDto(Guid Id, Guid? PlantillaId, string? Plantilla, 
     // Respuesta vinculada: documento al que responde (su número o código).
     Guid? RespondeAId = null, string? RespondeA = null,
     // Firma delegada: titular remitente al que quien consulta suple con firma (si no es remitente él mismo).
-    Guid? EnSuplenciaDeId = null, string? EnSuplenciaDe = null);
+    Guid? EnSuplenciaDeId = null, string? EnSuplenciaDe = null,
+    // Firma en orden: cada remitente firma después del anterior.
+    bool FirmaEnOrden = false);
 /// <summary>Nuevo borrador; con <paramref name="RespondeA"/> nace como respuesta a ese documento (título, asunto, destinatario y expediente).</summary>
 public sealed record SolicitudNuevoBorrador(Guid? PlantillaId, [MaxLength(300)] string? Titulo, Guid? ExpedienteId, Guid? RespondeA = null);
 public sealed record SolicitudBorrador([Required, MaxLength(300)] string Titulo, [Required, MaxLength(60)] string TipoDocumental, [Required, MaxLength(10)] string NivelAcceso,
     [MaxLength(1000)] string? Destinatario, [MaxLength(500)] string? Asunto, [MaxLength(100000)] string Cuerpo, Guid? ExpedienteId, Guid? FirmanteId, int Revision,
     Guid? AreaProductoraId = null, Guid? ProcesoProductorId = null, [MaxLength(RedaccionFormulario.MaximoHtml)] string? CuerpoHtml = null,
     Dictionary<string, string?>? Campos = null, List<DestinoEnvio>? Destinos = null, List<CorreoEnvio>? Correos = null, List<Guid>? Remitentes = null,
-    bool UnaSolaArea = false);
+    bool UnaSolaArea = false, bool FirmaEnOrden = false);
 public sealed record SolicitudEnviar(Guid RevisorId);
 public sealed record SolicitudObservacionRevision([MaxLength(1000)] string? Observacion);
 public sealed record SolicitudReautenticar([MaxLength(10)] string? Codigo, [MaxLength(200)] string? Contrasena);
@@ -264,7 +266,7 @@ public static class Redaccion
                 b.AutorId, x.Autor, b.RevisorId, x.Revisor, b.FirmanteId, x.Firmante, b.Estado, b.ObservacionRevision, b.EnviadoEn, b.RevisadoEn, b.DocumentoId, x.Codigo,
                 b.Revision, b.CreadoEn, b.ModificadoEn, pendientes, b.AreaProductoraId, b.ProcesoProductorId, b.Docx != null,
                 AreasProductorasAdicionales: b.AreasProductorasAdicionales, UnaSolaArea: b.UnaSolaArea, RespondeAId: b.RespondeAId, RespondeA: x.RespondeA,
-                EnSuplenciaDeId: sup?.Id, EnSuplenciaDe: sup?.Nombre);
+                EnSuplenciaDeId: sup?.Id, EnSuplenciaDe: sup?.Nombre, FirmaEnOrden: b.FirmaEnOrden);
         var defs = RedaccionFormulario.Lista<CampoPlantilla>(x.CamposPlantilla);
         var valores = RedaccionFormulario.Valores(b.Campos);
         var remitentes = RedaccionFormulario.RemitentesDe(b);
@@ -277,7 +279,7 @@ public static class Redaccion
             b.Revision, b.CreadoEn, b.ModificadoEn, [], b.AreaProductoraId, b.ProcesoProductorId, false,
             b.CuerpoHtml, valores, defs, b.RequiereFirma, RedaccionFormulario.Lista<DestinoEnvio>(b.Destinos), RedaccionFormulario.Lista<CorreoEnvio>(b.Correos),
             RedaccionFormulario.Lista<ResultadoEnvio>(b.Envio), b.EnviadoDestinosEn, firmado, RedaccionFormulario.Faltantes(defs, valores, b.Cuerpo), version,
-            b.CuerpoWord != null, b.CuerpoWordGuardadoEn, remitentes, firmaron, b.AreasProductorasAdicionales, b.UnaSolaArea, b.RespondeAId, x.RespondeA, sup?.Id, sup?.Nombre);
+            b.CuerpoWord != null, b.CuerpoWordGuardadoEn, remitentes, firmaron, b.AreasProductorasAdicionales, b.UnaSolaArea, b.RespondeAId, x.RespondeA, sup?.Id, sup?.Nombre, b.FirmaEnOrden);
     }
 
     private static async Task<IReadOnlyList<CampoPlantilla>> CamposDeAsync(Borrador b, SgdiDbContext db, CancellationToken ct)
@@ -575,6 +577,7 @@ public static class Redaccion
         {
             b.Remitentes = remitentes.Count > 0 ? RedaccionFormulario.AJson(remitentes) : null;
             b.FirmanteId = remitentes.Count > 0 ? remitentes[0] : null;
+            b.FirmaEnOrden = s.FirmaEnOrden && remitentes.Count > 1;
             // La unidad emisora es la del remitente principal (o la de quien redacta, si todavía no hay remitentes).
             var principal = remitentes.Count > 0 ? remitentes[0] : b.AutorId;
             b.UnidadId = await db.Usuarios.Where(u => u.Id == principal).Select(u => u.UnidadId).FirstAsync(ct);
@@ -731,6 +734,7 @@ public static class Redaccion
         if (b is null) return Respuestas.NoEncontrado("El borrador");
         if (b.Estado == EstadoBorrador.Emitido) return Respuestas.Error("Un documento emitido no se descarta; se anula.", 409);
         b.Estado = EstadoBorrador.Descartado;
+        b.DescartadoEn = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
         return Results.NoContent();
     }
@@ -999,7 +1003,8 @@ public static class Redaccion
         }
         // Los demás remitentes lo firman digitalmente después de la emisión.
         var otros = remitentesIds.Where(r => r != yo && r != sup?.Id).ToList();
-        if (formulario && b.RequiereFirma && otros.Count > 0)
+        // Con firma en orden, a los siguientes se les avisa cuando les toca (al completarse cada firma digital).
+        if (formulario && b.RequiereFirma && otros.Count > 0 && !b.FirmaEnOrden)
             await avisos.AUsuariosAsync(otros, new Aviso("borrador.firma", $"Pendiente de su firma digital: {nombreDoc}", $"«{b.Titulo}» ya se emitió y espera su firma digital como remitente.", $"/redactar/{id}"), yo, ct);
         if (b.AutorId != yo)
         {

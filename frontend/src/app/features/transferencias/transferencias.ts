@@ -80,7 +80,7 @@ const CLASE: Record<string, string> = { Programada: '', Atrasada: 'error', 'En c
               <tr><td><b>{{ a.codigo }}</b><br /><small class="tenue">{{ a.tipo === 'Transferencia' ? 'Al archivo central' : 'Al histórico' }}</small></td>
                 <td>{{ a.expedientes }}</td><td>{{ a.ejecutadoEn ? (a.ejecutadoEn | fecha: false) : '—' }}</td>
                 <td class="fila-btn">
-                  <button class="btn fantasma chico" type="button" (click)="remision(a.id, a.codigo, 'csv')">CSV</button>
+                  <button class="btn fantasma chico" type="button" (click)="remision(a.id, a.codigo, 'xlsx')">Excel</button>
                   <button class="btn sec chico" type="button" (click)="remision(a.id, a.codigo, 'pdf')"><app-icono nombre="file-down" [tam]="14" />Remisión</button>
                   <button class="btn chico" type="button" (click)="abrirRecepcion(a.id)"><app-icono nombre="package-check" [tam]="14" />Recibir</button></td></tr>
             } @empty { <tr><td colspan="4"><app-vacio icono="package-check" titulo="Nada por recibir" texto="Las transferencias ejecutadas aparecen aquí hasta que se reciben." /></td></tr> }
@@ -241,9 +241,9 @@ export class Transferencias {
     }
   }
 
-  protected async remision(id: string, codigo: string, formato: 'pdf' | 'csv'): Promise<void> {
+  protected async remision(id: string, codigo: string, formato: 'pdf' | 'xlsx'): Promise<void> {
     try {
-      await descargarProtegido(this.http, `/api/transferencias/actas/${id}/remision?formato=${formato}`, `remision-${codigo}.${formato}`);
+      await descargarProtegido(this.http, `/api/transferencias/actas/${id}/remision?formato=${formato === 'xlsx' ? 'csv&hoja=xlsx' : formato}`, `remision-${codigo}.${formato}`);
     } catch (e) {
       this.avisos.error(mensajeError(e));
     }

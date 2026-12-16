@@ -28,6 +28,8 @@ public sealed class Expediente : Entidad, IAuditable, IConFechas
     public string NivelAcceso { get; set; } = NivelesAcceso.Interno;
     public Guid? UnidadId { get; set; }
     public Unidad? Unidad { get; set; }
+    /// <summary>Expediente modelo con que se abrió: define los documentos que debe reunir.</summary>
+    public Guid? ModeloId { get; set; }
     public Guid? ResponsableId { get; set; }
     public Usuario? Responsable { get; set; }
     public EstadoExpediente Estado { get; set; } = EstadoExpediente.Abierto;
@@ -148,6 +150,9 @@ public sealed class Documento : Entidad, IAuditable, IConFechas
     public Unidad? Unidad { get; set; }
     public EstadoDocumento Estado { get; set; } = EstadoDocumento.Registrado;
     public string? MotivoAnulacion { get; set; }
+    /// <summary>Cuándo y quién lo anuló: durante el plazo de la papelera se puede restaurar.</summary>
+    public DateTimeOffset? AnuladoEn { get; set; }
+    public Guid? AnuladoPorId { get; set; }
     public Guid CreadoPor { get; set; }
     public Usuario? Creador { get; set; }
     public DateTimeOffset CreadoEn { get; set; }

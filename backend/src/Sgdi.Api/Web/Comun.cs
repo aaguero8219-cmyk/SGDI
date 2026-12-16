@@ -76,9 +76,27 @@ public sealed class ManejadorErrores(IProblemDetailsService problemas, IHostEnvi
             Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException => (StatusCodes.Status409Conflict, "Otra persona modificó este registro. Recargue e intente de nuevo."),
             BadHttpRequestException b => (b.StatusCode, b.StatusCode == 413 ? "El archivo es demasiado grande." : "Solicitud no válida."),
             Sgdi.Infraestructura.Almacenamiento.AlmacenamientoNoDisponibleException a => (StatusCodes.Status503ServiceUnavailable, a.Message),
+            Sgdi.Infraestructura.Antivirus.ArchivoInfectadoException i => (StatusCodes.Status422UnprocessableEntity, i.Message),
+            Sgdi.Infraestructura.Antivirus.AntivirusNoDisponibleException v => (StatusCodes.Status503ServiceUnavailable, v.Message),
             _ => (StatusCodes.Status500InternalServerError, "Ocurrió un error inesperado. Ya quedó registrado; si persiste, comuníquese con soporte."),
         };
         if (estado >= 500) log.LogError(ex, "Error no controlado en {Ruta}", http.Request.Path);
+        if (ex is Sgdi.Infraestructura.Antivirus.ArchivoInfectadoException infectado)
+        {
+            log.LogWarning("Archivo bloqueado por el antivirus en {Ruta}: {Amenaza}", http.Request.Path, infectado.Amenaza);
+            try
+            {
+                var sp = http.RequestServices;
+                var id = http.User.UsuarioId();
+                await Sgdi.Infraestructura.Antivirus.BloqueosAntivirus.RegistrarAsync(sp.GetRequiredService<Sgdi.Infraestructura.Datos.SgdiDbContext>(),
+                    sp.GetRequiredService<Sgdi.Infraestructura.Bitacora.IRegistroBitacora>(), sp.GetRequiredService<Sgdi.Infraestructura.Notificaciones.ServicioNotificaciones>(),
+                    infectado.Amenaza, http.Request.Path.Value ?? "", id, http.User.FindFirstValue("unique_name"), ct);
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                log.LogError(e, "No se pudo registrar el bloqueo del antivirus");
+            }
+        }
         http.Response.StatusCode = estado;
         return await problemas.TryWriteAsync(new ProblemDetailsContext
         {

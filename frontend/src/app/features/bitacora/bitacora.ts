@@ -133,12 +133,12 @@ export class Bitacora {
     }
   }
 
-  async exportar(): Promise<void> {
+  async exportar(excel = true): Promise<void> {
     this.exportando.set(true);
     try {
-      const blob = await firstValueFrom(this.http.get('/api/bitacora/exportar', { params: this.params(), responseType: 'blob' }));
+      const blob = await firstValueFrom(this.http.get('/api/bitacora/exportar', { params: excel ? this.params().set('hoja', 'xlsx') : this.params(), responseType: 'blob' }));
       const url = URL.createObjectURL(blob);
-      const a = Object.assign(document.createElement('a'), { href: url, download: `bitacora-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '')}.csv` });
+      const a = Object.assign(document.createElement('a'), { href: url, download: `bitacora-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '')}.${excel ? 'xlsx' : 'csv'}` });
       a.click();
       URL.revokeObjectURL(url);
       this.avisos.info('Exportación descargada. La descarga quedó registrada en la bitácora.');

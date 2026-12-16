@@ -70,14 +70,14 @@ export class Columnas {
     </div>
     <section class="tarjeta" style="margin-bottom:1.2rem" aria-labelledby="tit-informes">
       <div class="tarjeta-cab"><div><h2 id="tit-informes">Informes archivísticos</h2>
-        <p class="pequeno tenue">Para el ente rector y la rendición de cuentas: se generan en PDF/A o CSV y su descarga queda en la bitácora.</p></div></div>
+        <p class="pequeno tenue">Para el ente rector y la rendición de cuentas: se generan en PDF/A o Excel y su descarga queda en la bitácora.</p></div></div>
       <div class="fila-btn" style="align-items:end;flex-wrap:wrap;gap:.6rem">
         <label class="campo"><span>Año del informe</span>
           <select name="anio" [ngModel]="anio()" (ngModelChange)="anio.set(+$event)">@for (a of anios; track a) { <option [value]="a">{{ a }}</option> }</select></label>
         <button class="btn sec" type="button" (click)="informe('informe-anual', 'pdf')"><app-icono nombre="file-down" [tam]="16" />Informe anual de desarrollo archivístico (PDF)</button>
-        <button class="btn fantasma" type="button" (click)="informe('informe-anual', 'csv')">CSV</button>
+        <button class="btn fantasma" type="button" (click)="informe('informe-anual', 'xlsx')">Excel</button>
         <button class="btn sec" type="button" (click)="informe('datos-personales', 'pdf')"><app-icono nombre="shield-alert" [tam]="16" />Inventario de datos personales (PDF)</button>
-        <button class="btn fantasma" type="button" (click)="informe('datos-personales', 'csv')">CSV</button>
+        <button class="btn fantasma" type="button" (click)="informe('datos-personales', 'xlsx')">Excel</button>
       </div>
     </section>
     @if (r(); as r) {
@@ -89,28 +89,28 @@ export class Columnas {
       </section>
       <div class="rejilla r-principal" style="margin-bottom:1.2rem">
         <section class="tarjeta">
-          <div class="tarjeta-cab"><h2>Producción documental por mes</h2><button class="btn fantasma chico" type="button" (click)="exportar('documentos')"><app-icono nombre="file-down" [tam]="14" />CSV</button></div>
+          <div class="tarjeta-cab"><h2>Producción documental por mes</h2><button class="btn fantasma chico" type="button" (click)="exportar('documentos')"><app-icono nombre="file-down" [tam]="14" />Excel</button></div>
           <app-columnas [a]="r.documentosPorMes" [b]="r.emitidosPorMes" />
         </section>
         <section class="tarjeta">
-          <div class="tarjeta-cab"><h2>Expedientes por fase</h2><button class="btn fantasma chico" type="button" (click)="exportar('fases')"><app-icono nombre="file-down" [tam]="14" />CSV</button></div>
+          <div class="tarjeta-cab"><h2>Expedientes por fase</h2><button class="btn fantasma chico" type="button" (click)="exportar('fases')"><app-icono nombre="file-down" [tam]="14" />Excel</button></div>
           <app-barras titulo="Expedientes por fase" [datos]="r.expedientesPorFase" />
-          <div class="tarjeta-cab" style="margin-top:1.2rem"><h2>Préstamos</h2><button class="btn fantasma chico" type="button" (click)="exportar('prestamos')"><app-icono nombre="file-down" [tam]="14" />CSV</button></div>
+          <div class="tarjeta-cab" style="margin-top:1.2rem"><h2>Préstamos</h2><button class="btn fantasma chico" type="button" (click)="exportar('prestamos')"><app-icono nombre="file-down" [tam]="14" />Excel</button></div>
           <app-barras titulo="Préstamos" [datos]="r.prestamos" />
         </section>
       </div>
       <div class="rejilla r-3" style="margin-bottom:1.2rem">
-        <section class="tarjeta"><div class="tarjeta-cab"><h2>Por tipo</h2><button class="btn fantasma chico" type="button" (click)="exportar('tipos')"><app-icono nombre="file-down" [tam]="14" />CSV</button></div>
+        <section class="tarjeta"><div class="tarjeta-cab"><h2>Por tipo</h2><button class="btn fantasma chico" type="button" (click)="exportar('tipos')"><app-icono nombre="file-down" [tam]="14" />Excel</button></div>
           <app-barras titulo="Documentos por tipo" [datos]="r.porTipo" /></section>
-        <section class="tarjeta"><div class="tarjeta-cab"><h2>Por nivel de acceso</h2><button class="btn fantasma chico" type="button" (click)="exportar('niveles')"><app-icono nombre="file-down" [tam]="14" />CSV</button></div>
+        <section class="tarjeta"><div class="tarjeta-cab"><h2>Por nivel de acceso</h2><button class="btn fantasma chico" type="button" (click)="exportar('niveles')"><app-icono nombre="file-down" [tam]="14" />Excel</button></div>
           <app-barras titulo="Documentos por nivel" [datos]="r.porNivel" /></section>
-        <section class="tarjeta"><div class="tarjeta-cab"><h2>Por unidad</h2><button class="btn fantasma chico" type="button" (click)="exportar('unidades')"><app-icono nombre="file-down" [tam]="14" />CSV</button></div>
+        <section class="tarjeta"><div class="tarjeta-cab"><h2>Por unidad</h2><button class="btn fantasma chico" type="button" (click)="exportar('unidades')"><app-icono nombre="file-down" [tam]="14" />Excel</button></div>
           <app-barras titulo="Documentos por unidad" [datos]="r.porUnidad" /></section>
       </div>
       @if (r.productores?.length) {
         <section class="tarjeta" style="margin-bottom:1.2rem">
           <div class="tarjeta-cab"><div><h2>Por área y proceso productor</h2><p>Cada nodo suma lo que está debajo en la estructura archivística. «Por transferir»: cerrados en gestión con el plazo vencido.</p></div>
-            <button class="btn fantasma chico" type="button" (click)="exportar('productores')"><app-icono nombre="file-down" [tam]="14" />CSV</button></div>
+            <button class="btn fantasma chico" type="button" (click)="exportar('productores')"><app-icono nombre="file-down" [tam]="14" />Excel</button></div>
           <div class="tabla-envoltura"><table class="tabla">
             <thead><tr><th>Área o proceso</th><th>Expedientes</th><th>Abiertos</th><th>Documentos</th><th>Por transferir</th></tr></thead>
             <tbody>
@@ -125,7 +125,7 @@ export class Columnas {
       }
       <section class="tarjeta" style="margin-bottom:1.2rem">
         <div class="tarjeta-cab"><div><h2>Atención de distribuciones por unidad</h2><p>Trámites y copias recibidos por cada unidad, ordenados por vencidos.</p></div>
-          <button class="btn fantasma chico" type="button" (click)="exportar('distribucion')"><app-icono nombre="file-down" [tam]="14" />CSV</button></div>
+          <button class="btn fantasma chico" type="button" (click)="exportar('distribucion')"><app-icono nombre="file-down" [tam]="14" />Excel</button></div>
         <div class="tabla-envoltura"><table class="tabla">
           <thead><tr><th>Unidad</th><th>En trámite</th><th>Vencidas</th><th>Atendidas</th><th>Tiempo medio de atención</th></tr></thead>
           <tbody>
@@ -176,11 +176,11 @@ export class Reportes {
     return h < 48 ? `${h.toLocaleString('es-CR')} h` : `${(h / 24).toLocaleString('es-CR', { maximumFractionDigits: 1 })} días`;
   }
 
-  protected async informe(cual: 'informe-anual' | 'datos-personales', formato: 'pdf' | 'csv'): Promise<void> {
+  protected async informe(cual: 'informe-anual' | 'datos-personales', formato: 'pdf' | 'xlsx'): Promise<void> {
     const anio = cual === 'informe-anual' ? `&anio=${this.anio()}` : '';
     const nombre = cual === 'informe-anual' ? `informe-archivistico-${this.anio()}.${formato}` : `inventario-datos-personales.${formato}`;
     try {
-      await descargarProtegido(this.http, `/api/inventarios/${cual}?formato=${formato}${anio}`, nombre);
+      await descargarProtegido(this.http, `/api/inventarios/${cual}?formato=${formato === 'xlsx' ? 'csv&hoja=xlsx' : formato}${anio}`, nombre);
     } catch (e) {
       this.avisos.error(mensajeError(e));
     }
@@ -188,7 +188,7 @@ export class Reportes {
 
   protected async exportar(seccion: string): Promise<void> {
     try {
-      await descargarProtegido(this.http, `/api/reportes/exportar?seccion=${seccion}&meses=${this.meses()}`, `reporte-${seccion}.csv`);
+      await descargarProtegido(this.http, `/api/reportes/exportar?seccion=${seccion}&meses=${this.meses()}&hoja=xlsx`, `reporte-${seccion}.xlsx`);
     } catch (e) {
       this.avisos.error(mensajeError(e));
     }

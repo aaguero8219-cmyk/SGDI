@@ -147,6 +147,10 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy("agente", http => RateLimitPartition.GetFixedWindowLimiter(
         http.Connection.RemoteIpAddress?.ToString() ?? "anonimo",
         _ => new FixedWindowRateLimiterOptions { PermitLimit = config.GetValue("Seguridad:LimiteAgentePorMinuto", 120), Window = TimeSpan.FromMinutes(1) }));
+    // Chat de ayuda del portal (anónimo): cupo propio por dirección IP, cada pregunta puede llamar a la IA.
+    o.AddPolicy("ayuda-portal", http => RateLimitPartition.GetFixedWindowLimiter(
+        http.Connection.RemoteIpAddress?.ToString() ?? "anonimo",
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = config.GetValue("Seguridad:LimiteAyudaPortalPorMinuto", 8), Window = TimeSpan.FromMinutes(1) }));
     // Asistente del manual: cupo de preguntas por dirección IP (cada una puede llamar a la IA).
     o.AddPolicy("manual", http => RateLimitPartition.GetFixedWindowLimiter(
         (http.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier) ?? http.User.FindFirst("sub"))?.Value ?? http.Connection.RemoteIpAddress?.ToString() ?? "anonimo",
@@ -229,6 +233,8 @@ app.Use(async (ctx, siguiente) =>
         });
     await siguiente();
 });
+// Exportaciones: con ?hoja=xlsx el CSV de cualquier endpoint sale como hoja de Excel.
+app.Use(HojaExcel.Middleware);
 app.UseAuthentication();
 // Con una obligación pendiente la sesión solo sirve para cumplirla: antes esto lo exigía únicamente la interfaz.
 app.Use(async (http, siguiente) =>
@@ -252,6 +258,12 @@ app.MapHealthChecks("/salud").AllowAnonymous();
 
 Autenticacion.Mapear(app);
 Perfil.Mapear(app);
+LlavesAcceso.Mapear(app);
+Papelera.Mapear(app);
+EstadoServiciosApi.Mapear(app);
+TableroEtapasApi.Mapear(app);
+ModelosExpedienteApi.Mapear(app);
+CitasVentanillaApi.Mapear(app);
 Usuarios.Mapear(app);
 Roles.Mapear(app);
 Parametrizacion.Mapear(app);
@@ -327,6 +339,7 @@ FirmaRemotaApi.Mapear(app);
 Publico.Mapear(app);
 DemoApi.Mapear(app);
 Sgdi.Api.Manual.ManualApi.Mapear(app);
+Sgdi.Api.Manual.AyudaPortalApi.Mapear(app);
 
 app.Run();
 

@@ -136,7 +136,11 @@ public sealed class Borrador : Entidad, IAuditable, IConFechas
     /// <see cref="FirmanteId"/>. Todos firman: uno lo emite y los demás lo firman digitalmente después. Vacío = el firmante o el autor.
     /// </summary>
     public string? Remitentes { get; set; }
+    /// <summary>Los remitentes firman digitalmente en el orden de la lista: cada uno recibe el aviso cuando le toca.</summary>
+    public bool FirmaEnOrden { get; set; }
     public EstadoBorrador Estado { get; set; } = EstadoBorrador.Borrador;
+    /// <summary>Cuándo se descartó: durante el plazo de la papelera la persona autora lo puede recuperar.</summary>
+    public DateTimeOffset? DescartadoEn { get; set; }
     public string? ObservacionRevision { get; set; }
     /// <summary>Vuelta de revisión: sube cada vez que el autor lo envía a revisión o a firma (agrupa el historial).</summary>
     public int Ronda { get; set; }

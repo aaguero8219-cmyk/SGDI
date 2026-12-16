@@ -36,6 +36,7 @@ interface Form {
   titulo: string; nivelAcceso: string; destinatario: string; asunto: string; cuerpoHtml: string; expedienteId: string; remitentes: string[];
   areaProductoraId: string; procesoProductorId: string; campos: Record<string, string>; destinos: DestinoEnvio[]; correos: CorreoEnvio[];
   unaSolaArea: boolean;
+  firmaEnOrden: boolean;
 }
 
 /** Área productora de un remitente (la de su unidad). */
@@ -90,7 +91,9 @@ interface EnteCorreo { id: string; nombre: string; correo: string | null; contac
         <div class="aviso-banda" [class.ok]="listoEnvio()" [class.aviso]="!listoEnvio()" style="margin-bottom:1rem">
           <app-icono [nombre]="listoEnvio() ? 'circle-check' : 'signature'" />
           <div><b>Emitido como <span class="mono">{{ b.codigoDocumento }}</span>.</b>
-            @if (b.requiereFirma && !b.firmadoDigitalmente) { Falta la firma digital de {{ nombres(faltanFirmar()) }}: se envía cuando hayan firmado todos los remitentes. }
+            @if (b.requiereFirma && !b.firmadoDigitalmente) {
+              @if (b.firmaEnOrden && faltanFirmar().length) { Se firma en orden: ahora le toca a <b>{{ nombres([faltanFirmar()[0]!]) }}</b>@if (faltanFirmar().length > 1) {; después, {{ nombres(faltanFirmar().slice(1)) }}}. Se envía cuando hayan firmado todos. }
+              @else { Falta la firma digital de {{ nombres(faltanFirmar()) }}: se envía cuando hayan firmado todos los remitentes. } }
             @else if (b.enviadoDestinosEn) { Enviado a sus destinos el {{ b.enviadoDestinosEn | fecha }}. }
             @else if (destinosTotales() > 0) { El envío tiene destinos pendientes. }
             <a [routerLink]="['/documentos', b.documentoId]">Ver el documento</a></div></div>
@@ -152,7 +155,11 @@ interface EnteCorreo { id: string; nombre: string; correo: string | null; contac
                 <app-selector name="remitentes" multiple sinTodos aria-labelledby="et-rem" [opciones]="optFirmantes()" placeholder="Elija quién firma el documento (uno o varios)"
                   [disabled]="!editable()" [ngModel]="f().remitentes" (ngModelChange)="campo('remitentes', $event)" vacio="Nadie tiene permiso de firma." />
                 @if (errores()['remitentes'] || errores()['firmanteId']) { <small class="error-campo">{{ errores()['remitentes'] || errores()['firmanteId'] }}</small> }
-                @else if (editable()) { <small class="ayuda">{{ ayudaRemitentes() }}</small> }</div>
+                @else if (editable()) { <small class="ayuda">{{ ayudaRemitentes() }}</small> }
+                @if (f().remitentes.length > 1) {
+                  <label class="interruptor" style="margin-top:.4rem">Firmar en el orden de la lista<input type="checkbox" name="firmaEnOrden" [disabled]="!editable()" [ngModel]="f().firmaEnOrden" (ngModelChange)="campo('firmaEnOrden', $event)" /></label>
+                  <small class="ayuda">En orden, cada remitente recibe el aviso cuando firmó el anterior.</small>
+                }</div>
               @if (unidadesAsociadas().length) {
                 <div class="campo" style="grid-column:1/-1"><span>Unidades asociadas</span>
                   <div class="unidades-fijas" style="display:flex;flex-wrap:wrap;gap:.35rem;margin:.2rem 0" aria-label="Unidades que quedan asociadas al documento">
@@ -421,7 +428,7 @@ export class BorradorFormulario {
     [...new Set(this.automaticos().filter((a) => a.tipo === 'interno' && a.unidad).map((a) => a.unidad!))]);
   protected readonly b = signal<ModeloBorrador | null>(null);
   protected readonly f = signal<Form>({
-    titulo: '', nivelAcceso: 'INT', destinatario: '', asunto: '', cuerpoHtml: '', expedienteId: '', remitentes: [], areaProductoraId: '', procesoProductorId: '', unaSolaArea: false,
+    titulo: '', nivelAcceso: 'INT', destinatario: '', asunto: '', cuerpoHtml: '', expedienteId: '', remitentes: [], areaProductoraId: '', procesoProductorId: '', unaSolaArea: false, firmaEnOrden: false,
     campos: {}, destinos: [], correos: [],
   });
   protected readonly error = signal('');
@@ -650,7 +657,7 @@ export class BorradorFormulario {
         expedienteId: b.expedienteId ?? '',
         // Quien no puede firmar no queda como remitente por omisión (en los borradores de antes el autor era el firmante).
         remitentes: (b.remitentes?.length ? b.remitentes : b.estado === 'Aprobado' && b.firmanteId ? [b.firmanteId] : []).filter((r) => r !== b.autorId || this.puedoFirmar()), areaProductoraId: b.areaProductoraId ?? '', procesoProductorId: b.procesoProductorId ?? '',
-        campos, destinos: b.destinos ?? [], correos: b.correos ?? [], unaSolaArea: !!b.unaSolaArea,
+        campos, destinos: b.destinos ?? [], correos: b.correos ?? [], unaSolaArea: !!b.unaSolaArea, firmaEnOrden: !!b.firmaEnOrden,
       });
       this.devuelve.set(false);
       this.sucio.set(false);
@@ -719,7 +726,7 @@ export class BorradorFormulario {
         titulo: f.titulo.trim() || 'Sin título', tipoDocumental: b.tipoDocumental, nivelAcceso: f.nivelAcceso, destinatario: f.destinatario || null,
         asunto: f.asunto || null, cuerpo: '', expedienteId: f.expedienteId || null, firmanteId: f.remitentes[0] || null, remitentes: f.remitentes, revision: b.revision,
         areaProductoraId: f.expedienteId ? null : f.areaProductoraId || null, procesoProductorId: f.expedienteId ? null : f.procesoProductorId || null,
-        cuerpoHtml: f.cuerpoHtml, campos: f.campos, destinos: f.destinos, correos: f.correos, unaSolaArea: f.unaSolaArea,
+        cuerpoHtml: f.cuerpoHtml, campos: f.campos, destinos: f.destinos, correos: f.correos, unaSolaArea: f.unaSolaArea, firmaEnOrden: f.firmaEnOrden && f.remitentes.length > 1,
       }));
       this.errores.set({});
       const igual = JSON.stringify(f) === JSON.stringify(this.f());

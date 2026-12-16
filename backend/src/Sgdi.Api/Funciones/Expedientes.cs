@@ -26,7 +26,7 @@ public sealed record RetencionExpedienteDto(int PlazoGestionAnios, int PlazoCent
 public sealed record SolicitudEvento(DateOnly? Fecha, [System.ComponentModel.DataAnnotations.MaxLength(500)] string? Nota);
 public sealed record SolicitudExpediente([Required, MaxLength(250)] string Titulo, [MaxLength(2000)] string? Descripcion, [MaxLength(60)] string? Serie,
     [Required, MaxLength(10)] string NivelAcceso, Guid? UnidadId, Guid? ResponsableId, Guid? AreaProductoraId = null, Guid? ProcesoProductorId = null,
-    [MaxLength(500)] string? Motivo = null);
+    [MaxLength(500)] string? Motivo = null, Guid? ModeloId = null);
 public sealed record OpcionExpediente(Guid Id, string Codigo, string Titulo, string NivelAcceso);
 
 public static class Expedientes
@@ -150,6 +150,7 @@ public static class Expedientes
             Titulo = s.Titulo.Trim(), Descripcion = s.Descripcion?.Trim(), Serie = s.Serie, NivelAcceso = s.NivelAcceso,
             UnidadId = unidad, ResponsableId = s.ResponsableId ?? sol.UsuarioId, CreadoPor = sol.UsuarioId,
             AreaProductoraId = r.AreaId, ProcesoProductorId = r.ProcesoId,
+            ModeloId = s.ModeloId is { } m && await db.ModelosExpediente.AnyAsync(x => x.Id == m && x.Activo, ct) ? m : null,
         };
         db.Expedientes.Add(e);
         await db.SaveChangesAsync(ct);

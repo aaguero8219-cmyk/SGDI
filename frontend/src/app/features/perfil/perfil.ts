@@ -10,6 +10,7 @@ import { Sesion } from '@core/modelos';
 import { NotificacionesService } from '@core/notificaciones.service';
 import { PushService } from '@core/push.service';
 import { SesionService } from '@core/sesion.service';
+import { cancelado, crearLlave, llavesDisponibles } from '@core/llaves-acceso';
 import { FechaPipe, HacePipe } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 
@@ -102,8 +103,15 @@ export class Perfil {
   protected readonly correoDestino = signal('');
   protected readonly categorias = signal<CategoriaAviso[]>([]);
 
+  protected readonly llaves = signal<{ id: string; nombre: string; creadaEn: string; ultimoUso: string | null }[]>([]);
+  protected readonly llavesPosibles = llavesDisponibles();
+  protected readonly nombreLlave = signal('');
+  protected readonly creandoLlave = signal(false);
+  protected readonly errorLlave = signal('');
+
   constructor() {
     void this.cargarSesiones();
+    void this.cargarLlaves();
     void this.push.cargar();
     void firstValueFrom(this.http.get<Preferencias>('/api/perfil/preferencias')).then((p) => {
       this.correo.set(p.notificarPorCorreo);
@@ -162,6 +170,37 @@ export class Perfil {
   async iniciarMfa(): Promise<void> {
     this.errorMfa.set('');
     this.mfa.set(await firstValueFrom(this.http.post<InicioMfa>('/api/perfil/mfa/iniciar', {})));
+  }
+
+  protected async cargarLlaves(): Promise<void> {
+    this.llaves.set(await firstValueFrom(this.http.get<{ id: string; nombre: string; creadaEn: string; ultimoUso: string | null }[]>('/api/perfil/llaves')).catch(() => []));
+  }
+
+  protected async agregarLlave(): Promise<void> {
+    this.errorLlave.set('');
+    const nombre = this.nombreLlave().trim() || (navigator.userAgent.includes('Windows') ? 'Windows Hello' : 'Este dispositivo');
+    this.creandoLlave.set(true);
+    try {
+      const o = await firstValueFrom(this.http.post<{ desafio: string; opciones: Record<string, unknown> }>('/api/perfil/llaves/opciones', {}));
+      const respuesta = await crearLlave(o.opciones);
+      await firstValueFrom(this.http.post('/api/perfil/llaves', { desafio: o.desafio, nombre, respuesta }));
+      this.nombreLlave.set('');
+      await this.cargarLlaves();
+    } catch (e) {
+      if (!cancelado(e)) this.errorLlave.set(mensajeError(e, 'No se pudo crear la llave de acceso.'));
+    } finally {
+      this.creandoLlave.set(false);
+    }
+  }
+
+  protected async quitarLlave(l: { id: string; nombre: string }): Promise<void> {
+    if (!confirm(`¿Quitar la llave «${l.nombre}»? Ya no podrá ingresar con ella (la borra también en el dispositivo si ya no la necesita).`)) return;
+    try {
+      await firstValueFrom(this.http.delete(`/api/perfil/llaves/${l.id}`));
+      await this.cargarLlaves();
+    } catch (e) {
+      this.errorLlave.set(mensajeError(e, 'No se pudo quitar la llave.'));
+    }
   }
 
   async confirmarMfa(): Promise<void> {

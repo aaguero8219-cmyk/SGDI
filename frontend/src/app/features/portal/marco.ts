@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, ViewEncapsulation, inject, input, s
 import { Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { CiudadanoService } from '@core/ciudadano';
 import { ConfiguracionService } from '@core/configuracion.service';
+import { AyudaChat } from './ayuda-chat';
 import { Icono } from '@shared/icono';
 
 /**
@@ -10,7 +11,7 @@ import { Icono } from '@shared/icono';
  */
 @Component({
   selector: 'app-portal-marco',
-  imports: [RouterLink, RouterLinkActive, Icono],
+  imports: [RouterLink, RouterLinkActive, Icono, AyudaChat],
   changeDetection: ChangeDetectionStrategy.OnPush,
   // Estilos del sitio público: src/estilos/portal.css (prefijo pt-).
   encapsulation: ViewEncapsulation.None,
@@ -57,6 +58,7 @@ import { Icono } from '@shared/icono';
           <a [routerLink]="ciudadano.activa() ? '/portal/solicitudes' : '/portal/ingresar'">Mis solicitudes</a>
           <a routerLink="/consulta">Archivo histórico</a>
           <a routerLink="/verificar">Verificar un documento firmado</a>
+          @if (config.citas()) { <a routerLink="/portal/cita">Cita para la ventanilla</a> }
         </nav>
         <nav aria-label="Su cuenta">
           <span class="pt-pie-tit">Su cuenta</span>
@@ -67,6 +69,7 @@ import { Icono } from '@shared/icono';
         <small>© {{ anio }} {{ config.empresa() }} · {{ config.nombreSistema() }}</small>
       </div>
     </footer>
+    <app-ayuda-chat />
   `,
 })
 export class PortalMarco {

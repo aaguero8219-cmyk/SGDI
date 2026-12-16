@@ -151,6 +151,36 @@
     @if (errorMfa()) { <div class="aviso-banda error pequeno" role="alert" style="margin-top:10px"><app-icono nombre="circle-alert" /><div>{{ errorMfa() }}</div></div> }
   </section>
 
+  <section class="tarjeta" id="llaves">
+    <div class="tarjeta-cab">
+      <h2>Llaves de acceso</h2>
+      @if (llaves().length) { <span class="pastilla ok"><app-icono nombre="fingerprint" [tam]="13" />{{ llaves().length }}</span> }
+    </div>
+    <p class="tenue pequeno">Ingrese con la huella, el rostro, Windows Hello o una llave física, sin escribir la contraseña ni el código.
+      Su dispositivo guarda la llave; {{ config.nombreSistema() }} solo conoce su parte pública.</p>
+    @if (llaves().length) {
+      <ul class="lista">
+        @for (l of llaves(); track l.id) {
+          <li class="fila-entre">
+            <div><b>{{ l.nombre }}</b><br />
+              <small class="tenue">Creada {{ l.creadaEn | fecha }} · {{ l.ultimoUso ? 'último uso ' + (l.ultimoUso | hace) : 'sin usar todavía' }}</small></div>
+            <button class="btn fantasma chico" type="button" (click)="quitarLlave(l)" [attr.aria-label]="'Quitar la llave ' + l.nombre"><app-icono nombre="trash-2" [tam]="14" />Quitar</button>
+          </li>
+        }
+      </ul>
+    }
+    @if (llavesPosibles) {
+      <div class="fila" style="margin-top:10px;gap:8px;flex-wrap:wrap">
+        <input class="entrada" style="max-width:260px" maxlength="100" placeholder="Nombre (p. ej. Mi teléfono)" aria-label="Nombre de la llave"
+               [ngModel]="nombreLlave()" (ngModelChange)="nombreLlave.set($event)" />
+        <button class="btn" type="button" (click)="agregarLlave()" [disabled]="creandoLlave()"><app-icono nombre="plus" [tam]="15" />{{ creandoLlave() ? 'Esperando al dispositivo…' : 'Agregar llave de acceso' }}</button>
+      </div>
+    } @else {
+      <div class="aviso-banda info pequeno"><app-icono nombre="info" /><div>Las llaves de acceso solo se pueden crear desde la dirección segura (HTTPS) del sistema y en un navegador actual.</div></div>
+    }
+    @if (errorLlave()) { <div class="aviso-banda error pequeno" role="alert" style="margin-top:10px"><app-icono nombre="circle-alert" /><div>{{ errorLlave() }}</div></div> }
+  </section>
+
   <section class="tarjeta">
     <div class="tarjeta-cab">
       <h2>Sesiones</h2>

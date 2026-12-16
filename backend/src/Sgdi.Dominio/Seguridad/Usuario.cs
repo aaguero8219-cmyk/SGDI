@@ -51,3 +51,21 @@ public sealed class Unidad : Entidad, IAuditable, IConFechas
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }
 }
+
+/// <summary>
+/// Llave de acceso (passkey / WebAuthn) de una persona: huella, rostro, Windows Hello o una llave física.
+/// SGDI guarda solo la clave pública; la privada nunca sale del dispositivo.
+/// </summary>
+public sealed class LlaveAcceso : Comun.Entidad
+{
+    public Guid UsuarioId { get; set; }
+    public Usuario? Usuario { get; set; }
+    public required byte[] CredencialId { get; set; }
+    public required byte[] ClavePublica { get; set; }
+    public long Contador { get; set; }
+    public required string Nombre { get; set; }
+    public Guid Aaguid { get; set; }
+    public string? Transportes { get; set; }
+    public DateTimeOffset CreadaEn { get; set; }
+    public DateTimeOffset? UltimoUso { get; set; }
+}

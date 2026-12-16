@@ -65,7 +65,7 @@ function textoPlazo(s: { semaforo: Semaforo; restantes: number }): string {
         <p>Acceso a la información pública, derecho de petición y derechos sobre los datos personales, con su plazo legal en días hábiles.</p></div>
       <div class="fila-btn">
         @if (gestiona) {
-          <button class="btn sec" type="button" (click)="exportar()"><app-icono nombre="download" [tam]="16" />Exportar CSV</button>
+          <button class="btn sec" type="button" (click)="exportar()"><app-icono nombre="download" [tam]="16" />Exportar a Excel</button>
           <button class="btn" type="button" (click)="nueva()"><app-icono nombre="plus" [tam]="16" />Registrar solicitud</button>
         }
       </div>
@@ -292,7 +292,7 @@ export class Solicitudes implements OnInit {
 
   protected async exportar(): Promise<void> {
     try {
-      await descargarProtegido(this.http, '/api/solicitudes/exportar', 'solicitudes.csv');
+      await descargarProtegido(this.http, '/api/solicitudes/exportar?hoja=xlsx', 'solicitudes.xlsx');
     } catch (e) {
       this.avisos.error(mensajeError(e));
     }

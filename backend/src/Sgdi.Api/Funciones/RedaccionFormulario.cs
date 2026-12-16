@@ -241,12 +241,41 @@ public static partial class RedaccionFormulario
         => await db.FirmasCertificadas.AnyAsync(f => f.DocumentoId == documentoId, ct)
            || await db.FirmasRubrica.AnyAsync(f => f.DocumentoId == documentoId && f.Estado == EstadoFirmaRubrica.Completada, ct);
 
+    /// <summary>
+    /// Firma en orden: el primer remitente que todavía no firmó (null si ya firmaron todos o el documento no exige orden).
+    /// Quien no es remitente (por ejemplo, alguien que suple) no queda sujeto al orden.
+    /// </summary>
+    public static async Task<(Borrador? Borrador, Guid? Siguiente)> TurnoAsync(SgdiDbContext db, Guid documentoId, CancellationToken ct)
+    {
+        var b = await db.Borradores.AsNoTracking().Where(x => x.DocumentoId == documentoId && x.FirmaEnOrden).FirstOrDefaultAsync(ct);
+        if (b is null) return (null, null);
+        var remitentes = RemitentesDe(b);
+        var firmaron = await FirmaronDigitalAsync(db, documentoId, remitentes, ct);
+        return (b, remitentes.Cast<Guid?>().FirstOrDefault(r => !firmaron.Contains(r!.Value)));
+    }
+
+    /// <summary>409 si el documento se firma en orden y a esta persona todavía no le toca; null si puede firmar.</summary>
+    public static async Task<IResult?> ValidarTurnoAsync(SgdiDbContext db, Guid documentoId, Guid yo, CancellationToken ct)
+    {
+        var (b, siguiente) = await TurnoAsync(db, documentoId, ct);
+        if (b is null || siguiente is not { } s || s == yo || !RemitentesDe(b).Contains(yo)) return null;
+        var nombre = await db.Usuarios.AsNoTracking().Where(u => u.Id == s).Select(u => u.NombreCompleto).FirstOrDefaultAsync(ct) ?? "otra persona";
+        return Respuestas.Error($"Este documento se firma en orden: antes debe firmarlo {nombre}. Le llegará un aviso cuando sea su turno.", 409);
+    }
+
     /// <summary>Al completarse una firma digital: si el documento salió de un borrador con envío pendiente, se envía.</summary>
     public static async Task TrasFirmaAsync(Guid documentoId, IServiceProvider sp, CancellationToken ct)
     {
         try
         {
             var db = sp.GetRequiredService<SgdiDbContext>();
+            // Firma en orden: se avisa a quien le toca ahora.
+            if (await TurnoAsync(db, documentoId, ct) is ({ } bo, { } siguiente))
+            {
+                var codigo = await db.Documentos.AsNoTracking().Where(d => d.Id == documentoId).Select(d => d.NumeroOficial ?? d.Codigo).FirstAsync(ct);
+                await sp.GetRequiredService<ServicioNotificaciones>().AUsuariosAsync([siguiente], new Aviso("borrador.firma", $"Su turno de firmar: {codigo}",
+                    $"«{bo.Titulo}» se firma en orden y ya firmaron quienes iban antes que usted.", $"/redactar/{bo.Id}"), null, ct);
+            }
             var b = await db.Borradores.AsNoTracking().Where(x => x.DocumentoId == documentoId && x.CuerpoHtml != null && x.EnviadoDestinosEn == null).FirstOrDefaultAsync(ct);
             // Con varios remitentes, sale cuando firma el último.
             if (b is null || !await FirmadoPorTodosAsync(db, b, documentoId, ct)) return;

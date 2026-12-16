@@ -95,3 +95,14 @@ public sealed class TareaProgramada
     public required string Codigo { get; set; }
     public DateTimeOffset UltimaEjecucion { get; set; }
 }
+
+/// <summary>Último resultado de la prueba automática de un servicio externo (correo, antivirus…), para el tablero de estado.</summary>
+public sealed class ChequeoServicio : Entidad
+{
+    public required string Servicio { get; set; }
+    public bool Ok { get; set; }
+    public string? Detalle { get; set; }
+    public DateTimeOffset RevisadoEn { get; set; }
+    /// <summary>Último momento en que la prueba salió bien (para decir «funciona desde…» o «falla desde…»).</summary>
+    public DateTimeOffset? UltimoOk { get; set; }
+}

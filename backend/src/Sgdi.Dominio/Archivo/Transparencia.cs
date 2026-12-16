@@ -38,6 +38,8 @@ public sealed class SolicitudInformacion : Entidad, IAuditable, IConFechas
     public string? SolicitanteIdentificacion { get; set; }
     public string? SolicitanteCorreo { get; set; }
     public string? SolicitanteTelefono { get; set; }
+    /// <summary>Aviso también por «sms» o «whatsapp» (además del correo); null = solo correo.</summary>
+    public string? CanalAvisoMovil { get; set; }
     /// <summary>Medio o lugar para notificar la respuesta (correo, dirección…).</summary>
     public string? MedioNotificacion { get; set; }
     public string? Canal { get; set; }
@@ -116,6 +118,7 @@ public sealed class PresentacionPortal : Entidad
     public string? Identificacion { get; set; }
     public required string Correo { get; set; }
     public string? Telefono { get; set; }
+    public string? CanalAvisoMovil { get; set; }
     public required string Asunto { get; set; }
     public required string Detalle { get; set; }
     public string? MedioNotificacion { get; set; }
@@ -164,6 +167,8 @@ public sealed class CuentaCiudadana : Entidad, IConFechas
     public required string NombreCompleto { get; set; }
     public string? Identificacion { get; set; }
     public string? Telefono { get; set; }
+    /// <summary>Canal móvil preferido para los avisos («sms» o «whatsapp»); null = solo correo.</summary>
+    public string? CanalAvisoMovil { get; set; }
     public required string HashContrasena { get; set; }
     public DateTimeOffset? CorreoVerificadoEn { get; set; }
     public bool Activa { get; set; } = true;

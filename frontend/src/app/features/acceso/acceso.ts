@@ -11,6 +11,7 @@ import { Tostadas } from '../../layout/tostadas';
 import { AgenteFirma } from '@shared/agente-firma';
 import { EstadoSesionFirma, SesionFirmaCreada } from '@core/firma-digital';
 import { RespuestaIngreso } from '@core/modelos';
+import { cancelado, llavesDisponibles, usarLlave } from '@core/llaves-acceso';
 
 interface InfoDemo { activo: boolean; contrasena: string; cuentas: { usuario: string; nombre: string; rol: string; descripcion: string | null }[]; }
 
@@ -49,6 +50,8 @@ export class Acceso {
   /** Instancia de demostración: cuentas por rol con una contraseña común (solo existe con Demo:Activo en el servidor). */
   protected readonly demo = signal<InfoDemo | null>(null);
   protected readonly anio = new Date().getFullYear();
+  /** Huella, rostro o Windows Hello: solo si el navegador lo permite (HTTPS o localhost). */
+  protected readonly llaves = llavesDisponibles();
 
   constructor() {
     void firstValueFrom(inject(HttpClient).get<{ id: string; nombre: string; firmaDigital?: boolean }[]>('/api/publico/oidc')).then((p) => this.proveedores.set(p)).catch(() => undefined);
@@ -106,6 +109,23 @@ export class Acceso {
     } catch (e) {
       this.error.set(mensajeError(e, 'El código no es válido.'));
       this.codigo.set('');
+    } finally {
+      this.enviando.set(false);
+    }
+  }
+
+  /** Ingreso con llave de acceso: el navegador ofrece las llaves de la persona para este sitio y verifica su huella, rostro o PIN. */
+  protected async ingresarConLlave(): Promise<void> {
+    this.error.set('');
+    this.enviando.set(true);
+    try {
+      const o = await firstValueFrom(this.http.post<{ desafio: string; opciones: Record<string, unknown> }>('/api/auth/llave/opciones', {}));
+      const respuesta = await usarLlave(o.opciones);
+      const r = await firstValueFrom(this.http.post<RespuestaIngreso>('/api/auth/llave', { desafio: o.desafio, respuesta }, { withCredentials: true }));
+      await this.sesion.aceptarIngreso(r);
+      await this.continuar();
+    } catch (e) {
+      if (!cancelado(e)) this.error.set(mensajeError(e, 'No se pudo ingresar con la llave de acceso.'));
     } finally {
       this.enviando.set(false);
     }

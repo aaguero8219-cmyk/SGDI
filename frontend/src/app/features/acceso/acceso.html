@@ -106,9 +106,12 @@
           <app-icono [nombre]="enviando() ? 'refresh-cw' : 'log-in'" [tam]="17" [class.giro]="enviando()" />
           {{ enviando() ? 'Verificando…' : 'Ingresar' }}
         </button>
-        @if (proveedores().length || config.ingresoFirmaDigital()) {
+        @if (proveedores().length || config.ingresoFirmaDigital() || llaves) {
           <div class="separador-o" aria-hidden="true"><span>o continúe con</span></div>
           <div class="ing-alternas">
+            @if (llaves) {
+              <button class="btn sec" type="button" (click)="ingresarConLlave()" [disabled]="enviando()"><app-icono nombre="fingerprint" [tam]="16" />Llave de acceso</button>
+            }
             @if (config.ingresoFirmaDigital()) {
               <button class="btn sec" type="button" (click)="ingresarConFirma()"><app-icono nombre="shield-check" [tam]="16" />Firma digital</button>
             }

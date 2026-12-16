@@ -7,6 +7,21 @@ import { bajarArchivo } from '@core/archivo';
 import { RouterLink } from '@angular/router';
 import { DatePipe } from '@angular/common';
 import { Icono } from '@shared/icono';
+import { SesionService } from '@core/sesion.service';
+import { CatalogosService } from '@core/documentos';
+import { NotificacionesService } from '@core/notificaciones.service';
+
+interface Mapa { semanas: { inicio: string; etiqueta: string; pasada: boolean; actual: boolean }[];
+  filas: { unidadId: string; unidad: string; anteriores: number; celdas: number[]; vencidos: number; total: number }[]; maximo: number; hoy: string; }
+interface MedidaEtapa { etapa: string; casos: number; promedio: number | null; mediana: number | null; }
+interface EtapasUnidad { unidadId: string | null; unidad: string; tramites: number; etapas: MedidaEtapa[]; cuello: string | null; totalPromedio: number | null; }
+interface Etapas { meses: number; tipoDocumental: string | null; nombres: string[]; general: EtapasUnidad; porUnidad: EtapasUnidad[]; nombresRedaccion: string[]; redaccion: EtapasUnidad; }
+interface Chequeo { ok: boolean; detalle: string | null; revisadoEn: string; ultimoOk: string | null; }
+interface Servicios {
+  correo: { configurado: boolean; buzonPrueba: string | null; ultimaPrueba: Chequeo | null; enviados24h: number; errores24h: number; pendientes: number; ultimoError: string | null; ultimoErrorEn: string | null };
+  antivirus: { configurado: boolean; obligatorio: boolean; ultimaPrueba: Chequeo | null; bloqueados30d: number };
+  mensajeria?: { canales: string[]; enviados30d: number; fallidos30d: number } | null;
+}
 
 interface Satisfaccion {
   respuestas: number; promedio: number | null; pctResuelto: number | null; distribucion: number[];
@@ -129,7 +144,7 @@ const SERIES: { clave: Serie; nombre: string }[] = [{ clave: 'documentos', nombr
                         <select class="entrada compacta" [ngModel]="periodoInf()" (ngModelChange)="periodoInf.set($event)" aria-label="Período del informe">
                           <option value="semana">Últimos 7 días</option><option value="mes">Mes anterior</option><option value="trimestre">Trimestre anterior</option>
                         </select>
-                        <button class="btn sec chico" type="button" (click)="exportar('csv')"><app-icono nombre="file-down" [tam]="14" />Excel</button>
+                        <button class="btn sec chico" type="button" (click)="exportar('xlsx')"><app-icono nombre="file-down" [tam]="14" />Excel</button>
                         <button class="btn sec chico" type="button" (click)="exportar('pdf')"><app-icono nombre="file-down" [tam]="14" />PDF</button>
                       </div>
                       <table class="tabla pz-det">
@@ -208,6 +223,111 @@ const SERIES: { clave: Serie; nombre: string }[] = [{ clave: 'documentos', nombr
       </section>
 
       <section class="tarjeta">
+        <div class="tarjeta-cab"><div><h2>Mapa de vencimientos</h2><small class="tenue">Trámites abiertos por semana de vencimiento · las semanas pasadas son atrasos</small></div></div>
+        @if (mapa(); as mp) {
+          @if (mp.filas.length) {
+            <div class="tabla-envoltura"><table class="tabla mapa-calor">
+              <caption class="sr-solo">Trámites abiertos por unidad y semana de vencimiento</caption>
+              <thead><tr><th>Unidad</th><th class="num" title="Vencieron antes de la primera semana mostrada">Antes</th>
+                @for (s of mp.semanas; track s.inicio) { <th class="num" [class.mc-pasada]="s.pasada" [class.mc-hoy]="s.actual">{{ s.actual ? 'Esta sem.' : s.etiqueta }}</th> }
+                <th class="num">Vencidos</th></tr></thead>
+              <tbody>
+                @for (f of mp.filas; track f.unidadId) {
+                  <tr>
+                    <th scope="row">{{ f.unidad }}</th>
+                    <td class="num mc-celda" [style.background]="colorCalor(f.anteriores, mp.maximo)" [class.mc-oscura]="oscura(f.anteriores, mp.maximo)"
+                        [attr.title]="f.unidad + ': ' + f.anteriores + ' vencidos hace más de 8 semanas'">{{ f.anteriores || '' }}</td>
+                    @for (n of f.celdas; track $index) {
+                      <td class="num mc-celda" [class.mc-hoy]="mp.semanas[$index].actual" [style.background]="colorCalor(n, mp.maximo)" [class.mc-oscura]="oscura(n, mp.maximo)"
+                          [attr.title]="f.unidad + ' · semana del ' + mp.semanas[$index].etiqueta + ': ' + n + (mp.semanas[$index].pasada ? ' vencidos sin atender' : ' por vencer')">{{ n || '' }}</td>
+                    }
+                    <td class="num">@if (f.vencidos) { <span class="pastilla error">{{ f.vencidos }}</span> } @else { 0 }</td>
+                  </tr>
+                }
+              </tbody>
+            </table></div>
+            <p class="pequeno tenue mc-leyenda"><span class="mc-muestra" [style.background]="colorCalor(1, 4)"></span>pocos
+              <span class="mc-muestra" [style.background]="colorCalor(4, 4)"></span>muchos · el número es la cantidad de trámites; pase el cursor para ver el detalle.</p>
+          } @else { <p class="tenue">No hay trámites abiertos con fecha límite.</p> }
+        } @else { <p class="tenue">Cargando…</p> }
+      </section>
+
+      <section class="tarjeta">
+        <div class="tarjeta-cab"><div><h2>Tiempos por etapa</h2><small class="tenue">Días corridos promedio (mediana entre paréntesis) de los trámites distribuidos en el período · se marca la etapa más lenta de cada unidad</small></div>
+          <label class="campo-linea">Tipo documental
+            <select [ngModel]="tipoEtapas()" (ngModelChange)="verEtapas($event)"><option value="">Todos</option>
+              @for (c of tipos(); track c.codigo) { <option [value]="c.codigo">{{ c.nombre }}</option> }</select></label></div>
+        @if (etapas(); as e) {
+          @if (e.general.tramites) {
+            <div class="tabla-envoltura"><table class="tabla">
+              <thead><tr><th>Unidad</th><th class="num">Trámites</th>@for (n of e.nombres; track n) { <th class="num">{{ n }}</th> }</tr></thead>
+              <tbody>
+                @for (u of [e.general].concat(e.porUnidad); track u.unidad; let primera = $first) {
+                  <tr [class.fila-total]="primera">
+                    <th scope="row">{{ u.unidad }}</th><td class="num">{{ u.tramites }}</td>
+                    @for (m of u.etapas; track m.etapa) {
+                      <td class="num" [class.et-cuello]="u.cuello === m.etapa">
+                        @if (m.promedio !== null) { <b>{{ m.promedio }}</b> <small class="tenue">({{ m.mediana }})</small>
+                          @if (u.cuello === m.etapa) { <span class="sr-solo"> (etapa más lenta)</span> } } @else { <span class="tenue">—</span> }
+                      </td>
+                    }
+                  </tr>
+                }
+              </tbody>
+            </table></div>
+          } @else { <p class="tenue">No hubo trámites distribuidos en el período.</p> }
+          @if (e.redaccion.tramites) {
+            <h3 class="sat-sub">Producción documental ({{ e.redaccion.tramites }} documentos emitidos)</h3>
+            <div class="et-red">
+              @for (m of e.redaccion.etapas; track m.etapa) {
+                <div class="sat-dato" [class.et-cuello]="e.redaccion.cuello === m.etapa"><b>{{ m.promedio ?? '—' }}</b><small>{{ m.etapa }} · días promedio</small></div>
+              }
+            </div>
+          }
+        } @else { <p class="tenue">Cargando…</p> }
+      </section>
+
+      @if (servicios(); as sv) {
+        <section class="tarjeta">
+          <div class="tarjeta-cab"><div><h2>Estado de los servicios</h2><small class="tenue">Lo que necesita el sistema para que los avisos lleguen y los archivos entren revisados</small></div></div>
+          <div class="sv-grid">
+            <div class="sv-item">
+              <h3><app-icono nombre="mail" [tam]="16" />Correo
+                @if (!sv.correo.configurado) { <span class="pastilla error">Sin configurar</span> }
+                @else if (sv.correo.ultimaPrueba; as p) { <span class="pastilla" [class.ok]="p.ok" [class.error]="!p.ok">{{ p.ok ? 'Funciona' : 'Falla' }}</span> }
+                @else { <span class="pastilla">Sin probar</span> }</h3>
+              <p class="pequeno">Últimas 24 h: <b>{{ sv.correo.enviados24h }}</b> enviados · <b [class.texto-error]="sv.correo.errores24h">{{ sv.correo.errores24h }}</b> con error · {{ sv.correo.pendientes }} en cola</p>
+              @if (sv.correo.ultimaPrueba; as p) { <p class="pequeno tenue">Última prueba {{ p.revisadoEn | date: 'dd/MM/yyyy HH:mm' }}: {{ p.detalle }}</p> }
+              @if (sv.correo.ultimoError) { <p class="pequeno tenue">Último error ({{ sv.correo.ultimoErrorEn | date: 'dd/MM HH:mm' }}): {{ sv.correo.ultimoError }}</p> }
+              <p class="pequeno tenue">{{ sv.correo.buzonPrueba ? 'Prueba diaria a ' + sv.correo.buzonPrueba + '.' : 'Sin prueba diaria: indique un buzón en Parámetros › Notificaciones.' }}</p>
+              @if (puedeProbar) { <button class="btn sec chico" type="button" (click)="probar('correo')" [disabled]="probando()"><app-icono nombre="send" [tam]="14" />Enviar prueba ahora</button> }
+            </div>
+            <div class="sv-item">
+              <h3><app-icono nombre="shield-check" [tam]="16" />Antivirus
+                @if (!sv.antivirus.configurado) { <span class="pastilla aviso">Sin configurar</span> }
+                @else if (sv.antivirus.ultimaPrueba; as p) { <span class="pastilla" [class.ok]="p.ok" [class.error]="!p.ok">{{ p.ok ? 'Activo' : 'No responde' }}</span> }
+                @else { <span class="pastilla">Sin probar</span> }</h3>
+              <p class="pequeno">{{ sv.antivirus.obligatorio ? 'Obligatorio: si no responde, no se acepta ningún archivo.' : 'Si no responde, los archivos se aceptan sin analizar y queda registrado.' }}</p>
+              <p class="pequeno">Archivos bloqueados en 30 días: <b [class.texto-error]="sv.antivirus.bloqueados30d">{{ sv.antivirus.bloqueados30d }}</b></p>
+              @if (sv.antivirus.ultimaPrueba; as p) { <p class="pequeno tenue">Revisado {{ p.revisadoEn | date: 'dd/MM/yyyy HH:mm' }}: {{ p.detalle }}</p> }
+              @if (puedeProbar && sv.antivirus.configurado) { <button class="btn sec chico" type="button" (click)="probar('antivirus')" [disabled]="probando()"><app-icono nombre="refresh-cw" [tam]="14" />Revisar ahora</button> }
+            </div>
+            @if (sv.mensajeria; as m) {
+              <div class="sv-item">
+                <h3><app-icono nombre="message-square-quote" [tam]="16" />Avisos SMS / WhatsApp
+                  @if (m.canales.length) { <span class="pastilla ok">{{ m.canales.length === 2 ? 'SMS y WhatsApp' : m.canales[0] === 'sms' ? 'SMS' : 'WhatsApp' }}</span> }
+                  @else { <span class="pastilla">Desactivados</span> }</h3>
+                <p class="pequeno">{{ m.canales.length ? 'La ciudadanía puede elegir recibir avisos también por mensaje.' : 'Solo se avisa por correo. Se activan configurando un proveedor de mensajería en el servidor.' }}</p>
+                @if (m.canales.length || m.enviados30d || m.fallidos30d) {
+                  <p class="pequeno">En 30 días: <b>{{ m.enviados30d }}</b> enviados · <b [class.texto-error]="m.fallidos30d">{{ m.fallidos30d }}</b> fallidos</p>
+                }
+              </div>
+            }
+          </div>
+        </section>
+      }
+
+      <section class="tarjeta">
         <div class="tarjeta-cab"><h2>Cumplimiento de plazos por unidad</h2><small class="tenue">Trámites recibidos por distribución en el período · primero las que tienen vencidos</small></div>
         @if (x.porUnidad.length) {
           <div class="tabla-envoltura"><table class="tabla">
@@ -282,6 +402,56 @@ export class Tablero {
   constructor() {
     void this.cargar(6); void this.verTendencia('');
     firstValueFrom(this.http.get<Satisfaccion>('/api/tablero/gestion/satisfaccion')).then((r) => this.satisfaccion.set(r), () => undefined);
+    firstValueFrom(this.http.get<Mapa>('/api/tablero/gestion/mapa-vencimientos')).then((r) => this.mapa.set(r), () => undefined);
+    void this.verEtapas('');
+    this.catalogos.lista('tipo_documental').then((t) => this.tipos.set(t), () => undefined);
+    if (this.sesion.tiene('parametros.ver')) void this.cargarServicios();
+  }
+
+  private readonly sesion = inject(SesionService);
+  private readonly catalogos = inject(CatalogosService);
+  private readonly avisos = inject(NotificacionesService);
+  protected readonly mapa = signal<Mapa | null>(null);
+  protected readonly etapas = signal<Etapas | null>(null);
+  protected readonly tipoEtapas = signal('');
+  protected readonly tipos = signal<{ codigo: string; nombre: string }[]>([]);
+  protected readonly servicios = signal<Servicios | null>(null);
+  protected readonly probando = signal(false);
+  protected readonly puedeProbar = this.sesion.tiene('parametros.gestionar');
+
+  protected async verEtapas(tipo: string): Promise<void> {
+    this.tipoEtapas.set(tipo);
+    const q = tipo ? `?meses=${this.meses()}&tipo=${encodeURIComponent(tipo)}` : `?meses=${this.meses()}`;
+    try { this.etapas.set(await firstValueFrom(this.http.get<Etapas>('/api/tablero/gestion/etapas' + q))); } catch { this.etapas.set(null); }
+  }
+
+  private async cargarServicios(): Promise<void> {
+    try { this.servicios.set(await firstValueFrom(this.http.get<Servicios>('/api/estado-servicios'))); } catch { /* sin permiso o sin servicio */ }
+  }
+
+  protected async probar(servicio: 'correo' | 'antivirus'): Promise<void> {
+    this.probando.set(true);
+    try {
+      const r = await firstValueFrom(this.http.post<{ ok: boolean; detalle: string | null }>(`/api/estado-servicios/${servicio}/probar`, {}));
+      if (r.ok) this.avisos.ok(r.detalle ?? 'Prueba correcta.'); else this.avisos.error(r.detalle ?? 'La prueba falló.');
+      await this.cargarServicios();
+    } catch (e) {
+      this.avisos.error(mensajeError(e, 'No se pudo hacer la prueba.'));
+    } finally {
+      this.probando.set(false);
+    }
+  }
+
+  /** Escala secuencial de un solo tono (azul institucional): de casi blanco a oscuro según la cantidad. */
+  protected colorCalor(n: number, max: number): string {
+    if (!n) return 'transparent';
+    const t = Math.min(1, n / Math.max(1, max));
+    const l = 94 - t * 62;
+    return `hsl(222 62% ${l}%)`;
+  }
+
+  protected oscura(n: number, max: number): boolean {
+    return !!n && n / Math.max(1, max) > 0.5;
   }
 
   protected readonly satisfaccion = signal<Satisfaccion | null>(null);
@@ -312,6 +482,7 @@ export class Tablero {
   protected async cargar(m: number): Promise<void> {
     this.meses.set(m);
     this.error.set('');
+    if (this.etapas()) void this.verEtapas(this.tipoEtapas());
     try { this.t.set(await firstValueFrom(this.http.get<DatosTablero>(`/api/tablero/gestion?meses=${m}`))); }
     catch (e) { this.error.set(mensajeError(e)); }
   }
@@ -332,10 +503,10 @@ export class Tablero {
     return { delta, bien, texto: delta === 0 ? 'igual que el período anterior' : `${delta > 0 ? '+' : '−'}${cuanto} vs. período anterior` };
   }
   protected readonly periodoInf = signal<'semana' | 'mes' | 'trimestre'>('mes');
-  protected async exportar(formato: 'csv' | 'pdf'): Promise<void> {
+  protected async exportar(formato: 'xlsx' | 'pdf'): Promise<void> {
     const id = this.abierta();
     if (!id) return;
-    try { await bajarArchivo(this.http, `/api/tablero/gestion/unidades/${id}/informe?periodo=${this.periodoInf()}&formato=${formato}`, `informe.${formato}`); }
+    try { await bajarArchivo(this.http, `/api/tablero/gestion/unidades/${id}/informe?periodo=${this.periodoInf()}&formato=${formato === 'xlsx' ? 'csv&hoja=xlsx' : formato}`, `informe.${formato}`); }
     catch (e) { this.errorDetalle.set(mensajeError(e)); }
   }
 

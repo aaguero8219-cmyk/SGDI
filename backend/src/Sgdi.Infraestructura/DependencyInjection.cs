@@ -49,6 +49,8 @@ public static class DependencyInjection
 
         // Almacenamiento cifrado: proveedores, claves maestras y servicios de documentos.
         s.AddHttpClient("graph");
+        s.AddHttpClient("mensajeria", c => c.Timeout = TimeSpan.FromSeconds(20));
+        s.AddSingleton<Notificaciones.IProveedorMensajeria, Notificaciones.ProveedorMensajeria>();
         s.AddSingleton<KekConfigurada>();
         s.AddSingleton<IProveedorKek>(sp => sp.GetRequiredService<KekConfigurada>());
         s.AddSingleton<CifradoEnvolvente>();
@@ -56,6 +58,7 @@ public static class DependencyInjection
         s.AddSingleton<IProveedorAlmacenamiento, ProveedorS3>();
         s.AddSingleton<IProveedorAlmacenamiento, ProveedorAzureBlob>();
         s.AddSingleton<IProveedorAlmacenamiento, ProveedorSharePoint>();
+        s.AddSingleton<Antivirus.IAnalizadorAntivirus, Antivirus.AnalizadorClamAv>();
         s.AddSingleton<ServicioAlmacenamiento>();
         s.AddHttpClient<FirmaDigital.ClienteRubrica>(FirmaDigital.ClienteRubrica.NombreCliente, c => c.Timeout = TimeSpan.FromMinutes(2));
         // Copias nocturnas a los repositorios fuera de línea (secundario y terciario).

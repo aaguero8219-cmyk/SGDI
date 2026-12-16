@@ -77,6 +77,7 @@ public static class FirmaRubricaApi
             return Respuestas.Error("RÚBRICA firma archivos PDF. Convierta el documento a PDF y súbalo como versión nueva.", 409);
         if (v.Tamano > MaximoPdf) return Respuestas.Error("RÚBRICA acepta PDF de hasta 25 MB.", 409);
         if (await FirmasPrevias.ValidarAsync(db, id, yo, usuario.Identificacion, ct) is { } yaFirmo) return yaFirmo;
+        if (await RedaccionFormulario.ValidarTurnoAsync(db, id, yo, ct) is { } turno) return turno;
 
         // Si ya hay un trámite pendiente de esta persona para esta versión, se reutiliza (otro enlace, el mismo trámite).
         var s = await db.FirmasRubrica.FirstOrDefaultAsync(x => x.DocumentoId == id && x.VersionNumero == numero && x.UsuarioId == yo

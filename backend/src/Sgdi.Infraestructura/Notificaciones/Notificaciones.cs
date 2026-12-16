@@ -418,6 +418,9 @@ public sealed class ResumenDiario(IServiceScopeFactory fabrica, ILogger<ResumenD
             alcance.ServiceProvider.GetRequiredService<ServicioNotificaciones>(), hoy, ahora, ct);
         await PurgaAdjuntosPortal.PurgarAsync(db, alcance.ServiceProvider.GetRequiredService<Almacenamiento.ServicioAlmacenamiento>(),
             alcance.ServiceProvider.GetRequiredService<IRegistroBitacora>(), parametros, ahora, ct);
+        creados += await EstadoServicios.RevisarDiariaAsync(db, alcance.ServiceProvider.GetRequiredService<IProveedorCorreo>(),
+            alcance.ServiceProvider.GetRequiredService<Antivirus.IAnalizadorAntivirus>(), parametros,
+            alcance.ServiceProvider.GetRequiredService<ServicioNotificaciones>(), ahora, ct);
         if (!conResumen) return creados;
         var limite = CalendarioHabil.Mas(hoy, 2, feriados);
         var abiertas = await db.Distribuciones.AsNoTracking()

@@ -80,6 +80,14 @@ export class CiudadanoService {
   async restablecer(correo: string, codigo: string, contrasena: string) {
     this.guardar(await firstValueFrom(this.http.post<SesionCiudadana>('/api/ciudadano/restablecer', { correo, codigo, contrasena })));
   }
+  /** Canales móviles de aviso habilitados por la institución («sms», «whatsapp»); vacío si no hay. */
+  async canales(): Promise<string[]> {
+    try { return (await firstValueFrom(this.http.get<{ canales: string[] }>('/api/ciudadano/canales'))).canales; } catch { return []; }
+  }
+  yo() { return firstValueFrom(this.http.get<{ nombreCompleto: string; correo: string; telefono: string | null; canalAvisoMovil: string | null }>('/api/ciudadano/yo')); }
+  cambiarAvisos(telefono: string, canalAvisoMovil: string) {
+    return firstValueFrom(this.http.put('/api/ciudadano/yo/avisos', { telefono: telefono.trim() || null, canalAvisoMovil: canalAvisoMovil || null }));
+  }
   solicitudes() { return firstValueFrom(this.http.get<SolicitudCiudadana[]>('/api/ciudadano/solicitudes')); }
   solicitud(codigo: string) { return firstValueFrom(this.http.get<SolicitudCiudadanaDetalle>(`/api/ciudadano/solicitudes/${encodeURIComponent(codigo)}`)); }
   solicitar(datos: { tipo: TipoSolicitud; asunto: string; detalle: string; medioNotificacion: string }) {
@@ -91,7 +99,7 @@ export class CiudadanoService {
 
   // Sin cuenta: presentar (confirmando el correo) y consultar con número y clave.
   presentarSinCuenta(datos: { tipo: TipoSolicitud; nombre: string; identificacion: string; correo: string; telefono: string; asunto: string; detalle: string;
-    medioNotificacion: string; aceptaCondiciones: boolean }) {
+    medioNotificacion: string; aceptaCondiciones: boolean; canalAvisoMovil?: string | null }) {
     return firstValueFrom(this.http.post<{ id: string; mensaje: string }>('/api/ciudadano/sin-cuenta/solicitudes', datos));
   }
   confirmarSinCuenta(id: string, codigo: string) {
