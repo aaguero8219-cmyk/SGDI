@@ -11,8 +11,8 @@ using Sgdi.Infraestructura.Seguridad;
 namespace Sgdi.Api.Funciones;
 
 public sealed record SuplenciaDto(Guid Id, Guid TitularId, string Titular, string? UnidadTitular, Guid SuplenteId, string Suplente, DateOnly Desde, DateOnly Hasta,
-    bool Jefatura, string Motivo, string Estado, string? CreadaPor, DateTimeOffset CreadaEn, DateTimeOffset? RevocadaEn, string? RevocadaPor, bool PuedeTerminar);
-public sealed record SolicitudSuplencia(Guid? TitularId, Guid SuplenteId, DateOnly Desde, DateOnly Hasta, bool Jefatura, [Required, MaxLength(300)] string Motivo);
+    bool Jefatura, string Motivo, string Estado, string? CreadaPor, DateTimeOffset CreadaEn, DateTimeOffset? RevocadaEn, string? RevocadaPor, bool PuedeTerminar, bool Firma = false);
+public sealed record SolicitudSuplencia(Guid? TitularId, Guid SuplenteId, DateOnly Desde, DateOnly Hasta, bool Jefatura, [Required, MaxLength(300)] string Motivo, bool Firma = false);
 public sealed record PersonaSuplencia(Guid Id, string Nombre, string? Cargo, string? Unidad);
 public sealed record ContextoSuplencias(bool Administra, bool TieneJefatura, string? Unidad, IReadOnlyList<SuplenciaActiva> Atiende);
 
@@ -65,7 +65,7 @@ public static class SuplenciasApi
             var estado = EstadoDe(x.D, hoy);
             return new SuplenciaDto(x.D.Id, x.D.TitularId, x.Titular, x.Unidad, x.D.SuplenteId, x.Suplente, x.D.Desde, x.D.Hasta, x.D.Jefatura, x.D.Motivo, estado,
                 x.CreadaPor, x.D.CreadaEn, x.D.RevocadaEn, x.RevocadaPor,
-                estado is "vigente" or "programada" && (admin || x.D.TitularId == yo || x.D.SuplenteId == yo));
+                estado is "vigente" or "programada" && (admin || x.D.TitularId == yo || x.D.SuplenteId == yo), x.D.Firma);
         }).ToList());
     }
 
@@ -123,6 +123,12 @@ public static class SuplenciasApi
         if (s.Jefatura && (titular!.UnidadId is null || !(await permisos.EstadoAsync(titularId, ct)).Permisos.Contains(Permisos.DocumentosUnidad)))
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["jefatura"] = [$"{titular!.NombreCompleto} no tiene la jefatura de una unidad: no se puede delegar."] },
                 title: "Hay datos por corregir.");
+        if (s.Firma && !(await permisos.EstadoAsync(titularId, ct)).Permisos.Contains(Permisos.DocumentosFirmar))
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["firma"] = [$"{titular!.NombreCompleto} no firma documentos: no hay firma que delegar."] },
+                title: "Hay datos por corregir.");
+        if (s.Firma && !(await permisos.EstadoAsync(s.SuplenteId, ct)).Permisos.Contains(Permisos.DocumentosFirmar))
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["firma"] = [$"{suplente!.NombreCompleto} no tiene permiso para firmar documentos."] },
+                title: "Hay datos por corregir.");
         // Sin traslapes: un titular tiene un solo suplente a la vez, y nadie suple mientras está ausente con suplencia propia.
         var activas = db.Delegaciones.AsNoTracking().Where(d => d.RevocadaEn == null && d.Desde <= s.Hasta && d.Hasta >= s.Desde);
         if (await activas.AnyAsync(d => d.TitularId == titularId, ct))
@@ -136,7 +142,7 @@ public static class SuplenciasApi
 
         var d = new Delegacion
         {
-            TitularId = titularId, SuplenteId = s.SuplenteId, Desde = s.Desde, Hasta = s.Hasta, Jefatura = s.Jefatura, Motivo = motivo, CreadaPor = yo, CreadaEn = ahora,
+            TitularId = titularId, SuplenteId = s.SuplenteId, Desde = s.Desde, Hasta = s.Hasta, Jefatura = s.Jefatura, Firma = s.Firma, Motivo = motivo, CreadaPor = yo, CreadaEn = ahora,
         };
         db.Delegaciones.Add(d);
         await db.SaveChangesAsync(ct);
@@ -144,11 +150,11 @@ public static class SuplenciasApi
         var unidadJefatura = s.Jefatura ? titular!.Unidad : null;
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Seguridad, "suplencia.registrada", Severidad: SeveridadEvento.Media,
             Descripcion: $"Suplencia de {titular!.NombreCompleto} a cargo de {suplente!.NombreCompleto} del {s.Desde:dd/MM/yyyy} al {s.Hasta:dd/MM/yyyy}" +
-                $"{(unidadJefatura is null ? "" : $", con la jefatura de {unidadJefatura}")}.",
-            EntidadTipo: "Usuario", EntidadId: titularId.ToString(), Detalle: new { delegacion = d.Id, suplente = s.SuplenteId, s.Desde, s.Hasta, s.Jefatura }), ct);
-        await avisos.AUsuariosAsync([s.SuplenteId], AvisosSuplencia.Asignada(titular.NombreCompleto, s.Desde, s.Hasta, unidadJefatura, motivo, registra), yo, ct);
+                $"{(unidadJefatura is null ? "" : $", con la jefatura de {unidadJefatura}")}{(s.Firma ? ", con firma" : "")}.",
+            EntidadTipo: "Usuario", EntidadId: titularId.ToString(), Detalle: new { delegacion = d.Id, suplente = s.SuplenteId, s.Desde, s.Hasta, s.Jefatura, s.Firma }), ct);
+        await avisos.AUsuariosAsync([s.SuplenteId], AvisosSuplencia.Asignada(titular.NombreCompleto, s.Desde, s.Hasta, unidadJefatura, motivo, registra, s.Firma), yo, ct);
         if (titularId != yo)
-            await avisos.AUsuariosAsync([titularId], AvisosSuplencia.Registrada(suplente.NombreCompleto, s.Desde, s.Hasta, unidadJefatura, registra), yo, ct);
+            await avisos.AUsuariosAsync([titularId], AvisosSuplencia.Registrada(suplente.NombreCompleto, s.Desde, s.Hasta, unidadJefatura, registra, s.Firma), yo, ct);
         return Results.Ok(new { id = d.Id });
     }
 

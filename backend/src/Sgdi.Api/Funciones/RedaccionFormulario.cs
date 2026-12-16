@@ -18,6 +18,7 @@ using Sgdi.Infraestructura.Notificaciones;
 using Sgdi.Infraestructura.Oficina;
 using Sgdi.Infraestructura.Parametrizacion;
 using Sgdi.Infraestructura.Produccion;
+using Sgdi.Infraestructura.Seguridad;
 
 namespace Sgdi.Api.Funciones;
 
@@ -184,8 +185,22 @@ public static partial class RedaccionFormulario
         var ids = await db.Usuarios.AsNoTracking().Where(u => remitentes.Contains(u.Id)).Select(u => new { u.Id, u.Identificacion }).ToListAsync(ct);
         var firmaron = new List<Guid>();
         foreach (var r in remitentes)
-            if (await FirmasPrevias.YaFirmoAsync(db, documentoId, r, ids.FirstOrDefault(x => x.Id == r)?.Identificacion, ct)) firmaron.Add(r);
+            if (await FirmasPrevias.YaFirmoAsync(db, documentoId, r, ids.FirstOrDefault(x => x.Id == r)?.Identificacion, ct) || await FirmoSuplenteAsync(db, documentoId, r, ct)) firmaron.Add(r);
         return firmaron;
+    }
+
+    /// <summary>¿Lo firmó digitalmente, durante su suplencia con firma, quien suplía al remitente?</summary>
+    private static async Task<bool> FirmoSuplenteAsync(SgdiDbContext db, Guid documentoId, Guid titular, CancellationToken ct)
+    {
+        var delegaciones = await db.Delegaciones.AsNoTracking().Where(d => d.TitularId == titular && d.Firma).Select(d => new { d.SuplenteId, d.Desde, d.Hasta, d.RevocadaEn }).ToListAsync(ct);
+        if (delegaciones.Count == 0) return false;
+        var suplentes = delegaciones.Select(d => d.SuplenteId).Distinct().ToList();
+        var firmas = (await db.FirmasCertificadas.AsNoTracking().Where(f => f.DocumentoId == documentoId && suplentes.Contains(f.FirmanteId)).Select(f => new { Quien = f.FirmanteId, En = f.FirmadoEn }).ToListAsync(ct))
+            .Concat(await db.FirmasRubrica.AsNoTracking().Where(f => f.DocumentoId == documentoId && suplentes.Contains(f.UsuarioId) && f.Estado == EstadoFirmaRubrica.Completada)
+                .Select(f => new { Quien = f.UsuarioId, En = f.ResueltaEn ?? f.CreadoEn }).ToListAsync(ct));
+        // Cuenta solo si firmó mientras la suplencia con firma estaba vigente.
+        return firmas.Any(f => delegaciones.Any(d => d.SuplenteId == f.Quien && (d.RevocadaEn == null || d.RevocadaEn > f.En)
+            && d.Desde <= Suplencias.Dia(f.En) && Suplencias.Dia(f.En) <= d.Hasta));
     }
 
     /// <summary>¿Lo firmaron digitalmente todos sus remitentes? Hasta entonces no sale a sus destinos.</summary>

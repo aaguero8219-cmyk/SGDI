@@ -179,8 +179,9 @@ interface Form {
                 </div>
               } @else {
                 <div class="fila-btn">
-                  <button class="btn" type="button" (click)="emitir()" [disabled]="ocupado()"><app-icono nombre="signature" [tam]="16" />Aprobar y firmar</button>
-                  @if (corrigiendo()) {
+                  <button class="btn" type="button" (click)="emitir()" [disabled]="ocupado()"><app-icono nombre="signature" [tam]="16" />Aprobar y firmar{{ b.enSuplenciaDe ? ' en suplencia' : '' }}</button>
+                  @if (b.enSuplenciaDe) {
+                  } @else if (corrigiendo()) {
                     <button class="btn sec" type="button" (click)="terminarCorreccion()" [disabled]="guardando()"><app-icono nombre="save" [tam]="16" />Terminar corrección</button>
                   } @else {
                     <button class="btn sec" type="button" (click)="corrigiendo.set(true)"><app-icono nombre="pencil" [tam]="16" />Corregir</button>
@@ -242,7 +243,7 @@ export class Borrador {
   private readonly yo = computed(() => this.sesion.usuario()?.id);
   protected readonly esAutor = computed(() => this.b()?.autorId === this.yo());
   protected readonly soyRevisor = computed(() => this.b()?.revisorId === this.yo());
-  protected readonly soyFirmante = computed(() => (this.b()?.firmanteId ?? this.b()?.autorId) === this.yo() && this.sesion.tiene('documentos.firmar'));
+  protected readonly soyFirmante = computed(() => { const f = this.b()?.firmanteId ?? this.b()?.autorId; return (f === this.yo() || (!!f && f === this.b()?.enSuplenciaDeId)) && this.sesion.tiene('documentos.firmar'); });
   /** Le llegó para firmar y no lo redactó: lo aprueba y firma, lo corrige o lo devuelve. */
   protected readonly firmanteRecibe = computed(() => this.b()?.estado === 'Aprobado' && !this.esAutor() && this.soyFirmante());
   /** Quien firma pidió corregirlo: puede cambiar todo antes de aprobarlo. */

@@ -5,6 +5,7 @@ using Sgdi.Infraestructura.Datos;
 namespace Sgdi.Infraestructura.Seguridad;
 
 /// <summary>Suplencia vigente que atiende una persona. UnidadJefatura: unidad del titular cuando la suplencia incluye su jefatura.</summary>
+public sealed record TitularFirma(Guid Id, string Nombre, string? Cargo);
 public sealed record SuplenciaActiva(Guid DelegacionId, Guid TitularId, string Titular, Guid? UnidadJefatura, string? Unidad, DateOnly Hasta);
 
 /// <summary>Cálculo de suplencias vigentes (por día, en UTC como el resto de los plazos de la bandeja).</summary>
@@ -33,6 +34,22 @@ public static class Suplencias
             if (d.Jefatura && d.UnidadId is { } unidad && (await permisos.EstadoAsync(d.TitularId, ct)).Permisos.Contains(Permisos.DocumentosUnidad)) jefatura = unidad;
             r.Add(new SuplenciaActiva(d.Id, d.TitularId, d.Titular, jefatura, jefatura is null ? null : d.Unidad, d.Hasta));
         }
+        return r;
+    }
+
+    /// <summary>
+    /// Titulares a los que la persona suple hoy con firma (hasta <see cref="MaxJefaturasSuplidas"/>). Solo cuenta si el titular
+    /// puede firmar: la suplencia no da más de lo que tiene quien se ausenta.
+    /// </summary>
+    public static async Task<List<TitularFirma>> ConFirmaAsync(SgdiDbContext db, ServicioPermisos permisos, Guid usuario, DateTimeOffset ahora, CancellationToken ct)
+    {
+        var hoy = Dia(ahora);
+        var lista = await db.Delegaciones.AsNoTracking()
+            .Where(d => d.SuplenteId == usuario && d.Firma && d.RevocadaEn == null && d.Desde <= hoy && d.Hasta >= hoy && d.Titular!.Activo)
+            .OrderBy(d => d.Desde).Select(d => new TitularFirma(d.TitularId, d.Titular!.NombreCompleto, d.Titular.Cargo)).ToListAsync(ct);
+        var r = new List<TitularFirma>();
+        foreach (var t in lista.DistinctBy(t => t.Id))
+            if (r.Count < MaxJefaturasSuplidas && (await permisos.EstadoAsync(t.Id, ct)).Permisos.Contains(Permisos.DocumentosFirmar)) r.Add(t);
         return r;
     }
 

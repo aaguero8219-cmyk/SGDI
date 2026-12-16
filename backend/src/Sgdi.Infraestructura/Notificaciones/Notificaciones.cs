@@ -87,6 +87,10 @@ public sealed class ServicioNotificaciones(SgdiDbContext db, IServicioParametros
     public Task AUsuariosAsync(IEnumerable<Guid> usuarios, Aviso aviso, Guid? excepto, CancellationToken ct)
         => EnviarAsync(usuarios, aviso, excepto, copiarASuplentes: true, ct);
 
+    /// <summary>Aviso a un grupo (los integrantes de un rol): no se copia a los suplentes, porque lo atiende cualquiera del grupo.</summary>
+    public Task AGrupoAsync(IEnumerable<Guid> usuarios, Aviso aviso, Guid? excepto, CancellationToken ct)
+        => EnviarAsync(usuarios, aviso, excepto, copiarASuplentes: false, ct);
+
     /// <param name="copiarASuplentes">
     /// Los avisos de la bandeja dirigidos a una persona que está ausente con suplencia vigente también le llegan al suplente, con el
     /// prefijo «Suplencia de …». No aplica a los avisos a toda una unidad (esos llegan a quien suple la jefatura) ni a los de la suplencia misma.
@@ -120,7 +124,8 @@ public sealed class ServicioNotificaciones(SgdiDbContext db, IServicioParametros
                 ErrorCorreo = porCorreo && !correo.Configurado ? "El servicio de correo no está configurado." : null,
             });
         }
-        if (copiarASuplentes && CatalogoAvisos.De(aviso.Tipo).Codigo == "bandeja" && !aviso.Tipo.StartsWith("delegacion.", StringComparison.Ordinal))
+        // Las tareas de flujo también pasan al suplente.
+        if (copiarASuplentes && (CatalogoAvisos.De(aviso.Tipo).Codigo == "bandeja" || aviso.Tipo == "flujo.tarea") && !aviso.Tipo.StartsWith("delegacion.", StringComparison.Ordinal))
         {
             var suplencias = await Seguridad.Suplencias.SuplentesDeAsync(db, destinos.Select(d => d.Id).ToList(), DateTimeOffset.UtcNow, ct);
             var copias = suplencias.SelectMany(kv => kv.Value).Where(x => !ids.Contains(x.Suplente) && x.Suplente != excepto).DistinctBy(x => x.Suplente).ToList();

@@ -5,6 +5,7 @@ import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { erroresCampo, mensajeError } from '@core/interceptor';
 import { NotificacionesService } from '@core/notificaciones.service';
+import { SesionService } from '@core/sesion.service';
 import { SuplenciasService, diaCorto } from '@core/suplencias.service';
 import { FechaPipe, Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
@@ -13,7 +14,7 @@ import { FuenteSel, OpcionSel, Selector } from '@shared/selector';
 export interface Suplencia {
   id: string; titularId: string; titular: string; unidadTitular: string | null; suplenteId: string; suplente: string; desde: string; hasta: string;
   jefatura: boolean; motivo: string; estado: 'vigente' | 'programada' | 'finalizada' | 'terminada'; creadaPor: string | null; creadaEn: string;
-  revocadaEn: string | null; revocadaPor: string | null; puedeTerminar: boolean;
+  revocadaEn: string | null; revocadaPor: string | null; puedeTerminar: boolean; firma?: boolean;
 }
 interface Persona { id: string; nombre: string; cargo: string | null; unidad: string | null; }
 
@@ -52,7 +53,7 @@ const ESTADOS: Record<Suplencia['estado'], { texto: string; clase: string }> = {
   template: `
     <div class="pagina-cab">
       <div><div class="ceja">Mi trabajo</div><h1>Suplencias</h1>
-        <p>Si va a ausentarse, deje a alguien atendiendo su bandeja durante ese periodo. Lo que haga quedará a su nombre, «en suplencia de» usted. Las firmas no se delegan: cada quien firma con su propio certificado.</p></div>
+        <p>Si va a ausentarse, deje a alguien atendiendo su bandeja durante ese periodo. Lo que haga quedará a su nombre, «en suplencia de» usted. Si incluye la firma, su suplente firma lo que espere la suya con su propio certificado, «en suplencia de» usted.</p></div>
     </div>
 
     @for (a of servicio.atiende(); track a.delegacionId) {
@@ -82,7 +83,8 @@ const ESTADOS: Record<Suplencia['estado'], { texto: string; clase: string }> = {
               <span class="txt">
                 <b>{{ s.titular }} <span class="flecha">· suplente:</span> {{ s.suplente }}
                   <span class="pastilla {{ estado(s).clase }}">{{ estado(s).texto }}</span>
-                  @if (s.jefatura) { <span class="pastilla oro">Con jefatura{{ s.unidadTitular ? ' de ' + s.unidadTitular : '' }}</span> }</b>
+                  @if (s.jefatura) { <span class="pastilla oro">Con jefatura{{ s.unidadTitular ? ' de ' + s.unidadTitular : '' }}</span> }
+                  @if (s.firma) { <span class="pastilla info">Con firma</span> }</b>
                 <small>Del {{ corto(s.desde) }} al {{ corto(s.hasta) }} · {{ s.motivo }}</small>
                 <small class="tenue">Registrada@if (s.creadaPor) { por {{ s.creadaPor }} } {{ s.creadaEn | fecha }}@if (s.revocadaEn) { · terminada@if (s.revocadaPor) { por {{ s.revocadaPor }} } {{ s.revocadaEn | fecha }} }</small>
               </span>
@@ -133,6 +135,12 @@ const ESTADOS: Record<Suplencia['estado'], { texto: string; clase: string }> = {
             <small class="tenue pequeno" style="margin-top:-.5rem">El suplente dará el acuse y asignará lo que llegue a la unidad.</small>
             @if (errores()['jefatura']) { <small class="error-campo">{{ errores()['jefatura'] }}</small> }
           }
+          @if (paraOtra() || sesion.tiene('documentos.firmar')) {
+            <label class="casilla"><input type="checkbox" name="firma" [ngModel]="firma()" (ngModelChange)="firma.set($event)" />
+              Incluir la firma de documentos</label>
+            <small class="tenue pequeno" style="margin-top:-.5rem">El suplente podrá aprobar, firmar o devolver lo que espere la firma del titular, con su propia firma y «en suplencia de». No podrá corregir el texto.</small>
+            @if (errores()['firma']) { <small class="error-campo">{{ errores()['firma'] }}</small> }
+          }
           @if (error()) { <p class="error-campo" role="alert">{{ error() }}</p> }
           <button class="btn" type="submit" [disabled]="enviando() || !listo()"><app-icono nombre="check" [tam]="16" />Registrar suplencia</button>
         </form>
@@ -144,6 +152,7 @@ export class Suplencias {
   private readonly http = inject(HttpClient);
   private readonly avisos = inject(NotificacionesService);
   protected readonly servicio = inject(SuplenciasService);
+  protected readonly sesion = inject(SesionService);
   protected readonly corto = diaCorto;
   protected readonly hoy = diaLocal(0);
 
@@ -158,6 +167,7 @@ export class Suplencias {
   protected readonly hasta = signal(diaLocal(7));
   protected readonly motivo = signal('');
   protected readonly jefatura = signal(false);
+  protected readonly firma = signal(false);
   protected readonly errores = signal<Record<string, string>>({});
   protected readonly error = signal('');
   protected readonly enviando = signal(false);
@@ -196,10 +206,10 @@ export class Suplencias {
     try {
       await firstValueFrom(this.http.post('/api/suplencias', {
         titularId: this.paraOtra() ? this.titular() : null, suplenteId: this.suplente(), desde: this.desde(), hasta: this.hasta(),
-        jefatura: this.jefatura(), motivo: this.motivo().trim(),
+        jefatura: this.jefatura(), firma: this.firma(), motivo: this.motivo().trim(),
       }));
       this.avisos.ok('Suplencia registrada. Se avisó por correo a quien le suplirá.');
-      this.suplente.set(''); this.titular.set(''); this.motivo.set(''); this.jefatura.set(false);
+      this.suplente.set(''); this.titular.set(''); this.motivo.set(''); this.jefatura.set(false); this.firma.set(false);
       await this.cargar();
       void this.servicio.recargar();
     } catch (e) {

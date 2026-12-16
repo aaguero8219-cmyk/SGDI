@@ -364,6 +364,28 @@ dialog.ri[open] { display: flex; flex-direction: column; }
 .tabla .num { text-align: right; font-variant-numeric: tabular-nums; }
 .tg-pie { font-size: .8rem; }
 
+/* Plazos por unidad, hoy: barra apilada por tramo de vencimiento (colores de estado, siempre con nombre en la leyenda) */
+.pz-leyenda { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0 0 .6rem; padding: 0; list-style: none; font-size: .78rem; color: var(--texto-suave); }
+.pz-leyenda li { display: inline-flex; align-items: center; gap: 5px; }
+.pz-muestra { display: inline-block; width: 10px; height: 10px; border-radius: 3px; flex: none; }
+/* Validados para daltonismo (claro sobre #fff, oscuro sobre #121b30); «sin fecha» es gris a propósito: no tiene urgencia. */
+:root { --pz-venc: #b03030; --pz-porv: #d9a520; --pz-plazo: #4d7fe0; --pz-sin: #c3c9d6; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --pz-venc: #e05252; --pz-porv: #c29326; --pz-plazo: #6f96f5; --pz-sin: #48526a; } }
+:root[data-theme="dark"] { --pz-venc: #e05252; --pz-porv: #c29326; --pz-plazo: #6f96f5; --pz-sin: #48526a; }
+[data-tramo="vencidos"] { --pz: var(--pz-venc); }
+[data-tramo="porVencer"] { --pz: var(--pz-porv); }
+[data-tramo="enPlazo"] { --pz: var(--pz-plazo); }
+[data-tramo="sinFecha"] { --pz: var(--pz-sin); }
+.pz-muestra, .pz-seg { background: var(--pz); }
+.pz-fila { display: flex; align-items: center; gap: 8px; }
+.pz-detalle { display: flex; flex-wrap: wrap; gap: 0 10px; margin-top: 3px; font-size: .72rem; color: var(--texto-tenue); }
+.pz-fila > b { font-size: .82rem; font-variant-numeric: tabular-nums; }
+.pz-barra { display: flex; gap: 2px; height: 12px; }
+.pz-seg { min-width: 3px; height: 100%; }
+.pz-seg:first-child { border-radius: 4px 0 0 4px; }
+.pz-seg:last-child { border-radius: 0 4px 4px 0; }
+.pz-seg:only-child { border-radius: 4px; }
+
 /* Versión pública: datos personales detectados */
 .vp-detectados { display: grid; gap: 6px; padding: .7rem; border-radius: 12px; background: var(--sup-2); max-height: 22rem; overflow: auto; }
 .vp-dato { display: flex; gap: 8px; align-items: flex-start; padding: 4px 2px; cursor: pointer; }

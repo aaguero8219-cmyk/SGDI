@@ -4,6 +4,7 @@ using Sgdi.Dominio.Archivo;
 using Sgdi.Dominio.Documentos;
 using Sgdi.Dominio.Seguridad;
 using Sgdi.Infraestructura.Datos;
+using Sgdi.Infraestructura.Parametrizacion;
 
 namespace Sgdi.Api.Funciones;
 
@@ -13,8 +14,14 @@ public sealed record CuelloBotella(string Flujo, string Paso, int Atendidas, int
 public sealed record MesGestion(string Mes, int Documentos, int Firmas, int Atendidos, int Vencidos);
 public sealed record AhorroPapel(int DocumentosElectronicos, int? PctElectronicos, long Paginas, long Hojas, double Arboles, double AguaLitros, double Co2Kg, double Colones,
     IReadOnlyDictionary<string, double> Factores);
+/// <summary>
+/// Plazos de hoy en una unidad: trámites abiertos según su fecha límite (vencidos, vencen hoy, en los próximos 3 días, en plazo
+/// y sin fecha), cuántos vencidos ya se escalaron, el mayor atraso y el plazo de escalamiento que rige (null: el general).
+/// </summary>
+public sealed record PlazoUnidad(string Codigo, string Unidad, int Abiertos, int Vencidos, int VencenHoy, int Proximos, int EnPlazo, int SinFecha,
+    int Escalados, int? MayorAtraso, int DiasEscalamiento);
 public sealed record TableroGestion(int Meses, DateTimeOffset Desde, DateTimeOffset Hasta, IReadOnlyList<IndicadorGestion> Indicadores, IReadOnlyList<UnidadGestion> PorUnidad,
-    IReadOnlyList<CuelloBotella> Cuellos, IReadOnlyList<MesGestion> PorMes, AhorroPapel Papel, DateTimeOffset Generado);
+    IReadOnlyList<CuelloBotella> Cuellos, IReadOnlyList<MesGestion> PorMes, AhorroPapel Papel, DateTimeOffset Generado, IReadOnlyList<PlazoUnidad>? PlazosHoy = null);
 
 /// <summary>
 /// Tablero para la gerencia: cumplimiento de plazos por unidad, cuellos de botella de los flujos de aprobación, volumen y
@@ -31,7 +38,7 @@ public static class TableroGestionApi
     public static void Mapear(IEndpointRouteBuilder app)
         => app.MapGet("/api/tablero/gestion", Obtener).WithTags("Reportes").RequierePermiso(Permisos.ReportesVer);
 
-    internal static async Task<IResult> Obtener(SgdiDbContext db, TimeProvider reloj, CancellationToken ct, int meses = 6)
+    internal static async Task<IResult> Obtener(SgdiDbContext db, IServicioParametros parametros, TimeProvider reloj, CancellationToken ct, int meses = 6)
     {
         meses = Math.Clamp(meses, 1, 24);
         var ahora = reloj.GetUtcNow();
@@ -124,6 +131,29 @@ public static class TableroGestionApi
             new("expedientes", "Expedientes abiertos", expAbiertos, null, "", true),
             new("uso", "Personas activas (30 días)", Pct(activos, totalUsuarios), null, "%", true),
         };
-        return Results.Ok(new TableroGestion(meses, desde, ahora, indicadores, porUnidad, cuellos, porMes, papel, ahora));
+        var plazos = await PlazosHoyAsync(db, await parametros.EnteroAsync(ClavesParametro.EscalamientoDias, 3, ct), hoy, ct);
+        return Results.Ok(new TableroGestion(meses, desde, ahora, indicadores, porUnidad, cuellos, porMes, papel, ahora, plazos));
+    }
+
+    /// <summary>
+    /// Foto de hoy, sin importar el período: todos los trámites abiertos (pendientes o recibidos) de cada unidad por su fecha límite.
+    /// Primero las unidades con más vencidos y mayor atraso.
+    /// </summary>
+    internal static async Task<List<PlazoUnidad>> PlazosHoyAsync(SgdiDbContext db, int diasGeneral, DateOnly hoy, CancellationToken ct)
+    {
+        var abiertas = await db.Distribuciones.AsNoTracking()
+            .Where(d => d.Tipo == TipoDistribucion.Tramite && (d.Estado == EstadoDistribucion.Pendiente || d.Estado == EstadoDistribucion.Recibida))
+            .Select(d => new { d.UnidadDestinoId, d.FechaLimite, d.Escalamiento }).ToListAsync(ct);
+        var unidades = await db.Unidades.AsNoTracking().ToDictionaryAsync(u => u.Id, u => new { u.Codigo, u.Nombre, u.DiasEscalamiento }, ct);
+        var proximo = hoy.AddDays(3);
+        return abiertas.GroupBy(d => d.UnidadDestinoId).Select(g =>
+        {
+            var u = unidades.GetValueOrDefault(g.Key);
+            var vencidas = g.Where(d => d.FechaLimite < hoy).ToList();
+            return new PlazoUnidad(u?.Codigo ?? "?", u?.Nombre ?? "Unidad eliminada", g.Count(), vencidas.Count, g.Count(d => d.FechaLimite == hoy),
+                g.Count(d => d.FechaLimite > hoy && d.FechaLimite <= proximo), g.Count(d => d.FechaLimite > proximo), g.Count(d => d.FechaLimite == null),
+                vencidas.Count(d => d.Escalamiento > 0), vencidas.Count == 0 ? null : vencidas.Max(d => hoy.DayNumber - d.FechaLimite!.Value.DayNumber),
+                u?.DiasEscalamiento ?? diasGeneral);
+        }).OrderByDescending(p => p.Vencidos).ThenByDescending(p => p.MayorAtraso ?? 0).ThenByDescending(p => p.VencenHoy + p.Proximos).ThenBy(p => p.Unidad).ToList();
     }
 }

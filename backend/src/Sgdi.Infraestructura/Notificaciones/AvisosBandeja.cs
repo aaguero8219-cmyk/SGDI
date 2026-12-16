@@ -70,9 +70,9 @@ public static class AvisosSuplencia
 {
     private static string F(DateOnly d) => d.ToString("dd/MM/yyyy");
 
-    public static Aviso Asignada(string titular, DateOnly desde, DateOnly hasta, string? unidadJefatura, string motivo, string registradaPor)
+    public static Aviso Asignada(string titular, DateOnly desde, DateOnly hasta, string? unidadJefatura, string motivo, string registradaPor, bool firma = false)
     {
-        var jef = unidadJefatura is null ? "" : $", con la jefatura de {unidadJefatura}";
+        var jef = (unidadJefatura is null ? "" : $", con la jefatura de {unidadJefatura}") + (firma ? ", con firma de documentos" : "");
         return new Aviso("delegacion.asignada", $"Atenderá la suplencia de {titular}", $"Del {F(desde)} al {F(hasta)}{jef}. Motivo: {motivo}", "/suplencias",
             ForzarCorreo: true, Datos: new Dictionary<string, string?>
             {
@@ -80,9 +80,9 @@ public static class AvisosSuplencia
             });
     }
 
-    public static Aviso Registrada(string suplente, DateOnly desde, DateOnly hasta, string? unidadJefatura, string registradaPor)
+    public static Aviso Registrada(string suplente, DateOnly desde, DateOnly hasta, string? unidadJefatura, string registradaPor, bool firma = false)
     {
-        var jef = unidadJefatura is null ? "" : $", con la jefatura de {unidadJefatura}";
+        var jef = (unidadJefatura is null ? "" : $", con la jefatura de {unidadJefatura}") + (firma ? ", con firma de documentos" : "");
         return new Aviso("delegacion.registrada", "Se registró su suplencia", $"{suplente} atenderá su bandeja del {F(desde)} al {F(hasta)}{jef}. Registrada por {registradaPor}.",
             "/suplencias", ForzarCorreo: true, Datos: new Dictionary<string, string?>
             {

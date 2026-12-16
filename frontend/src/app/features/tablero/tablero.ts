@@ -9,12 +9,19 @@ interface UnidadG { codigo: string; unidad: string; recibidos: number; atendidos
 interface Cuello { flujo: string; paso: string; atendidas: number; pendientes: number; vencidas: number; horasPromedio: number | null; horasMaximo: number | null; }
 interface Mes { mes: string; documentos: number; firmas: number; atendidos: number; vencidos: number; }
 interface Papel { documentosElectronicos: number; pctElectronicos: number | null; paginas: number; hojas: number; arboles: number; aguaLitros: number; co2Kg: number; colones: number; }
-interface DatosTablero { meses: number; desde: string; hasta: string; indicadores: Indicador[]; porUnidad: UnidadG[]; cuellos: Cuello[]; porMes: Mes[]; papel: Papel; generado: string; }
+interface PlazoU { codigo: string; unidad: string; abiertos: number; vencidos: number; vencenHoy: number; proximos: number; enPlazo: number; sinFecha: number;
+  escalados: number; mayorAtraso: number | null; diasEscalamiento: number; }
+interface DatosTablero { meses: number; desde: string; hasta: string; indicadores: Indicador[]; porUnidad: UnidadG[]; cuellos: Cuello[]; porMes: Mes[]; papel: Papel; generado: string;
+  plazosHoy?: PlazoU[]; }
+type Tramo = 'vencidos' | 'porVencer' | 'enPlazo' | 'sinFecha';
 type Serie = 'documentos' | 'firmas' | 'atendidos';
 
 const ICONOS: Record<string, string> = { cumplimiento: 'timer', dias: 'clock', vencidos: 'triangle-alert', solicitudes: 'message-square-text', documentos: 'file-text',
   firmas: 'signature', expedientes: 'folder-open', uso: 'users' };
 const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+const TRAMOS: { clave: Tramo; nombre: string; icono: string }[] = [
+  { clave: 'vencidos', nombre: 'Vencidos', icono: 'triangle-alert' }, { clave: 'porVencer', nombre: 'Vencen hoy o en 3 días', icono: 'timer' },
+  { clave: 'enPlazo', nombre: 'En plazo', icono: 'circle-check' }, { clave: 'sinFecha', nombre: 'Sin fecha límite', icono: 'circle' }];
 const SERIES: { clave: Serie; nombre: string }[] = [{ clave: 'documentos', nombre: 'Documentos registrados' }, { clave: 'firmas', nombre: 'Firmas digitales' }, { clave: 'atendidos', nombre: 'Trámites atendidos' }];
 
 /**
@@ -78,6 +85,36 @@ const SERIES: { clave: Serie; nombre: string }[] = [{ clave: 'documentos', nombr
       </div>
 
       <section class="tarjeta">
+        <div class="tarjeta-cab"><h2>Plazos por unidad, hoy</h2><small class="tenue">Trámites abiertos según su fecha límite, sin importar el período · primero las que tienen vencidos</small></div>
+        @if (x.plazosHoy?.length) {
+          <ul class="pz-leyenda" aria-label="Leyenda">
+            @for (tr of tramos; track tr.clave) { <li><span class="pz-muestra" [attr.data-tramo]="tr.clave"></span><app-icono [nombre]="tr.icono" [tam]="13" />{{ tr.nombre }}</li> }
+          </ul>
+          <div class="tabla-envoltura"><table class="tabla pz-tabla">
+            <thead><tr><th>Unidad</th><th style="min-width:16rem">Trámites abiertos</th><th class="num">Vencidos</th><th class="num">Escalados</th><th class="num">Mayor atraso</th><th class="num">Escala a los</th></tr></thead>
+            <tbody>
+              @for (p of x.plazosHoy; track p.codigo + p.unidad) {
+                <tr>
+                  <td><b>{{ p.unidad }}</b> <small class="tenue mono">{{ p.codigo }}</small></td>
+                  <td><div class="pz-fila" role="img" [attr.aria-label]="resumenPlazo(p)">
+                    <span class="pz-barra" [style.width.%]="anchoPlazo(p)">
+                      @for (tr of tramos; track tr.clave) { @if (cuenta(p, tr.clave)) { <span class="pz-seg" [attr.data-tramo]="tr.clave" [style.flex-grow]="cuenta(p, tr.clave)"></span> } }
+                    </span><b>{{ p.abiertos }}</b>
+                  </div>
+                  <small class="pz-detalle" aria-hidden="true">@for (tr of tramos; track tr.clave; let primero = $first) { @if (cuenta(p, tr.clave)) { <span>{{ tr.nombre }}: {{ cuenta(p, tr.clave) }}{{ tr.clave === 'porVencer' && p.vencenHoy ? ' (hoy ' + p.vencenHoy + ')' : '' }}</span> } }</small></td>
+                  <td class="num">@if (p.vencidos) { <span class="pastilla error"><app-icono nombre="triangle-alert" [tam]="12" />{{ p.vencidos }}</span> } @else { 0 }</td>
+                  <td class="num">{{ p.vencidos ? p.escalados : '—' }}</td>
+                  <td class="num">{{ p.mayorAtraso !== null ? p.mayorAtraso + (p.mayorAtraso === 1 ? ' día' : ' días') : '—' }}</td>
+                  <td class="num">{{ p.diasEscalamiento ? p.diasEscalamiento + ' días' : 'No escala' }}</td>
+                </tr>
+              }
+            </tbody>
+          </table></div>
+          <small class="tenue">Los vencidos se avisan a la jefatura de la unidad al cumplir el plazo de escalamiento, y a la jefatura superior al doble. El plazo se ajusta por unidad en Parametrización.</small>
+        } @else { <p class="tenue">No hay trámites abiertos en las unidades.</p> }
+      </section>
+
+      <section class="tarjeta">
         <div class="tarjeta-cab"><h2>Cumplimiento de plazos por unidad</h2><small class="tenue">Trámites recibidos por distribución en el período · primero las que tienen vencidos</small></div>
         @if (x.porUnidad.length) {
           <div class="tabla-envoltura"><table class="tabla">
@@ -131,6 +168,8 @@ export class Tablero {
   protected readonly serie = signal<Serie>('documentos');
   protected readonly error = signal('');
   protected readonly series = SERIES;
+  protected readonly tramos = TRAMOS;
+  private readonly maxAbiertos = computed(() => Math.max(1, ...(this.t()?.plazosHoy ?? []).map((p) => p.abiertos)));
 
   protected readonly nombreSerie = computed(() => SERIES.find((s) => s.clave === this.serie())!.nombre);
   protected readonly barras = computed(() => {
@@ -168,6 +207,13 @@ export class Tablero {
     const cuanto = k.unidad === '%' ? `${abs} pts` : k.unidad === 'días' ? `${abs.toFixed(1)} d` : k.anterior ? `${Math.round((abs / k.anterior) * 100)} %` : this.n(abs);
     return { delta, bien, texto: delta === 0 ? 'igual que el período anterior' : `${delta > 0 ? '+' : '−'}${cuanto} vs. período anterior` };
   }
+  /** Largo de la barra según cuántos trámites abiertos tiene la unidad (misma escala para todas). */
+  protected anchoPlazo(p: PlazoU): number { return Math.max(4, (p.abiertos / this.maxAbiertos()) * 100); }
+  protected resumenPlazo(p: PlazoU): string {
+    return `${p.unidad}: ${p.abiertos} abiertos; ` + TRAMOS.filter((t) => this.cuenta(p, t.clave)).map((t) => `${t.nombre.toLowerCase()} ${this.cuenta(p, t.clave)}`).join(', ')
+      + (p.vencenHoy ? `; vencen hoy ${p.vencenHoy}` : '');
+  }
+  protected cuenta(p: PlazoU, t: Tramo): number { return t === 'porVencer' ? p.vencenHoy + p.proximos : p[t]; }
   protected anchoHoras(h: number): number { return Math.max(3, (h / this.maxHoras()) * 100); }
   protected duracion(h: number): string { return h < 24 ? `${h.toLocaleString('es-CR')} h` : `${(h / 24).toLocaleString('es-CR', { maximumFractionDigits: 1 })} días`; }
   protected fecha(iso: string): string { return new Date(iso).toLocaleDateString('es-CR', { day: 'numeric', month: 'long', year: 'numeric' }); }

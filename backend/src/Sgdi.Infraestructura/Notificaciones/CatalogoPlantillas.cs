@@ -84,6 +84,8 @@ public static partial class CatalogoPlantillas
         Texto("borrador.revision", "Borrador por revisar", "Le envían un borrador para su revisión.", "Borrador por revisar", "Oficio de respuesta a la Administración Tributaria."),
         Texto("borrador.devuelto", "Borrador devuelto", "Le devuelven un borrador con observaciones.", "Borrador devuelto con observaciones", "Ajuste el segundo párrafo."),
         Texto("borrador.firma", "Documento por firmar", "Un documento aprobado espera su firma.", "Borrador aprobado: listo para firmar", "Circular sobre la transferencia anual de documentos."),
+        Texto("documento.firma_suplencia", "Firmado en su suplencia", "Su suplente firma un documento que esperaba su firma.", "Firmado en su suplencia: OF-FIN-2026-0042",
+            "Ana Rojas firmó «Respuesta a la consulta» en su suplencia."),
         Texto("documento.emitido", "Documento emitido", "Se emite (firma y numera) un documento que usted redactó.", "Se emitió OF-FIN-2026-0042", "Ya tiene número oficial y quedó registrado."),
         Texto("documento.envio_fallido", "Envío fallido", "No se pudo enviar un documento emitido a sus destinatarios.", "No se pudo enviar OF-FIN-2026-0042", "El correo de un destinatario rechazó el mensaje."),
         Texto("documento.anulado", "Documento anulado", "Se anula un documento que usted registró o tiene en su bandeja.", "Se anuló DOC-2026-000076", "Motivo: registro duplicado."),

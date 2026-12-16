@@ -152,10 +152,10 @@ public static class FlujosApi
         db.FlujosTareas.Add(t);
         inst.PasoActual = p.Id;
         var aviso = new Aviso("flujo.tarea", $"{Nombre(p.Tipo)}: {doc.Codigo}", $"{inst.Nombre} · {p.Nombre}" + (t.Vence is { } v ? $" · vence {v:dd/MM/yyyy}" : ""), "/tareas");
-        var destinatarios = t.UsuarioId is { } u ? [u]
-            : t.RolId is { } r ? await db.Usuarios.Where(x => x.Activo && x.Roles.Any(y => y.RolId == r)).Select(x => x.Id).ToListAsync(ct)
-            : await db.Usuarios.Where(x => x.Activo && x.UnidadId == t.UnidadId).Select(x => x.Id).ToListAsync(ct);
-        await avisos.AUsuariosAsync(destinatarios, aviso, null, ct);
+        // A una persona: también a su suplente. A una unidad: a sus integrantes y a quien suple su jefatura. A un rol: solo al rol.
+        if (t.UsuarioId is { } u) await avisos.AUsuariosAsync([u], aviso, null, ct);
+        else if (t.RolId is { } r) await avisos.AGrupoAsync(await db.Usuarios.Where(x => x.Activo && x.Roles.Any(y => y.RolId == r)).Select(x => x.Id).ToListAsync(ct), aviso, null, ct);
+        else await avisos.ADestinoAsync(t.UnidadId!.Value, null, aviso, null, ct);
     }
 
     private static string Nombre(TipoPaso t) => t switch { TipoPaso.Revisar => "Revisar", TipoPaso.Aprobar => "Aprobar", _ => "Visto bueno" };
@@ -186,9 +186,26 @@ public static class FlujosApi
         return Results.Created($"/api/documentos/{id}/flujos", new { inst.Id });
     }
 
+    /// <summary>
+    /// Tareas pendientes de la persona: las suyas, las de su rol y las de su unidad. Con suplencia, también las personales del
+    /// titular y, si suple la jefatura, las de la unidad del titular (las de un rol no se delegan: son del rol, no de la persona).
+    /// </summary>
     internal static IQueryable<FlujoTarea> MiasQuery(SgdiDbContext db, Solicitante s)
-        => db.FlujosTareas.Where(t => t.Estado == EstadoTarea.Pendiente
-            && (t.UsuarioId == s.UsuarioId || (t.RolId != null && s.Roles.Contains(t.RolId.Value)) || (t.UnidadId != null && t.UnidadId == s.UnidadId)));
+    {
+        var sup = s.Suplidos;
+        var haySup = sup.Length > 0;
+        var unidSup = s.UnidadesSuplidas;
+        var hayUnidSup = unidSup.Length > 0;
+        return db.FlujosTareas.Where(t => t.Estado == EstadoTarea.Pendiente
+            && (t.UsuarioId == s.UsuarioId || (t.RolId != null && s.Roles.Contains(t.RolId.Value)) || (t.UnidadId != null && t.UnidadId == s.UnidadId)
+                || (haySup && t.UsuarioId != null && sup.Contains(t.UsuarioId.Value))
+                || (hayUnidSup && t.UnidadId != null && unidSup.Contains(t.UnidadId.Value))));
+    }
+
+    /// <summary>Titular al que la persona suple en esta tarea (nulo si la tarea es suya).</summary>
+    private static string? SuplidoEn(FlujoTarea t, Solicitante s)
+        => t.UsuarioId == s.UsuarioId || (t.RolId != null && s.Roles.Contains(t.RolId.Value)) || (t.UnidadId != null && t.UnidadId == s.UnidadId) ? null
+            : s.TitularSuplido(t.UsuarioId, t.UnidadId ?? Guid.Empty);
 
     private static async Task<IResult> MisTareas(HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, CancellationToken ct)
     {
@@ -196,12 +213,20 @@ public static class FlujosApi
         var l = await MiasQuery(db, sol).AsNoTracking().OrderBy(t => t.Vence == null).ThenBy(t => t.Vence).ThenBy(t => t.CreadaEn)
             .Select(t => new
             {
-                t.Id, t.PasoNombre, t.Tipo, t.CreadaEn, t.Vence, flujo = t.Instancia!.Nombre, t.InstanciaId,
+                Tarea = t, flujo = t.Instancia!.Nombre,
                 documento = db.Documentos.Where(d => d.Id == t.Instancia.DocumentoId).Select(d => new { d.Id, d.Codigo, d.Titulo }).FirstOrDefault(),
                 iniciadoPor = db.Usuarios.Where(u => u.Id == t.Instancia.IniciadoPor).Select(u => u.NombreCompleto).FirstOrDefault(),
-                asignada = t.UsuarioId != null ? "A usted" : t.RolId != null ? "A su rol" : "A su unidad",
             }).Take(300).ToListAsync(ct);
-        return Results.Ok(l);
+        return Results.Ok(l.Select(x =>
+        {
+            var t = x.Tarea;
+            var suplencia = SuplidoEn(t, sol);
+            return new
+            {
+                t.Id, t.PasoNombre, t.Tipo, t.CreadaEn, t.Vence, x.flujo, t.InstanciaId, x.documento, x.iniciadoPor, suplencia,
+                asignada = suplencia is not null ? $"En suplencia de {suplencia}" : t.UsuarioId != null ? "A usted" : t.RolId != null ? "A su rol" : "A su unidad",
+            };
+        }));
     }
 
     private static async Task<IResult> Atender(Guid id, SolicitudAtenderTarea s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, ServicioNotificaciones avisos,
@@ -214,6 +239,7 @@ public static class FlujosApi
         var ahora = reloj.GetUtcNow();
         var inst = t.Instancia!;
         var doc = await db.Documentos.FirstAsync(d => d.Id == inst.DocumentoId, ct);
+        var enSuplencia = SuplidoEn(t, sol) is { } titular ? $" (en suplencia de {titular})" : "";
         t.Estado = s.Aprobar ? EstadoTarea.Aprobada : EstadoTarea.Rechazada; t.AtendidaPor = sol.UsuarioId; t.AtendidaEn = ahora; t.Comentario = s.Comentario?.Trim();
         var pasos = Leer(inst.Pasos);
         var i = pasos.FindIndex(p => p.Id == t.PasoId);
@@ -227,7 +253,7 @@ public static class FlujosApi
             await avisos.AUsuariosAsync([inst.IniciadoPor], new Aviso("flujo.fin", $"{inst.Nombre}: {(inst.Estado == EstadoInstancia.Aprobado ? "aprobado" : "rechazado")}",
                 $"{doc.Codigo}" + (t.Comentario is null ? "" : $" · {t.Comentario}"), $"/documentos/{doc.Id}"), sol.UsuarioId, ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, s.Aprobar ? "flujo.aprobacion" : "flujo.rechazo",
-            Descripcion: $"{Nombre(t.Tipo)} «{t.PasoNombre}» de {doc.Codigo}: {(s.Aprobar ? "aprobado" : "rechazado")}; {resultado}." + (t.Comentario is null ? "" : $" {t.Comentario}"),
+            Descripcion: $"{Nombre(t.Tipo)} «{t.PasoNombre}» de {doc.Codigo}{enSuplencia}: {(s.Aprobar ? "aprobado" : "rechazado")}; {resultado}." + (t.Comentario is null ? "" : $" {t.Comentario}"),
             EntidadTipo: "Documento", EntidadId: doc.Id.ToString()), ct);
         return Results.Ok(new { estado = inst.Estado, resultado });
     }

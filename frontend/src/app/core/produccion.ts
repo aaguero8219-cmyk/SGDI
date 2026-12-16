@@ -39,6 +39,8 @@ export interface Borrador {
   remitentes?: string[] | null; firmaronDigital?: string[] | null;
   /** Respuesta vinculada: documento al que responde (su número o código). */
   respondeAId?: string | null; respondeA?: string | null;
+  /** Firma delegada: titular remitente al que usted suple con firma. */
+  enSuplenciaDeId?: string | null; enSuplenciaDe?: string | null;
 }
 export interface PersonaOpcion { id: string; nombre: string; cargo: string | null; unidad: string | null; }
 export interface Firma {
