@@ -171,6 +171,12 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         P(ClavesParametro.CorreoHoraResumen, "Notificaciones", 4, "Hora del resumen diario", TipoParametro.Entero, "7", "Hora local (0 a 23).", min: 0, max: 23),
         P(ClavesParametro.EscalamientoDias, "Notificaciones", 5, "Escalar lo vencido después de (días)", TipoParametro.Entero, "3",
             "Días de atraso tras los que un trámite vencido se avisa a la jefatura de su unidad; al doble, a la jefatura superior. Cada unidad puede tener su propio plazo. 0: no se escala.", min: 0, max: 60),
+        P(ClavesParametro.PlazosHabiles, "Notificaciones", 6, "Contar los plazos en días hábiles", TipoParametro.Booleano, "true",
+            "Recordatorios, escalamiento y tablero cuentan solo días hábiles: sin sábados, domingos ni los días no hábiles registrados en Solicitudes de información."),
+        P(ClavesParametro.InformeJefaturas, "Notificaciones", 7, "Informe de la unidad a las jefaturas", TipoParametro.Lista, "semanal",
+            "Correo a cada jefatura con lo recibido, atendido, vencido y por vencer en su unidad.", opciones: "no|semanal|mensual"),
+        P(ClavesParametro.InformeDiaSemana, "Notificaciones", 8, "Día del informe semanal", TipoParametro.Lista, "lunes",
+            "El mensual sale el primer día hábil del mes.", opciones: "lunes|martes|miércoles|jueves|viernes"),
 
         P(ClavesParametro.ColorPrimario, "Apariencia", 1, "Color primario", TipoParametro.Color, "#1e4fd8",
             "Botones, enlaces, opción activa del menú y selección. De él se calculan los fondos suaves de realce.", publico: true),
@@ -439,7 +445,7 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
                 Codigo = "MEMORANDO", Nombre = "Memorando", TipoDocumental = "MEM", Descripcion = "Comunicación interna entre unidades.",
                 Cuerpo = """
                     PARA: {{destinatario}}
-                    DE: {{autor}}, {{unidad}}
+                    DE: {{de}}
                     FECHA: {{fecha}}
 
                     [Desarrolle aquí el contenido del memorando.]
@@ -486,6 +492,7 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         ("inicio", "Inicio", GruposMenu.Trabajo, "/inicio", "house", null, false),
         ("bandeja", "Mi bandeja", GruposMenu.Trabajo, "/bandeja", "inbox", Permisos.DocumentosVer, false),
         ("tareas", "Tareas de flujo", GruposMenu.Trabajo, "/tareas", "list-checks", Permisos.DocumentosVer, false),
+        ("reasignar", "Reasignar trámites", GruposMenu.Trabajo, "/reasignar", "arrow-right-left", Permisos.DocumentosUnidad, false),
         ("suplencias", "Suplencias", GruposMenu.Trabajo, "/suplencias", "user-check", Permisos.DocumentosVer + "|" + Permisos.UsuariosGestionar, false),
         ("redactar", "Redactar documento", GruposMenu.Produccion, "/redactar", "pen-line", Permisos.DocumentosCrear, false),
         ("captura", "Registrar documento", GruposMenu.Produccion, "/captura", "file-plus-2", Permisos.DocumentosCrear, false),

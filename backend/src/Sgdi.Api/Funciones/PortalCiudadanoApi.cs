@@ -32,6 +32,11 @@ public sealed record CiudadanoRestablecer([Required, MaxLength(254)] string Corr
 public sealed record CiudadanoSolicitud(TipoSolicitud Tipo, [Required, MinLength(5), MaxLength(300)] string Asunto, [Required, MinLength(20), MaxLength(4000)] string Detalle,
     [MaxLength(300)] string? MedioNotificacion);
 
+public sealed record SinCuentaSolicitud(TipoSolicitud Tipo, [Required, MinLength(3), MaxLength(200)] string Nombre, [MaxLength(40)] string? Identificacion,
+    [Required, MaxLength(254), EmailAddress] string Correo, [MaxLength(40)] string? Telefono, [Required, MinLength(5), MaxLength(300)] string Asunto,
+    [Required, MinLength(20), MaxLength(4000)] string Detalle, [MaxLength(300)] string? MedioNotificacion, bool AceptaCondiciones);
+public sealed record SinCuentaConfirmar([Required, MaxLength(10)] string Codigo);
+public sealed record ConsultaSinCuenta([Required, MaxLength(30)] string Codigo, [Required, MaxLength(20)] string Clave);
 public sealed record CiudadanoSesionDto(string Token, DateTimeOffset ExpiraEn, string Nombre, string Correo);
 public sealed record CiudadanoSolicitudDto(string Codigo, TipoSolicitud Tipo, string TipoNombre, string Asunto, EstadoSolicitud Estado, ResultadoSolicitud? Resultado,
     DateTimeOffset RecibidaEn, DateOnly Vence, DateTimeOffset? RespondidaEn, int Documentos);
@@ -77,6 +82,11 @@ public static class PortalCiudadanoApi
         p.MapPost("/ingresar", Ingresar);
         p.MapPost("/recuperar", Recuperar);
         p.MapPost("/restablecer", Restablecer);
+        // Sin cuenta: presentar (con confirmación del correo) y consultar con número y clave.
+        p.MapPost("/sin-cuenta/solicitudes", PresentarSinCuenta);
+        p.MapPost("/sin-cuenta/solicitudes/{id:guid}/confirmar", ConfirmarSinCuenta);
+        p.MapPost("/consulta", ConsultarSinCuenta);
+        p.MapPost("/consulta/documentos/{documentoId:guid}", DescargarSinCuenta);
 
         var g = app.MapGroup("/api/ciudadano").WithTags("Portal ciudadano")
             .RequireAuthorization(new AuthorizationPolicyBuilder(Esquema).RequireAuthenticatedUser().RequireClaim(ReclamoTipo, "ciudadano").Build());
@@ -439,6 +449,11 @@ public static class PortalCiudadanoApi
         var s = await db.Solicitudes.AsNoTracking().Include(x => x.Documentos).ThenInclude(d => d.Documento)
             .FirstOrDefaultAsync(x => x.Codigo == codigo && x.CuentaCiudadanaId == id, ct);
         if (s is null) return Respuestas.NoEncontrado("La solicitud");
+        return Results.Ok(await DetalleAsync(db, s, ct));
+    }
+
+    private static async Task<CiudadanoSolicitudDetalleDto> DetalleAsync(SgdiDbContext db, SolicitudInformacion s, CancellationToken ct)
+    {
         var cerrada = s.Estado is EstadoSolicitud.Atendida or EstadoSolicitud.Rechazada or EstadoSolicitud.Desistida;
         var docs = new List<CiudadanoDocumentoDto>();
         if (s.Estado == EstadoSolicitud.Atendida)
@@ -450,8 +465,8 @@ public static class PortalCiudadanoApi
                 if (versiones.FirstOrDefault(v => v.DocumentoId == d.DocumentoId) is { } v)
                     docs.Add(new CiudadanoDocumentoDto(d.DocumentoId, d.Documento!.Codigo, d.Documento.Titulo, v.NombreArchivo, v.Tamano));
         }
-        return Results.Ok(new CiudadanoSolicitudDetalleDto(s.Codigo, s.Tipo, SolicitudesApi.NombreTipo(s.Tipo), s.Asunto, s.Detalle, s.Estado, s.Resultado, s.RecibidaEn, s.Vence,
-            s.ProrrogaDias, s.ProrrogaDias > 0 ? s.MotivoProrroga : null, s.RespondidaEn, cerrada ? s.Respuesta : null, cerrada ? s.Fundamento : null, docs));
+        return new CiudadanoSolicitudDetalleDto(s.Codigo, s.Tipo, SolicitudesApi.NombreTipo(s.Tipo), s.Asunto, s.Detalle, s.Estado, s.Resultado, s.RecibidaEn, s.Vence,
+            s.ProrrogaDias, s.ProrrogaDias > 0 ? s.MotivoProrroga : null, s.RespondidaEn, cerrada ? s.Respuesta : null, cerrada ? s.Fundamento : null, docs);
     }
 
     /// <summary>Solo documentos entregados en una solicitud atendida de la propia cuenta, de nivel público y vigentes.</summary>
@@ -459,7 +474,14 @@ public static class PortalCiudadanoApi
         IRegistroBitacora bitacora, CancellationToken ct)
     {
         var id = Cuenta(http.User);
-        var entregado = await db.Solicitudes.AsNoTracking().AnyAsync(s => s.Codigo == codigo && s.CuentaCiudadanaId == id && s.Estado == EstadoSolicitud.Atendida
+        return await EntregarAsync(db.Solicitudes.AsNoTracking().Where(s => s.Codigo == codigo && s.CuentaCiudadanaId == id), codigo, documentoId, http, db, almacenamiento, bitacora,
+            http.User.FindFirstValue("unique_name"), ct);
+    }
+
+    private static async Task<IResult> EntregarAsync(IQueryable<SolicitudInformacion> solicitud, string codigo, Guid documentoId, HttpContext http, SgdiDbContext db,
+        ServicioAlmacenamiento almacenamiento, IRegistroBitacora bitacora, string? usuario, CancellationToken ct)
+    {
+        var entregado = await solicitud.AnyAsync(s => s.Estado == EstadoSolicitud.Atendida
             && s.Documentos.Any(d => d.DocumentoId == documentoId && d.Documento!.NivelAcceso == NivelesAcceso.Publico && d.Documento.Estado == EstadoDocumento.Registrado), ct);
         if (!entregado) return Respuestas.NoEncontrado("El documento");
         var v = await db.Versiones.AsNoTracking().Include(x => x.Documento).Where(x => x.DocumentoId == documentoId && x.DestruidaEn == null)
@@ -470,19 +492,155 @@ public static class PortalCiudadanoApi
         if (huella != v.HuellaSha256) return Respuestas.Error("El archivo no pasó la verificación de integridad. Intente más tarde.", 500);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "solicitud.entrega_descarga",
             Descripcion: $"Descarga en el portal ciudadano de {v.Documento!.Codigo} v{v.Numero}, entregado con {codigo}.",
-            EntidadTipo: "Documento", EntidadId: documentoId.ToString(), Usuario: http.User.FindFirstValue("unique_name")), ct);
+            EntidadTipo: "Documento", EntidadId: documentoId.ToString(), Usuario: usuario), ct);
         http.Response.Headers.CacheControl = "no-store";
         return Results.File(ms.ToArray(), v.TipoContenido, v.NombreArchivo);
     }
 
+    // ───────────── Sin cuenta ─────────────
+
+    /// <summary>Vigencia del código que confirma una presentación sin cuenta.</summary>
+    private static readonly TimeSpan VigenciaPresentacion = TimeSpan.FromMinutes(30);
+    private const string AlfabetoClave = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+
+    /// <summary>Clave de consulta nueva (10 caracteres sin ambigüedades: sin 0/O ni 1/I/L) y su huella para guardar.</summary>
+    public static (string Clave, string Huella) NuevaClave(string codigo)
+    {
+        var clave = string.Create(10, 0, (span, _) => { for (var i = 0; i < span.Length; i++) span[i] = AlfabetoClave[RandomNumberGenerator.GetInt32(AlfabetoClave.Length)]; });
+        return (clave, HuellaClave(codigo, clave));
+    }
+
+    private static string HuellaClave(string codigo, string clave)
+        => Huellas.Sha256("consulta:" + codigo.Trim().ToUpperInvariant() + ":" + clave.Trim().Replace("-", "").Replace(" ", "").ToUpperInvariant());
+
+    /// <summary>Muestra la clave en dos grupos (ABCDE-FGHJK) para dictarla o copiarla sin errores.</summary>
+    public static string Formato(string clave) => clave.Length == 10 ? clave[..5] + "-" + clave[5..] : clave;
+
+    /// <summary>
+    /// Paso 1 sin cuenta: guarda la solicitud como pendiente y envía un código al correo. Hasta confirmarlo no se registra:
+    /// así nadie presenta a nombre de un correo ajeno. Máximo 3 por correo en 24 horas.
+    /// </summary>
+    private static async Task<IResult> PresentarSinCuenta(SinCuentaSolicitud s, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora, TimeProvider reloj, CancellationToken ct)
+    {
+        if (!Enum.IsDefined(s.Tipo)) return Respuestas.Validacion("tipo", "Tipo de solicitud no válido.");
+        if (!s.AceptaCondiciones) return Respuestas.Validacion("aceptaCondiciones", "Debe aceptar el tratamiento de sus datos para presentar la solicitud.");
+        var correo = Normalizar(s.Correo);
+        var ahora = reloj.GetUtcNow();
+        if (await db.PresentacionesPortal.CountAsync(x => x.Correo == correo && x.CreadaEn > ahora.AddDays(-1), ct) >= 3)
+            return Respuestas.Error("Alcanzó el máximo de 3 solicitudes sin cuenta en 24 horas con este correo. Intente mañana o cree una cuenta en el portal.", 429);
+        var id = Guid.NewGuid();
+        var codigo = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6", System.Globalization.CultureInfo.InvariantCulture);
+        db.PresentacionesPortal.Add(new PresentacionPortal
+        {
+            Id = id, Tipo = s.Tipo, Nombre = s.Nombre.Trim(), Identificacion = s.Identificacion?.Trim(), Correo = correo, Telefono = s.Telefono?.Trim(),
+            Asunto = s.Asunto.Trim(), Detalle = s.Detalle.Trim(), MedioNotificacion = s.MedioNotificacion?.Trim(),
+            CodigoHuella = Huellas.Sha256(id + ":presentar:" + codigo), CreadaEn = ahora, Vence = ahora + VigenciaPresentacion,
+        });
+        // Limpieza de lo no confirmado que ya venció.
+        db.PresentacionesPortal.RemoveRange(await db.PresentacionesPortal.Where(x => x.SolicitudId == null && x.Vence < ahora.AddDays(-2)).Take(200).ToListAsync(ct));
+        await db.SaveChangesAsync(ct);
+        await EnviarAsync(http, correo, s.Nombre.Trim(), "Confirme su solicitud", "Confirme su solicitud",
+            $"Recibimos una solicitud a su nombre: «{s.Asunto.Trim()}». Para registrarla, escriba este código en el portal. Vence en 30 minutos.", codigo, null, ct, "solicitud.confirmacion");
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "solicitud.presentacion_sin_cuenta",
+            Descripcion: $"Solicitud sin cuenta pendiente de confirmar el correo {correo}.", EntidadTipo: "PresentacionPortal", EntidadId: id.ToString(), Usuario: "ciudadano:" + correo), ct);
+        return Results.Accepted(value: new { id, mensaje = "Le enviamos un código al correo. Escríbalo para registrar la solicitud." });
+    }
+
+    /// <summary>Paso 2 sin cuenta: con el código correcto se registra la solicitud y se entrega su número y la clave de consulta.</summary>
+    private static async Task<IResult> ConfirmarSinCuenta(Guid id, SinCuentaConfirmar s, HttpContext http, SgdiDbContext db, ServicioConsecutivos consecutivos,
+        IServicioParametros parametros, IRegistroBitacora bitacora, ServicioNotificaciones avisos, TimeProvider reloj, CancellationToken ct)
+    {
+        var ahora = reloj.GetUtcNow();
+        var pr = await db.PresentacionesPortal.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (pr is null || pr.SolicitudId is not null || pr.Vence < ahora || pr.Intentos >= 5) return Respuestas.Validacion("codigo", "El código no es válido o ya venció. Presente la solicitud de nuevo.");
+        pr.Intentos++;
+        var esperado = Huellas.Sha256(pr.Id + ":presentar:" + s.Codigo.Trim());
+        if (!CryptographicOperations.FixedTimeEquals(System.Text.Encoding.ASCII.GetBytes(esperado), System.Text.Encoding.ASCII.GetBytes(pr.CodigoHuella)))
+        {
+            await db.SaveChangesAsync(ct);
+            return Respuestas.Validacion("codigo", pr.Intentos >= 5 ? "Agotó los intentos. Presente la solicitud de nuevo." : "El código no es correcto.");
+        }
+        var hoy = await SolicitudesApi.HoyAsync(parametros, reloj, ct);
+        var plazo = await SolicitudesApi.PlazoAsync(pr.Tipo, parametros, ct);
+        var feriados = await db.Feriados.AsNoTracking().ToListAsync(ct);
+        var numero = await consecutivos.SiguienteAsync("solicitud", ct);
+        var (clave, huella) = NuevaClave(numero);
+        var sol = new SolicitudInformacion
+        {
+            Codigo = numero, Tipo = pr.Tipo, SolicitanteNombre = pr.Nombre, SolicitanteIdentificacion = pr.Identificacion, SolicitanteCorreo = pr.Correo,
+            SolicitanteTelefono = pr.Telefono, MedioNotificacion = string.IsNullOrWhiteSpace(pr.MedioNotificacion) ? "Correo electrónico" : pr.MedioNotificacion,
+            Canal = Canal + " (sin cuenta)", Asunto = pr.Asunto, Detalle = pr.Detalle, RecibidaEn = ahora, PlazoDias = plazo, Vence = CalendarioHabil.Sumar(hoy, plazo, feriados),
+            CreadoPor = Guid.Empty, ClaveConsultaHuella = huella,
+        };
+        db.Solicitudes.Add(sol);
+        pr.SolicitudId = sol.Id;
+        await db.SaveChangesAsync(ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "solicitud.registro",
+            Descripcion: $"Solicitud {sol.Codigo} ({SolicitudesApi.NombreTipo(sol.Tipo)}) presentada en el portal sin cuenta por {pr.Correo} (correo confirmado); vence el {sol.Vence:yyyy-MM-dd} ({plazo} días hábiles).",
+            EntidadTipo: "SolicitudInformacion", EntidadId: sol.Id.ToString(), Usuario: "ciudadano:" + pr.Correo), ct);
+        await avisos.APermisoAsync(Permisos.SolicitudesGestionar, new Aviso("solicitud.portal", $"Solicitud nueva del portal: {sol.Codigo}",
+            $"{SolicitudesApi.NombreTipo(sol.Tipo)}: {sol.Asunto}. Vence el {sol.Vence:dd/MM/yyyy}.", $"/solicitudes/{sol.Id}"), null, ct);
+        await EnviarAsync(http, pr.Correo, pr.Nombre, $"Recibimos su solicitud {sol.Codigo}", $"Solicitud {sol.Codigo} recibida",
+            $"Registramos su solicitud «{sol.Asunto}». El plazo de respuesta vence el {sol.Vence:dd/MM/yyyy}. Para consultar su estado sin cuenta use el número {sol.Codigo} y la clave {Formato(clave)}. Guárdela: no se la volveremos a mostrar. Le avisaremos por correo cuando esté atendida.",
+            null, "/portal/consulta", ct, "solicitud.recibo", null, sol.Id);
+        return Results.Created($"/api/ciudadano/consulta", new { sol.Codigo, clave = Formato(clave), sol.Vence });
+    }
+
+    /// <summary>Consulta sin cuenta con número y clave. Ante cualquier fallo, la misma respuesta (no revela qué números existen).</summary>
+    private static async Task<IResult> ConsultarSinCuenta(ConsultaSinCuenta c, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora, CancellationToken ct)
+    {
+        var s = await PorClaveAsync(db, c, ct);
+        if (s is null)
+        {
+            await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Seguridad, "solicitud.consulta_fallida", ResultadoEvento.Fallo, SeveridadEvento.Info,
+                $"Consulta sin cuenta con número o clave incorrectos ({Recortar(c.Codigo, 30)}).", Usuario: "anonimo"), ct);
+            return Respuestas.Validacion("clave", "El número o la clave no coinciden.");
+        }
+        http.Response.Headers.CacheControl = "no-store";
+        return Results.Ok(await DetalleAsync(db, s, ct));
+    }
+
+    private static async Task<IResult> DescargarSinCuenta(Guid documentoId, ConsultaSinCuenta c, HttpContext http, SgdiDbContext db, ServicioAlmacenamiento almacenamiento,
+        IRegistroBitacora bitacora, CancellationToken ct)
+    {
+        var s = await PorClaveAsync(db, c, ct);
+        if (s is null) return Respuestas.NoEncontrado("El documento");
+        return await EntregarAsync(db.Solicitudes.AsNoTracking().Where(x => x.Id == s.Id), s.Codigo, documentoId, http, db, almacenamiento, bitacora, "consulta:" + s.Codigo, ct);
+    }
+
+    private static async Task<SolicitudInformacion?> PorClaveAsync(SgdiDbContext db, ConsultaSinCuenta c, CancellationToken ct)
+    {
+        var codigo = c.Codigo.Trim().ToUpperInvariant();
+        var s = await db.Solicitudes.AsNoTracking().Include(x => x.Documentos).ThenInclude(d => d.Documento)
+            .FirstOrDefaultAsync(x => x.Codigo.ToUpper() == codigo && x.ClaveConsultaHuella != null, ct);
+        var esperado = HuellaClave(s?.Codigo ?? codigo, c.Clave);
+        // Comparación de tiempo constante incluso si el número no existe.
+        var guardada = s?.ClaveConsultaHuella ?? new string('0', esperado.Length);
+        return CryptographicOperations.FixedTimeEquals(System.Text.Encoding.ASCII.GetBytes(esperado), System.Text.Encoding.ASCII.GetBytes(guardada)) && s is not null ? s : null;
+    }
+
+    private static string Recortar(string t, int n) => t.Length <= n ? t : t[..n];
+
     /// <summary>Aviso al ciudadano cuando su solicitud se responde (lo llama la atención interna).</summary>
     /// <summary>Avisa al solicitante que se agregaron documentos a una solicitud ya respondida.</summary>
+    /// <summary>Enlace al portal: el detalle con cuenta, la consulta con clave o ninguno (solicitud de ventanilla sin clave).</summary>
+    private static string? Enlace(SolicitudInformacion sol)
+        => sol.CuentaCiudadanaId is not null ? $"/portal/solicitudes/{sol.Codigo}" : sol.ClaveConsultaHuella is not null ? "/portal/consulta" : null;
+
+    /// <summary>Envía al solicitante la clave de consulta recién generada en ventanilla. Devuelve si salió el correo.</summary>
+    public static Task<bool> EnviarClaveAsync(HttpContext http, SolicitudInformacion sol, string clave, CancellationToken ct)
+        => string.IsNullOrWhiteSpace(sol.SolicitanteCorreo) ? Task.FromResult(false)
+            : EnviarAsync(http, sol.SolicitanteCorreo, sol.SolicitanteNombre, $"Clave de consulta de su solicitud {sol.Codigo}", $"Consulte su solicitud {sol.Codigo}",
+                $"Puede consultar el estado de su solicitud «{sol.Asunto}» en el portal, sin cuenta, con el número {sol.Codigo} y la clave {Formato(clave)}. Guárdela: no se la volveremos a mostrar.",
+                null, "/portal/consulta", ct, "solicitud.clave", sol.CuentaCiudadanaId, sol.Id);
+
     public static async Task AvisarComplementoAsync(HttpContext http, SolicitudInformacion sol, int cantidad, string? nota, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(sol.SolicitanteCorreo)) return;
         var mensaje = $"Agregamos {(cantidad == 1 ? "un documento" : cantidad + " documentos")} a la respuesta de su solicitud «{sol.Asunto}». "
-            + (sol.CuentaCiudadanaId is null ? "" : "Puede descargarlos en el portal.") + (nota is null ? "" : " " + nota);
-        var enlace = sol.CuentaCiudadanaId is null ? null : $"/portal/solicitudes/{sol.Codigo}";
+            + (sol.CuentaCiudadanaId is not null ? "Puede descargarlos en el portal." : sol.ClaveConsultaHuella is not null ? "Puede descargarlos en el portal con su número y clave de consulta." : "")
+            + (nota is null ? "" : " " + nota);
+        var enlace = Enlace(sol);
         await EnviarAsync(http, sol.SolicitanteCorreo, sol.SolicitanteNombre, $"Documentos adicionales para su solicitud {sol.Codigo}", $"Solicitud {sol.Codigo}: documentos adicionales",
             mensaje, null, enlace, ct, "solicitud.complemento", sol.CuentaCiudadanaId, sol.Id);
     }
@@ -498,7 +656,8 @@ public static class PortalCiudadanoApi
             EstadoSolicitud.Rechazada => $"Su solicitud «{sol.Asunto}» fue resuelta. En el portal puede leer la respuesta y su fundamento.",
             _ => $"Su solicitud «{sol.Asunto}» cambió de estado.",
         };
-        var enlace = sol.CuentaCiudadanaId is null ? null : $"/portal/solicitudes/{sol.Codigo}";
+        if (sol.CuentaCiudadanaId is null && sol.ClaveConsultaHuella is not null) mensaje = mensaje.Replace("En el portal", "En el portal, con su número y clave de consulta,");
+        var enlace = Enlace(sol);
         await EnviarAsync(http, sol.SolicitanteCorreo, sol.SolicitanteNombre, $"Respuesta a su solicitud {sol.Codigo}", $"Solicitud {sol.Codigo} respondida", mensaje, null, enlace, ct, "solicitud.respuesta", sol.CuentaCiudadanaId, sol.Id);
     }
 }

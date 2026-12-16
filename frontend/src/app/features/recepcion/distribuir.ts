@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, output, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
+import { CalendarioService } from '@core/calendario.service';
 import { Destinatario, TipoDistribucion } from '@core/archivo';
 import { ConfiguracionService } from '@core/configuracion.service';
 import { EtiquetasService } from '@core/etiquetas.service';
@@ -46,7 +47,13 @@ export function fechaEnDias(dias: number): string {
             <select [name]="'t' + i" [ngModel]="d.tipo" (ngModelChange)="cambiar(i, 'tipo', $event)">
               @for (t of etq.codigos('tipo_distribucion', tiposDistribucion, d.tipo); track t) { <option [value]="t">{{ etq.nombre('tipo_distribucion', t, t === 'Tramite' ? 'Trámite' : 'Copia informativa') }}</option> }</select></label>
           <label class="campo"><span>Fecha límite</span>
-            <input [name]="'f' + i" type="date" [ngModel]="d.fechaLimite" (ngModelChange)="cambiar(i, 'fechaLimite', $event)" [disabled]="d.tipo === 'Copia'" /></label>
+            <input [name]="'f' + i" type="date" [ngModel]="d.fechaLimite" (ngModelChange)="cambiar(i, 'fechaLimite', $event)" [disabled]="d.tipo === 'Copia'" />
+            @if (d.tipo !== 'Copia') {
+              <span class="plazos-rapidos" role="group" [attr.aria-label]="'Plazos del destino ' + (i + 1)">
+                @for (n of [3, 5, 10]; track n) { <button type="button" [attr.aria-pressed]="d.fechaLimite === calendario.mas(n)" (click)="cambiar(i, 'fechaLimite', calendario.mas(n))">{{ n }}{{ calendario.habiles() ? ' háb.' : ' d' }}</button> }
+              </span>
+              @if (calendario.inhabil(d.fechaLimite)) { <small class="ayuda">No es día hábil.</small> }
+            }</label>
           <button class="btn fantasma chico" type="button" (click)="quitar(i)" [disabled]="filas().length === 1" [attr.aria-label]="'Quitar el destino ' + (i + 1)"><app-icono nombre="trash-2" [tam]="15" /></button>
           <label class="campo ancho"><span class="sr">Instrucción</span>
             <input [name]="'i' + i" maxlength="1000" placeholder="Instrucción (opcional): qué se espera de quien lo recibe" [ngModel]="d.instruccion" (ngModelChange)="cambiar(i, 'instruccion', $event)" /></label>
@@ -59,6 +66,7 @@ export function fechaEnDias(dias: number): string {
 export class Destinos {
   private readonly http = inject(HttpClient);
   private readonly config = inject(ConfiguracionService);
+  protected readonly calendario = inject(CalendarioService);
   protected readonly etq = inject(EtiquetasService).usar('tipo_distribucion');
   protected readonly tiposDistribucion: TipoDistribucion[] = ['Tramite', 'Copia'];
   protected readonly unidades = signal<Unidad[]>([]);
@@ -67,6 +75,7 @@ export class Destinos {
 
   constructor() {
     this.reiniciar();
+    void this.calendario.cargar();
     void firstValueFrom(this.http.get<Unidad[]>('/api/unidades')).then((u) => this.unidades.set(u.filter((x) => x.activa)));
     void firstValueFrom(this.http.get<Destinatario[]>('/api/recepcion/destinatarios')).then((p) => this.personas.set(p)).catch(() => undefined);
   }

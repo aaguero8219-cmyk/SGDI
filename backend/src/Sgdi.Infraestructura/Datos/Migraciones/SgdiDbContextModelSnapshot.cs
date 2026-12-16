@@ -18,7 +18,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261216011319_FirmaEnSuplencia";
+    public override string LastMigrationId => "20261216021319_PortalSinCuentaYPlazos";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1819,6 +1819,89 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("nodos_productores");
             });
 
+        modelBuilder.Entity("Sgdi.Dominio.Archivo.PresentacionPortal", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("Asunto")
+                    .IsRequired()
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("asunto");
+
+                b.Property<string>("CodigoHuella")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("codigo_huella");
+
+                b.Property<string>("Correo")
+                    .IsRequired()
+                    .HasMaxLength(254)
+                    .HasColumnType("character varying(254)")
+                    .HasColumnName("correo");
+
+                b.Property<DateTimeOffset>("CreadaEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("creada_en");
+
+                b.Property<string>("Detalle")
+                    .IsRequired()
+                    .HasMaxLength(4000)
+                    .HasColumnType("character varying(4000)")
+                    .HasColumnName("detalle");
+
+                b.Property<string>("Identificacion")
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("identificacion");
+
+                b.Property<int>("Intentos")
+                    .HasColumnType("integer")
+                    .HasColumnName("intentos");
+
+                b.Property<string>("MedioNotificacion")
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("medio_notificacion");
+
+                b.Property<string>("Nombre")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("nombre");
+
+                b.Property<Guid?>("SolicitudId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("solicitud_id");
+
+                b.Property<string>("Telefono")
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("telefono");
+
+                b.Property<string>("Tipo")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("tipo");
+
+                b.Property<DateTimeOffset>("Vence")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("vence");
+
+                b.HasKey("Id")
+                    .HasName("pk_presentaciones_portal");
+
+                b.HasIndex("Correo", "CreadaEn")
+                    .HasDatabaseName("ix_presentaciones_portal_correo_creada_en");
+
+                b.ToTable("presentaciones_portal");
+            });
+
         modelBuilder.Entity("Sgdi.Dominio.Archivo.Prestamo", b =>
             {
                 b.Property<Guid>("Id")
@@ -2415,6 +2498,11 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(60)
                     .HasColumnType("character varying(60)")
                     .HasColumnName("canal");
+
+                b.Property<string>("ClaveConsultaHuella")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("clave_consulta_huella");
 
                 b.Property<string>("Codigo")
                     .IsRequired()

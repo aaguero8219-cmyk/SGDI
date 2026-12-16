@@ -80,4 +80,19 @@ export class CiudadanoService {
   descargar(codigo: string, documentoId: string) {
     return firstValueFrom(this.http.get(`/api/ciudadano/solicitudes/${encodeURIComponent(codigo)}/documentos/${documentoId}`, { responseType: 'blob' }));
   }
+
+  // Sin cuenta: presentar (confirmando el correo) y consultar con número y clave.
+  presentarSinCuenta(datos: { tipo: TipoSolicitud; nombre: string; identificacion: string; correo: string; telefono: string; asunto: string; detalle: string;
+    medioNotificacion: string; aceptaCondiciones: boolean }) {
+    return firstValueFrom(this.http.post<{ id: string; mensaje: string }>('/api/ciudadano/sin-cuenta/solicitudes', datos));
+  }
+  confirmarSinCuenta(id: string, codigo: string) {
+    return firstValueFrom(this.http.post<{ codigo: string; clave: string; vence: string }>(`/api/ciudadano/sin-cuenta/solicitudes/${id}/confirmar`, { codigo }));
+  }
+  consultar(codigo: string, clave: string) {
+    return firstValueFrom(this.http.post<SolicitudCiudadanaDetalle>('/api/ciudadano/consulta', { codigo, clave }));
+  }
+  descargarConClave(codigo: string, clave: string, documentoId: string) {
+    return firstValueFrom(this.http.post(`/api/ciudadano/consulta/documentos/${documentoId}`, { codigo, clave }, { responseType: 'blob' }));
+  }
 }

@@ -32,6 +32,7 @@ interface SolicitudDetalle {
   asignadaA: string | null; asignado: string | null; resultado: Resultado | null; respuesta: string | null; fundamento: string | null; respondidaEn: string | null; respondio: string | null;
   documentoEntrada: { id: string; codigo: string; titulo: string } | null; documentoRespuesta: { id: string; codigo: string; titulo: string } | null;
   documentos: DocumentoEntregado[]; puedeProrrogar: boolean; prorrogaMaxima: number; puedeComplementar: boolean;
+  delPortal?: boolean; conClave?: boolean;
 }
 interface Resumen { abiertas: number; vencidas: number; porVencer: number; atendidasMes: number; }
 interface Feriado { id: string; fecha: string; nombre: string; anual: boolean; }
@@ -334,6 +335,15 @@ export class Solicitudes implements OnInit {
               @if (s.documentoEntrada; as d) { <dt>Escrito</dt><dd><a [routerLink]="['/documentos', d.id]" class="mono">{{ d.codigo }}</a> {{ d.titulo }}</dd> }
               <dt>Atiende</dt><dd>{{ s.asignado ?? s.unidad ?? 'Sin asignar' }}@if (s.asignado && s.unidad) { · {{ s.unidad }} }</dd>
               @if (s.motivoProrroga) { <dt>Prórroga</dt><dd>{{ s.prorrogaDias }} días hábiles: {{ s.motivoProrroga }}</dd> }
+              @if (!s.delPortal) {
+                <dt>Consulta sin cuenta</dt>
+                <dd>@if (claveNueva(); as k) {
+                      <span class="mono"><b>{{ k.clave }}</b></span> <small class="tenue">Entréguela a la persona: no se volverá a mostrar.{{ k.enviada ? ' También se envió a su correo.' : '' }}</small>
+                    } @else {
+                      {{ s.conClave ? 'Tiene clave de consulta.' : 'Sin clave.' }}
+                      @if (gestiona) { <button class="btn fantasma chico" type="button" (click)="generarClave(s)" [disabled]="generandoClave()"><app-icono nombre="key-round" [tam]="14" />{{ s.conClave ? 'Renovar clave' : 'Generar clave' }}</button> }
+                    }</dd>
+              }
             </dl>
           </section>
 
@@ -584,6 +594,20 @@ export class Solicitud implements OnInit {
       const c = erroresCampo(e);
       this.erroresResp.set(Object.keys(c).length ? c : { general: mensajeError(e) });
     }
+  }
+
+  protected readonly claveNueva = signal<{ clave: string; enviada: boolean } | null>(null);
+  protected readonly generandoClave = signal(false);
+
+  /** Clave para que la persona consulte la solicitud en el portal sin cuenta. Renovarla invalida la anterior. */
+  protected async generarClave(s: SolicitudDetalle): Promise<void> {
+    if (s.conClave && !confirm('La clave actual dejará de servir. ¿Generar una nueva?')) return;
+    this.generandoClave.set(true);
+    try {
+      const r = await firstValueFrom(this.http.post<{ clave: string; enviada: boolean }>(`/api/solicitudes/${s.id}/clave-consulta`, {}));
+      this.claveNueva.set(r);
+      this.s.update((x) => (x ? { ...x, conClave: true } : x));
+    } catch (e) { this.avisos.error(mensajeError(e)); } finally { this.generandoClave.set(false); }
   }
 
   protected async desistir(s: SolicitudDetalle): Promise<void> {

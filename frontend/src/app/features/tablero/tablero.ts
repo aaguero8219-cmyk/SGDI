@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { mensajeError } from '@core/interceptor';
+import { RouterLink } from '@angular/router';
 import { Icono } from '@shared/icono';
 
 interface Indicador { clave: string; etiqueta: string; valor: number | null; anterior: number | null; unidad: string; mayorEsMejor: boolean; }
@@ -10,7 +11,9 @@ interface Cuello { flujo: string; paso: string; atendidas: number; pendientes: n
 interface Mes { mes: string; documentos: number; firmas: number; atendidos: number; vencidos: number; }
 interface Papel { documentosElectronicos: number; pctElectronicos: number | null; paginas: number; hojas: number; arboles: number; aguaLitros: number; co2Kg: number; colones: number; }
 interface PlazoU { codigo: string; unidad: string; abiertos: number; vencidos: number; vencenHoy: number; proximos: number; enPlazo: number; sinFecha: number;
-  escalados: number; mayorAtraso: number | null; diasEscalamiento: number; }
+  escalados: number; mayorAtraso: number | null; diasEscalamiento: number; unidadId?: string | null; }
+interface TramiteAbierto { documentoId: string; codigo: string; titulo: string | null; responsable: string; recibido: string; fechaLimite: string | null; dias: number | null; escalamiento: number; }
+interface DetalleUnidad { unidad: string; habiles: boolean; tramites: TramiteAbierto[]; }
 interface DatosTablero { meses: number; desde: string; hasta: string; indicadores: Indicador[]; porUnidad: UnidadG[]; cuellos: Cuello[]; porMes: Mes[]; papel: Papel; generado: string;
   plazosHoy?: PlazoU[]; }
 type Tramo = 'vencidos' | 'porVencer' | 'enPlazo' | 'sinFecha';
@@ -30,7 +33,7 @@ const SERIES: { clave: Serie; nombre: string }[] = [{ clave: 'documentos', nombr
  */
 @Component({
   selector: 'app-tablero',
-  imports: [Icono],
+  imports: [Icono, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
@@ -95,7 +98,10 @@ const SERIES: { clave: Serie; nombre: string }[] = [{ clave: 'documentos', nombr
             <tbody>
               @for (p of x.plazosHoy; track p.codigo + p.unidad) {
                 <tr>
-                  <td><b>{{ p.unidad }}</b> <small class="tenue mono">{{ p.codigo }}</small></td>
+                  <td>@if (p.unidadId) {
+                        <button type="button" class="pz-unidad" [attr.aria-expanded]="abierta() === p.unidadId" (click)="verUnidad(p.unidadId)">
+                          <app-icono [nombre]="abierta() === p.unidadId ? 'chevron-down' : 'chevron-right'" [tam]="14" /><b>{{ p.unidad }}</b></button>
+                      } @else { <b>{{ p.unidad }}</b> } <small class="tenue mono">{{ p.codigo }}</small></td>
                   <td><div class="pz-fila" role="img" [attr.aria-label]="resumenPlazo(p)">
                     <span class="pz-barra" [style.width.%]="anchoPlazo(p)">
                       @for (tr of tramos; track tr.clave) { @if (cuenta(p, tr.clave)) { <span class="pz-seg" [attr.data-tramo]="tr.clave" [style.flex-grow]="cuenta(p, tr.clave)"></span> } }
@@ -107,6 +113,27 @@ const SERIES: { clave: Serie; nombre: string }[] = [{ clave: 'documentos', nombr
                   <td class="num">{{ p.mayorAtraso !== null ? p.mayorAtraso + (p.mayorAtraso === 1 ? ' día' : ' días') : '—' }}</td>
                   <td class="num">{{ p.diasEscalamiento ? p.diasEscalamiento + ' días' : 'No escala' }}</td>
                 </tr>
+                @if (abierta() === p.unidadId) {
+                  <tr class="pz-det-fila"><td colspan="6">
+                    @if (detalle(); as dt) {
+                      <table class="tabla pz-det">
+                        <caption class="sr">Trámites abiertos de {{ dt.unidad }}</caption>
+                        <thead><tr><th>Documento</th><th>A cargo de</th><th>Recibido</th><th>Fecha límite</th><th class="num">{{ dt.habiles ? 'Días hábiles' : 'Días' }}</th><th>Escalado</th></tr></thead>
+                        <tbody>
+                          @for (t of dt.tramites; track t.documentoId + t.responsable + t.recibido) {
+                            <tr>
+                              <td><a class="mono" [routerLink]="['/documentos', t.documentoId]">{{ t.codigo }}</a>@if (t.titulo) { <small class="tenue"> · {{ t.titulo }}</small> }</td>
+                              <td>{{ t.responsable }}</td><td>{{ corta(t.recibido) }}</td><td>{{ t.fechaLimite ? corta(t.fechaLimite) : 'Sin fecha' }}</td>
+                              <td class="num">@if (t.dias === null) { — } @else if (t.dias < 0) { <span class="pastilla error">{{ -t.dias }} de atraso</span> } @else if (t.dias === 0) { <span class="pastilla aviso">Vence hoy</span> } @else { faltan {{ t.dias }} }</td>
+                              <td>{{ t.escalamiento === 2 ? 'A la jefatura superior' : t.escalamiento === 1 ? 'A la jefatura' : '—' }}</td>
+                            </tr>
+                          } @empty { <tr><td colspan="6" class="tenue">No tiene trámites abiertos.</td></tr> }
+                        </tbody>
+                      </table>
+                      <small class="tenue">El título se muestra solo si usted tiene acceso al documento.</small>
+                    } @else if (errorDetalle()) { <p class="error-campo">{{ errorDetalle() }}</p> } @else { <p class="tenue">Cargando…</p> }
+                  </td></tr>
+                }
               }
             </tbody>
           </table></div>
@@ -169,6 +196,9 @@ export class Tablero {
   protected readonly error = signal('');
   protected readonly series = SERIES;
   protected readonly tramos = TRAMOS;
+  protected readonly abierta = signal<string | null>(null);
+  protected readonly detalle = signal<DetalleUnidad | null>(null);
+  protected readonly errorDetalle = signal('');
   private readonly maxAbiertos = computed(() => Math.max(1, ...(this.t()?.plazosHoy ?? []).map((p) => p.abiertos)));
 
   protected readonly nombreSerie = computed(() => SERIES.find((s) => s.clave === this.serie())!.nombre);
@@ -206,6 +236,19 @@ export class Tablero {
     const abs = Math.abs(delta);
     const cuanto = k.unidad === '%' ? `${abs} pts` : k.unidad === 'días' ? `${abs.toFixed(1)} d` : k.anterior ? `${Math.round((abs / k.anterior) * 100)} %` : this.n(abs);
     return { delta, bien, texto: delta === 0 ? 'igual que el período anterior' : `${delta > 0 ? '+' : '−'}${cuanto} vs. período anterior` };
+  }
+  /** Abre (o cierra) el detalle de los trámites abiertos de una unidad. */
+  protected async verUnidad(id: string): Promise<void> {
+    if (this.abierta() === id) { this.abierta.set(null); return; }
+    this.abierta.set(id); this.detalle.set(null); this.errorDetalle.set('');
+    try {
+      const d = await firstValueFrom(this.http.get<DetalleUnidad>(`/api/tablero/gestion/unidades/${id}/abiertos`));
+      if (this.abierta() === id) this.detalle.set(d);
+    } catch (e) { this.errorDetalle.set(mensajeError(e)); }
+  }
+  protected corta(f: string): string {
+    const d = f.length === 10 ? new Date(`${f}T12:00:00`) : new Date(f);
+    return d.toLocaleDateString('es-CR', { day: '2-digit', month: '2-digit', year: 'numeric' });
   }
   /** Largo de la barra según cuántos trámites abiertos tiene la unidad (misma escala para todas). */
   protected anchoPlazo(p: PlazoU): number { return Math.max(4, (p.abiertos / this.maxAbiertos()) * 100); }

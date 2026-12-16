@@ -1,8 +1,12 @@
 using Microsoft.EntityFrameworkCore;
 using Sgdi.Api.Web;
 using Sgdi.Dominio.Archivo;
+using Sgdi.Dominio.Bitacora;
 using Sgdi.Dominio.Documentos;
 using Sgdi.Dominio.Seguridad;
+using Sgdi.Infraestructura.Archivo;
+using Sgdi.Infraestructura.Bitacora;
+using Sgdi.Infraestructura.Documentos;
 using Sgdi.Infraestructura.Datos;
 using Sgdi.Infraestructura.Parametrizacion;
 
@@ -19,7 +23,10 @@ public sealed record AhorroPapel(int DocumentosElectronicos, int? PctElectronico
 /// y sin fecha), cuántos vencidos ya se escalaron, el mayor atraso y el plazo de escalamiento que rige (null: el general).
 /// </summary>
 public sealed record PlazoUnidad(string Codigo, string Unidad, int Abiertos, int Vencidos, int VencenHoy, int Proximos, int EnPlazo, int SinFecha,
-    int Escalados, int? MayorAtraso, int DiasEscalamiento);
+    int Escalados, int? MayorAtraso, int DiasEscalamiento, Guid? UnidadId = null);
+/// <summary>Un trámite abierto de la unidad en el detalle del tablero. El título solo va si quien consulta puede ver el documento.</summary>
+public sealed record TramiteAbierto(Guid DocumentoId, string Codigo, string? Titulo, string Responsable, DateTimeOffset Recibido, DateOnly? FechaLimite,
+    int? Dias, int Escalamiento);
 public sealed record TableroGestion(int Meses, DateTimeOffset Desde, DateTimeOffset Hasta, IReadOnlyList<IndicadorGestion> Indicadores, IReadOnlyList<UnidadGestion> PorUnidad,
     IReadOnlyList<CuelloBotella> Cuellos, IReadOnlyList<MesGestion> PorMes, AhorroPapel Papel, DateTimeOffset Generado, IReadOnlyList<PlazoUnidad>? PlazosHoy = null);
 
@@ -36,7 +43,42 @@ public static class TableroGestionApi
     private const double HojasPorArbol = 8333, LitrosPorHoja = 10, Co2KgPorHoja = 0.0046, ColonesPorHoja = 35;
 
     public static void Mapear(IEndpointRouteBuilder app)
-        => app.MapGet("/api/tablero/gestion", Obtener).WithTags("Reportes").RequierePermiso(Permisos.ReportesVer);
+    {
+        app.MapGet("/api/tablero/gestion", Obtener).WithTags("Reportes").RequierePermiso(Permisos.ReportesVer);
+        app.MapGet("/api/tablero/gestion/unidades/{id:guid}/abiertos", Abiertos).WithTags("Reportes").RequierePermiso(Permisos.ReportesVer);
+    }
+
+    /// <summary>
+    /// Detalle de una unidad del tablero: sus trámites abiertos, primero los más atrasados. Del documento va el código; el título
+    /// solo si quien consulta lo puede ver. La consulta queda en la bitácora.
+    /// </summary>
+    private static async Task<IResult> Abiertos(Guid id, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IServicioParametros parametros,
+        IRegistroBitacora bitacora, TimeProvider reloj, CancellationToken ct)
+    {
+        var unidad = await db.Unidades.AsNoTracking().Where(u => u.Id == id).Select(u => u.Nombre).FirstOrDefaultAsync(ct);
+        if (unidad is null) return Respuestas.NoEncontrado("La unidad");
+        var hoy = DateOnly.FromDateTime(reloj.GetUtcNow().UtcDateTime);
+        var feriados = await CalendarioHabil.DeLaBandejaAsync(db, parametros, ct);
+        var filas = await AbiertasQuery(db).Where(d => d.UnidadDestinoId == id)
+            .Select(d => new { d.DocumentoId, Codigo = d.Documento!.NumeroOficial ?? d.Documento.Codigo, d.Documento.Titulo,
+                Responsable = d.UsuarioDestino != null ? d.UsuarioDestino.NombreCompleto : null, d.CreadoEn, d.FechaLimite, d.Escalamiento })
+            .Take(500).ToListAsync(ct);
+        var ids = filas.Select(f => f.DocumentoId).Distinct().ToList();
+        var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
+        var visibles = (await ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking().Where(d => ids.Contains(d.Id)), sol).Select(d => d.Id).ToListAsync(ct)).ToHashSet();
+        var lista = filas.Select(f => new TramiteAbierto(f.DocumentoId, f.Codigo, visibles.Contains(f.DocumentoId) ? f.Titulo : null, f.Responsable ?? $"Toda la unidad",
+                f.CreadoEn, f.FechaLimite, f.FechaLimite is { } l ? CalendarioHabil.Dias(hoy, l, feriados) : null, f.Escalamiento))
+            .OrderBy(t => t.Dias ?? int.MaxValue).ThenBy(t => t.Recibido).ToList();
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "tablero.detalle_unidad", Descripcion: $"Consulta de los trámites abiertos de {unidad} en el tablero.",
+            EntidadTipo: "Unidad", EntidadId: id.ToString()), ct);
+        return Results.Ok(new { unidad, habiles = feriados is not null, tramites = lista });
+    }
+
+    /// <summary>Trámites abiertos, sin contar dos veces lo enviado a una unidad que ya se asignó a una persona.</summary>
+    private static IQueryable<Distribucion> AbiertasQuery(SgdiDbContext db)
+        => db.Distribuciones.AsNoTracking().Where(d => d.Tipo == TipoDistribucion.Tramite
+            && (d.Estado == EstadoDistribucion.Pendiente || d.Estado == EstadoDistribucion.Recibida)
+            && !(d.UsuarioDestinoId == null && db.Distribuciones.Any(a => a.OrigenId == d.Id && a.Estado != EstadoDistribucion.Devuelta)));
 
     internal static async Task<IResult> Obtener(SgdiDbContext db, IServicioParametros parametros, TimeProvider reloj, CancellationToken ct, int meses = 6)
     {
@@ -131,7 +173,7 @@ public static class TableroGestionApi
             new("expedientes", "Expedientes abiertos", expAbiertos, null, "", true),
             new("uso", "Personas activas (30 días)", Pct(activos, totalUsuarios), null, "%", true),
         };
-        var plazos = await PlazosHoyAsync(db, await parametros.EnteroAsync(ClavesParametro.EscalamientoDias, 3, ct), hoy, ct);
+        var plazos = await PlazosHoyAsync(db, await parametros.EnteroAsync(ClavesParametro.EscalamientoDias, 3, ct), hoy, ct, await CalendarioHabil.DeLaBandejaAsync(db, parametros, ct));
         return Results.Ok(new TableroGestion(meses, desde, ahora, indicadores, porUnidad, cuellos, porMes, papel, ahora, plazos));
     }
 
@@ -139,21 +181,20 @@ public static class TableroGestionApi
     /// Foto de hoy, sin importar el período: todos los trámites abiertos (pendientes o recibidos) de cada unidad por su fecha límite.
     /// Primero las unidades con más vencidos y mayor atraso.
     /// </summary>
-    internal static async Task<List<PlazoUnidad>> PlazosHoyAsync(SgdiDbContext db, int diasGeneral, DateOnly hoy, CancellationToken ct)
+    internal static async Task<List<PlazoUnidad>> PlazosHoyAsync(SgdiDbContext db, int diasGeneral, DateOnly hoy, CancellationToken ct, IReadOnlyCollection<Feriado>? feriados = null)
     {
-        var abiertas = await db.Distribuciones.AsNoTracking()
-            .Where(d => d.Tipo == TipoDistribucion.Tramite && (d.Estado == EstadoDistribucion.Pendiente || d.Estado == EstadoDistribucion.Recibida))
-            .Select(d => new { d.UnidadDestinoId, d.FechaLimite, d.Escalamiento }).ToListAsync(ct);
+        var abiertas = await AbiertasQuery(db).Select(d => new { d.UnidadDestinoId, d.FechaLimite, d.Escalamiento }).ToListAsync(ct);
         var unidades = await db.Unidades.AsNoTracking().ToDictionaryAsync(u => u.Id, u => new { u.Codigo, u.Nombre, u.DiasEscalamiento }, ct);
-        var proximo = hoy.AddDays(3);
+        // «Próximos 3 días» y el atraso se cuentan como los cuenta la organización (hábiles o naturales).
+        var proximo = CalendarioHabil.Mas(hoy, 3, feriados);
         return abiertas.GroupBy(d => d.UnidadDestinoId).Select(g =>
         {
             var u = unidades.GetValueOrDefault(g.Key);
             var vencidas = g.Where(d => d.FechaLimite < hoy).ToList();
             return new PlazoUnidad(u?.Codigo ?? "?", u?.Nombre ?? "Unidad eliminada", g.Count(), vencidas.Count, g.Count(d => d.FechaLimite == hoy),
                 g.Count(d => d.FechaLimite > hoy && d.FechaLimite <= proximo), g.Count(d => d.FechaLimite > proximo), g.Count(d => d.FechaLimite == null),
-                vencidas.Count(d => d.Escalamiento > 0), vencidas.Count == 0 ? null : vencidas.Max(d => hoy.DayNumber - d.FechaLimite!.Value.DayNumber),
-                u?.DiasEscalamiento ?? diasGeneral);
+                vencidas.Count(d => d.Escalamiento > 0), vencidas.Count == 0 ? null : vencidas.Max(d => -CalendarioHabil.Dias(hoy, d.FechaLimite!.Value, feriados)),
+                u?.DiasEscalamiento ?? diasGeneral, g.Key);
         }).OrderByDescending(p => p.Vencidos).ThenByDescending(p => p.MayorAtraso ?? 0).ThenByDescending(p => p.VencenHoy + p.Proximos).ThenBy(p => p.Unidad).ToList();
     }
 }

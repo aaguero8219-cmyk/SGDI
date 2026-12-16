@@ -13,6 +13,7 @@ using Sgdi.Dominio.Notificaciones;
 using Sgdi.Dominio.Produccion;
 using Sgdi.Infraestructura.Datos;
 using Sgdi.Dominio.Seguridad;
+using Sgdi.Infraestructura.Archivo;
 using Sgdi.Infraestructura.Parametrizacion;
 using Sgdi.Infraestructura.Seguridad;
 
@@ -398,12 +399,16 @@ public sealed class ResumenDiario(IServiceScopeFactory fabrica, ILogger<ResumenD
         await db.SaveChangesAsync(ct);
 
         var hoy = DateOnly.FromDateTime(local.DateTime);
-        var creados = await RecordarAsignacionesAsync(db, alcance.ServiceProvider.GetRequiredService<ServicioNotificaciones>(), hoy, ct);
+        var feriados = await CalendarioHabil.DeLaBandejaAsync(db, parametros, ct);
+        var creados = await RecordarAsignacionesAsync(db, alcance.ServiceProvider.GetRequiredService<ServicioNotificaciones>(), hoy, ct, feriados);
         creados += await EscalarVencidosAsync(db, alcance.ServiceProvider.GetRequiredService<ServicioNotificaciones>(),
-            alcance.ServiceProvider.GetRequiredService<ServicioPermisos>(), await parametros.EnteroAsync(ClavesParametro.EscalamientoDias, 3, ct), hoy, ct);
+            alcance.ServiceProvider.GetRequiredService<ServicioPermisos>(), await parametros.EnteroAsync(ClavesParametro.EscalamientoDias, 3, ct), hoy, ct, feriados);
+        creados += await InformeJefaturas.EnviarSiTocaAsync(db, alcance.ServiceProvider.GetRequiredService<ServicioNotificaciones>(),
+            alcance.ServiceProvider.GetRequiredService<ServicioPermisos>(), parametros, hoy, feriados, forzar, ct);
         if (!conResumen) return creados;
+        var limite = CalendarioHabil.Mas(hoy, 2, feriados);
         var abiertas = await db.Distribuciones.AsNoTracking()
-            .Where(d => (d.Estado == EstadoDistribucion.Pendiente || d.Estado == EstadoDistribucion.Recibida) && d.FechaLimite != null && d.FechaLimite <= hoy.AddDays(2)
+            .Where(d => (d.Estado == EstadoDistribucion.Pendiente || d.Estado == EstadoDistribucion.Recibida) && d.FechaLimite != null && d.FechaLimite <= limite
                 && !(d.UsuarioDestinoId == null && db.Distribuciones.Any(a => a.OrigenId == d.Id && a.Estado != EstadoDistribucion.Devuelta)))
             .Select(d => new { d.UnidadDestinoId, d.UsuarioDestinoId, Vencida = d.FechaLimite < hoy }).ToListAsync(ct);
         var usuarios = await db.Usuarios.AsNoTracking().Where(u => u.Activo).Select(u => new { u.Id, u.UnidadId }).ToListAsync(ct);
@@ -449,7 +454,7 @@ public sealed class ResumenDiario(IServiceScopeFactory fabrica, ILogger<ResumenD
     /// Lo enviado a una unidad que ya se asignó lo escala la asignación. Con suplencia, el aviso le llega también al suplente.
     /// </summary>
     public static async Task<int> EscalarVencidosAsync(SgdiDbContext db, ServicioNotificaciones servicio, ServicioPermisos permisos, int diasGeneral, DateOnly hoy,
-        CancellationToken ct)
+        CancellationToken ct, IReadOnlyCollection<Feriado>? feriados = null)
     {
         var unidades = await db.Unidades.AsNoTracking().ToDictionaryAsync(u => u.Id, u => new { u.Nombre, u.UnidadPadreId, u.DiasEscalamiento }, ct);
         var lista = await db.Distribuciones.Include(d => d.Documento).Include(d => d.UsuarioDestino)
@@ -473,7 +478,8 @@ public sealed class ResumenDiario(IServiceScopeFactory fabrica, ILogger<ResumenD
             var unidad = unidades.GetValueOrDefault(d.UnidadDestinoId);
             var n = unidad?.DiasEscalamiento ?? diasGeneral;
             if (n <= 0) continue;
-            var atraso = hoy.DayNumber - d.FechaLimite!.Value.DayNumber;
+            // Atraso en días hábiles si la organización cuenta así (los fines de semana y feriados no suman).
+            var atraso = -CalendarioHabil.Dias(hoy, d.FechaLimite!.Value, feriados);
             var meta = atraso >= 2 * n ? 2 : atraso >= n ? 1 : 0;
             if (meta <= d.Escalamiento) continue;
             var responsable = d.UsuarioDestino?.NombreCompleto ?? $"la unidad {unidad?.Nombre}";
@@ -501,8 +507,11 @@ public sealed class ResumenDiario(IServiceScopeFactory fabrica, ILogger<ResumenD
     /// Recordatorios (con correo) de las asignaciones abiertas a funcionarios. Al vencer, también se avisa a quien asignó.
     /// Cada asignación recibe a lo sumo un recordatorio por día.
     /// </summary>
-    public static async Task<int> RecordarAsignacionesAsync(SgdiDbContext db, ServicioNotificaciones servicio, DateOnly hoy, CancellationToken ct)
+    public static async Task<int> RecordarAsignacionesAsync(SgdiDbContext db, ServicioNotificaciones servicio, DateOnly hoy, CancellationToken ct,
+        IReadOnlyCollection<Feriado>? feriados = null)
     {
+        // En días hábiles no se recuerda en un día inhábil: el conteo no avanza y se repetiría el del día hábil anterior.
+        if (feriados is not null && !CalendarioHabil.EsHabil(hoy, feriados)) return 0;
         var lista = await db.Distribuciones.Include(d => d.Documento).Include(d => d.UsuarioDestino)
             .Where(d => d.Asignacion && d.UsuarioDestinoId != null && d.FechaLimite != null
                 && (d.Estado == EstadoDistribucion.Pendiente || d.Estado == EstadoDistribucion.Recibida)
@@ -511,7 +520,7 @@ public sealed class ResumenDiario(IServiceScopeFactory fabrica, ILogger<ResumenD
         var creados = 0;
         foreach (var d in lista)
         {
-            var dias = d.FechaLimite!.Value.DayNumber - hoy.DayNumber;
+            var dias = CalendarioHabil.Dias(hoy, d.FechaLimite!.Value, feriados);
             if (!TocaRecordatorio(dias)) continue;
             var doc = d.Documento!;
             var etiqueta = doc.NivelAcceso is NivelesAcceso.Confidencial or NivelesAcceso.Restringido ? doc.Codigo : $"{doc.Codigo} «{doc.Titulo}»";

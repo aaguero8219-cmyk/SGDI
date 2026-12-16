@@ -72,6 +72,29 @@ public sealed class SolicitudInformacion : Entidad, IAuditable, IConFechas
     /// <summary>Cuenta del portal ciudadano que la presentó (vacía si se registró en ventanilla).</summary>
     public Guid? CuentaCiudadanaId { get; set; }
     public CuentaCiudadana? CuentaCiudadana { get; set; }
+    /// <summary>Huella SHA-256 de la clave para consultarla sin cuenta (número + clave). La clave solo se muestra al generarla.</summary>
+    public string? ClaveConsultaHuella { get; set; }
+}
+
+/// <summary>
+/// Solicitud presentada en el portal sin cuenta, a la espera de que la persona confirme su correo con el código enviado.
+/// Al confirmarse se registra la solicitud; las no confirmadas vencen y se descartan.
+/// </summary>
+public sealed class PresentacionPortal : Entidad
+{
+    public TipoSolicitud Tipo { get; set; }
+    public required string Nombre { get; set; }
+    public string? Identificacion { get; set; }
+    public required string Correo { get; set; }
+    public string? Telefono { get; set; }
+    public required string Asunto { get; set; }
+    public required string Detalle { get; set; }
+    public string? MedioNotificacion { get; set; }
+    public required string CodigoHuella { get; set; }
+    public int Intentos { get; set; }
+    public DateTimeOffset CreadaEn { get; set; }
+    public DateTimeOffset Vence { get; set; }
+    public Guid? SolicitudId { get; set; }
 }
 
 /// <summary>Documento que se entrega con la respuesta (normalmente una versión pública).</summary>

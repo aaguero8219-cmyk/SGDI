@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import {
@@ -12,7 +12,7 @@ import { Icono } from '@shared/icono';
 import { PortalMarco } from './marco';
 import { PortalInicio } from './portal-inicio';
 
-type Vista = 'inicio' | 'ingresar' | 'registro' | 'codigo' | 'recuperar' | 'solicitudes' | 'nueva' | 'detalle';
+type Vista = 'inicio' | 'ingresar' | 'registro' | 'codigo' | 'recuperar' | 'solicitudes' | 'nueva' | 'detalle' | 'consulta' | 'sinCuenta';
 const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
 
 /**
@@ -21,7 +21,7 @@ const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
  */
 @Component({
   selector: 'app-portal',
-  imports: [FormsModule, RouterLink, Icono, PortalMarco, PortalInicio, DatePipe],
+  imports: [FormsModule, RouterLink, Icono, PortalMarco, PortalInicio, DatePipe, NgTemplateOutlet],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-portal-marco [completo]="vista() === 'inicio'">
@@ -44,7 +44,7 @@ const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
               <label class="campo"><span>Contraseña</span><input name="contrasena" type="password" autocomplete="current-password" required [ngModel]="contrasena()" (ngModelChange)="contrasena.set($event)" /></label>
               <button class="btn" type="submit" [disabled]="ocupado()"><app-icono nombre="log-in" [tam]="16" />{{ ocupado() ? 'Ingresando…' : 'Ingresar' }}</button>
               <p class="pt-alterno"><a routerLink="/portal/recuperar">¿Olvidó su contraseña?</a></p>
-              <p class="pt-alterno">¿No tiene cuenta? <a routerLink="/portal/registro">Créela aquí</a></p>
+              <p class="pt-alterno">¿No tiene cuenta? <a routerLink="/portal/registro">Créela aquí</a> o <a routerLink="/portal/presentar">presente sin cuenta</a></p>
             </form>
           </div>
         }
@@ -189,9 +189,107 @@ const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
           </form>
         }
 
+        @case ('consulta') {
+          @if (actual(); as s) {
+            <nav class="pt-migas" aria-label="Ruta"><a routerLink="/portal">Portal</a> › <a href="" (click)="$event.preventDefault(); actual.set(null)">Consultar</a> › {{ s.codigo }}</nav>
+            <ng-container *ngTemplateOutlet="detalleSol; context: { $implicit: s }" />
+          } @else {
+            <div class="pt-acceso-caja">
+              <div class="pt-acceso-lado">
+                <div><h2>Consulte su solicitud</h2><p>Sin cuenta: con el número de la solicitud y la clave de consulta que le dimos al presentarla.</p></div>
+                <ul>
+                  <li><app-icono nombre="mail" [tam]="18" />Ambos datos vienen en el correo de recibido.</li>
+                  <li><app-icono nombre="key-round" [tam]="18" />Si perdió la clave, pídala de nuevo en la oficina: le darán una nueva.</li>
+                </ul>
+              </div>
+              <form class="pt-acceso-form" (ngSubmit)="consultar()" novalidate>
+                <h1>Consultar</h1><p>Vea el estado, la respuesta y los documentos entregados.</p>
+                @if (error()) { <div class="aviso-banda error" role="alert"><app-icono nombre="circle-alert" /><div>{{ error() }}</div></div> }
+                <label class="campo"><span>Número de solicitud</span><input name="numero" autocomplete="off" maxlength="30" placeholder="SOL-2026-0001" required [ngModel]="numero()" (ngModelChange)="numero.set($event)" /></label>
+                <label class="campo pt-codigo"><span>Clave de consulta</span><input name="clave" autocomplete="off" maxlength="20" placeholder="ABCDE-FGHJK" required [ngModel]="clave()" (ngModelChange)="clave.set($event)" />
+                  @if (errores()['clave']) { <small class="error-campo">{{ errores()['clave'] }}</small> }</label>
+                <button class="btn" type="submit" [disabled]="ocupado() || numero().trim().length < 3 || clave().trim().length < 10"><app-icono nombre="search" [tam]="16" />{{ ocupado() ? 'Consultando…' : 'Consultar' }}</button>
+                <p class="pt-alterno">¿Aún no la presenta? <a routerLink="/portal/presentar">Presentar sin cuenta</a></p>
+              </form>
+            </div>
+          }
+        }
+
+        @case ('sinCuenta') {
+          @if (recibo(); as r) {
+            <div class="pt-vacio"><span class="pt-ico"><app-icono nombre="circle-check" [tam]="26" /></span><h2>Solicitud {{ r.codigo }} registrada</h2>
+              <p>El plazo de respuesta vence el <b>{{ r.vence | date: 'dd/MM/yyyy' }}</b>. Para consultarla sin cuenta use el número y esta clave. Guárdela: no se la volveremos a mostrar (también la enviamos a su correo).</p>
+              <p class="pt-clave mono" aria-label="Clave de consulta">{{ r.clave }}</p>
+              <div style="display:flex;gap:.6rem;justify-content:center;flex-wrap:wrap">
+                <button class="btn sec" type="button" (click)="copiarClave(r.codigo, r.clave)"><app-icono nombre="copy" [tam]="16" />{{ copiado() ? 'Copiado' : 'Copiar número y clave' }}</button>
+                <button class="btn" type="button" (click)="verRecibo(r.codigo, r.clave)"><app-icono nombre="search" [tam]="16" />Ver mi solicitud</button></div></div>
+          } @else if (pendiente()) {
+            <div class="pt-acceso-caja">
+              <div class="pt-acceso-lado"><div><h2>Revise su correo</h2><p>Enviamos un código de 6 dígitos a <b>{{ correo() }}</b>. Vence en 30 minutos.</p></div>
+                <ul><li><app-icono nombre="mail" [tam]="18" />Si no lo ve, revise la carpeta de correo no deseado.</li>
+                  <li><app-icono nombre="shield-check" [tam]="18" />La solicitud se registra solo al confirmar el correo.</li></ul></div>
+              <form class="pt-acceso-form" (ngSubmit)="confirmarSinCuenta()" novalidate>
+                <h1>Confirme su correo</h1><p>Escriba el código para registrar la solicitud.</p>
+                @if (error()) { <div class="aviso-banda error" role="alert"><app-icono nombre="circle-alert" /><div>{{ error() }}</div></div> }
+                <label class="campo pt-codigo"><span>Código</span><input name="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required [ngModel]="codigo()" (ngModelChange)="codigo.set($event)" />
+                  @if (errores()['codigo']) { <small class="error-campo">{{ errores()['codigo'] }}</small> }</label>
+                <button class="btn" type="submit" [disabled]="ocupado() || codigo().trim().length !== 6"><app-icono nombre="circle-check" [tam]="16" />Confirmar y registrar</button>
+                <p class="pt-alterno"><a href="" (click)="$event.preventDefault(); pendiente.set(null)">Corregir los datos</a></p>
+              </form>
+            </div>
+          } @else {
+            <nav class="pt-migas" aria-label="Ruta"><a routerLink="/portal">Portal</a> › Presentar sin cuenta</nav>
+            <div class="pt-cab"><div><h1>Presentar sin cuenta</h1><p>Le enviaremos un código para confirmar su correo y luego un número y una clave para consultarla. ¿Prefiere seguir todo en un solo lugar? <a routerLink="/portal/registro">Cree una cuenta</a>.</p></div></div>
+            <form class="pt-form-sol" (ngSubmit)="presentarSinCuenta()" novalidate>
+              <div class="pt-tarjeta pila">
+                @if (error()) { <div class="aviso-banda error" role="alert"><app-icono nombre="circle-alert" /><div>{{ error() }}</div></div> }
+                <fieldset class="pt-tipos"><legend>Tipo de solicitud</legend>
+                  @for (t of tipos; track t.valor) {
+                    <label class="pt-tipo"><input type="radio" name="tipo" [value]="t.valor" [ngModel]="tipo()" (ngModelChange)="tipo.set($event)" />
+                      <span class="pt-ico"><app-icono [nombre]="t.icono" [tam]="18" /></span><span><b>{{ t.nombre }}</b><small>{{ t.ayuda }}</small></span></label>
+                  }
+                </fieldset>
+                <label class="campo"><span>Asunto <em>*</em></span><input name="asunto" maxlength="300" placeholder="Contratos de mantenimiento de 2025" [ngModel]="asunto()" (ngModelChange)="asunto.set($event)" />
+                  @if (errores()['asunto']) { <small class="error-campo">{{ errores()['asunto'] }}</small> }</label>
+                <label class="campo"><span>Detalle <em>*</em></span>
+                  <textarea name="detalle" rows="6" maxlength="4000" placeholder="Solicito copia de los contratos de mantenimiento firmados en 2025, con sus adendas." [ngModel]="detalle()" (ngModelChange)="detalle.set($event)"></textarea>
+                  <span class="pt-contador">{{ detalle().length }} / 4000</span>
+                  @if (errores()['detalle']) { <small class="error-campo">{{ errores()['detalle'] }}</small> }</label>
+              </div>
+              <aside>
+                <div class="pt-tarjeta pila">
+                  <b>Sus datos</b>
+                  <label class="campo"><span>Nombre completo <em>*</em></span><input name="nombre" autocomplete="name" maxlength="200" [ngModel]="nombre()" (ngModelChange)="nombre.set($event)" />
+                    @if (errores()['nombre']) { <small class="error-campo">{{ errores()['nombre'] }}</small> }</label>
+                  <label class="campo"><span>Correo electrónico <em>*</em></span><input name="correo" type="email" autocomplete="email" maxlength="254" [ngModel]="correo()" (ngModelChange)="correo.set($event)" />
+                    @if (errores()['correo']) { <small class="error-campo">{{ errores()['correo'] }}</small> }</label>
+                  <div class="pt-dos">
+                    <label class="campo"><span>Identificación</span><input name="identificacion" maxlength="40" [ngModel]="identificacion()" (ngModelChange)="identificacion.set($event)" /></label>
+                    <label class="campo"><span>Teléfono</span><input name="telefono" type="tel" autocomplete="tel" maxlength="40" [ngModel]="telefono()" (ngModelChange)="telefono.set($event)" /></label>
+                  </div>
+                  <label class="pt-check"><input type="checkbox" name="acepta" [ngModel]="acepta()" (ngModelChange)="acepta.set($event)" />
+                    <span>Acepto que {{ config.empresa() }} use mis datos para atender la solicitud y comunicarme la respuesta.</span></label>
+                  @if (errores()['aceptaCondiciones']) { <small class="error-campo">{{ errores()['aceptaCondiciones'] }}</small> }
+                  <button class="btn" type="submit" [disabled]="ocupado()"><app-icono nombre="send" [tam]="16" />{{ ocupado() ? 'Enviando…' : 'Continuar' }}</button>
+                </div>
+                <p class="pequeno tenue">El plazo de respuesta corre en días hábiles desde que confirma su correo.</p>
+              </aside>
+            </form>
+          }
+        }
+
         @case ('detalle') {
           <nav class="pt-migas" aria-label="Ruta"><a routerLink="/portal/solicitudes">Mis solicitudes</a> › {{ codigoRuta() }}</nav>
           @if (actual(); as s) {
+            <ng-container *ngTemplateOutlet="detalleSol; context: { $implicit: s }" />
+          } @else if (error()) {
+            <div class="pt-vacio"><span class="pt-ico"><app-icono nombre="circle-alert" [tam]="26" /></span><h2>No encontramos esa solicitud</h2><p>{{ error() }}</p>
+              <a class="btn sec" routerLink="/portal/solicitudes">Ver mis solicitudes</a></div>
+          } @else { <p class="tenue">Cargando…</p> }
+        }
+      }
+    </app-portal-marco>
+    <ng-template #detalleSol let-s>
             <div class="pt-cab">
               <div><span class="pt-cod mono tenue">{{ s.codigo }} · {{ s.tipoNombre }}</span><h1>{{ s.asunto }}</h1></div>
               <span [class]="'pt-estado ' + claseEstado(s.estado, s.resultado)">{{ nombreEstado(s.estado, s.resultado) }}</span>
@@ -212,13 +310,13 @@ const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
                         @for (d of s.documentos; track d.id) {
                           <div class="pt-doc"><span class="pt-ico"><app-icono nombre="file-text" [tam]="18" /></span>
                             <span style="min-width:0"><b>{{ d.titulo }}</b><small>{{ d.codigo }} · {{ d.nombreArchivo }} · {{ tamano(d.tamano) }}</small></span>
-                            <button class="btn sec chico" type="button" (click)="descargar(s.codigo, d.id, d.nombreArchivo)"><app-icono nombre="download" [tam]="14" />Descargar</button></div>
+                            <button class="btn sec chico" type="button" (click)="vista() === 'consulta' ? descargarConClave(d.id, d.nombreArchivo) : descargar(s.codigo, d.id, d.nombreArchivo)"><app-icono nombre="download" [tam]="14" />Descargar</button></div>
                         }
                       </div>
                     }
                   </section>
                 } @else {
-                  <section class="pt-tarjeta"><div class="aviso-banda info"><app-icono nombre="hourglass" /><div>Su solicitud está en trámite. Le avisaremos por correo cuando tenga respuesta; también aparecerá aquí.</div></div></section>
+                  <section class="pt-tarjeta"><div class="aviso-banda info"><app-icono nombre="hourglass" /><div>Su solicitud está en trámite. Le avisaremos por correo cuando tenga respuesta; también aparecerá {{ vista() === 'consulta' ? 'en esta consulta' : 'aquí' }}.</div></div></section>
                 }
                 <section class="pt-tarjeta"><h2 style="margin:0 0 .4rem;font-size:1rem">Lo que solicitó</h2><p class="pt-texto">{{ s.detalle }}</p></section>
               </div>
@@ -245,13 +343,7 @@ const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
                 </section>
               </aside>
             </div>
-          } @else if (error()) {
-            <div class="pt-vacio"><span class="pt-ico"><app-icono nombre="circle-alert" [tam]="26" /></span><h2>No encontramos esa solicitud</h2><p>{{ error() }}</p>
-              <a class="btn sec" routerLink="/portal/solicitudes">Ver mis solicitudes</a></div>
-          } @else { <p class="tenue">Cargando…</p> }
-        }
-      }
-    </app-portal-marco>
+    </ng-template>
   `,
 })
 export class Portal {
@@ -286,6 +378,11 @@ export class Portal {
   protected readonly cargando = signal(false);
   protected readonly lista = signal<SolicitudCiudadana[]>([]);
   protected readonly actual = signal<SolicitudCiudadanaDetalle | null>(null);
+  protected readonly numero = signal('');
+  protected readonly clave = signal('');
+  protected readonly pendiente = signal<string | null>(null);
+  protected readonly recibo = signal<{ codigo: string; clave: string; vence: string } | null>(null);
+  protected readonly copiado = signal(false);
 
   protected readonly codigoRuta = computed(() => this.codigo_() ?? '');
   protected readonly correoFijo = computed(() => !!this.correoInicial());
@@ -307,6 +404,7 @@ export class Portal {
       if (v === 'nueva' && this.tipos.some((t) => t.valor === this.tipoInicial())) this.tipo.set(this.tipoInicial() as TipoSolicitud);
       if (v === 'solicitudes') void this.cargarLista();
       if (v === 'detalle' && this.codigo_()) void this.cargarDetalle(this.codigo_()!);
+      if (v === 'consulta' || v === 'sinCuenta') { this.actual.set(null); this.recibo.set(null); this.pendiente.set(null); }
     });
   }
 
@@ -421,6 +519,59 @@ export class Portal {
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e) { if (!this.sinSesion(e)) this.error.set(mensajeError(e, 'No se pudo descargar el documento.')); }
+  }
+
+  protected async consultar(): Promise<void> {
+    this.ocupado.set(true); this.error.set(''); this.errores.set({});
+    try { this.actual.set(await this.ciudadano.consultar(this.numero().trim(), this.clave().trim())); } catch (e) { this.fallo(e); } finally { this.ocupado.set(false); }
+  }
+
+  protected async descargarConClave(id: string, nombre: string | null): Promise<void> {
+    try { this.bajar(await this.ciudadano.descargarConClave(this.numero().trim(), this.clave().trim(), id), nombre); }
+    catch (e) { this.error.set(mensajeError(e, 'No se pudo descargar el documento.')); }
+  }
+
+  protected async presentarSinCuenta(): Promise<void> {
+    const local: Record<string, string> = {};
+    if (this.nombre().trim().length < 3) local['nombre'] = 'Escriba su nombre completo.';
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(this.correo().trim())) local['correo'] = 'Escriba un correo válido.';
+    if (this.asunto().trim().length < 5) local['asunto'] = 'Escriba un asunto de al menos 5 caracteres.';
+    if (this.detalle().trim().length < 20) local['detalle'] = 'Describa lo que necesita (al menos 20 caracteres).';
+    if (!this.acepta()) local['aceptaCondiciones'] = 'Debe aceptar el uso de sus datos para presentar la solicitud.';
+    this.errores.set(local); this.error.set('');
+    if (Object.keys(local).length) return;
+    this.ocupado.set(true);
+    try {
+      const r = await this.ciudadano.presentarSinCuenta({ tipo: this.tipo(), nombre: this.nombre().trim(), identificacion: this.identificacion().trim(), correo: this.correo().trim(),
+        telefono: this.telefono().trim(), asunto: this.asunto().trim(), detalle: this.detalle().trim(), medioNotificacion: 'Correo electrónico', aceptaCondiciones: this.acepta() });
+      this.codigo.set(''); this.pendiente.set(r.id);
+    } catch (e) { this.fallo(e); } finally { this.ocupado.set(false); }
+  }
+
+  protected async confirmarSinCuenta(): Promise<void> {
+    this.ocupado.set(true); this.error.set(''); this.errores.set({});
+    try {
+      this.recibo.set(await this.ciudadano.confirmarSinCuenta(this.pendiente()!, this.codigo().trim()));
+      this.asunto.set(''); this.detalle.set(''); this.pendiente.set(null);
+    } catch (e) { this.fallo(e); } finally { this.ocupado.set(false); }
+  }
+
+  protected async copiarClave(codigo: string, clave: string): Promise<void> {
+    try { await navigator.clipboard.writeText(`Solicitud ${codigo} · clave ${clave}`); this.copiado.set(true); } catch { this.copiado.set(false); }
+  }
+
+  protected async verRecibo(codigo: string, clave: string): Promise<void> {
+    this.numero.set(codigo); this.clave.set(clave);
+    await this.router.navigateByUrl('/portal/consulta');
+    await this.consultar();
+  }
+
+  private bajar(blob: Blob, nombre: string | null): void {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = nombre ?? 'documento';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   protected abierta(e: EstadoSolicitud): boolean { return e === 'Recibida' || e === 'EnTramite'; }

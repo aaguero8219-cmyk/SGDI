@@ -74,6 +74,9 @@ public static class ClavesParametro
     public const string CorreoRemitenteNombre = "correo.remitente_nombre";
     public const string CorreoResumenDiario = "correo.resumen_diario";
     public const string EscalamientoDias = "bandeja.escalamiento_dias";
+    public const string PlazosHabiles = "bandeja.dias_habiles";
+    public const string InformeJefaturas = "bandeja.informe_jefaturas";
+    public const string InformeDiaSemana = "bandeja.informe_dia";
     public const string PreservacionVerificar = "preservacion.verificar";
     public const string PortalActivo = "portal.activo";
     public const string MarcaAgua = "descargas.marca_agua";

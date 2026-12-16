@@ -213,7 +213,7 @@ public class PruebasFirmaSuplenciaYPlazos
         await db.SaveChangesAsync();
         var p = await TableroGestionApi.PlazosHoyAsync(db, 3, hoy, CancellationToken.None);
         Assert.Equal(["Finanzas", "Tesorería"], p.Select(x => x.Unidad));
-        Assert.Equal(new PlazoUnidad("T", "Finanzas", 6, 2, 1, 1, 1, 1, 1, 8, 5), p[0]);
-        Assert.Equal(new PlazoUnidad("S", "Tesorería", 1, 0, 0, 1, 0, 0, 0, null, 3), p[1]);
+        Assert.Equal(new PlazoUnidad("T", "Finanzas", 6, 2, 1, 1, 1, 1, 1, 8, 5, UnidadTitular), p[0]);
+        Assert.Equal(new PlazoUnidad("S", "Tesorería", 1, 0, 0, 1, 0, 0, 0, null, 3, UnidadSuplente), p[1]);
     }
 }

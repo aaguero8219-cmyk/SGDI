@@ -69,7 +69,7 @@ public static class PlantillasSector
     private static readonly PlantillaSector Informe = new("INFORME", "Informe técnico", "INF", "Informe con hallazgos y recomendaciones.", """
         INFORME {{numero}}
         Para: {{destinatario}}
-        De: {{autor}}, {{unidad}}
+        De: {{de}}
         Fecha: {{fecha}}
 
         1. Objetivo
@@ -98,7 +98,7 @@ public static class PlantillasSector
              new("CIRCULAR", "Circular", "CIR", "Comunicación general a todo el personal o a varias unidades.", """
                 CIRCULAR {{numero}}
                 Para: Todo el personal
-                De: {{autor}}, {{unidad}}
+                De: {{de}}
                 Fecha: {{fecha}}
                 Asunto: {{asunto}}
 

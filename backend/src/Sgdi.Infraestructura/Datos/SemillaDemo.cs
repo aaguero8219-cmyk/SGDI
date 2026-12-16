@@ -1555,7 +1555,7 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
                     new CampoPlantilla("fecha_limite", "Atender a más tardar", "Fecha", false)),
                 Cuerpo = """
                     PARA: {{destinatario}}
-                    DE: {{autor}}, {{unidad}}
+                    DE: {{de}}
                     FECHA: {{fecha}}
                     ASUNTO: {{asunto}}
                     PRIORIDAD: {{prioridad}}

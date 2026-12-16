@@ -327,15 +327,26 @@ public static class Redaccion
         var remitente = remitentes is { Count: > 0 } ? await RemitentesBloqueAsync(db, remitentes, ct)
             : firmanteId is { } fid && fid != autorId ? await RemitenteAsync(db, fid, ct) : Remitente(autor.NombreCompleto, autor.Cargo, autor.Unidad);
         var unidad = remitentes is { Count: > 0 } ? await UnidadesTextoAsync(db, remitentes, ct) ?? autor.Unidad : autor.Unidad;
+        // «De:» en una línea: quienes firman con su unidad (no quien redacta, que puede no ser remitente).
+        var de = await DeEnLineaAsync(db, remitentes is { Count: > 0 } ? remitentes : [firmanteId ?? autorId], ct);
         var zona = await parametros.TextoAsync(ClavesParametro.ZonaHoraria, ct) ?? "UTC";
         return new()
         {
             ["empresa"] = await parametros.TextoAsync(ClavesParametro.NombreEmpresa, ct),
             ["lugar"] = await parametros.TextoAsync(ClavesParametro.LugarEmision, ct),
             ["fecha"] = FechaLarga(reloj.GetUtcNow(), zona),
-            ["autor"] = autor.NombreCompleto, ["cargo_autor"] = autor.Cargo, ["unidad"] = unidad, ["remitente"] = remitente,
+            ["autor"] = autor.NombreCompleto, ["cargo_autor"] = autor.Cargo, ["unidad"] = unidad, ["remitente"] = remitente, ["de"] = de,
             ["destinatario"] = string.IsNullOrWhiteSpace(destinatario) ? null : enBloques ? await DestinatariosBloqueAsync(db, destinatario, ct) : destinatario, ["asunto"] = string.IsNullOrWhiteSpace(asunto) ? null : asunto,
         };
+    }
+
+    /// <summary>Remitentes en una línea: «Nombre, Unidad; Nombre, Unidad», en su orden.</summary>
+    private static async Task<string?> DeEnLineaAsync(SgdiDbContext db, IReadOnlyList<Guid> ids, CancellationToken ct)
+    {
+        var datos = await db.Usuarios.AsNoTracking().Where(u => ids.Contains(u.Id)).Select(u => new { u.Id, u.NombreCompleto, Unidad = u.Unidad != null ? u.Unidad.Nombre : null }).ToListAsync(ct);
+        var textos = ids.Select(id => datos.FirstOrDefault(d => d.Id == id)).Where(d => d is not null)
+            .Select(d => d!.Unidad is null ? d.NombreCompleto : $"{d.NombreCompleto}, {d.Unidad}").ToList();
+        return textos.Count == 0 ? null : string.Join("; ", textos);
     }
 
     /// <summary>Remitente del documento: quien lo firma, con su cargo y unidad.</summary>

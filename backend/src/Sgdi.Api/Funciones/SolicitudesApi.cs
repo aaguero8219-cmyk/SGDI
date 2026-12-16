@@ -54,9 +54,16 @@ public static class SolicitudesApi
         g.MapDelete("/{id:guid}/documentos/{documentoId:guid}", Quitar).RequiereAlgunPermiso(Permisos.SolicitudesGestionar, Permisos.SolicitudesAtender);
         g.MapPost("/{id:guid}/responder", Responder).RequiereAlgunPermiso(Permisos.SolicitudesGestionar, Permisos.SolicitudesAtender);
         g.MapPost("/{id:guid}/desistir", Desistir).RequierePermiso(Permisos.SolicitudesGestionar);
+        g.MapPost("/{id:guid}/clave-consulta", ClaveConsulta).RequierePermiso(Permisos.SolicitudesGestionar);
 
         var f = app.MapGroup("/api/feriados").WithTags("Solicitudes de información");
         f.MapGet("/", Feriados).RequireAuthorization();
+        // Calendario de los plazos de la bandeja: si se cuentan en días hábiles y los días no hábiles (para calcular fechas límite).
+        f.MapGet("/bandeja", async (SgdiDbContext db, IServicioParametros parametros, CancellationToken ct) =>
+        {
+            var feriados = await CalendarioHabil.DeLaBandejaAsync(db, parametros, ct);
+            return Results.Ok(new { habiles = feriados is not null, feriados = (feriados ?? []).Select(x => new { x.Fecha, x.Anual }) });
+        }).RequireAuthorization();
         f.MapPost("/", CrearFeriado).RequiereAlgunPermiso(Permisos.SolicitudesGestionar, Permisos.ParametrosGestionar);
         f.MapDelete("/{id:guid}", BorrarFeriado).RequiereAlgunPermiso(Permisos.SolicitudesGestionar, Permisos.ParametrosGestionar);
         app.MapGet("/api/calendario/vencimiento", Vencimiento).WithTags("Solicitudes de información").RequireAuthorization();
@@ -185,6 +192,7 @@ public static class SolicitudesApi
             }),
             PuedeProrrogar = Abierta(s.Estado) && s.ProrrogaDias == 0 && r >= 0,
             PuedeComplementar = s.Estado == EstadoSolicitud.Atendida,
+            DelPortal = s.CuentaCiudadanaId != null, ConClave = s.ClaveConsultaHuella != null,
             ProrrogaMaxima = await parametros.EnteroAsync(ClavesParametro.SolicitudesProrrogaMaxima, 10, ct),
         });
     }
@@ -351,6 +359,25 @@ public static class SolicitudesApi
             EntidadTipo: "SolicitudInformacion", EntidadId: id.ToString()), ct);
         await PortalCiudadanoApi.AvisarRespuestaAsync(http, sol, ct);
         return Results.NoContent();
+    }
+
+    /// <summary>
+    /// Genera (o renueva) la clave para que la persona consulte su solicitud en el portal sin cuenta. Se muestra una sola vez y,
+    /// si hay correo, se le envía. Renovarla invalida la anterior.
+    /// </summary>
+    private static async Task<IResult> ClaveConsulta(Guid id, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora, CancellationToken ct)
+    {
+        var sol = await db.Solicitudes.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (sol is null) return Respuestas.NoEncontrado("La solicitud");
+        var renovada = sol.ClaveConsultaHuella is not null;
+        var (clave, huella) = PortalCiudadanoApi.NuevaClave(sol.Codigo);
+        sol.ClaveConsultaHuella = huella;
+        await db.SaveChangesAsync(ct);
+        var enviada = await PortalCiudadanoApi.EnviarClaveAsync(http, sol, clave, ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Seguridad, renovada ? "solicitud.clave_renovada" : "solicitud.clave_generada",
+            Descripcion: $"{(renovada ? "Renovación" : "Generación")} de la clave de consulta sin cuenta de {sol.Codigo}{(enviada ? ", enviada al correo del solicitante" : "")}.",
+            EntidadTipo: "SolicitudInformacion", EntidadId: sol.Id.ToString()), ct);
+        return Results.Ok(new { sol.Codigo, clave = PortalCiudadanoApi.Formato(clave), enviada, renovada });
     }
 
     private static async Task<IResult> Desistir(Guid id, SolicitudDesistir s, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora, TimeProvider reloj, CancellationToken ct)

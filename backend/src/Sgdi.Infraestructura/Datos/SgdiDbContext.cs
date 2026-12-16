@@ -91,6 +91,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<FalloIntegridad> FallosIntegridad => Set<FalloIntegridad>();
     public DbSet<EntregaArchivoNacional> EntregasArchivoNacional => Set<EntregaArchivoNacional>();
     public DbSet<SolicitudInformacion> Solicitudes => Set<SolicitudInformacion>();
+    public DbSet<PresentacionPortal> PresentacionesPortal => Set<PresentacionPortal>();
     public DbSet<CuentaCiudadana> CuentasCiudadanas => Set<CuentaCiudadana>();
     public DbSet<CorreoPortal> CorreosPortal => Set<CorreoPortal>();
     public DbSet<SolicitudDocumento> SolicitudesDocumentos => Set<SolicitudDocumento>();
@@ -1192,6 +1193,20 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.Nombre).HasMaxLength(120);
             e.HasIndex(x => x.Fecha).IsUnique();
         });
+        m.Entity<PresentacionPortal>(e =>
+        {
+            e.ToTable("presentaciones_portal");
+            e.Property(x => x.Tipo).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Nombre).HasMaxLength(200);
+            e.Property(x => x.Identificacion).HasMaxLength(40);
+            e.Property(x => x.Correo).HasMaxLength(254);
+            e.Property(x => x.Telefono).HasMaxLength(40);
+            e.Property(x => x.Asunto).HasMaxLength(300);
+            e.Property(x => x.Detalle).HasMaxLength(4000);
+            e.Property(x => x.MedioNotificacion).HasMaxLength(300);
+            e.Property(x => x.CodigoHuella).HasMaxLength(64);
+            e.HasIndex(x => new { x.Correo, x.CreadaEn });
+        });
         m.Entity<SolicitudInformacion>(e =>
         {
             e.ToTable("solicitudes_informacion");
@@ -1211,6 +1226,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.MotivoProrroga).HasMaxLength(1000);
             e.Property(x => x.Respuesta).HasMaxLength(4000);
             e.Property(x => x.Fundamento).HasMaxLength(2000);
+            e.Property(x => x.ClaveConsultaHuella).HasMaxLength(64);
             e.HasIndex(x => new { x.Estado, x.Vence });
             e.HasOne(x => x.DocumentoEntrada).WithMany().HasForeignKey(x => x.DocumentoEntradaId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne(x => x.DocumentoRespuesta).WithMany().HasForeignKey(x => x.DocumentoRespuestaId).OnDelete(DeleteBehavior.SetNull);

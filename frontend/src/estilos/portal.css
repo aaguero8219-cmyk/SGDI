@@ -364,3 +364,6 @@ app-portal-marco { display: flex; flex-direction: column; min-height: 100dvh; ba
 .pt-vacio h2 { margin: .4rem 0 0; font-size: clamp(1.2rem, 1rem + .8vw, 1.5rem); color: var(--titulo); }
 .pt-vacio p { margin: 0; max-width: 56ch; color: var(--texto-suave); line-height: 1.55; }
 .pt-vacio-acc { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: .6rem; }
+
+/* Clave de consulta sin cuenta: grande y fácil de copiar o dictar */
+.pt-clave { margin: .4rem 0 .6rem; padding: .6rem 1.2rem; border-radius: 12px; border: 1px dashed var(--azul); font-size: 1.6rem; font-weight: 700; letter-spacing: .2em; color: var(--azul); background: var(--realce); user-select: all; }

@@ -473,3 +473,14 @@ dialog.ri[open] { display: flex; flex-direction: column; }
 .of-guardar { width: 100%; justify-content: center; min-height: 42px; }
 .of-hecho { display: grid; justify-items: center; gap: .4rem; text-align: center; padding: 1.4rem .5rem; color: var(--ok); }
 .of-hecho b, .of-hecho span { color: var(--titulo); }
+
+/* Atajos de plazo (días hábiles o naturales) junto a la fecha límite */
+.plazos-rapidos { display: flex; gap: 4px; margin-top: 4px; }
+.plazos-rapidos button { font: inherit; font-size: .72rem; padding: .1rem .45rem; border-radius: 999px; border: 1px solid var(--borde); background: transparent; color: var(--texto-suave); cursor: pointer; }
+.plazos-rapidos button[aria-pressed='true'] { background: var(--azul); border-color: var(--azul); color: var(--sobre-azul, #fff); }
+
+/* Detalle de una unidad en «Plazos por unidad, hoy» */
+.pz-unidad { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+.pz-unidad:hover b { text-decoration: underline; }
+.pz-det-fila > td { background: var(--sup-2); padding: .6rem .8rem; }
+.pz-det { margin-bottom: .4rem; font-size: .84rem; }

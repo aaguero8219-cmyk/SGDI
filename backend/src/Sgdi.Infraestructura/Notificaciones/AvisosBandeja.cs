@@ -62,6 +62,15 @@ public static class AvisosBandeja
         => new("distribucion.devuelta", $"{codigo} le fue devuelto", Recortar(motivo, 300), enlace,
             Datos: new Dictionary<string, string?> { ["documento"] = codigo, ["motivo"] = Recortar(motivo, 600), ["devuelto_por"] = devueltoPor });
 
+    /// <summary>A quien deja trámites reasignados por la jefatura: cuántos, a quién y por qué.</summary>
+    public static Aviso Reasignadas(IReadOnlyList<string> codigos, string a, string por, string motivo)
+    {
+        var lista = codigos.Count <= 5 ? string.Join(", ", codigos) : string.Join(", ", codigos.Take(5)) + $" y {codigos.Count - 5} más";
+        var titulo = codigos.Count == 1 ? $"{codigos[0]} pasó a {a}" : $"{codigos.Count} trámites pasaron a {a}";
+        return new Aviso("distribucion.reasignada", titulo, $"{por} reasignó: {lista}. Motivo: {Recortar(motivo, 300)}", "/bandeja",
+            Datos: new Dictionary<string, string?> { ["documentos"] = lista, ["cantidad"] = codigos.Count.ToString(), ["a"] = a, ["reasignado_por"] = por, ["motivo"] = Recortar(motivo, 500) });
+    }
+
     private static string Recortar(string t, int n) => t.Length <= n ? t : t[..n] + "…";
 }
 

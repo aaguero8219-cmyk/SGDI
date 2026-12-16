@@ -75,6 +75,10 @@ const MESES_LARGO = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'jul
           <span class="pt-ico"><app-icono nombre="send" [tam]="20" /></span><b>Solicitar información</b>
           <p>Información pública, derecho de petición o sus datos personales.</p><span class="pt-ir">Empezar <app-icono nombre="arrow-right" [tam]="14" /></span>
         </a>
+        <a class="pt-acceso" routerLink="/portal/consulta">
+          <span class="pt-ico"><app-icono nombre="search" [tam]="20" /></span><b>Consultar sin cuenta</b>
+          <p>Con el número de su solicitud y la clave de consulta.</p><span class="pt-ir">Consultar <app-icono nombre="arrow-right" [tam]="14" /></span>
+        </a>
         <a class="pt-acceso" [routerLink]="ciudadano.activa() ? '/portal/solicitudes' : '/portal/ingresar'">
           <span class="pt-ico"><app-icono nombre="inbox" [tam]="20" /></span><b>Mis solicitudes</b>
           <p>Vea en qué etapa está cada trámite y lea las respuestas.</p><span class="pt-ir">{{ ciudadano.activa() ? 'Ver mis solicitudes' : 'Ingresar' }} <app-icono nombre="arrow-right" [tam]="14" /></span>

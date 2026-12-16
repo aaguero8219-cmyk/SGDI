@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
+import { CalendarioService } from '@core/calendario.service';
 import { CorrespondenciaUnidad as Estado } from '@core/archivo';
 import { erroresCampo, mensajeError } from '@core/interceptor';
 import { NotificacionesService } from '@core/notificaciones.service';
@@ -96,6 +97,8 @@ export function diaMas(dias: number, desde = new Date()): string {
                   <div class="plazos" role="group" aria-label="Plazos frecuentes">
                     @for (p of plazos; track p.dias) { <button type="button" [attr.aria-pressed]="limite() === dia(p.dias)" (click)="limite.set(dia(p.dias))">{{ p.texto }}</button> }
                   </div>
+                  @if (calendario.habiles()) { <small class="ayuda">Plazos en días hábiles: sin fines de semana ni feriados.</small> }
+                  @if (calendario.inhabil(limite())) { <small class="ayuda">Ese día no es hábil.</small> }
                   @if (errores()['fechaLimite']) { <small class="error-campo">{{ errores()['fechaLimite'] }}</small> }
                 </div>
                 <p class="pequeno tenue" style="margin:0">Le llegará un correo con la indicación y el plazo, lo verá en su bandeja y en el inicio, y recibirá recordatorios hasta atenderlo.</p>
@@ -130,14 +133,17 @@ export class CorrespondenciaUnidad {
   protected readonly error = signal('');
   protected readonly enviando = signal(false);
   protected readonly hoy = diaMas(0);
-  protected readonly dia = (n: number) => diaMas(n);
-  protected readonly plazos = [{ dias: 1, texto: 'Mañana' }, { dias: 3, texto: '3 días' }, { dias: 5, texto: '5 días' }, { dias: 10, texto: '10 días' }, { dias: 15, texto: '15 días' }];
+  protected readonly calendario = inject(CalendarioService);
+  /** Fecha límite a n días, hábiles si la organización cuenta así. */
+  protected readonly dia = (n: number) => this.calendario.mas(n);
+  protected readonly plazos = [{ dias: 1, texto: '1 día' }, { dias: 3, texto: '3 días' }, { dias: 5, texto: '5 días' }, { dias: 10, texto: '10 días' }, { dias: 15, texto: '15 días' }];
 
   protected readonly sinRestringidos = computed(() =>
     this.nivelAcceso() === 'RES' && !!this.usuarioId() && this.estado()?.funcionarios.find((f) => f.id === this.usuarioId())?.restringidos === false);
   protected readonly listo = computed(() => !!this.usuarioId() && this.instruccion().trim().length >= 5 && !!this.limite() && !this.sinRestringidos());
 
   constructor() {
+    void this.calendario.cargar();
     effect(() => void this.cargar(this.documentoId()));
   }
 

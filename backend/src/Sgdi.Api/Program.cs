@@ -264,6 +264,7 @@ Disposicion.Mapear(app);
 Prestamos.Mapear(app);
 RecepcionDistribucion.Mapear(app);
 CorrespondenciaUnidad.Mapear(app);
+Reasignacion.Mapear(app);
 PlantillasNotificacionApi.Mapear(app);
 SuplenciasApi.Mapear(app);
 Redaccion.Mapear(app);

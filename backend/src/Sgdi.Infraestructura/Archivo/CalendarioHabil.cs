@@ -1,4 +1,7 @@
+using Microsoft.EntityFrameworkCore;
 using Sgdi.Dominio.Archivo;
+using Sgdi.Infraestructura.Datos;
+using Sgdi.Infraestructura.Parametrizacion;
 
 namespace Sgdi.Infraestructura.Archivo;
 
@@ -23,6 +26,22 @@ public static class CalendarioHabil
         }
         return d;
     }
+
+    /// <summary>Calendario de la bandeja: los días no hábiles si los plazos se cuentan en días hábiles; null si en naturales.</summary>
+    public static async Task<IReadOnlyCollection<Feriado>?> DeLaBandejaAsync(SgdiDbContext db, IServicioParametros parametros, CancellationToken ct)
+        => await parametros.BooleanoAsync(ClavesParametro.PlazosHabiles, true, ct) ? await db.Feriados.AsNoTracking().ToListAsync(ct) : null;
+
+    /// <summary>
+    /// Días de <paramref name="hoy"/> a <paramref name="vence"/> (negativo si ya venció): hábiles si hay calendario,
+    /// naturales si <paramref name="feriados"/> es null (la organización cuenta en días naturales).
+    /// </summary>
+    /// <remarks>Lo vencido cuenta al menos un día de atraso, aunque hoy sea fin de semana o feriado.</remarks>
+    public static int Dias(DateOnly hoy, DateOnly vence, IReadOnlyCollection<Feriado>? feriados)
+        => feriados is null ? vence.DayNumber - hoy.DayNumber : vence < hoy ? Math.Min(-1, Restantes(hoy, vence, feriados)) : Restantes(hoy, vence, feriados);
+
+    /// <summary>Fecha a <paramref name="dias"/> días de hoy, hábiles o naturales.</summary>
+    public static DateOnly Mas(DateOnly hoy, int dias, IReadOnlyCollection<Feriado>? feriados)
+        => feriados is null ? hoy.AddDays(dias) : Sumar(hoy, dias, feriados);
 
     /// <summary>Días hábiles que faltan desde <paramref name="hoy"/> hasta el vencimiento (negativo si ya venció).</summary>
     public static int Restantes(DateOnly hoy, DateOnly vence, IReadOnlyCollection<Feriado> feriados)
