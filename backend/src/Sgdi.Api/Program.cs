@@ -270,6 +270,7 @@ Redaccion.Mapear(app);
 Firmas.Mapear(app);
 BusquedaReportes.Mapear(app);
 NotificacionesApi.Mapear(app);
+PushApi.Mapear(app);
 HistorialCorreosApi.Mapear(app);
 Oidc.Mapear(app);
 Accesos.Mapear(app);

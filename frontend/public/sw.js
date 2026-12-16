@@ -3,8 +3,9 @@
  * - Nunca guarda respuestas de /api/, /oficina/, /scim/ ni /cmis/: los documentos y datos no quedan en el dispositivo.
  * - Archivos de la aplicación con huella (.js/.css/fuentes/íconos): primero la caché, así abre rápido y sin red.
  * - Navegación: primero la red; sin conexión muestra la última versión de la aplicación con un aviso.
+ * - Notificaciones push: muestra los avisos que envía el servidor (cifrados de extremo a extremo) y al tocarlos abre su enlace.
  */
-const VERSION = 'sgdi-v1';
+const VERSION = 'sgdi-v2';
 const ESTATICOS = `${VERSION}-estaticos`;
 const PAGINAS = `${VERSION}-paginas`;
 const NUNCA = /^\/(api|oficina|scim|cmis|descargas|salud)(\/|$)/;
@@ -45,4 +46,28 @@ self.addEventListener('fetch', (e) => {
       })),
     );
   }
+});
+
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { titulo: e.data ? e.data.text() : '' }; }
+  const titulo = d.titulo || 'SGDI';
+  e.waitUntil(self.registration.showNotification(titulo, {
+    body: d.mensaje || '',
+    icon: '/iconos/sgdi-192.png',
+    badge: '/iconos/sgdi-192.png',
+    tag: d.id || undefined,
+    data: { enlace: typeof d.enlace === 'string' && d.enlace.startsWith('/') ? d.enlace : '/' },
+  }));
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const destino = new URL((e.notification.data && e.notification.data.enlace) || '/', self.location.origin).href;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((ventanas) => {
+    // Si SGDI ya está abierto, se usa esa ventana; si no, se abre una.
+    const abierta = ventanas.find((v) => new URL(v.url).origin === self.location.origin);
+    if (abierta) return abierta.focus().then((v) => (v && 'navigate' in v ? v.navigate(destino) : undefined));
+    return self.clients.openWindow(destino);
+  }));
 });

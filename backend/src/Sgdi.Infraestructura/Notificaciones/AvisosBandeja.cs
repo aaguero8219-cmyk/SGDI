@@ -43,6 +43,13 @@ public static class AvisosBandeja
         => new("distribucion.vencida", $"Venció la asignación de {codigo}", $"{funcionario} no la ha atendido; la fecha límite era el {Fecha(limite)}.", enlace,
             Datos: new Dictionary<string, string?> { ["documento"] = codigo, ["funcionario"] = funcionario, ["fecha_limite"] = Fecha(limite) });
 
+    /// <summary>Escalamiento de un trámite vencido a la jefatura de la unidad (o a la superior).</summary>
+    public static Aviso Escalada(string codigo, string responsable, int dias, DateOnly limite, bool superior, string enlace)
+        => new("distribucion.escalada", $"Escalamiento: {codigo} lleva {dias} día(s) vencido",
+            $"Está a cargo de {responsable}; la fecha límite era el {Fecha(limite)}. Se le avisa como jefatura{(superior ? " superior" : " de la unidad")}.", enlace,
+            Datos: new Dictionary<string, string?> { ["documento"] = codigo, ["responsable"] = responsable, ["dias"] = dias.ToString(), ["fecha_limite"] = Fecha(limite),
+                ["nivel"] = superior ? "jefatura superior" : "jefatura de la unidad" });
+
     public static Aviso Acuse(string codigo, string? unidad, string enlace)
         => new("distribucion.acuse", $"{unidad} acusó recibo de {codigo}", null, enlace,
             Datos: new Dictionary<string, string?> { ["documento"] = codigo, ["unidad"] = unidad });

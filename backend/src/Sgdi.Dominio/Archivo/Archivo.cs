@@ -190,6 +190,8 @@ public sealed class Distribucion : Entidad, IAuditable, IConFechas
     public Guid? RecibidoPor { get; set; }
     /// <summary>Último día en que se envió un recordatorio de esta asignación.</summary>
     public DateOnly? UltimoRecordatorio { get; set; }
+    /// <summary>Escalamiento por atraso ya avisado: 0 ninguno, 1 a la jefatura de la unidad, 2 a la jefatura superior.</summary>
+    public int Escalamiento { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }
 }

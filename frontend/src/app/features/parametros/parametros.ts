@@ -318,7 +318,7 @@ export class Parametros {
   async guardarUnidad(): Promise<void> {
     const u = this.unidad();
     if (!u) return;
-    const cuerpo = { codigo: u.codigo, nombre: u.nombre, unidadPadreId: u.unidadPadreId || null, activa: u.activa ?? true };
+    const cuerpo = { codigo: u.codigo, nombre: u.nombre, unidadPadreId: u.unidadPadreId || null, activa: u.activa ?? true, diasEscalamiento: u.diasEscalamiento ?? null };
     try {
       if (u.id) await firstValueFrom(this.http.put(`/api/unidades/${u.id}`, cuerpo));
       else await firstValueFrom(this.http.post('/api/unidades', cuerpo));

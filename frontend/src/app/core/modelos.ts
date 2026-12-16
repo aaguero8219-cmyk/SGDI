@@ -103,7 +103,11 @@ export interface ConflictoUsuario {
 export interface EmergenciaActiva { usuarioId: string; usuario: string; nombreCompleto: string; vigenteHasta: string | null; justificacion: string | null; asignadoEn: string; }
 export interface InformeSegregacion { reglas: ReglaSod[]; conflictos: ConflictoUsuario[]; rolesConConflicto: Rol[]; emergencias: EmergenciaActiva[]; }
 
-export interface Unidad { id: string; codigo: string; nombre: string; unidadPadreId: string | null; activa: boolean; usuarios: number; }
+export interface Unidad {
+  id: string; codigo: string; nombre: string; unidadPadreId: string | null; activa: boolean; usuarios: number;
+  /** Días de atraso para escalar lo vencido a la jefatura (nulo: el plazo general; 0: no se escala). */
+  diasEscalamiento?: number | null;
+}
 
 export type TipoParametro = 'Texto' | 'Entero' | 'Decimal' | 'Booleano' | 'Color' | 'Lista' | 'Json' | 'Url' | 'Correo';
 

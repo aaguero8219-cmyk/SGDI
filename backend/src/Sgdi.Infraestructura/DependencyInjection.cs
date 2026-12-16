@@ -85,11 +85,16 @@ public static class DependencyInjection
         s.AddSingleton<ResumenDiario>();
         s.AddSingleton<AvisosTeams>();
         s.AddHttpClient(AvisosTeams.ClienteHttp, c => c.Timeout = TimeSpan.FromSeconds(20));
+        // Notificaciones push (Web Push con VAPID) a los dispositivos que la persona suscribió.
+        s.AddHttpClient(ServicioPush.ClienteHttp, c => c.Timeout = TimeSpan.FromSeconds(15));
+        s.AddSingleton<ServicioPush>();
+        s.AddSingleton<EnviadorPush>();
         if (config.GetValue("Notificaciones:Procesar", true))
         {
             s.AddHostedService(sp => sp.GetRequiredService<EnviadorCorreos>());
             s.AddHostedService(sp => sp.GetRequiredService<ResumenDiario>());
             s.AddHostedService(sp => sp.GetRequiredService<AvisosTeams>());
+            s.AddHostedService(sp => sp.GetRequiredService<EnviadorPush>());
         }
         if (config.GetValue("Busqueda:Indexar", true)) s.AddHostedService(sp => sp.GetRequiredService<IndexadorContenido>());
 

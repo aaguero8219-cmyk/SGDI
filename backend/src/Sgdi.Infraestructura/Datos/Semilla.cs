@@ -169,6 +169,8 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         P(ClavesParametro.CorreoRemitenteNombre, "Notificaciones", 2, "Nombre del remitente", TipoParametro.Texto, "SGDI", max: 80),
         P(ClavesParametro.CorreoResumenDiario, "Notificaciones", 3, "Resumen diario de pendientes", TipoParametro.Booleano, "true", "Un aviso por persona con lo vencido o por vencer en su bandeja, préstamos y revisiones."),
         P(ClavesParametro.CorreoHoraResumen, "Notificaciones", 4, "Hora del resumen diario", TipoParametro.Entero, "7", "Hora local (0 a 23).", min: 0, max: 23),
+        P(ClavesParametro.EscalamientoDias, "Notificaciones", 5, "Escalar lo vencido después de (días)", TipoParametro.Entero, "3",
+            "Días de atraso tras los que un trámite vencido se avisa a la jefatura de su unidad; al doble, a la jefatura superior. Cada unidad puede tener su propio plazo. 0: no se escala.", min: 0, max: 60),
 
         P(ClavesParametro.ColorPrimario, "Apariencia", 1, "Color primario", TipoParametro.Color, "#1e4fd8",
             "Botones, enlaces, opción activa del menú y selección. De él se calculan los fondos suaves de realce.", publico: true),

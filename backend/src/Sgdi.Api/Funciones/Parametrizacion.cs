@@ -20,8 +20,9 @@ public sealed record SolicitudElemento(
 public sealed record MenuDto(Guid Id, string Codigo, string Titulo, string Grupo, string Ruta, string Icono, int Orden, string? Permiso, bool Activa, bool EnConstruccion);
 public sealed record SolicitudMenu([Required, MaxLength(80)] string Titulo, [Required, MaxLength(80)] string Grupo, [Required, MaxLength(60)] string Icono,
     int Orden, [MaxLength(80)] string? Permiso, bool Activa);
-public sealed record UnidadDto(Guid Id, string Codigo, string Nombre, Guid? UnidadPadreId, bool Activa, int Usuarios);
-public sealed record SolicitudUnidad([Required, MaxLength(30)] string Codigo, [Required, MaxLength(160)] string Nombre, Guid? UnidadPadreId, bool Activa = true);
+public sealed record UnidadDto(Guid Id, string Codigo, string Nombre, Guid? UnidadPadreId, bool Activa, int Usuarios, int? DiasEscalamiento = null);
+public sealed record SolicitudUnidad([Required, MaxLength(30)] string Codigo, [Required, MaxLength(160)] string Nombre, Guid? UnidadPadreId, bool Activa = true,
+    [Range(0, 60)] int? DiasEscalamiento = null);
 
 public static class Parametrizacion
 {
@@ -155,13 +156,13 @@ public static class Parametrizacion
 
     private static async Task<IResult> Unidades(SgdiDbContext db, CancellationToken ct)
         => Results.Ok(await db.Unidades.AsNoTracking().OrderBy(u => u.Nombre)
-            .Select(u => new UnidadDto(u.Id, u.Codigo, u.Nombre, u.UnidadPadreId, u.Activa, db.Usuarios.Count(x => x.UnidadId == u.Id))).ToListAsync(ct));
+            .Select(u => new UnidadDto(u.Id, u.Codigo, u.Nombre, u.UnidadPadreId, u.Activa, db.Usuarios.Count(x => x.UnidadId == u.Id), u.DiasEscalamiento)).ToListAsync(ct));
 
     private static async Task<IResult> CrearUnidad(SolicitudUnidad s, SgdiDbContext db, CancellationToken ct)
     {
         var codigo = s.Codigo.Trim().ToUpperInvariant();
         if (await db.Unidades.AnyAsync(u => u.Codigo == codigo, ct)) return Respuestas.Validacion("codigo", "Ya existe una unidad con ese código.");
-        var u = new Dominio.Seguridad.Unidad { Codigo = codigo, Nombre = s.Nombre.Trim(), UnidadPadreId = s.UnidadPadreId, Activa = s.Activa };
+        var u = new Dominio.Seguridad.Unidad { Codigo = codigo, Nombre = s.Nombre.Trim(), UnidadPadreId = s.UnidadPadreId, Activa = s.Activa, DiasEscalamiento = s.DiasEscalamiento };
         db.Unidades.Add(u);
         await db.SaveChangesAsync(ct);
         return Results.Created($"/api/unidades/{u.Id}", new { u.Id });
@@ -174,7 +175,7 @@ public static class Parametrizacion
         var codigo = s.Codigo.Trim().ToUpperInvariant();
         if (await db.Unidades.AnyAsync(x => x.Codigo == codigo && x.Id != id, ct)) return Respuestas.Validacion("codigo", "Ya existe una unidad con ese código.");
         if (s.UnidadPadreId == id) return Respuestas.Validacion("unidadPadreId", "Una unidad no puede depender de sí misma.");
-        u.Codigo = codigo; u.Nombre = s.Nombre.Trim(); u.UnidadPadreId = s.UnidadPadreId; u.Activa = s.Activa;
+        u.Codigo = codigo; u.Nombre = s.Nombre.Trim(); u.UnidadPadreId = s.UnidadPadreId; u.Activa = s.Activa; u.DiasEscalamiento = s.DiasEscalamiento;
         await db.SaveChangesAsync(ct);
         return Results.NoContent();
     }

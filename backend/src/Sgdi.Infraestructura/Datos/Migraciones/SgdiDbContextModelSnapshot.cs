@@ -18,7 +18,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261215200903_RespuestaVinculada";
+    public override string LastMigrationId => "20261216005909_EscalamientoYPush";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -909,6 +909,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("EnviadoPor")
                     .HasColumnType("uuid")
                     .HasColumnName("enviado_por");
+
+                b.Property<int>("Escalamiento")
+                    .HasColumnType("integer")
+                    .HasColumnName("escalamiento");
 
                 b.Property<string>("Estado")
                     .IsRequired()
@@ -4892,6 +4896,35 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("suscripciones_webhook");
             });
 
+        modelBuilder.Entity("Sgdi.Dominio.Notificaciones.ClaveVapid", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("ClavePrivadaProtegida")
+                    .IsRequired()
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("clave_privada_protegida");
+
+                b.Property<string>("ClavePublica")
+                    .IsRequired()
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)")
+                    .HasColumnName("clave_publica");
+
+                b.Property<DateTimeOffset>("CreadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("creado_en");
+
+                b.HasKey("Id")
+                    .HasName("pk_claves_vapid");
+
+                b.ToTable("claves_vapid");
+            });
+
         modelBuilder.Entity("Sgdi.Dominio.Notificaciones.Notificacion", b =>
             {
                 b.Property<Guid>("Id")
@@ -4958,6 +4991,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("proximo_intento");
 
+                b.Property<bool>("PushPendiente")
+                    .HasColumnType("boolean")
+                    .HasColumnName("push_pendiente");
+
                 b.Property<string>("Tipo")
                     .IsRequired()
                     .HasMaxLength(60)
@@ -4990,6 +5027,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("UsuarioId", "Leida", "CreadoEn")
                     .HasDatabaseName("ix_notificaciones_usuario_id_leida_creado_en");
+
+                b.HasIndex(new[] { "CreadoEn" }, "ix_notificaciones_push_pendiente")
+                    .HasDatabaseName("ix_notificaciones_creado_en1")
+                    .HasFilter("push_pendiente = true");
 
                 b.ToTable("notificaciones");
             });
@@ -5045,6 +5086,65 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasName("pk_plantillas_notificacion");
 
                 b.ToTable("plantillas_notificacion");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Notificaciones.SuscripcionPush", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("Auth")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("auth");
+
+                b.Property<DateTimeOffset>("CreadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("creado_en");
+
+                b.Property<string>("Dispositivo")
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)")
+                    .HasColumnName("dispositivo");
+
+                b.Property<string>("Endpoint")
+                    .IsRequired()
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("endpoint");
+
+                b.Property<int>("Fallos")
+                    .HasColumnType("integer")
+                    .HasColumnName("fallos");
+
+                b.Property<string>("P256dh")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("p256dh");
+
+                b.Property<DateTimeOffset?>("UltimoEnvio")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("ultimo_envio");
+
+                b.Property<Guid>("UsuarioId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("usuario_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_suscripciones_push");
+
+                b.HasIndex("Endpoint")
+                    .IsUnique()
+                    .HasDatabaseName("ix_suscripciones_push_endpoint");
+
+                b.HasIndex("UsuarioId")
+                    .HasDatabaseName("ix_suscripciones_push_usuario_id");
+
+                b.ToTable("suscripciones_push");
             });
 
         modelBuilder.Entity("Sgdi.Dominio.Notificaciones.TareaProgramada", b =>
@@ -6149,6 +6249,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("CreadoEn")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("creado_en");
+
+                b.Property<int?>("DiasEscalamiento")
+                    .HasColumnType("integer")
+                    .HasColumnName("dias_escalamiento");
 
                 b.Property<DateTimeOffset?>("ModificadoEn")
                     .HasColumnType("timestamp with time zone")
@@ -7375,6 +7479,18 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired()
                     .HasConstraintName("fk_pendientes_pospuestos_usuarios_usuario_id");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Notificaciones.SuscripcionPush", b =>
+            {
+                b.HasOne("Sgdi.Dominio.Seguridad.Usuario", "Usuario")
+                    .WithMany()
+                    .HasForeignKey("UsuarioId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_suscripciones_push_usuarios_usuario_id");
+
+                b.Navigation("Usuario");
             });
 
         modelBuilder.Entity("Sgdi.Dominio.Notificaciones.VinculoExterno", b =>

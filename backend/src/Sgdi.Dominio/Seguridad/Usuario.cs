@@ -45,6 +45,8 @@ public sealed class Unidad : Entidad, IAuditable, IConFechas
     public required string Codigo { get; set; }
     public required string Nombre { get; set; }
     public Guid? UnidadPadreId { get; set; }
+    /// <summary>Días de atraso tras los que lo vencido se escala a la jefatura (y al doble, a la superior). Nulo: el general; 0: no se escala.</summary>
+    public int? DiasEscalamiento { get; set; }
     public bool Activa { get; set; } = true;
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }

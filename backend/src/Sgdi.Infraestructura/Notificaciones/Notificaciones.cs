@@ -12,7 +12,9 @@ using Sgdi.Dominio.Documentos;
 using Sgdi.Dominio.Notificaciones;
 using Sgdi.Dominio.Produccion;
 using Sgdi.Infraestructura.Datos;
+using Sgdi.Dominio.Seguridad;
 using Sgdi.Infraestructura.Parametrizacion;
+using Sgdi.Infraestructura.Seguridad;
 
 namespace Sgdi.Infraestructura.Notificaciones;
 
@@ -89,6 +91,14 @@ public sealed class ServicioNotificaciones(SgdiDbContext db, IServicioParametros
     /// Los avisos de la bandeja dirigidos a una persona que está ausente con suplencia vigente también le llegan al suplente, con el
     /// prefijo «Suplencia de …». No aplica a los avisos a toda una unidad (esos llegan a quien suple la jefatura) ni a los de la suplencia misma.
     /// </param>
+    /// <summary>Quiénes tienen algún dispositivo suscrito a las notificaciones push.</summary>
+    private async Task<HashSet<Guid>> ConPushAsync(IEnumerable<Guid> usuarios, CancellationToken ct)
+    {
+        var ids = usuarios.ToArray();
+        if (ids.Length == 0) return [];
+        return (await db.SuscripcionesPush.AsNoTracking().Where(s => ids.Contains(s.UsuarioId)).Select(s => s.UsuarioId).Distinct().ToListAsync(ct)).ToHashSet();
+    }
+
     private async Task EnviarAsync(IEnumerable<Guid> usuarios, Aviso aviso, Guid? excepto, bool copiarASuplentes, CancellationToken ct)
     {
         var ids = usuarios.Where(u => u != excepto).Distinct().ToArray();
@@ -97,6 +107,7 @@ public sealed class ServicioNotificaciones(SgdiDbContext db, IServicioParametros
         var destinos = await db.Usuarios.AsNoTracking().Where(u => ids.Contains(u.Id) && u.Activo)
             .Select(u => new { u.Id, u.NombreCompleto, u.NotificarPorCorreo, u.CorreoCategoriasDesactivadas }).ToListAsync(ct);
         var plantilla = await PlantillaAsync(aviso.Tipo, ct);
+        var conPush = await ConPushAsync(destinos.Select(d => d.Id), ct);
         foreach (var d in destinos)
         {
             var porCorreo = conCorreo && (aviso.ForzarCorreo || CatalogoAvisos.VaPorCorreo(aviso.Tipo, d.NotificarPorCorreo, d.CorreoCategoriasDesactivadas));
@@ -104,6 +115,7 @@ public sealed class ServicioNotificaciones(SgdiDbContext db, IServicioParametros
             db.Notificaciones.Add(new Notificacion
             {
                 UsuarioId = d.Id, Tipo = aviso.Tipo, Titulo = Recortar(titulo, 300), Mensaje = mensaje is null ? null : Recortar(mensaje, 1000), Enlace = aviso.Enlace,
+                PushPendiente = conPush.Contains(d.Id),
                 Correo = porCorreo ? (correo.Configurado ? EstadoCorreo.Pendiente : EstadoCorreo.Error) : EstadoCorreo.NoAplica,
                 ErrorCorreo = porCorreo && !correo.Configurado ? "El servicio de correo no está configurado." : null,
             });
@@ -117,6 +129,7 @@ public sealed class ServicioNotificaciones(SgdiDbContext db, IServicioParametros
                 var sup = copias.Select(x => x.Suplente).ToList();
                 var datos = await db.Usuarios.AsNoTracking().Where(u => sup.Contains(u.Id) && u.Activo)
                     .Select(u => new { u.Id, u.NombreCompleto, u.NotificarPorCorreo, u.CorreoCategoriasDesactivadas }).ToListAsync(ct);
+                var supConPush = await ConPushAsync(datos.Select(d => d.Id), ct);
                 foreach (var d in datos)
                 {
                     var titular = copias.First(x => x.Suplente == d.Id).Titular;
@@ -125,7 +138,7 @@ public sealed class ServicioNotificaciones(SgdiDbContext db, IServicioParametros
                     db.Notificaciones.Add(new Notificacion
                     {
                         UsuarioId = d.Id, Tipo = aviso.Tipo, Titulo = Recortar($"Suplencia de {titular}: {titulo}", 300), Mensaje = mensaje is null ? null : Recortar(mensaje, 1000),
-                        Enlace = aviso.Enlace,
+                        Enlace = aviso.Enlace, PushPendiente = supConPush.Contains(d.Id),
                         Correo = porCorreo ? (correo.Configurado ? EstadoCorreo.Pendiente : EstadoCorreo.Error) : EstadoCorreo.NoAplica,
                         ErrorCorreo = porCorreo && !correo.Configurado ? "El servicio de correo no está configurado." : null,
                     });
@@ -381,6 +394,8 @@ public sealed class ResumenDiario(IServiceScopeFactory fabrica, ILogger<ResumenD
 
         var hoy = DateOnly.FromDateTime(local.DateTime);
         var creados = await RecordarAsignacionesAsync(db, alcance.ServiceProvider.GetRequiredService<ServicioNotificaciones>(), hoy, ct);
+        creados += await EscalarVencidosAsync(db, alcance.ServiceProvider.GetRequiredService<ServicioNotificaciones>(),
+            alcance.ServiceProvider.GetRequiredService<ServicioPermisos>(), await parametros.EnteroAsync(ClavesParametro.EscalamientoDias, 3, ct), hoy, ct);
         if (!conResumen) return creados;
         var abiertas = await db.Distribuciones.AsNoTracking()
             .Where(d => (d.Estado == EstadoDistribucion.Pendiente || d.Estado == EstadoDistribucion.Recibida) && d.FechaLimite != null && d.FechaLimite <= hoy.AddDays(2)
@@ -420,6 +435,57 @@ public sealed class ResumenDiario(IServiceScopeFactory fabrica, ILogger<ResumenD
                 .Select(g => (nombres.GetValueOrDefault(g.Key) ?? "Sin unidad", g.Count(d => d.Vencida), g.Count(d => !d.Vencida))).ToList();
             if (ResumenTeams.Construir(porUnidad, prestamos.Values.Sum()) is { } aviso) await teams.EncolarAsync(aviso, ct);
         }
+        return creados;
+    }
+
+    /// <summary>
+    /// Escalamiento de lo vencido: a los N días de atraso (los de la unidad destino o <paramref name="diasGeneral"/>) se avisa a la
+    /// jefatura de la unidad; a los 2N, a la jefatura de la unidad superior. Cada nivel se avisa una sola vez y nunca a quien lo tiene.
+    /// Lo enviado a una unidad que ya se asignó lo escala la asignación. Con suplencia, el aviso le llega también al suplente.
+    /// </summary>
+    public static async Task<int> EscalarVencidosAsync(SgdiDbContext db, ServicioNotificaciones servicio, ServicioPermisos permisos, int diasGeneral, DateOnly hoy,
+        CancellationToken ct)
+    {
+        var unidades = await db.Unidades.AsNoTracking().ToDictionaryAsync(u => u.Id, u => new { u.Nombre, u.UnidadPadreId, u.DiasEscalamiento }, ct);
+        var lista = await db.Distribuciones.Include(d => d.Documento).Include(d => d.UsuarioDestino)
+            .Where(d => d.Escalamiento < 2 && d.FechaLimite != null && d.FechaLimite < hoy
+                && (d.Estado == EstadoDistribucion.Pendiente || d.Estado == EstadoDistribucion.Recibida)
+                && !(d.UsuarioDestinoId == null && db.Distribuciones.Any(a => a.OrigenId == d.Id && a.Estado != EstadoDistribucion.Devuelta)))
+            .ToListAsync(ct);
+        var jefaturas = new Dictionary<Guid, List<Guid>>();
+        async Task<List<Guid>> JefaturasAsync(Guid? unidad)
+        {
+            if (unidad is not { } u) return [];
+            if (jefaturas.TryGetValue(u, out var ya)) return ya;
+            var lista = new List<Guid>();
+            foreach (var id in await db.Usuarios.AsNoTracking().Where(x => x.Activo && x.UnidadId == u).Select(x => x.Id).ToListAsync(ct))
+                if ((await permisos.EstadoAsync(id, ct)).Permisos.Contains(Permisos.DocumentosUnidad)) lista.Add(id);
+            return jefaturas[u] = lista;
+        }
+        var creados = 0;
+        foreach (var d in lista)
+        {
+            var unidad = unidades.GetValueOrDefault(d.UnidadDestinoId);
+            var n = unidad?.DiasEscalamiento ?? diasGeneral;
+            if (n <= 0) continue;
+            var atraso = hoy.DayNumber - d.FechaLimite!.Value.DayNumber;
+            var meta = atraso >= 2 * n ? 2 : atraso >= n ? 1 : 0;
+            if (meta <= d.Escalamiento) continue;
+            var responsable = d.UsuarioDestino?.NombreCompleto ?? $"la unidad {unidad?.Nombre}";
+            var avisados = new HashSet<Guid>();
+            if (d.UsuarioDestinoId is { } titular) avisados.Add(titular);
+            for (var nivel = d.Escalamiento + 1; nivel <= meta; nivel++)
+            {
+                var destino = nivel == 1 ? d.UnidadDestinoId : unidad?.UnidadPadreId;
+                var para = (await JefaturasAsync(destino)).Where(avisados.Add).ToList();
+                if (para.Count == 0) continue;
+                await servicio.AUsuariosAsync(para, AvisosBandeja.Escalada(d.Documento!.Codigo, responsable, atraso, d.FechaLimite.Value, nivel == 2,
+                    $"/documentos/{d.DocumentoId}"), null, ct);
+                creados += para.Count;
+            }
+            d.Escalamiento = meta;
+        }
+        await db.SaveChangesAsync(ct);
         return creados;
     }
 

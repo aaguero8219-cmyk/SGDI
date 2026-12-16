@@ -32,6 +32,33 @@ public sealed class Notificacion : Entidad, IConCreacion
     public string? CorreoDestino { get; set; }
     /// <summary>Cuándo el servicio de correo confirmó que el servidor de destino aceptó el mensaje (webhook).</summary>
     public DateTimeOffset? CorreoConfirmadoEn { get; set; }
+    /// <summary>Falta enviarlo como notificación push a los dispositivos de la persona (si tiene alguno suscrito).</summary>
+    public bool PushPendiente { get; set; }
+    public DateTimeOffset CreadoEn { get; set; }
+}
+
+/// <summary>Dispositivo (navegador o aplicación instalada) suscrito a las notificaciones push de una persona.</summary>
+public sealed class SuscripcionPush : Entidad, IConCreacion
+{
+    public Guid UsuarioId { get; set; }
+    public Usuario? Usuario { get; set; }
+    /// <summary>Dirección del servicio push del navegador (FCM, Mozilla, Windows, Apple).</summary>
+    public required string Endpoint { get; set; }
+    /// <summary>Llave pública del navegador (P-256) y secreto de autenticación, en base64url.</summary>
+    public required string P256dh { get; set; }
+    public required string Auth { get; set; }
+    /// <summary>Descripción corta del dispositivo (navegador y sistema), para que la persona reconozca sus suscripciones.</summary>
+    public string? Dispositivo { get; set; }
+    public int Fallos { get; set; }
+    public DateTimeOffset? UltimoEnvio { get; set; }
+    public DateTimeOffset CreadoEn { get; set; }
+}
+
+/// <summary>Par de llaves VAPID con que el servidor firma sus envíos push (una sola fila; la privada va protegida).</summary>
+public sealed class ClaveVapid : Entidad, IConCreacion
+{
+    public required string ClavePublica { get; set; }
+    public required string ClavePrivadaProtegida { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
 }
 

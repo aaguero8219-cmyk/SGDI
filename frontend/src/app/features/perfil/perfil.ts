@@ -8,6 +8,7 @@ import { ConfiguracionService, Tema } from '@core/configuracion.service';
 import { erroresCampo, mensajeError } from '@core/interceptor';
 import { Sesion } from '@core/modelos';
 import { NotificacionesService } from '@core/notificaciones.service';
+import { PushService } from '@core/push.service';
 import { SesionService } from '@core/sesion.service';
 import { FechaPipe, HacePipe } from '@shared/comunes';
 import { Icono } from '@shared/icono';
@@ -33,6 +34,43 @@ export class Perfil {
   protected readonly obligatorio = inject(ActivatedRoute).snapshot.queryParamMap.get('obligatorio');
 
   protected readonly u = computed(() => this.sesion.usuario());
+
+  // Notificaciones push de este dispositivo
+  protected readonly push = inject(PushService);
+  protected readonly ocupadoPush = signal(false);
+
+  protected async cambiarPush(activar: boolean): Promise<void> {
+    this.ocupadoPush.set(true);
+    try {
+      if (!activar) { await this.push.desactivar(); this.avisos.ok('Notificaciones desactivadas en este dispositivo.'); return; }
+      const error = await this.push.activar();
+      if (error) this.avisos.error(error);
+      else this.avisos.ok('Notificaciones activadas en este dispositivo.');
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+      await this.push.cargar();
+    } finally {
+      this.ocupadoPush.set(false);
+    }
+  }
+
+  protected async quitarDispositivo(id: string): Promise<void> {
+    try { await this.push.quitar(id); } catch (e) { this.avisos.error(mensajeError(e)); }
+  }
+
+  protected async probarPush(): Promise<void> {
+    this.ocupadoPush.set(true);
+    try {
+      const r = await this.push.probar();
+      if (r.enviados) this.avisos.ok(`Notificación de prueba enviada a ${r.enviados} dispositivo(s).${r.fallidos ? ` ${r.fallidos} no la aceptaron.` : ''}`);
+      else this.avisos.error('Ningún dispositivo aceptó la notificación. Desactive y vuelva a activar las notificaciones.');
+      await this.push.cargar();
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    } finally {
+      this.ocupadoPush.set(false);
+    }
+  }
 
   // Contraseña
   protected readonly actual = signal('');
@@ -66,6 +104,7 @@ export class Perfil {
 
   constructor() {
     void this.cargarSesiones();
+    void this.push.cargar();
     void firstValueFrom(this.http.get<Preferencias>('/api/perfil/preferencias')).then((p) => {
       this.correo.set(p.notificarPorCorreo);
       this.correoDestino.set(p.correo ?? '');

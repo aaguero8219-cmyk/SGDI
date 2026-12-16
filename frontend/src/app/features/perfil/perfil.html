@@ -62,6 +62,37 @@
     </ul>
   </section>
 
+  <section class="tarjeta" id="avisos-push">
+    <div class="tarjeta-cab"><h2>Notificaciones en este dispositivo</h2></div>
+    <p class="tenue" style="margin:0 0 12px">Reciba sus avisos como notificaciones del teléfono o de la computadora, aunque SGDI esté cerrado.
+      Se activan por dispositivo; al cerrar sesión, este dispositivo deja de recibirlas.</p>
+    @if (!push.soportado) {
+      <div class="aviso-banda info pequeno"><app-icono nombre="info" /><div>Este navegador no admite notificaciones.
+        En iPhone o iPad, instale SGDI en la pantalla de inicio (Compartir → Agregar a inicio) y ábralo desde ahí.</div></div>
+    } @else {
+      <label class="interruptor avisos-maestro">
+        <span style="display:grid">Recibir notificaciones aquí
+          <small class="tenue">@if (push.permiso() === 'denied') { El navegador las tiene bloqueadas para este sitio: habilítelas en la configuración del sitio. }
+            @else { {{ push.activo() ? 'Activadas en este dispositivo.' : 'Desactivadas en este dispositivo.' }} }</small></span>
+        <input type="checkbox" [checked]="push.activo()" [disabled]="ocupadoPush() || (push.permiso() === 'denied' && !push.activo())"
+          (change)="cambiarPush($any($event.target).checked)" />
+      </label>
+    }
+    @if (push.dispositivos().length) {
+      <ul class="lista" style="margin-top:.6rem">
+        @for (d of push.dispositivos(); track d.id) {
+          <li class="con-boton"><span class="fila-boton"><span class="ico-c"><app-icono nombre="bell" /></span>
+            <span class="txt"><b>{{ d.dispositivo ?? 'Dispositivo' }}</b>
+              <small>Desde {{ d.creadoEn | fecha: false }}@if (d.ultimoEnvio) { · último aviso {{ d.ultimoEnvio | hace }} }</small></span>
+            <button class="btn fantasma chico" type="button" (click)="quitarDispositivo(d.id)" [attr.aria-label]="'Quitar ' + (d.dispositivo ?? 'dispositivo')">
+              <app-icono nombre="x" [tam]="14" />Quitar</button></span></li>
+        }
+      </ul>
+      <button class="btn sec chico" type="button" style="margin-top:.6rem" (click)="probarPush()" [disabled]="ocupadoPush()">
+        <app-icono nombre="send" [tam]="14" />Enviar una notificación de prueba</button>
+    }
+  </section>
+
   <section class="tarjeta" id="contrasena">
     <div class="tarjeta-cab"><h2>Cambiar contraseña</h2></div>
     <form (ngSubmit)="cambiarContrasena()" style="display:grid;gap:14px" novalidate>

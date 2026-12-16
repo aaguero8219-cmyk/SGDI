@@ -3,6 +3,7 @@ import { Injectable, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { OpcionMenu, RespuestaIngreso, UsuarioSesion } from './modelos';
+import { bajaPushDispositivo } from './push.service';
 
 /**
  * Sesión de la persona usuaria.
@@ -74,6 +75,9 @@ export class SesionService {
   }
 
   async salir(motivo?: 'inactividad' | 'expirada'): Promise<void> {
+    // Este dispositivo deja de recibir las notificaciones push de la persona. Con la sesión ya vencida no se intenta: la llamada
+    // daría 401 y volvería a cerrar la sesión.
+    if (motivo !== 'expirada') await bajaPushDispositivo(this.http);
     try {
       await firstValueFrom(this.http.post('/api/auth/salir', {}, { withCredentials: true }));
     } catch {

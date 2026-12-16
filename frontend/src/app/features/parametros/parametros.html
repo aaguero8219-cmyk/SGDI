@@ -357,6 +357,12 @@
         <label class="campo"><span>Depende de</span>
           <app-selector name="padre" [opciones]="optPadres()" placeholder="Ninguna (nivel superior)" [ngModel]="u.unidadPadreId ?? ''" (ngModelChange)="campoUni('unidadPadreId', $event)" />
         </label>
+        <label class="campo"><span>Escalar lo vencido después de (días)</span>
+          <input name="escalamiento" type="number" min="0" max="60" placeholder="El plazo general" [ngModel]="u.diasEscalamiento ?? ''"
+            (ngModelChange)="campoUni('diasEscalamiento', $event === '' || $event === null ? null : +$event)" [attr.aria-invalid]="!!erroresUni()['diasEscalamiento']" />
+          <small class="ayuda">A esos días de atraso se avisa a la jefatura de la unidad; al doble, a la jefatura de la unidad de la que depende. 0: no se escala.</small>
+          @if (erroresUni()['diasEscalamiento']) { <small class="error-campo">{{ erroresUni()['diasEscalamiento'] }}</small> }
+        </label>
         <label class="interruptor">Activa<input type="checkbox" name="activa" [ngModel]="u.activa" (ngModelChange)="campoUni('activa', $event)" /></label>
         @if (erroresUni()['general']) { <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ erroresUni()['general'] }}</div></div> }
       </div>

@@ -42,6 +42,8 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<Firma> Firmas => Set<Firma>();
     public DbSet<ContenidoTexto> Contenidos => Set<ContenidoTexto>();
     public DbSet<Notificacion> Notificaciones => Set<Notificacion>();
+    public DbSet<SuscripcionPush> SuscripcionesPush => Set<SuscripcionPush>();
+    public DbSet<ClaveVapid> ClavesVapid => Set<ClaveVapid>();
     public DbSet<PermisoRecurso> PermisosRecurso => Set<PermisoRecurso>();
     public DbSet<ReglaAccesoTipo> ReglasAccesoTipo => Set<ReglaAccesoTipo>();
     public DbSet<UbicacionFisica> Ubicaciones => Set<UbicacionFisica>();
@@ -813,6 +815,23 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.HasOne(x => x.Usuario).WithMany().HasForeignKey(x => x.UsuarioId).OnDelete(DeleteBehavior.Restrict);
         });
 
+        m.Entity<SuscripcionPush>(e =>
+        {
+            e.ToTable("suscripciones_push");
+            e.Property(x => x.Endpoint).HasMaxLength(1000);
+            e.Property(x => x.P256dh).HasMaxLength(200);
+            e.Property(x => x.Auth).HasMaxLength(100);
+            e.Property(x => x.Dispositivo).HasMaxLength(120);
+            e.HasIndex(x => x.Endpoint).IsUnique();
+            e.HasIndex(x => x.UsuarioId);
+            e.HasOne(x => x.Usuario).WithMany().HasForeignKey(x => x.UsuarioId).OnDelete(DeleteBehavior.Cascade);
+        });
+        m.Entity<ClaveVapid>(e =>
+        {
+            e.ToTable("claves_vapid");
+            e.Property(x => x.ClavePublica).HasMaxLength(120);
+            e.Property(x => x.ClavePrivadaProtegida).HasMaxLength(1000);
+        });
         m.Entity<Notificacion>(e =>
         {
             e.ToTable("notificaciones");
@@ -825,6 +844,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.CorreoDestino).HasMaxLength(254);
             e.HasIndex(x => x.CreadoEn);
             e.HasIndex(x => x.IdCorreoExterno).HasFilter("id_correo_externo IS NOT NULL");
+            e.HasIndex(x => x.CreadoEn, "ix_notificaciones_push_pendiente").HasFilter("push_pendiente = true");
             e.Property(x => x.Correo).HasConversion<string>().HasMaxLength(10);
             e.HasIndex(x => new { x.UsuarioId, x.Leida, x.CreadoEn });
             e.HasIndex(x => new { x.Correo, x.ProximoIntento }).HasFilter("correo = 'Pendiente'");
