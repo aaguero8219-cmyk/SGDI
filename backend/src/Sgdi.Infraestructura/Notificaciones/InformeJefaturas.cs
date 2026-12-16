@@ -61,12 +61,12 @@ public static class InformeJefaturas
         if (tarea is null) db.Tareas.Add(tarea = new TareaProgramada { Codigo = Codigo });
         tarea.UltimaEjecucion = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
-        return await EnviarAsync(db, avisos, permisos, frecuencia, hoy, feriados, ct);
+        return await EnviarAsync(db, avisos, permisos, frecuencia, hoy, feriados, ct, parametros);
     }
 
     /// <summary>Envía el informe a las jefaturas de cada unidad con movimiento. Devuelve cuántos avisos se crearon.</summary>
     public static async Task<int> EnviarAsync(SgdiDbContext db, ServicioNotificaciones avisos, ServicioPermisos permisos, string frecuencia, DateOnly hoy,
-        IReadOnlyCollection<Feriado>? feriados, CancellationToken ct)
+        IReadOnlyCollection<Feriado>? feriados, CancellationToken ct, IServicioParametros? parametros = null)
     {
         var (desde, hasta) = Periodo(frecuencia, hoy);
         var cifras = await CifrasAsync(db, desde, hasta, hoy, feriados, ct);
@@ -80,7 +80,15 @@ public static class InformeJefaturas
             foreach (var p in personas.Where(p => p.Unidad == unidad))
                 if ((await permisos.EstadoAsync(p.Id, ct)).Permisos.Contains(Permisos.DocumentosUnidad)) jefaturas.Add(p.Id);
             if (jefaturas.Count == 0) continue;
-            await avisos.AGrupoAsync(jefaturas, Aviso(nombre, frecuencia, desde, hasta, c), null, ct);
+            var aviso = Aviso(nombre, frecuencia, desde, hasta, c);
+            // Con el informe en PDF (cifras comparadas con el período anterior y carga por persona), para reenviarlo o archivarlo.
+            if (parametros is not null && await InformesUnidad.ArmarAsync(db, parametros, unidad, desde, hasta, hoy, ct) is { } inf)
+            {
+                var empresa = await parametros.TextoAsync(ClavesParametro.NombreEmpresa, ct) ?? "";
+                aviso = aviso with { Adjunto = new AdjuntoCorreo(InformesUnidad.NombreArchivo(inf, desde, hasta) + ".pdf", "application/pdf",
+                    InformesUnidad.Pdf(empresa, inf.Titulo, inf.Rango, inf.Filas, inf.Carga, DateTimeOffset.UtcNow)) };
+            }
+            await avisos.AGrupoAsync(jefaturas, aviso, null, ct);
             creados += jefaturas.Count;
         }
         return creados;

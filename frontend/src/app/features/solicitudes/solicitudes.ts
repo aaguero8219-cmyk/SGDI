@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, ElementRef, OnInit, computed, injec
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
+import { abrirPdf } from '@core/archivo';
 import { descargarProtegido } from '@core/documentos';
 import { erroresCampo, mensajeError } from '@core/interceptor';
 import { Unidad } from '@core/modelos';
@@ -374,7 +375,8 @@ export class Solicitudes implements OnInit {
                       <span class="mono"><b>{{ k.clave }}</b></span> <small class="tenue">Entréguela a la persona: no se volverá a mostrar.{{ k.enviada ? ' También se envió a su correo.' : '' }}</small>
                     } @else {
                       {{ s.conClave ? 'Tiene clave de consulta.' : 'Sin clave.' }}
-                      @if (gestiona) { <button class="btn fantasma chico" type="button" (click)="generarClave(s)" [disabled]="generandoClave()"><app-icono nombre="key-round" [tam]="14" />{{ s.conClave ? 'Renovar clave' : 'Generar clave' }}</button> }
+                      @if (gestiona) { <button class="btn fantasma chico" type="button" (click)="generarClave(s)" [disabled]="generandoClave()"><app-icono nombre="key-round" [tam]="14" />{{ s.conClave ? 'Renovar clave' : 'Generar clave' }}</button>
+                        <button class="btn fantasma chico" type="button" (click)="generarClave(s, true)" [disabled]="generandoClave()" title="Genera la clave y descarga un comprobante imprimible con código QR"><app-icono nombre="printer" [tam]="14" />Comprobante</button> }
                     }</dd>
               }
             </dl>
@@ -644,10 +646,16 @@ export class Solicitud implements OnInit {
   protected readonly generandoClave = signal(false);
 
   /** Clave para que la persona consulte la solicitud en el portal sin cuenta. Renovarla invalida la anterior. */
-  protected async generarClave(s: SolicitudDetalle): Promise<void> {
+  protected async generarClave(s: SolicitudDetalle, comprobante = false): Promise<void> {
     if (s.conClave && !confirm('La clave actual dejará de servir. ¿Generar una nueva?')) return;
     this.generandoClave.set(true);
     try {
+      if (comprobante) {
+        const pdf = await firstValueFrom(this.http.post(`/api/solicitudes/${s.id}/clave-consulta?formato=pdf`, {}, { responseType: 'blob' }));
+        abrirPdf(pdf, `comprobante-${s.codigo}.pdf`);
+        this.s.update((x) => (x ? { ...x, conClave: true } : x));
+        return;
+      }
       const r = await firstValueFrom(this.http.post<{ clave: string; enviada: boolean }>(`/api/solicitudes/${s.id}/clave-consulta`, {}));
       this.claveNueva.set(r);
       this.s.update((x) => (x ? { ...x, conClave: true } : x));

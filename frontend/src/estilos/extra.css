@@ -510,3 +510,23 @@ dialog.ri[open] { display: flex; flex-direction: column; }
 
 /* Campos sueltos (fuera de .campo) con el estilo del sistema, en tamaño compacto */
 .entrada.compacta { width: auto; min-height: 34px; padding: .3rem .6rem; font-size: .84rem; }
+
+/* Encuesta de satisfacción del portal */
+.encuesta .estrellas { display: flex; align-items: center; gap: .15rem; }
+.encuesta .estrellas button { background: none; border: 0; padding: .1rem; font-size: 1.7rem; line-height: 1; color: #cbd5e1; cursor: pointer; }
+.encuesta .estrellas button.activa { color: #d0ad66; }
+.encuesta .estrellas button:focus-visible { outline: 2px solid var(--primario, #1d2958); border-radius: 4px; }
+.encuesta .estrellas span { margin-left: .5rem; }
+.encuesta .chip.activo { background: var(--primario, #1d2958); color: #fff; border-color: transparent; }
+
+/* Satisfacción en el tablero */
+.sat-resumen { display: flex; gap: 1.5rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.sat-dato b { display: block; font-size: 1.6rem; line-height: 1.1; color: var(--texto, #0b1f4b); }
+.sat-dato small { color: var(--tenue, #64748b); }
+.sat-dist { display: grid; gap: .35rem; max-width: 28rem; }
+.sat-fila { display: grid; grid-template-columns: 2.6rem 1fr 2rem; align-items: center; gap: .5rem; font-size: .85rem; }
+.sat-barra { height: .6rem; background: #eef2f7; border-radius: 4px; overflow: hidden; }
+.sat-barra span { display: block; height: 100%; background: #1d2958; border-radius: 0 4px 4px 0; }
+.sat-sub { font-size: .9rem; margin: 1rem 0 .4rem; }
+.sat-coment { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; font-size: .9rem; }
+.sat-p { color: #b08a35; font-weight: 600; margin-right: .3rem; }

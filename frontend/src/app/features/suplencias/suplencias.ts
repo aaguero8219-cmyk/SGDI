@@ -16,7 +16,7 @@ export interface Suplencia {
   jefatura: boolean; motivo: string; estado: 'vigente' | 'programada' | 'finalizada' | 'terminada'; creadaPor: string | null; creadaEn: string;
   revocadaEn: string | null; revocadaPor: string | null; puedeTerminar: boolean; firma?: boolean;
 }
-interface Sugerencia { reasignables: number; jefaturaAvisada?: boolean; titularId: string; suplenteId: string; mismaUnidad: boolean; titular: string; suplente: string; }
+interface Sugerencia { id: string; reasignables: number; jefaturaAvisada?: boolean; titularId: string; suplenteId: string; mismaUnidad: boolean; titular: string; suplente: string; }
 interface Persona { id: string; nombre: string; cargo: string | null; unidad: string | null; }
 
 /** Fecha local en formato yyyy-mm-dd, sumando días. */
@@ -70,8 +70,8 @@ const ESTADOS: Record<Suplencia['estado'], { texto: string; clase: string }> = {
       <div class="atiende" role="status">
         <app-icono nombre="arrow-right-left" [tam]="22" />
         <div class="txt"><b>{{ g.titular }} tiene {{ g.reasignables }} trámite(s) asignado(s) sin atender</b>
-          <p>Durante la suplencia, {{ g.suplente }} los verá en su bandeja. Si la ausencia es larga o prefiere que pasen a otra persona, puede reasignarlos.</p></div>
-        <a class="btn sec chico" routerLink="/reasignar" [queryParams]="{ de: g.titularId, a: g.mismaUnidad ? g.suplenteId : null }"><app-icono nombre="arrow-right-left" [tam]="14" />Reasignar</a>
+          <p>Durante la suplencia, {{ g.suplente }} los verá en su bandeja. Si la ausencia es larga o prefiere que pasen a otra persona, puede reasignarlos.@if (g.mismaUnidad) { Lo que reasigne a {{ g.suplente }} y siga abierto volverá a {{ g.titular }} al terminar la suplencia. }</p></div>
+        <a class="btn sec chico" routerLink="/reasignar" [queryParams]="{ de: g.titularId, a: g.mismaUnidad ? g.suplenteId : null, suplencia: g.mismaUnidad ? g.id : null }"><app-icono nombre="arrow-right-left" [tam]="14" />Reasignar</a>
         <button class="btn fantasma chico" type="button" (click)="sugerencia.set(null)" aria-label="Cerrar sugerencia"><app-icono nombre="x" [tam]="14" /></button>
       </div>
     }

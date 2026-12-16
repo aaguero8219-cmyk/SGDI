@@ -1,5 +1,5 @@
 import { HttpClient, HttpEventType } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -27,7 +27,10 @@ interface Datos {
   areaProductoraId: string; procesoProductorId: string;
   /** '' mientras no se indique: todo documento debe decir si es correspondencia. */
   esCorrespondencia: '' | 'si' | 'no'; unidadesDestino: string[];
+  /** Número que le dio el remitente (detecta registros repetidos). */
+  numeroRemitente: string;
 }
+interface Duplicados { visibles: { id: string; codigo: string; titulo: string; remitente: string | null; creadoEn: string; motivo: string }[]; sinAcceso: number; }
 
 @Component({
   selector: 'app-captura',
@@ -62,9 +65,21 @@ export class Captura {
     fechaDocumento: new Date().toISOString().slice(0, 10), palabrasClave: '', expedienteId: this.ruta.get('expediente') ?? '', serie: '',
     areaProductoraId: '', procesoProductorId: '',
     // Lo que entra por Recepción es correspondencia.
-    esCorrespondencia: this.recepcion ? 'si' : '', unidadesDestino: [],
+    esCorrespondencia: this.recepcion ? 'si' : '', unidadesDestino: [], numeroRemitente: '',
   });
   protected readonly esCorr = computed(() => this.datos().esCorrespondencia === 'si');
+  /** Remitente, asunto y tipo: con ellos las reglas de distribución sugieren destinos (solo en recepción). */
+  private readonly claveReglas = computed(() => { const d = this.datos(); return `${d.remitente.trim()}|${(d.asunto || d.titulo).trim()}|${d.tipoDocumental}`; });
+  private temporizadorReglas: ReturnType<typeof setTimeout> | undefined;
+  private readonly reglas = effect(() => {
+    const k = this.claveReglas();
+    if (!this.recepcion) return;
+    clearTimeout(this.temporizadorReglas);
+    this.temporizadorReglas = setTimeout(() => {
+      const [remitente, asunto, tipo] = k.split('|');
+      void this.destinos()?.sugerirPara(remitente!, asunto!, tipo!);
+    }, 600);
+  });
   protected readonly archivo = signal<File | null>(null);
   /** Revisión automática de las firmas del archivo elegido. */
   protected readonly revision = signal<RevisionFirmas | null>(null);
@@ -115,7 +130,11 @@ export class Captura {
         titulo: d.titulo || s.titulo || '', asunto: d.asunto || s.asunto || '', tipoDocumental: d.tipoDocumental || s.tipoDocumental || '',
         serie: d.expedienteId ? d.serie : d.serie || s.serie || '', palabrasClave: d.palabrasClave || s.palabrasClave || '',
         remitente: d.remitente || s.remitente || '', destinatario: d.destinatario || s.destinatario || '', fechaDocumento: s.fechaDocumento ?? d.fechaDocumento,
+        numeroRemitente: d.numeroRemitente || s.numeroRemitente || '',
+        unidadesDestino: d.unidadesDestino.length ? d.unidadesDestino : (s.unidadesDestino ?? []),
       }));
+      // En recepción, si ninguna regla sugirió destinos y no se eligieron a mano, la IA propone a quién distribuirlo.
+      if (this.recepcion && s.unidadesDestino?.length) this.destinos()?.proponerUnidades(s.unidadesDestino);
     } catch (e) {
       this.errores.update((x) => ({ ...x, archivo: mensajeError(e) }));
     } finally {
@@ -152,7 +171,31 @@ export class Captura {
     this.sinFirmaAceptado.set(false);
     if (!this.datos().titulo) this.campo('titulo', f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' '));
     void this.revisar(f);
+    void this.huellaDe(f);
   }
+
+  /** Huella SHA-256 del archivo elegido (en el navegador), para avisar si ya se registró. */
+  private readonly huella = signal<string | null>(null);
+  protected readonly duplicados = signal<Duplicados | null>(null);
+  private async huellaDe(f: File): Promise<void> {
+    this.huella.set(null);
+    if (!globalThis.crypto?.subtle || f.size > 200 * 1024 * 1024) return;
+    try {
+      const h = await crypto.subtle.digest('SHA-256', await f.arrayBuffer());
+      if (this.archivo() === f) this.huella.set([...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join(''));
+    } catch { /* sin huella no se revisa */ }
+  }
+  private temporizadorDup: ReturnType<typeof setTimeout> | undefined;
+  private readonly revisarDuplicados = effect(() => {
+    const huella = this.archivo() ? this.huella() : null;
+    const numero = this.datos().numeroRemitente.trim();
+    clearTimeout(this.temporizadorDup);
+    if (!huella && !numero) { this.duplicados.set(null); return; }
+    this.temporizadorDup = setTimeout(async () => {
+      const r = await firstValueFrom(this.http.post<Duplicados>('/api/documentos/duplicados', { huella, numeroRemitente: numero || null })).catch(() => null);
+      this.duplicados.set(r && (r.visibles.length || r.sinAcceso) ? r : null);
+    }, 500);
+  });
 
   /** Valida las firmas en cuanto se elige el archivo: una firma no válida lo rechaza; sin firma, la persona decide. */
   private async revisar(f: File): Promise<void> {
@@ -214,7 +257,7 @@ export class Captura {
       fechaDocumento: d.fechaDocumento || null, palabrasClave: d.palabrasClave || null, expedienteId: d.expedienteId || null,
       serie: d.expedienteId ? null : d.serie || null,
       areaProductoraId: d.expedienteId ? null : d.areaProductoraId || null, procesoProductorId: d.expedienteId ? null : d.procesoProductorId || null,
-      esCorrespondencia: d.esCorrespondencia === 'si', unidadesDestino: d.unidadesDestino,
+      esCorrespondencia: d.esCorrespondencia === 'si', unidadesDestino: d.unidadesDestino, numeroRemitente: d.numeroRemitente.trim() || null,
     }));
     form.append('archivo', f!, f!.name);
     this.progreso.set(0);

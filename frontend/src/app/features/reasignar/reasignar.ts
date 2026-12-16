@@ -75,6 +75,7 @@ interface Resultado { reasignadas: number; omitidas: string[]; }
           </table></div>
 
           <form class="form" (ngSubmit)="reasignar()">
+            @if (suplenciaInicial() && a() === aInicial()) { <div class="aviso-banda info pequeno ancho"><app-icono nombre="user-check" /><div>Por la suplencia: lo que siga abierto volverá a la persona titular cuando termine.</div></div> }
             <label class="campo ancho"><span>Motivo <em>*</em></span>
               <input name="motivo" maxlength="500" placeholder="Por ejemplo: vacaciones del 16 al 30 de diciembre" [ngModel]="motivo()" (ngModelChange)="motivo.set($event)" [attr.aria-invalid]="!!errores()['motivo']" />
               @if (errores()['motivo']) { <small class="error-campo">{{ errores()['motivo'] }}</small> }</label>
@@ -125,6 +126,8 @@ export class Reasignar {
   /** Desde la sugerencia al registrar una suplencia: ?de=titular&a=suplente. */
   readonly deInicial = input<string | undefined>(undefined, { alias: 'de' });
   readonly aInicial = input<string | undefined>(undefined, { alias: 'a' });
+  /** Suplencia que motiva la reasignación: al terminar, lo que siga abierto vuelve a la titular. */
+  readonly suplenciaInicial = input<string | undefined>(undefined, { alias: 'suplencia' });
   private aplicado = false;
   protected readonly porCarga = computed(() => [...(this.datos()?.funcionarios ?? [])].sort((x, y) => y.vencidos - x.vencidos || y.abiertos - x.abiertos || x.nombre.localeCompare(y.nombre, 'es')));
   protected readonly periodoInf = signal<'semana' | 'mes' | 'trimestre'>('mes');
@@ -199,7 +202,8 @@ export class Reasignar {
     try {
       const ids = this.visibles().filter((x) => this.elegidas().has(x.id)).map((x) => x.id);
       const r = await firstValueFrom(this.http.post<Resultado>(`/api/unidad/asignaciones/reasignar?unidadId=${this.datos()!.unidadId}`,
-        { ids, usuarioId: this.a(), fechaLimite: this.limite() || null, motivo: this.motivo().trim() }));
+        { ids, usuarioId: this.a(), fechaLimite: this.limite() || null, motivo: this.motivo().trim(),
+          suplenciaId: this.suplenciaInicial() && this.a() === this.aInicial() ? this.suplenciaInicial() : null }));
       this.resultado.set(r);
       this.elegidas.set(new Set()); this.motivo.set(''); this.limite.set(''); this.de.set(''); this.a.set('');
       await this.cargar();

@@ -6,6 +6,7 @@ using Sgdi.Api.Web;
 using Sgdi.Dominio.Documentos;
 using Sgdi.Dominio.Seguridad;
 using Sgdi.Infraestructura.Archivo;
+using Sgdi.Infraestructura.Busqueda;
 using Sgdi.Infraestructura.Datos;
 using Sgdi.Infraestructura.Documentos;
 using Sgdi.Infraestructura.Notificaciones;
@@ -91,14 +92,28 @@ public static class BusquedasGuardadas
     private static readonly Dictionary<string, PropertyInfo> Propiedades = typeof(FiltroDocumentos).GetProperties()
         .Where(p => p.Name is not ("Ids" or "Codigos" or "Orden")).ToDictionary(p => p.Name, StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Solo los filtros conocidos y con valor, en un orden estable (lo demás de la URL, como página u orden, no se guarda).</summary>
+    /// <summary>
+    /// Solo los filtros conocidos y con valor, en un orden estable (lo demás de la URL, como página u orden, no se guarda).
+    /// La búsqueda dentro de los archivos se guarda con «modo=contenido» y el texto en «q».
+    /// </summary>
     public static string Normalizar(string filtros)
     {
         var q = QueryHelpers.ParseQuery(filtros.StartsWith('?') ? filtros : "?" + filtros);
-        var partes = q.Where(kv => Propiedades.ContainsKey(kv.Key) && !string.IsNullOrWhiteSpace(kv.Value.ToString()))
+        var contenido = q.TryGetValue("modo", out var m) && m.ToString() == "contenido";
+        var texto = contenido && q.TryGetValue("q", out var t) ? t.ToString().Trim() : "";
+        if (contenido && texto.Length < 2) return "";
+        var partes = q.Where(kv => Propiedades.ContainsKey(kv.Key) && !string.IsNullOrWhiteSpace(kv.Value.ToString()) && !(contenido && kv.Key.Equals("texto", StringComparison.OrdinalIgnoreCase)))
             .OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)
             .Select(kv => $"{Uri.EscapeDataString(Propiedades[kv.Key].Name[..1].ToLowerInvariant() + Propiedades[kv.Key].Name[1..])}={Uri.EscapeDataString(kv.Value.ToString().Trim())}");
+        if (contenido) partes = partes.Prepend($"q={Uri.EscapeDataString(texto.Length > 300 ? texto[..300] : texto)}").Prepend("modo=contenido");
         return string.Join("&", partes);
+    }
+
+    /// <summary>Texto buscado dentro de los archivos, si la búsqueda guardada es de contenido.</summary>
+    public static string? TextoContenido(string filtros)
+    {
+        var q = QueryHelpers.ParseQuery("?" + filtros);
+        return q.TryGetValue("modo", out var m) && m.ToString() == "contenido" && q.TryGetValue("q", out var t) && t.ToString().Trim().Length >= 2 ? t.ToString().Trim() : null;
     }
 
     /// <summary>Los filtros guardados, de vuelta al objeto que usa la lista de documentos. Lo que no se pueda leer se ignora.</summary>
@@ -131,6 +146,14 @@ public sealed class AlertasBusqueda(IServiceScopeFactory fabrica, ILogger<Alerta
         {
             try { await RevisarAsync(ct); }
             catch (Exception ex) when (ex is not OperationCanceledException) { log.LogWarning(ex, "Fallo al revisar las alertas de búsqueda."); }
+            try
+            {
+                await using var alcance = fabrica.CreateAsyncScope();
+                var sp = alcance.ServiceProvider;
+                await ClaveConsultaDocumento.AvisarCambiosAsync(sp.GetRequiredService<SgdiDbContext>(),
+                    (correo, nombre, e, c) => PortalCiudadanoApi.AvisarEstadoDocumentoAsync(sp, correo, nombre, e, c), ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException) { log.LogWarning(ex, "Fallo al avisar cambios de estado de la correspondencia."); }
             await Task.Delay(TimeSpan.FromMinutes(10), ct);
         }
     }
@@ -156,11 +179,30 @@ public sealed class AlertasBusqueda(IServiceScopeFactory fabrica, ILogger<Alerta
             var desde = b.UltimaRevision;
             b.UltimaRevision = ahora;
             if (!activos.Contains(b.UsuarioId)) continue;
-            // Solo lo registrado desde la última revisión: nada nuevo, ni se consulta el acceso.
-            if (!await db.Documentos.AnyAsync(d => d.CreadoEn > desde && d.CreadoEn <= ahora, ct)) continue;
-            var sol = await acceso.SolicitanteAsync(b.UsuarioId, ct);
-            var q = ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), sol).Where(d => d.CreadoEn > desde && d.CreadoEn <= ahora
-                && d.Estado != EstadoDocumento.Anulado);
+            var contenido = BusquedasGuardadas.TextoContenido(b.Filtros);
+            IQueryable<Documento> q;
+            if (contenido is null)
+            {
+                // Solo lo registrado desde la última revisión: nada nuevo, ni se consulta el acceso.
+                if (!await db.Documentos.AnyAsync(d => d.CreadoEn > desde && d.CreadoEn <= ahora, ct)) continue;
+                var sol = await acceso.SolicitanteAsync(b.UsuarioId, ct);
+                q = ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), sol).Where(d => d.CreadoEn > desde && d.CreadoEn <= ahora
+                    && d.Estado != EstadoDocumento.Anulado);
+            }
+            else
+            {
+                // Dentro de los archivos: lo que terminó de extraerse desde la última revisión (el texto se extrae después de registrar),
+                // de documentos recientes para no avisar por reprocesos de lo antiguo.
+                if (!await db.Contenidos.AnyAsync(c => c.ProcesadoEn > desde && c.ProcesadoEn <= ahora && c.Estado == EstadoExtraccion.Extraido, ct)) continue;
+                var sol = await acceso.SolicitanteAsync(b.UsuarioId, ct);
+                var recientes = ahora.AddDays(-30);
+                var procesados = db.Contenidos.AsNoTracking().Where(c => c.ProcesadoEn > desde && c.ProcesadoEn <= ahora && c.Estado == EstadoExtraccion.Extraido);
+                procesados = db.Database.IsNpgsql()
+                    ? procesados.Where(c => c.Vector!.Matches(EF.Functions.WebSearchToTsQuery(SgdiDbContext.ConfiguracionTexto, contenido)))
+                    : procesados.Where(c => c.Texto != null && c.Texto.Contains(contenido));
+                q = ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), sol).Where(d => d.CreadoEn > recientes && d.Estado != EstadoDocumento.Anulado
+                    && procesados.Any(c => c.DocumentoId == d.Id));
+            }
             q = await ExploracionArchivo.FiltrarAsync(q, BusquedasGuardadas.Leer(b.Filtros), db, productor, ct);
             var nuevos = await q.OrderBy(d => d.CreadoEn).Select(d => new { d.Id, Codigo = d.NumeroOficial ?? d.Codigo, d.Titulo }).Take(51).ToListAsync(ct);
             if (nuevos.Count == 0) continue;
@@ -176,8 +218,9 @@ public sealed class AlertasBusqueda(IServiceScopeFactory fabrica, ILogger<Alerta
         var cantidad = nuevos.Count > 50 ? "más de 50" : nuevos.Count.ToString();
         var lista = string.Join("; ", nuevos.Take(5).Select(n => $"{n.Codigo} · {(n.Titulo.Length > 70 ? n.Titulo[..70] + "…" : n.Titulo)}")) + (nuevos.Count > 5 ? "; …" : "");
         var titulo = nuevos.Count == 1 ? $"«{b.Nombre}»: llegó {nuevos[0].Codigo}" : $"«{b.Nombre}»: {cantidad} documentos nuevos";
-        // La lista de documentos lee el texto de «q» en su dirección.
-        var filtros = b.Filtros.StartsWith("texto=", StringComparison.Ordinal) ? "q=" + b.Filtros[6..] : b.Filtros.Replace("&texto=", "&q=", StringComparison.Ordinal);
+        // La lista de documentos lee el texto de «q» en su dirección (la de contenido ya lo guarda así).
+        var filtros = b.Filtros.StartsWith("modo=contenido", StringComparison.Ordinal) ? b.Filtros
+            : b.Filtros.StartsWith("texto=", StringComparison.Ordinal) ? "q=" + b.Filtros[6..] : b.Filtros.Replace("&texto=", "&q=", StringComparison.Ordinal);
         var enlace = nuevos.Count == 1 ? $"/documentos/{nuevos[0].Id}" : $"/buscar?{filtros}";
         return new Aviso("busqueda.alerta", titulo, $"Documentos nuevos que cumplen su búsqueda guardada: {lista}.", enlace,
             Datos: new Dictionary<string, string?> { ["busqueda"] = b.Nombre, ["cantidad"] = cantidad, ["documentos"] = lista });

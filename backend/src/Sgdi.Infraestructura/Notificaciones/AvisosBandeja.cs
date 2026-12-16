@@ -79,6 +79,16 @@ public static class AvisosSuplencia
 {
     private static string F(DateOnly d) => d.ToString("dd/MM/yyyy");
 
+    /// <summary>Al terminar la suplencia, los trámites que se le habían pasado al suplente vuelven a la titular.</summary>
+    public static Aviso Devueltos(string titular, string suplente, int tramites, bool aTitular)
+        => aTitular
+            ? new("suplencia.devueltos", $"Volvieron a su bandeja {tramites} trámite(s)",
+                $"Terminó la suplencia de {suplente}: los trámites que se le habían reasignado y siguen sin atender vuelven a usted, con su fecha límite.", "/bandeja",
+                Datos: new Dictionary<string, string?> { ["titular"] = titular, ["suplente"] = suplente, ["tramites"] = tramites.ToString() })
+            : new("suplencia.devueltos", $"{tramites} trámite(s) volvieron a {titular}",
+                $"Terminó su suplencia de {titular}: los trámites que se le habían reasignado y siguen sin atender vuelven a esa persona.", "/bandeja",
+                Datos: new Dictionary<string, string?> { ["titular"] = titular, ["suplente"] = suplente, ["tramites"] = tramites.ToString() });
+
     /// <summary>A la jefatura: alguien de su unidad estará ausente con trámites asignados; puede reasignarlos.</summary>
     public static Aviso Reasignar(string titular, string suplente, DateOnly desde, DateOnly hasta, int tramites, string enlace)
         => new("suplencia.reasignar", $"{titular} tiene {tramites} trámite(s) sin atender y estará ausente",

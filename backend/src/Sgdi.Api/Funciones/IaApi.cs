@@ -17,7 +17,7 @@ using Sgdi.Infraestructura.Parametrizacion;
 namespace Sgdi.Api.Funciones;
 
 public sealed record SugerenciaIa(string? Titulo, string? Asunto, string? TipoDocumental, string? Serie, string? PalabrasClave, string? Remitente, string? Destinatario,
-    DateOnly? FechaDocumento, string? Justificacion);
+    DateOnly? FechaDocumento, string? Justificacion, string? NumeroRemitente = null, IReadOnlyList<Guid>? UnidadesDestino = null);
 
 /// <summary>
 /// Inteligencia artificial con Azure OpenAI: sugerir la clasificación y los metadatos de un documento, resumirlo y buscar
@@ -108,10 +108,14 @@ public static class IaApi
             Eres archivista. Clasifica el documento y propone sus metadatos en español, sin inventar datos que no estén en él.
             Devuelve un JSON con: titulo (breve y descriptivo), asunto (una o dos oraciones), tipoDocumental (un código de la lista),
             serie (un código del cuadro de clasificación), palabrasClave (hasta 6, separadas por coma), remitente, destinatario,
-            fechaDocumento (AAAA-MM-DD, la fecha del documento si aparece), justificacion (por qué esa serie, en una oración).
+            fechaDocumento (AAAA-MM-DD, la fecha del documento si aparece), justificacion (por qué esa serie, en una oración),
+            numeroRemitente (el número o consecutivo que el emisor le dio al documento, p. ej. «DFOE-0123-2026», tal como aparece),
+            unidadesDestino (lista de códigos de la lista de unidades a las que va dirigido o que deben atenderlo; vacía si no está claro).
             Usa null en lo que no se pueda determinar.
             """);
         instrucciones.Append("\nTipos documentales: ").AppendJoin("; ", tipos.Select(t => $"{t.Codigo}={t.Nombre}"));
+        var unidades = await db.Unidades.AsNoTracking().Where(u => u.Activa).OrderBy(u => u.Codigo).Select(u => new { u.Id, u.Codigo, u.Nombre }).Take(200).ToListAsync(ct);
+        instrucciones.Append("\nUnidades: ").AppendJoin("; ", unidades.Select(u => $"{u.Codigo}={u.Nombre}"));
         instrucciones.Append("\nCuadro de clasificación: ").AppendJoin("; ", series.Select(s => $"{s.Codigo}={s.Nombre}" + (s.Descripcion is { Length: > 0 } dsc ? $" ({(dsc.Length > 80 ? dsc[..80] : dsc)})" : "")));
         var j = await ia.JsonAsync(instrucciones.ToString(), documento, ct);
         string? T(string k, int max) => j[k] is JsonValue v && v.TryGetValue<string>(out var s) && !string.IsNullOrWhiteSpace(s) ? (s.Length > max ? s[..max] : s.Trim()) : null;
@@ -119,7 +123,9 @@ public static class IaApi
         var serie = T("serie", 60);
         DateOnly? fecha = DateOnly.TryParseExact(T("fechaDocumento", 10), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var f) ? f : null;
         return new SugerenciaIa(T("titulo", 300), T("asunto", 2000), tipos.Any(x => x.Codigo == tipo) ? tipo : null, series.Any(x => x.Codigo == serie) ? serie : null,
-            T("palabrasClave", 500), T("remitente", 250), T("destinatario", 250), fecha, T("justificacion", 500));
+            T("palabrasClave", 500), T("remitente", 250), T("destinatario", 250), fecha, T("justificacion", 500), T("numeroRemitente", 80),
+            j["unidadesDestino"] is JsonArray ua ? ua.Select(x => x?.ToString()).Select(c => unidades.FirstOrDefault(u => string.Equals(u.Codigo, c, StringComparison.OrdinalIgnoreCase))?.Id)
+                .OfType<Guid>().Distinct().Take(5).ToList() : null);
     }
 
     // ───────────── Resumen ─────────────

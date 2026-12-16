@@ -5,8 +5,13 @@ import { mensajeError } from '@core/interceptor';
 import { FormsModule } from '@angular/forms';
 import { bajarArchivo } from '@core/archivo';
 import { RouterLink } from '@angular/router';
+import { DatePipe } from '@angular/common';
 import { Icono } from '@shared/icono';
 
+interface Satisfaccion {
+  respuestas: number; promedio: number | null; pctResuelto: number | null; distribucion: number[];
+  comentarios: { puntaje: number; comentario: string; creadoEn: string; unidad: string | null }[];
+}
 interface Indicador { clave: string; etiqueta: string; valor: number | null; anterior: number | null; unidad: string; mayorEsMejor: boolean; }
 interface UnidadG { codigo: string; unidad: string; recibidos: number; atendidos: number; pendientes: number; vencidos: number; enPlazoPct: number | null; diasPromedio: number | null; unidadId?: string | null; }
 interface Cuello { flujo: string; paso: string; atendidas: number; pendientes: number; vencidas: number; horasPromedio: number | null; horasMaximo: number | null; }
@@ -36,7 +41,7 @@ const SERIES: { clave: Serie; nombre: string }[] = [{ clave: 'documentos', nombr
  */
 @Component({
   selector: 'app-tablero',
-  imports: [Icono, RouterLink, FormsModule],
+  imports: [Icono, RouterLink, FormsModule, DatePipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
@@ -177,6 +182,32 @@ const SERIES: { clave: Serie; nombre: string }[] = [{ clave: 'documentos', nombr
       </section>
 
       <section class="tarjeta">
+        <div class="tarjeta-cab"><div><h2>Satisfacción de la ciudadanía, últimos 6 meses</h2><small class="tenue">Encuesta breve que se ofrece en el portal al resolverse una solicitud o atenderse un documento</small></div></div>
+        @if (satisfaccion(); as sa) {
+          @if (sa.respuestas) {
+            <div class="sat-resumen">
+              <div class="sat-dato"><b>{{ sa.promedio }}</b><small>de 5 en promedio</small></div>
+              <div class="sat-dato"><b>{{ sa.respuestas }}</b><small>{{ sa.respuestas === 1 ? 'opinión' : 'opiniones' }}</small></div>
+              <div class="sat-dato"><b>{{ sa.pctResuelto === null ? '—' : sa.pctResuelto + ' %' }}</b><small>dijo que se resolvió lo que necesitaba</small></div>
+            </div>
+            <div class="sat-dist" role="list" aria-label="Opiniones por calificación">
+              @for (p of [5, 4, 3, 2, 1]; track p) {
+                <div class="sat-fila" role="listitem" [attr.aria-label]="p + ' estrellas: ' + sa.distribucion[p - 1]">
+                  <span class="sat-et">{{ p }} ★</span><span class="sat-barra"><span [style.width.%]="(sa.distribucion[p - 1] / maxSat()) * 100"></span></span><span class="num">{{ sa.distribucion[p - 1] }}</span>
+                </div>
+              }
+            </div>
+            @if (sa.comentarios.length) {
+              <h3 class="sat-sub">Comentarios recientes</h3>
+              <ul class="sat-coment">
+                @for (c of sa.comentarios; track $index) { <li><span class="sat-p">{{ c.puntaje }} ★</span> «{{ c.comentario }}» <small class="tenue">{{ c.creadoEn | date: 'dd/MM/yyyy' }}@if (c.unidad) { · {{ c.unidad }} }</small></li> }
+              </ul>
+            }
+          } @else { <p class="tenue">Todavía no hay opiniones en el período.</p> }
+        } @else { <p class="tenue">Cargando…</p> }
+      </section>
+
+      <section class="tarjeta">
         <div class="tarjeta-cab"><h2>Cumplimiento de plazos por unidad</h2><small class="tenue">Trámites recibidos por distribución en el período · primero las que tienen vencidos</small></div>
         @if (x.porUnidad.length) {
           <div class="tabla-envoltura"><table class="tabla">
@@ -248,7 +279,13 @@ export class Tablero {
   });
   private readonly maxHoras = computed(() => Math.max(1, ...(this.t()?.cuellos ?? []).map((c) => c.horasPromedio ?? 0)));
 
-  constructor() { void this.cargar(6); void this.verTendencia(''); }
+  constructor() {
+    void this.cargar(6); void this.verTendencia('');
+    firstValueFrom(this.http.get<Satisfaccion>('/api/tablero/gestion/satisfaccion')).then((r) => this.satisfaccion.set(r), () => undefined);
+  }
+
+  protected readonly satisfaccion = signal<Satisfaccion | null>(null);
+  protected readonly maxSat = computed(() => Math.max(1, ...(this.satisfaccion()?.distribucion ?? [])));
 
   protected readonly meses12 = signal<MesTendencia[]>([]);
   protected readonly unidadTendencia = signal('');

@@ -16,6 +16,7 @@ export interface SolicitudCiudadana {
 export interface DocumentoEntregado { id: string; codigo: string; titulo: string; nombreArchivo: string | null; tamano: number; }
 export interface SolicitudCiudadanaDetalle extends Omit<SolicitudCiudadana, 'documentos'> {
   detalle: string; prorrogaDias: number; motivoProrroga: string | null; respuesta: string | null; fundamento: string | null; documentos: DocumentoEntregado[];
+  puedeOpinar?: boolean;
 }
 
 export const TIPOS_SOLICITUD: { valor: TipoSolicitud; nombre: string; ayuda: string; icono: string }[] = [
@@ -43,6 +44,7 @@ export function cerrarSesionCiudadana(): void {
 export interface ConsultaDocumento {
   clase: 'documento'; codigo: string; asunto: string | null; recibido: string; estado: 'Recibido' | 'EnTramite' | 'Atendido' | 'Respondido';
   unidades: string[]; fechaLimite: string | null; atendidoEn: string | null; respuesta: string | null; respondidoEn: string | null;
+  puedeOpinar?: boolean;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -101,6 +103,10 @@ export class CiudadanoService {
   }
   quitarAdjuntoSinCuenta(id: string, adjunto: string) {
     return firstValueFrom(this.http.delete(`/api/ciudadano/sin-cuenta/solicitudes/${id}/adjuntos/${adjunto}`));
+  }
+  /** Encuesta de satisfacción: con clave (sin cuenta) o con la sesión del portal (clave nula). */
+  opinar(codigo: string, clave: string | null, puntaje: number, resuelto: boolean | null, comentario: string) {
+    return firstValueFrom(this.http.post('/api/ciudadano/encuesta', { codigo, clave, puntaje, resuelto, comentario: comentario.trim() || null }));
   }
   consultar(codigo: string, clave: string) {
     return firstValueFrom(this.http.post<SolicitudCiudadanaDetalle | ConsultaDocumento>('/api/ciudadano/consulta', { codigo, clave }));

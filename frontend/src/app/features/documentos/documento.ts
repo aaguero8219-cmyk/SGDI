@@ -4,6 +4,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, i
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
+import { abrirPdf } from '@core/archivo';
 import { CatalogosService, DocumentoDetalle, EventoHistorial, LadoComparacion, NOMBRES_PROVEEDOR, OpcionExpediente, ResultadoIntegridad, VersionDocumento, VersionPublicaResumen, descargarProtegido, tamanoLegible } from '@core/documentos';
 import { Declaratoria } from '@shared/declaratoria';
 import { erroresCampo, mensajeError } from '@core/interceptor';
@@ -266,15 +267,22 @@ export class Documento {
   protected readonly claveDoc = signal<{ disponible: boolean; conClave: boolean } | null>(null);
   protected readonly claveDocNueva = signal<{ codigo: string; clave: string; enviada: boolean } | null>(null);
   protected readonly correoClave = signal('');
+  protected readonly avisarClave = signal(true);
   protected readonly generandoClave = signal(false);
 
   /** Clave para que quien presentó la correspondencia consulte su estado en el portal. Renovarla invalida la anterior. */
-  protected async generarClaveDoc(renovar: boolean): Promise<void> {
+  protected async generarClaveDoc(renovar: boolean, comprobante = false): Promise<void> {
     if (renovar && !confirm('La clave actual dejará de servir. ¿Generar una nueva?')) return;
     this.generandoClave.set(true);
     try {
+      if (comprobante) {
+        const pdf = await firstValueFrom(this.http.post(`/api/documentos/${this.id()}/clave-consulta?formato=pdf`, { correo: this.correoClave().trim() || null, avisar: this.avisarClave() }, { responseType: 'blob' }));
+        abrirPdf(pdf, `comprobante-${this.doc()?.numeroOficial ?? this.doc()?.codigo}.pdf`);
+        this.claveDoc.update((k) => (k ? { ...k, conClave: true } : k));
+        return;
+      }
       const r = await firstValueFrom(this.http.post<{ codigo: string; clave: string; enviada: boolean }>(`/api/documentos/${this.id()}/clave-consulta`,
-        { correo: this.correoClave().trim() || null }));
+        { correo: this.correoClave().trim() || null, avisar: this.avisarClave() }));
       this.claveDocNueva.set(r);
       this.claveDoc.update((k) => (k ? { ...k, conClave: true } : k));
     } catch (e) { this.avisos.error(mensajeError(e)); } finally { this.generandoClave.set(false); }

@@ -45,6 +45,11 @@
         <app-corresponsales name="remitente" aria-labelledby="et-remitente" [ngModel]="datos().remitente" (ngModelChange)="campo('remitente', $event)" [invalido]="!!errores()['remitente']" />
         @if (errores()['remitente']) { <small class="error-campo">{{ errores()['remitente'] }}</small> }
       </div>
+      @if (esCorr() || recepcion) {
+        <label class="campo"><span>Número del remitente</span>
+          <input name="numeroRemitente" maxlength="80" placeholder="Ej.: DFOE-0123-2026 (el que trae el documento)" [ngModel]="datos().numeroRemitente" (ngModelChange)="campo('numeroRemitente', $event)" />
+          <small class="ayuda">Opcional. Sirve para avisar si ya se registró.</small></label>
+      }
       <div class="campo"><span id="et-destinatario">{{ esCorr() ? 'Para' : 'Destinatarios' }} @if (esCorr()) { <em>*</em> }</span>
         <app-corresponsales name="destinatario" multiple aria-labelledby="et-destinatario" [ngModel]="datos().destinatario" (ngModelChange)="campo('destinatario', $event)" [invalido]="!!errores()['destinatario']" />
         @if (errores()['destinatario']) { <small class="error-campo">{{ errores()['destinatario'] }}</small> }
@@ -109,6 +114,13 @@
         }
       </label>
       @if (errores()['archivo']) { <small class="error-campo" id="err-archivo">{{ errores()['archivo'] }}</small> }
+      @if (duplicados(); as dup) {
+        <div class="aviso-banda aviso pequeno" role="status"><app-icono nombre="copy-check" /><div><b>Posible duplicado.</b>
+          @if (dup.visibles.length) { Ya está registrado:
+            <ul style="margin:.3rem 0 .2rem;padding-left:1.1rem">@for (x of dup.visibles; track x.id) { <li><a [routerLink]="['/documentos', x.id]" target="_blank">{{ x.codigo }}</a> · {{ x.titulo }} <span class="tenue">({{ x.motivo }}, {{ x.creadoEn | date: 'dd/MM/yyyy' }})</span></li> }</ul> }
+          @if (dup.sinAcceso) { {{ dup.visibles.length ? 'Además, hay' : 'Hay' }} {{ dup.sinAcceso }} {{ dup.sinAcceso === 1 ? 'registro' : 'registros' }} con el mismo archivo o número que usted no puede ver. }
+          Revise antes de registrar; si es otro documento, puede continuar.</div></div>
+      }
       @if (archivo()) {
         @if (revisando()) {
           <p class="tenue pequeno" role="status" style="margin:.6rem 0 0"><app-icono nombre="refresh-cw" [tam]="14" class="giro" /> Revisando las firmas digitales del documento…</p>

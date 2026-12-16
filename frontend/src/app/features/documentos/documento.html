@@ -123,6 +123,7 @@
           @if (d.asunto) { <dt>Asunto</dt><dd>{{ d.asunto }}</dd> }
           <dt>Correspondencia</dt><dd>{{ d.esCorrespondencia === true ? 'Sí' : d.esCorrespondencia === false ? 'No' : 'Sin indicar' }}</dd>
           <dt>{{ d.esCorrespondencia ? 'De' : 'Remitente' }}</dt><dd>{{ d.remitente ?? '—' }}</dd>
+          @if (d.numeroRemitente) { <dt>Número del remitente</dt><dd class="mono">{{ d.numeroRemitente }}</dd> }
           <dt>{{ d.esCorrespondencia ? 'Para' : 'Destinatario' }}</dt><dd>{{ d.destinatario ?? '—' }}</dd>
           <dt>Unidades destino</dt><dd>@for (u of d.unidadesDestino ?? []; track u.id) { {{ u.nombre }}@if (!$last) { <br /> } } @empty { Sin indicar }</dd>
           <dt>Fecha</dt><dd>{{ d.fechaDocumento ? (d.fechaDocumento | fecha: false) : '—' }}</dd>
@@ -136,7 +137,9 @@
                     <small class="tenue">{{ k.conClave ? 'Tiene clave para consultar el estado en el portal.' : 'Sin clave de consulta.' }}</small>
                     <span class="fila-entre" style="gap:.4rem;margin-top:.3rem;justify-content:flex-start">
                       <input class="entrada compacta" type="email" name="correoClave" maxlength="254" placeholder="Correo (opcional)" style="max-width:14rem" [ngModel]="correoClave()" (ngModelChange)="correoClave.set($event)" aria-label="Correo para enviar la clave" />
+                      @if (correoClave().trim()) { <label class="interruptor pequeno"><input type="checkbox" name="avisarClave" [ngModel]="avisarClave()" (ngModelChange)="avisarClave.set($event)" /><span>Avisarle por correo cuando cambie el estado</span></label> }
                       <button class="btn fantasma chico" type="button" (click)="generarClaveDoc(k.conClave)" [disabled]="generandoClave()"><app-icono nombre="key-round" [tam]="14" />{{ k.conClave ? 'Renovar clave' : 'Generar clave' }}</button>
+                      <button class="btn fantasma chico" type="button" (click)="generarClaveDoc(k.conClave, true)" [disabled]="generandoClave()" title="Genera la clave y descarga un comprobante imprimible con código QR"><app-icono nombre="printer" [tam]="14" />Comprobante</button>
                     </span>
                   }</dd>
             }

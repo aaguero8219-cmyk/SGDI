@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Net;
 using System.Security.Claims;
 using System.Security.Cryptography;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -36,17 +37,19 @@ public sealed record SinCuentaSolicitud(TipoSolicitud Tipo, [Required, MinLength
     [Required, MaxLength(254), EmailAddress] string Correo, [MaxLength(40)] string? Telefono, [Required, MinLength(5), MaxLength(300)] string Asunto,
     [Required, MinLength(20), MaxLength(4000)] string Detalle, [MaxLength(300)] string? MedioNotificacion, bool AceptaCondiciones);
 public sealed record SinCuentaConfirmar([Required, MaxLength(10)] string Codigo);
+/// <summary>Encuesta al cerrar: con número y clave (sin cuenta) o, con sesión del portal, solo el número de la solicitud propia.</summary>
+public sealed record EncuestaCiudadana([Required, MaxLength(30)] string Codigo, [MaxLength(20)] string? Clave, [Range(1, 5)] int Puntaje, bool? Resuelto, [MaxLength(1000)] string? Comentario);
 public sealed record ConsultaSinCuenta([Required, MaxLength(30)] string Codigo, [Required, MaxLength(20)] string Clave);
 /// <summary>Estado de un documento recibido, para quien lo presentó (consulta sin cuenta con número y clave).</summary>
 public sealed record ConsultaDocumentoDto(string Clase, string Codigo, string? Asunto, DateTimeOffset Recibido, string Estado, IReadOnlyList<string> Unidades,
-    DateOnly? FechaLimite, DateTimeOffset? AtendidoEn, string? Respuesta, DateOnly? RespondidoEn);
+    DateOnly? FechaLimite, DateTimeOffset? AtendidoEn, string? Respuesta, DateOnly? RespondidoEn, bool PuedeOpinar = false);
 public sealed record CiudadanoSesionDto(string Token, DateTimeOffset ExpiraEn, string Nombre, string Correo);
 public sealed record CiudadanoSolicitudDto(string Codigo, TipoSolicitud Tipo, string TipoNombre, string Asunto, EstadoSolicitud Estado, ResultadoSolicitud? Resultado,
     DateTimeOffset RecibidaEn, DateOnly Vence, DateTimeOffset? RespondidaEn, int Documentos);
 public sealed record CiudadanoDocumentoDto(Guid Id, string Codigo, string Titulo, string? NombreArchivo, long Tamano);
 public sealed record CiudadanoSolicitudDetalleDto(string Codigo, TipoSolicitud Tipo, string TipoNombre, string Asunto, string Detalle, EstadoSolicitud Estado,
     ResultadoSolicitud? Resultado, DateTimeOffset RecibidaEn, DateOnly Vence, int ProrrogaDias, string? MotivoProrroga, DateTimeOffset? RespondidaEn,
-    string? Respuesta, string? Fundamento, IReadOnlyList<CiudadanoDocumentoDto> Documentos);
+    string? Respuesta, string? Fundamento, IReadOnlyList<CiudadanoDocumentoDto> Documentos, bool PuedeOpinar = false);
 
 /// <summary>
 /// Portal ciudadano: las personas externas crean su cuenta (con verificación del correo), presentan solicitudes de
@@ -91,6 +94,7 @@ public static class PortalCiudadanoApi
         p.MapPost("/sin-cuenta/solicitudes/{id:guid}/adjuntos", AdjuntarSinCuenta).DisableAntiforgery();
         p.MapDelete("/sin-cuenta/solicitudes/{id:guid}/adjuntos/{adjunto:guid}", QuitarAdjuntoSinCuenta);
         p.MapPost("/consulta", ConsultarSinCuenta);
+        p.MapPost("/encuesta", Opinar);
         p.MapPost("/consulta/documentos/{documentoId:guid}", DescargarSinCuenta);
 
         var g = app.MapGroup("/api/ciudadano").WithTags("Portal ciudadano")
@@ -167,17 +171,21 @@ public static class PortalCiudadanoApi
         return true;
     }
 
+    private static Task<bool> EnviarAsync(HttpContext http, string para, string nombre, string asunto, string titulo, string cuerpo, string? codigo, string? enlace, CancellationToken ct,
+        string tipo = "cuenta", Guid? cuenta = null, Guid? solicitud = null)
+        => EnviarAsync(http.RequestServices, para, nombre, asunto, titulo, cuerpo, codigo, enlace, ct, tipo, cuenta, solicitud);
+
     /// <summary>Correo inmediato al ciudadano (no pasa por la cola de avisos internos, que es por usuario del sistema).</summary>
-    private static async Task<bool> EnviarAsync(HttpContext http, string para, string nombre, string asunto, string titulo, string cuerpo, string? codigo, string? enlace, CancellationToken ct,
+    internal static async Task<bool> EnviarAsync(IServiceProvider sp, string para, string nombre, string asunto, string titulo, string cuerpo, string? codigo, string? enlace, CancellationToken ct,
         string tipo = "cuenta", Guid? cuenta = null, Guid? solicitud = null)
     {
-        var correo = http.RequestServices.GetRequiredService<IProveedorCorreo>();
-        var parametros = http.RequestServices.GetRequiredService<IServicioParametros>();
-        var log = http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("PortalCiudadano");
+        var correo = sp.GetRequiredService<IProveedorCorreo>();
+        var parametros = sp.GetRequiredService<IServicioParametros>();
+        var log = sp.GetRequiredService<ILoggerFactory>().CreateLogger("PortalCiudadano");
         if (!correo.Configurado)
         {
-            if (http.RequestServices.GetRequiredService<IHostEnvironment>().IsDevelopment()) log.LogWarning("Correo sin configurar. Código para {Correo}: {Codigo}", para, codigo);
-            await RegistrarCorreoAsync(http, para, nombre, asunto, tipo, cuenta, solicitud, null, "El servicio de correo no está configurado.", ct);
+            if (sp.GetRequiredService<IHostEnvironment>().IsDevelopment()) log.LogWarning("Correo sin configurar. Código para {Correo}: {Codigo}", para, codigo);
+            await RegistrarCorreoAsync(sp, para, nombre, asunto, tipo, cuenta, solicitud, null, "El servicio de correo no está configurado.", ct);
             return false;
         }
         var empresa = await parametros.TextoAsync(ClavesParametro.NombreEmpresa, ct) ?? "Empresa";
@@ -203,14 +211,14 @@ public static class PortalCiudadanoApi
         {
             var idExterno = await correo.EnviarAsync(new MensajeCorreo(para, nombre, asunto, html, texto, Etiquetas: ["portal-ciudadano"]),
                 await parametros.TextoAsync(ClavesParametro.CorreoRemitenteNombre, ct) ?? sistema, ct);
-            await RegistrarCorreoAsync(http, para, nombre, asunto, tipo, cuenta, solicitud, idExterno ?? "", null, ct);
+            await RegistrarCorreoAsync(sp, para, nombre, asunto, tipo, cuenta, solicitud, idExterno ?? "", null, ct);
             return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             log.LogError(ex, "No se pudo enviar el correo del portal ciudadano a {Correo}", para);
-            if (codigo is not null && http.RequestServices.GetRequiredService<IHostEnvironment>().IsDevelopment()) log.LogWarning("Código para {Correo}: {Codigo}", para, codigo);
-            await RegistrarCorreoAsync(http, para, nombre, asunto, tipo, cuenta, solicitud, null, ex.Message, ct);
+            if (codigo is not null && sp.GetRequiredService<IHostEnvironment>().IsDevelopment()) log.LogWarning("Código para {Correo}: {Codigo}", para, codigo);
+            await RegistrarCorreoAsync(sp, para, nombre, asunto, tipo, cuenta, solicitud, null, ex.Message, ct);
             return false;
         }
     }
@@ -219,16 +227,16 @@ public static class PortalCiudadanoApi
     /// Deja constancia del envío en «Correos enviados» (pestaña Portal ciudadano). Usa un contexto propio para no guardar por
     /// accidente cambios pendientes de quien llama, y nunca hace fallar la operación del ciudadano.
     /// </summary>
-    private static async Task RegistrarCorreoAsync(HttpContext http, string para, string nombre, string asunto, string tipo, Guid? cuenta, Guid? solicitud,
+    private static async Task RegistrarCorreoAsync(IServiceProvider sp, string para, string nombre, string asunto, string tipo, Guid? cuenta, Guid? solicitud,
         string? idExterno, string? error, CancellationToken ct)
     {
         try
         {
-            await using var alcance = http.RequestServices.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
+            await using var alcance = sp.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
             var db = alcance.ServiceProvider.GetRequiredService<SgdiDbContext>();
             db.CorreosPortal.Add(new CorreoPortal
             {
-                CreadoEn = http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow(), Para = Corte(para, 254), Nombre = Corte(nombre, 200),
+                CreadoEn = sp.GetRequiredService<TimeProvider>().GetUtcNow(), Para = Corte(para, 254), Nombre = Corte(nombre, 200),
                 Asunto = Corte(asunto, 300), Tipo = tipo, Enviado = error is null, Error = error is null ? null : Corte(error, 1000),
                 IdCorreoExterno = string.IsNullOrEmpty(idExterno) ? null : Corte(idExterno, 200), CuentaCiudadanaId = cuenta, SolicitudId = solicitud,
             });
@@ -236,7 +244,7 @@ public static class PortalCiudadanoApi
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("PortalCiudadano").LogWarning(ex, "No se pudo registrar el correo del portal a {Correo}", para);
+            sp.GetRequiredService<ILoggerFactory>().CreateLogger("PortalCiudadano").LogWarning(ex, "No se pudo registrar el correo del portal a {Correo}", para);
         }
         static string Corte(string s, int n) => s.Length <= n ? s : s[..n];
     }
@@ -471,7 +479,8 @@ public static class PortalCiudadanoApi
                     docs.Add(new CiudadanoDocumentoDto(d.DocumentoId, d.Documento!.Codigo, d.Documento.Titulo, v.NombreArchivo, v.Tamano));
         }
         return new CiudadanoSolicitudDetalleDto(s.Codigo, s.Tipo, SolicitudesApi.NombreTipo(s.Tipo), s.Asunto, s.Detalle, s.Estado, s.Resultado, s.RecibidaEn, s.Vence,
-            s.ProrrogaDias, s.ProrrogaDias > 0 ? s.MotivoProrroga : null, s.RespondidaEn, cerrada ? s.Respuesta : null, cerrada ? s.Fundamento : null, docs);
+            s.ProrrogaDias, s.ProrrogaDias > 0 ? s.MotivoProrroga : null, s.RespondidaEn, cerrada ? s.Respuesta : null, cerrada ? s.Fundamento : null, docs,
+            s.Estado is EstadoSolicitud.Atendida or EstadoSolicitud.Rechazada && !await db.Encuestas.AnyAsync(e => e.SolicitudId == s.Id, ct));
     }
 
     /// <summary>Solo documentos entregados en una solicitud atendida de la propia cuenta, de nivel público y vigentes.</summary>
@@ -663,7 +672,8 @@ public static class PortalCiudadanoApi
             await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "documento.consulta_publica",
                 Descripcion: $"Consulta sin cuenta del estado de {doc.Codigo} por quien lo presentó.", EntidadTipo: "Documento", EntidadId: doc.Id.ToString(), Usuario: "consulta:" + doc.Codigo), ct);
             http.Response.Headers.CacheControl = "no-store";
-            return Results.Ok(await EstadoDocumentoAsync(db, doc, ct));
+            var e = await EstadoDocumentoAsync(db, doc, ct);
+            return Results.Ok(e with { PuedeOpinar = e.Estado is "Atendido" or "Respondido" && !await db.Encuestas.AnyAsync(x => x.DocumentoId == doc.Id, ct) });
         }
         if (s is null)
         {
@@ -695,6 +705,50 @@ public static class PortalCiudadanoApi
     }
 
     private static string Recortar(string t, int n) => t.Length <= n ? t : t[..n];
+
+    /// <summary>
+    /// Registra la opinión sobre una solicitud cerrada o un documento atendido. Con clave, sin cuenta; sin clave, la sesión del
+    /// portal debe ser la dueña de la solicitud. Una sola vez por trámite.
+    /// </summary>
+    private static async Task<IResult> Opinar(EncuestaCiudadana s, HttpContext http, SgdiDbContext db, TimeProvider reloj, CancellationToken ct)
+    {
+        Guid? solicitud = null, documento = null, unidad = null;
+        if (!string.IsNullOrWhiteSpace(s.Clave))
+        {
+            var c = new ConsultaSinCuenta(s.Codigo, s.Clave);
+            if (await PorClaveAsync(db, c, ct) is { } sol)
+            {
+                if (sol.Estado is not (EstadoSolicitud.Atendida or EstadoSolicitud.Rechazada)) return Respuestas.Error("Podrá opinar cuando la solicitud esté resuelta.", 409);
+                (solicitud, unidad) = (sol.Id, sol.UnidadId);
+            }
+            else if (await DocumentoPorClaveAsync(db, c, ct) is { } doc)
+            {
+                var estado = await EstadoDocumentoAsync(db, doc, ct);
+                if (estado.Estado is not ("Atendido" or "Respondido")) return Respuestas.Error("Podrá opinar cuando su documento esté atendido.", 409);
+                documento = doc.Id;
+                unidad = await db.Distribuciones.AsNoTracking().Where(x => x.DocumentoId == doc.Id && x.Tipo == TipoDistribucion.Tramite && x.Estado == EstadoDistribucion.Atendida)
+                    .OrderByDescending(x => x.AtendidoEn).Select(x => (Guid?)x.UnidadDestinoId).FirstOrDefaultAsync(ct);
+            }
+            else return Respuestas.Validacion("clave", "El número o la clave no coinciden.");
+        }
+        else
+        {
+            var auth = await http.AuthenticateAsync(Esquema);
+            if (!auth.Succeeded || auth.Principal?.FindFirstValue(ReclamoTipo) != "ciudadano") return Results.Unauthorized();
+            var cuenta = Cuenta(auth.Principal);
+            var codigo = s.Codigo.Trim().ToUpperInvariant();
+            var sol = await db.Solicitudes.AsNoTracking().FirstOrDefaultAsync(x => x.Codigo.ToUpper() == codigo && x.CuentaCiudadanaId == cuenta, ct);
+            if (sol is null) return Respuestas.NoEncontrado("La solicitud");
+            if (sol.Estado is not (EstadoSolicitud.Atendida or EstadoSolicitud.Rechazada)) return Respuestas.Error("Podrá opinar cuando la solicitud esté resuelta.", 409);
+            (solicitud, unidad) = (sol.Id, sol.UnidadId);
+        }
+        if (await db.Encuestas.AnyAsync(e => (solicitud != null && e.SolicitudId == solicitud) || (documento != null && e.DocumentoId == documento), ct))
+            return Respuestas.Error("Ya nos dio su opinión sobre este trámite. ¡Gracias!", 409);
+        db.Encuestas.Add(new EncuestaSatisfaccion { SolicitudId = solicitud, DocumentoId = documento, UnidadId = unidad, Puntaje = s.Puntaje, Resuelto = s.Resuelto,
+            Comentario = string.IsNullOrWhiteSpace(s.Comentario) ? null : s.Comentario.Trim(), CreadoEn = reloj.GetUtcNow() });
+        await db.SaveChangesAsync(ct);
+        return Results.Ok(new { gracias = true });
+    }
 
     /// <summary>Huella de la clave de un documento: va ligada a su identificador (se consulta por código o número oficial).</summary>
     public static (string Clave, string Huella) NuevaClaveDocumento(Guid documento)
@@ -761,6 +815,31 @@ public static class PortalCiudadanoApi
         var enlace = Enlace(sol);
         await EnviarAsync(http, sol.SolicitanteCorreo, sol.SolicitanteNombre, $"Documentos adicionales para su solicitud {sol.Codigo}", $"Solicitud {sol.Codigo}: documentos adicionales",
             mensaje, null, enlace, ct, "solicitud.complemento", sol.CuentaCiudadanaId, sol.Id);
+    }
+
+    /// <summary>La persona se entera de la prórroga y de la nueva fecha (la ley exige comunicarla antes del vencimiento).</summary>
+    public static async Task AvisarProrrogaAsync(HttpContext http, SolicitudInformacion sol, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(sol.SolicitanteCorreo)) return;
+        await EnviarAsync(http, sol.SolicitanteCorreo, sol.SolicitanteNombre, $"Prórroga de su solicitud {sol.Codigo}", $"Solicitud {sol.Codigo}: nueva fecha de respuesta",
+            $"La institución amplió el plazo para responder su solicitud «{sol.Asunto}» en {sol.ProrrogaDias} días hábiles. La nueva fecha es el {sol.Vence:dd/MM/yyyy}. Motivo: {sol.MotivoProrroga}",
+            null, Enlace(sol), ct, "solicitud.prorroga", sol.CuentaCiudadanaId, sol.Id);
+    }
+
+    /// <summary>Correo a quien presentó un documento cuando su estado cambia (en trámite, atendido o respondido).</summary>
+    public static Task<bool> AvisarEstadoDocumentoAsync(IServiceProvider sp, string correo, string? nombre, ConsultaDocumentoDto e, CancellationToken ct)
+    {
+        var (titulo, cuerpo) = e.Estado switch
+        {
+            "EnTramite" => ($"Su documento {e.Codigo} está en trámite",
+                $"Su documento ya está en {string.Join(", ", e.Unidades)}" + (e.FechaLimite is { } f ? $", que tiene como fecha para atenderlo el {f:dd/MM/yyyy}." : ".")),
+            "Atendido" => ($"Su documento {e.Codigo} fue atendido", "La unidad responsable atendió su documento" + (e.AtendidoEn is { } a ? $" el {a.ToOffset(TimeSpan.FromHours(-6)):dd/MM/yyyy}." : ".")),
+            "Respondido" => ($"Su documento {e.Codigo} fue respondido",
+                $"La institución emitió la respuesta {e.Respuesta}" + (e.RespondidoEn is { } r ? $" el {r:dd/MM/yyyy}" : "") + ". Si no la ha recibido, comuníquese con la oficina indicando ese número."),
+            _ => ($"Actualización de su documento {e.Codigo}", "El estado de su documento cambió."),
+        };
+        return EnviarAsync(sp, correo, string.IsNullOrWhiteSpace(nombre) ? "remitente" : nombre, titulo, titulo,
+            cuerpo + " Puede consultar el detalle en el portal con su número y clave.", null, "/portal/consulta", ct, "documento.estado");
     }
 
     public static async Task AvisarRespuestaAsync(HttpContext http, SolicitudInformacion sol, CancellationToken ct)

@@ -14,6 +14,7 @@ using Sgdi.Dominio.Produccion;
 using Sgdi.Infraestructura.Datos;
 using Sgdi.Dominio.Seguridad;
 using Sgdi.Infraestructura.Archivo;
+using Sgdi.Infraestructura.Bitacora;
 using Sgdi.Infraestructura.Parametrizacion;
 using Sgdi.Infraestructura.Seguridad;
 
@@ -76,7 +77,8 @@ public sealed class CorreoSmtp(IConfiguration config) : IProveedorCorreo
 
 /// <param name="ForzarCorreo">Va por correo aunque la persona haya desactivado esa categoría (asignaciones con plazo y sus recordatorios).</param>
 /// <param name="Datos">Variables de la plantilla del tipo (ver <see cref="CatalogoPlantillas"/>). Título y mensaje quedan como respaldo y como {titulo} y {mensaje}.</param>
-public sealed record Aviso(string Tipo, string Titulo, string? Mensaje, string? Enlace, bool ForzarCorreo = false, IReadOnlyDictionary<string, string?>? Datos = null);
+public sealed record Aviso(string Tipo, string Titulo, string? Mensaje, string? Enlace, bool ForzarCorreo = false, IReadOnlyDictionary<string, string?>? Datos = null,
+    AdjuntoCorreo? Adjunto = null);
 
 /// <summary>Crea avisos para personas, unidades o quienes tengan un permiso. Excluye a quien provoca el evento.</summary>
 public sealed class ServicioNotificaciones(SgdiDbContext db, IServicioParametros parametros, IProveedorCorreo correo)
@@ -123,6 +125,8 @@ public sealed class ServicioNotificaciones(SgdiDbContext db, IServicioParametros
                 PushPendiente = conPush.Contains(d.Id),
                 Correo = porCorreo ? (correo.Configurado ? EstadoCorreo.Pendiente : EstadoCorreo.Error) : EstadoCorreo.NoAplica,
                 ErrorCorreo = porCorreo && !correo.Configurado ? "El servicio de correo no está configurado." : null,
+                AdjuntoNombre = porCorreo && correo.Configurado ? aviso.Adjunto?.Nombre : null, AdjuntoTipo = porCorreo && correo.Configurado ? aviso.Adjunto?.TipoContenido : null,
+                Adjunto = porCorreo && correo.Configurado ? aviso.Adjunto?.Datos : null,
             });
         }
         // Las tareas de flujo también pasan al suplente.
@@ -324,8 +328,12 @@ public sealed class EnviadorCorreos(IServiceScopeFactory fabrica, IProveedorCorr
             {
                 if (string.IsNullOrWhiteSpace(n.Usuario!.Correo)) throw new CorreoRechazadoException("La persona no tiene correo registrado.");
                 n.CorreoDestino = n.Usuario.Correo;
-                n.IdCorreoExterno = await correo.EnviarAsync(PlantillaCorreo.Componer(n.Usuario.Correo, n.Usuario.NombreCompleto, empresa, sistema, color, url, n), remitente, ct);
+                var mensaje = PlantillaCorreo.Componer(n.Usuario.Correo, n.Usuario.NombreCompleto, empresa, sistema, color, url, n);
+                if (n.Adjunto is { Length: > 0 } adj)
+                    mensaje = mensaje with { Adjuntos = [new AdjuntoCorreo(n.AdjuntoNombre ?? "adjunto.pdf", n.AdjuntoTipo ?? "application/pdf", adj)] };
+                n.IdCorreoExterno = await correo.EnviarAsync(mensaje, remitente, ct);
                 n.Correo = EstadoCorreo.Enviado; n.CorreoEnviadoEn = DateTimeOffset.UtcNow; n.ErrorCorreo = null; n.ProximoIntento = null;
+                n.Adjunto = null;
             }
             catch (CorreoLimitadoException ex)
             {
@@ -338,14 +346,14 @@ public sealed class EnviadorCorreos(IServiceScopeFactory fabrica, IProveedorCorr
             catch (CorreoRechazadoException ex)
             {
                 n.IntentosCorreo++;
-                n.Correo = EstadoCorreo.Error; n.ProximoIntento = null; n.ErrorCorreo = Recortar(ex.Message);
+                n.Correo = EstadoCorreo.Error; n.ProximoIntento = null; n.ErrorCorreo = Recortar(ex.Message); n.Adjunto = null;
                 log.LogWarning("Correo {Id} rechazado: {Error}", n.Id, n.ErrorCorreo);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 n.IntentosCorreo++;
                 n.ErrorCorreo = Recortar(ex.Message);
-                if (n.IntentosCorreo >= MaximoIntentos) { n.Correo = EstadoCorreo.Error; n.ProximoIntento = null; }
+                if (n.IntentosCorreo >= MaximoIntentos) { n.Correo = EstadoCorreo.Error; n.ProximoIntento = null; n.Adjunto = null; }
                 else n.ProximoIntento = DateTimeOffset.UtcNow.AddMinutes(Esperas[Math.Min(n.IntentosCorreo - 1, Esperas.Length - 1)]);
                 log.LogWarning("No se pudo enviar el correo {Id} (intento {N}): {Error}", n.Id, n.IntentosCorreo, n.ErrorCorreo);
             }
@@ -406,6 +414,10 @@ public sealed class ResumenDiario(IServiceScopeFactory fabrica, ILogger<ResumenD
         creados += await InformeJefaturas.EnviarSiTocaAsync(db, alcance.ServiceProvider.GetRequiredService<ServicioNotificaciones>(),
             alcance.ServiceProvider.GetRequiredService<ServicioPermisos>(), parametros, hoy, feriados, forzar, ct);
         creados += await FeriadosCostaRica.RecordarProximoAnioAsync(db, alcance.ServiceProvider.GetRequiredService<ServicioNotificaciones>(), hoy, ct);
+        await DevolucionSuplencia.RevisarAsync(db, alcance.ServiceProvider.GetRequiredService<IRegistroBitacora>(),
+            alcance.ServiceProvider.GetRequiredService<ServicioNotificaciones>(), hoy, ahora, ct);
+        await PurgaAdjuntosPortal.PurgarAsync(db, alcance.ServiceProvider.GetRequiredService<Almacenamiento.ServicioAlmacenamiento>(),
+            alcance.ServiceProvider.GetRequiredService<IRegistroBitacora>(), parametros, ahora, ct);
         if (!conResumen) return creados;
         var limite = CalendarioHabil.Mas(hoy, 2, feriados);
         var abiertas = await db.Distribuciones.AsNoTracking()

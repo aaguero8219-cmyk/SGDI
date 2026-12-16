@@ -13,6 +13,7 @@ import { Icono } from '@shared/icono';
 import { OpcionSel, Selector } from '@shared/selector';
 import { opcionDe } from '@core/fuentes';
 
+export interface DestinoSugerido { reglaId: string; regla: string; unidadId: string; unidad: string; tipo: TipoDistribucion; plazoDias: number | null; instruccion: string | null; }
 export interface FilaDestino { unidadId: string; usuarioId: string; tipo: TipoDistribucion; instruccion: string; fechaLimite: string; }
 
 /** Fecha local (yyyy-MM-dd) a N días de hoy, para la fecha límite sugerida. */
@@ -32,6 +33,11 @@ export function fechaEnDias(dias: number): string {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="destinos">
+      @if (sugeridas().length) {
+        <div class="aviso-banda info pequeno"><app-icono nombre="signpost" /><div>Destinos sugeridos por las reglas de distribución:
+          @for (r of sugeridas(); track r.reglaId; let ultima = $last) { <b>{{ r.unidad }}</b> <span class="tenue">({{ r.regla }})</span>{{ ultima ? '.' : ', ' }} }
+          Puede cambiarlos o quitarlos.</div></div>
+      }
       <label class="campo"><span>Agregar destinos</span>
         <app-selector name="rapido" multiple [opciones]="optRapido()" placeholder="Busque unidades o personas y elija varias de una vez"
           [ngModel]="rapido()" (ngModelChange)="agregarVarios($event)" />
@@ -92,15 +98,53 @@ export class Destinos {
       fechaLimite: p ? this.calendario.mas(p.dias) : fechaEnDias(Number(this.config.parametro('archivo.distribucion_dias_atencion') ?? 5)) };
   }
 
-  async reiniciar(tipoDocumental?: string | null): Promise<void> {
+  /** Destinos que sugirieron las reglas para el documento abierto. */
+  protected readonly sugeridas = signal<DestinoSugerido[]>([]);
+
+  async reiniciar(tipoDocumental?: string | null, documentoId?: string): Promise<void> {
     this.plazoTipo.set(null);
+    this.sugeridas.set([]);
     this.filas.set([this.nueva()]);
-    if (!tipoDocumental) return;
-    const t = (await this.catalogos.lista('tipo_documental').catch(() => [])).find((x) => x.codigo === tipoDocumental);
-    if (t?.plazoDias) {
-      this.plazoTipo.set({ dias: t.plazoDias, tipo: t.nombre });
-      this.filas.update((l) => l.map((f) => (f.tipo === 'Tramite' ? { ...f, fechaLimite: this.calendario.mas(t.plazoDias!) } : f)));
+    if (tipoDocumental) {
+      const t = (await this.catalogos.lista('tipo_documental').catch(() => [])).find((x) => x.codigo === tipoDocumental);
+      if (t?.plazoDias) {
+        this.plazoTipo.set({ dias: t.plazoDias, tipo: t.nombre });
+        this.filas.update((l) => l.map((f) => (f.tipo === 'Tramite' ? { ...f, fechaLimite: this.calendario.mas(t.plazoDias!) } : f)));
+      }
     }
+    if (!documentoId) return;
+    this.aplicar(await firstValueFrom(this.http.get<DestinoSugerido[]>(`/api/documentos/${documentoId}/distribuciones/sugeridas`)).catch(() => []));
+  }
+
+  /** Al registrar correspondencia: sugiere destinos según remitente, asunto y tipo, mientras no se hayan elegido a mano. */
+  async sugerirPara(remitente: string, asunto: string, tipoDocumental: string): Promise<void> {
+    if (!remitente.trim() && !asunto.trim() && !tipoDocumental) return;
+    if (this.filas().some((f) => f.unidadId) && !this.sugeridas().length) return;
+    const r = await firstValueFrom(this.http.post<DestinoSugerido[]>('/api/reglas-distribucion/probar', { remitente, asunto, tipoDocumental: tipoDocumental || null })).catch(() => null);
+    if (r === null) return;
+    // Si lo actual vino de una sugerencia anterior y nadie lo cambió, se reemplaza.
+    const previas = this.sugeridas().map((s) => s.unidadId).join();
+    if (this.filas().some((f) => f.unidadId) && this.filas().map((f) => f.unidadId).join() !== previas) return;
+    if (!r.length) { if (previas) { this.sugeridas.set([]); this.filas.set([this.nueva()]); } return; }
+    this.aplicar(r, true);
+  }
+
+  /** Destinos propuestos por la IA: solo si el formulario está vacío. */
+  proponerUnidades(ids: string[]): void {
+    if (this.filas().some((f) => f.unidadId)) return;
+    const validas = ids.filter((id) => this.unidades().some((u) => u.id === id));
+    if (validas.length) this.filas.set(validas.map((id) => ({ ...this.nueva(), unidadId: id })));
+  }
+
+  private aplicar(r: DestinoSugerido[], reemplazar = false): void {
+    // Solo si nadie tocó todavía el formulario.
+    if (!r.length || (!reemplazar && this.filas().some((f) => f.unidadId))) return;
+    this.sugeridas.set(r);
+    this.filas.set(r.map((s) => {
+      const f = this.nueva();
+      return { ...f, unidadId: s.unidadId, tipo: s.tipo, instruccion: s.instruccion ?? '',
+        fechaLimite: s.tipo === 'Copia' ? '' : s.plazoDias ? this.calendario.mas(s.plazoDias) : f.fechaLimite };
+    }));
   }
 
   protected readonly rapido = signal<string[]>([]);
@@ -196,7 +240,7 @@ export class Distribuir {
     this.documentoId = documentoId;
     this.codigo.set(codigo);
     this.error.set('');
-    void this.dest().reiniciar(tipoDocumental);
+    void this.dest().reiniciar(tipoDocumental, documentoId);
     this.dlg().nativeElement.showModal();
   }
 

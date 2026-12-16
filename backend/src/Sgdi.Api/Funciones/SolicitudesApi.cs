@@ -268,6 +268,7 @@ public static class SolicitudesApi
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "solicitud.prorroga", Severidad: SeveridadEvento.Media,
             Descripcion: $"Prórroga de {s.Dias} días hábiles de {sol.Codigo}: vencía el {antes:yyyy-MM-dd}, ahora el {sol.Vence:yyyy-MM-dd}. Motivo: {sol.MotivoProrroga}",
             EntidadTipo: "SolicitudInformacion", EntidadId: id.ToString()), ct);
+        await PortalCiudadanoApi.AvisarProrrogaAsync(http, sol, ct);
         return Results.Ok(new { sol.Vence });
     }
 
@@ -370,7 +371,7 @@ public static class SolicitudesApi
     /// Genera (o renueva) la clave para que la persona consulte su solicitud en el portal sin cuenta. Se muestra una sola vez y,
     /// si hay correo, se le envía. Renovarla invalida la anterior.
     /// </summary>
-    private static async Task<IResult> ClaveConsulta(Guid id, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora, CancellationToken ct)
+    private static async Task<IResult> ClaveConsulta(Guid id, string? formato, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora, IServicioParametros parametros, CancellationToken ct)
     {
         var sol = await db.Solicitudes.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (sol is null) return Respuestas.NoEncontrado("La solicitud");
@@ -382,6 +383,12 @@ public static class SolicitudesApi
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Seguridad, renovada ? "solicitud.clave_renovada" : "solicitud.clave_generada",
             Descripcion: $"{(renovada ? "Renovación" : "Generación")} de la clave de consulta sin cuenta de {sol.Codigo}{(enviada ? ", enviada al correo del solicitante" : "")}.",
             EntidadTipo: "SolicitudInformacion", EntidadId: sol.Id.ToString()), ct);
+        if (formato == "pdf")
+        {
+            var pdf = await ComprobanteConsulta.GenerarAsync(parametros, new ComprobanteConsulta.Datos("Comprobante de solicitud de información", sol.Codigo,
+                PortalCiudadanoApi.Formato(clave), sol.CreadoEn, [("Solicitante", sol.SolicitanteNombre), ("Asunto", sol.Asunto), ("Vence", sol.Vence.ToString("dd/MM/yyyy"))]), ct);
+            return Results.File(pdf, "application/pdf", $"comprobante-{sol.Codigo}.pdf");
+        }
         return Results.Ok(new { sol.Codigo, clave = PortalCiudadanoApi.Formato(clave), enviada, renovada });
     }
 

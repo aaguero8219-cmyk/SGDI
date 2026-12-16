@@ -5,6 +5,7 @@ using Sgdi.Dominio.Archivo;
 using Sgdi.Dominio.Bitacora;
 using Sgdi.Dominio.Seguridad;
 using Sgdi.Infraestructura.Bitacora;
+using Sgdi.Infraestructura.Archivo;
 using Sgdi.Infraestructura.Datos;
 using Sgdi.Infraestructura.Documentos;
 using Sgdi.Infraestructura.Notificaciones;
@@ -177,7 +178,7 @@ public static class SuplenciasApi
                 jefaturaAvisada = jefaturas.Count > 0;
                 if (jefaturaAvisada)
                     await avisos.AUsuariosAsync(jefaturas, AvisosSuplencia.Reasignar(titular.NombreCompleto, suplente!.NombreCompleto, s.Desde, s.Hasta, reasignables,
-                        $"/reasignar?de={titularId}" + (titular.UnidadId == suplente.UnidadId ? $"&a={s.SuplenteId}" : "")), yo, ct);
+                        $"/reasignar?de={titularId}" + (titular.UnidadId == suplente.UnidadId ? $"&a={s.SuplenteId}&suplencia={d.Id}" : "")), yo, ct);
             }
             if (!puedeReasignar) reasignables = 0;
         }
@@ -200,6 +201,7 @@ public static class SuplenciasApi
             Descripcion: $"Se terminó la suplencia de {d.Titular!.NombreCompleto} a cargo de {d.Suplente!.NombreCompleto}.",
             EntidadTipo: "Usuario", EntidadId: d.TitularId.ToString(), Detalle: new { delegacion = d.Id }), ct);
         await avisos.AUsuariosAsync([d.TitularId, d.SuplenteId], AvisosSuplencia.Revocada(d.Titular.NombreCompleto, d.Suplente.NombreCompleto, quien), yo, ct);
+        await DevolucionSuplencia.DevolverAsync(db, bitacora, avisos, d.Id, ahora, ct);
         return Results.NoContent();
     }
 }

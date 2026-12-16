@@ -34,6 +34,10 @@ public sealed class Notificacion : Entidad, IConCreacion
     public DateTimeOffset? CorreoConfirmadoEn { get; set; }
     /// <summary>Falta enviarlo como notificación push a los dispositivos de la persona (si tiene alguno suscrito).</summary>
     public bool PushPendiente { get; set; }
+    /// <summary>Archivo que viaja con el correo (p. ej. el informe en PDF). Se borra al enviarse o al fallar definitivamente.</summary>
+    public string? AdjuntoNombre { get; set; }
+    public string? AdjuntoTipo { get; set; }
+    public byte[]? Adjunto { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
 }
 

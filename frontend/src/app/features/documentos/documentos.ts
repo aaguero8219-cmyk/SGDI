@@ -114,11 +114,11 @@ interface BusquedaGuardada { id: string; nombre: string; filtros: string; alerta
           }
         </div>
       }
-      @if (modo() === 'datos' && (guardadas().length || puedeGuardar())) {
+      @if (guardadas().length || puedeGuardar()) {
         <div class="guardadas" aria-label="Búsquedas guardadas">
           @for (b of guardadas(); track b.id) {
             <span class="chip guardada">
-              <button type="button" class="enlace" (click)="aplicar(b)" [title]="'Aplicar «' + b.nombre + '»'"><app-icono nombre="star" [tam]="12" />{{ b.nombre }}</button>
+              <button type="button" class="enlace" (click)="aplicar(b)" [title]="'Aplicar «' + b.nombre + '»'"><app-icono [nombre]="b.filtros.startsWith('modo=contenido') ? 'file-text' : 'star'" [tam]="12" />{{ b.nombre }}</button>
               <button type="button" (click)="alternarAlerta(b)" [attr.aria-pressed]="b.alerta" [attr.aria-label]="(b.alerta ? 'Quitar la alerta de ' : 'Avisarme cuando llegue algo de ') + b.nombre"
                 [title]="b.alerta ? 'Le avisamos cuando llega un documento nuevo que la cumple' : 'Sin alerta'"><app-icono [nombre]="b.alerta ? 'bell-ring' : 'bell'" [tam]="12" /></button>
               <button type="button" (click)="borrarGuardada(b)" [attr.aria-label]="'Borrar la búsqueda ' + b.nombre"><app-icono nombre="x" [tam]="12" /></button>
@@ -339,11 +339,13 @@ export class Documentos {
   protected readonly guardando = signal(false);
   protected readonly nombreBusqueda = signal('');
   protected readonly alertaBusqueda = signal(true);
-  /** Se puede guardar cuando hay texto o algún filtro (en la búsqueda por datos; la de contenido no tiene alertas). */
-  protected readonly puedeGuardar = computed(() => this.modo() === 'datos' && !!this.filtrosGuardables());
+  /** Se puede guardar cuando hay texto o algún filtro; la búsqueda dentro de los archivos, cuando hay texto. */
+  protected readonly puedeGuardar = computed(() => (this.modo() === 'contenido' ? this.texto().trim().length >= 2 : !!this.filtrosGuardables()));
   private readonly filtrosGuardables = computed(() => {
     let p = new HttpParams();
-    for (const [k, v] of [['texto', this.texto().trim()], ['tipo', this.tipo()], ['nivel', this.nivel()], ['estado', this.estado()], ['desde', this.desde()], ['hasta', this.hasta()],
+    const contenido = this.modo() === 'contenido';
+    if (contenido) p = p.set('modo', 'contenido').set('q', this.texto().trim());
+    for (const [k, v] of [['texto', contenido ? '' : this.texto().trim()], ['tipo', this.tipo()], ['nivel', this.nivel()], ['estado', this.estado()], ['desde', this.desde()], ['hasta', this.hasta()],
       ['fase', this.fase()], ['sueltos', this.sueltos()], ['incompletos', this.incompletos()], ['correspondencia', this.correspondencia()], ['area', this.area()], ['proceso', this.proceso()]])
       if (v) p = p.set(k, v);
     if (this.serie()) p = p.set('serie', this.serie()).set('subseries', 'true');
@@ -367,7 +369,9 @@ export class Documentos {
     const p = new HttpParams({ fromString: b.filtros });
     this.filtrar(() => {
       this.limpiar();
-      this.texto.set(p.get('texto') ?? '');
+      const contenido = p.get('modo') === 'contenido';
+      this.modo.set(contenido ? 'contenido' : 'datos');
+      this.texto.set((contenido ? p.get('q') : p.get('texto')) ?? '');
       const mapa: [string, { set(v: string): void }][] = [['tipo', this.tipo], ['nivel', this.nivel], ['estado', this.estado], ['desde', this.desde], ['hasta', this.hasta],
         ['fase', this.fase], ['sueltos', this.sueltos], ['incompletos', this.incompletos], ['correspondencia', this.correspondencia], ['area', this.area], ['proceso', this.proceso], ['serie', this.serie]];
       for (const [k, s] of mapa) s.set(p.get(k) ?? '');

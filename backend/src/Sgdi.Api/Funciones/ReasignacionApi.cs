@@ -17,7 +17,7 @@ public sealed record AsignacionAbierta(Guid Id, Guid DocumentoId, string Codigo,
 public sealed record ReasignacionUnidad(Guid UnidadId, string Unidad, string? Suplencia, IReadOnlyList<FuncionarioUnidad> Funcionarios,
     IReadOnlyList<AsignacionAbierta> Asignaciones);
 public sealed record SolicitudReasignar([property: Required, MinLength(1), MaxLength(200)] Guid[] Ids, Guid UsuarioId, DateOnly? FechaLimite,
-    [property: Required, StringLength(500, MinimumLength = 5)] string Motivo);
+    [property: Required, StringLength(500, MinimumLength = 5)] string Motivo, Guid? SuplenciaId = null);
 public sealed record ResultadoReasignacion(int Reasignadas, IReadOnlyList<string> Omitidas);
 
 /// <summary>
@@ -101,6 +101,9 @@ public static class Reasignacion
         var omitidas = new List<string>();
         omitidas.AddRange(ids.Where(id => lista.All(d => d.Id != id)).Select(_ => "Una asignación ya no está abierta o no es de la unidad."));
         var hechas = new List<(Distribucion Antes, Distribucion Nueva)>();
+        // Reasignación por una suplencia vigente o programada (del titular a su suplente): al terminar, lo abierto vuelve a la titular.
+        var porSuplencia = s.SuplenciaId is { } sid ? await db.Delegaciones.AsNoTracking()
+            .Where(x => x.Id == sid && x.SuplenteId == nueva.Id && x.RevocadaEn == null && x.Hasta >= hoy).Select(x => new { x.Id, x.TitularId }).FirstOrDefaultAsync(ct) : null;
         foreach (var d in lista)
         {
             var codigo = d.Documento!.NumeroOficial ?? d.Documento.Codigo;
@@ -115,6 +118,7 @@ public static class Reasignacion
             {
                 DocumentoId = d.DocumentoId, UnidadDestinoId = u, UsuarioDestinoId = nueva.Id, Tipo = TipoDistribucion.Tramite, Instruccion = d.Instruccion,
                 FechaLimite = s.FechaLimite ?? d.FechaLimite, EnviadoPor = sol.UsuarioId, Asignacion = true, OrigenId = d.OrigenId, Escalamiento = 0,
+                SuplenciaId = porSuplencia is not null && d.UsuarioDestinoId == porSuplencia.TitularId ? porSuplencia.Id : null,
             };
             db.Distribuciones.Add(n);
             yaTiene.Add(d.DocumentoId);

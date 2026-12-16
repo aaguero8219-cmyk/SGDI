@@ -36,6 +36,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<ActaExpediente> ActasExpedientes => Set<ActaExpediente>();
     public DbSet<Prestamo> Prestamos => Set<Prestamo>();
     public DbSet<Distribucion> Distribuciones => Set<Distribucion>();
+    public DbSet<ReglaDistribucion> ReglasDistribucion => Set<ReglaDistribucion>();
     public DbSet<Plantilla> Plantillas => Set<Plantilla>();
     public DbSet<Borrador> Borradores => Set<Borrador>();
     public DbSet<EventoBorrador> EventosBorrador => Set<EventoBorrador>();
@@ -93,6 +94,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<SolicitudInformacion> Solicitudes => Set<SolicitudInformacion>();
     public DbSet<PresentacionPortal> PresentacionesPortal => Set<PresentacionPortal>();
     public DbSet<AdjuntoSolicitud> AdjuntosSolicitud => Set<AdjuntoSolicitud>();
+    public DbSet<EncuestaSatisfaccion> Encuestas => Set<EncuestaSatisfaccion>();
     public DbSet<BusquedaGuardada> BusquedasGuardadas => Set<BusquedaGuardada>();
     public DbSet<RespuestaTipo> RespuestasTipo => Set<RespuestaTipo>();
     public DbSet<CuentaCiudadana> CuentasCiudadanas => Set<CuentaCiudadana>();
@@ -310,6 +312,10 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.ToTable("documentos");
             e.Property(x => x.Codigo).HasMaxLength(30);
             e.Property(x => x.ClaveConsultaHuella).HasMaxLength(64);
+            e.Property(x => x.CorreoSeguimiento).HasMaxLength(254);
+            e.Property(x => x.NumeroRemitente).HasMaxLength(80);
+            e.HasIndex(x => x.NumeroRemitente);
+            e.Property(x => x.EstadoAvisado).HasMaxLength(20);
             e.Property(x => x.Titulo).HasMaxLength(300);
             e.Property(x => x.Asunto).HasMaxLength(2000);
             e.Property(x => x.TipoDocumental).HasMaxLength(60);
@@ -541,6 +547,17 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.HasOne(x => x.Gestor).WithMany().HasForeignKey(x => x.GestionadoPor).OnDelete(DeleteBehavior.Restrict);
         });
 
+        m.Entity<ReglaDistribucion>(e =>
+        {
+            e.ToTable("reglas_distribucion");
+            e.Property(x => x.Nombre).HasMaxLength(150);
+            e.Property(x => x.RemitenteContiene).HasMaxLength(200);
+            e.Property(x => x.AsuntoContiene).HasMaxLength(200);
+            e.Property(x => x.TipoDocumental).HasMaxLength(50);
+            e.Property(x => x.Instruccion).HasMaxLength(1000);
+            e.Property(x => x.Tipo).HasConversion<string>().HasMaxLength(20);
+            e.HasOne(x => x.Unidad).WithMany().HasForeignKey(x => x.UnidadId).OnDelete(DeleteBehavior.Restrict);
+        });
         m.Entity<Distribucion>(e =>
         {
             e.ToTable("distribuciones");
@@ -841,6 +858,8 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
         {
             e.ToTable("notificaciones");
             e.Property(x => x.Tipo).HasMaxLength(60);
+            e.Property(x => x.AdjuntoNombre).HasMaxLength(200);
+            e.Property(x => x.AdjuntoTipo).HasMaxLength(100);
             e.Property(x => x.Titulo).HasMaxLength(300);
             e.Property(x => x.Mensaje).HasMaxLength(1000);
             e.Property(x => x.Enlace).HasMaxLength(300);
@@ -1212,6 +1231,14 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.Titulo).HasMaxLength(80);
             e.Property(x => x.Texto).HasMaxLength(2000);
             e.HasIndex(x => x.UsuarioId);
+        });
+        m.Entity<EncuestaSatisfaccion>(e =>
+        {
+            e.ToTable("encuestas_satisfaccion");
+            e.Property(x => x.Comentario).HasMaxLength(1000);
+            e.HasIndex(x => x.SolicitudId).IsUnique().HasFilter("solicitud_id IS NOT NULL");
+            e.HasIndex(x => x.DocumentoId).IsUnique().HasFilter("documento_id IS NOT NULL");
+            e.HasIndex(x => x.CreadoEn);
         });
         m.Entity<AdjuntoSolicitud>(e =>
         {

@@ -47,6 +47,7 @@ public static class TableroGestionApi
     public static void Mapear(IEndpointRouteBuilder app)
     {
         app.MapGet("/api/tablero/gestion", Obtener).WithTags("Reportes").RequierePermiso(Permisos.ReportesVer);
+        app.MapGet("/api/tablero/gestion/satisfaccion", Satisfaccion).WithTags("Reportes").RequierePermiso(Permisos.ReportesVer);
         app.MapGet("/api/tablero/gestion/tendencia", Tendencia).WithTags("Reportes").RequierePermiso(Permisos.ReportesVer);
         app.MapGet("/api/tablero/gestion/unidades/{id:guid}/abiertos", Abiertos).WithTags("Reportes").RequierePermiso(Permisos.ReportesVer);
     }
@@ -75,6 +76,26 @@ public static class TableroGestionApi
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "tablero.detalle_unidad", Descripcion: $"Consulta de los trámites abiertos de {unidad} en el tablero.",
             EntidadTipo: "Unidad", EntidadId: id.ToString()), ct);
         return Results.Ok(new { unidad, habiles = feriados is not null, tramites = lista });
+    }
+
+    /// <summary>Opinión de la ciudadanía en los últimos meses: cuántas respuestas, promedio (1 a 5), % que dijo resuelto y comentarios recientes.</summary>
+    private static async Task<IResult> Satisfaccion(int? meses, Guid? unidadId, SgdiDbContext db, TimeProvider reloj, CancellationToken ct)
+    {
+        var desde = reloj.GetUtcNow().AddMonths(-Math.Clamp(meses ?? 6, 1, 24));
+        var q = db.Encuestas.AsNoTracking().Where(e => e.CreadoEn >= desde);
+        if (unidadId is { } u) q = q.Where(e => e.UnidadId == u);
+        var filas = await q.Select(e => new { e.Puntaje, e.Resuelto, e.Comentario, e.CreadoEn, e.UnidadId }).ToListAsync(ct);
+        var unidades = await db.Unidades.AsNoTracking().ToDictionaryAsync(x => x.Id, x => x.Nombre, ct);
+        var conResuelto = filas.Where(f => f.Resuelto != null).ToList();
+        return Results.Ok(new
+        {
+            respuestas = filas.Count,
+            promedio = filas.Count == 0 ? (double?)null : Math.Round(filas.Average(f => f.Puntaje), 1),
+            pctResuelto = conResuelto.Count == 0 ? (int?)null : (int)Math.Round(100.0 * conResuelto.Count(f => f.Resuelto == true) / conResuelto.Count),
+            distribucion = Enumerable.Range(1, 5).Select(p => filas.Count(f => f.Puntaje == p)).ToArray(),
+            comentarios = filas.Where(f => f.Comentario != null).OrderByDescending(f => f.CreadoEn).Take(8)
+                .Select(f => new { f.Puntaje, f.Comentario, f.CreadoEn, unidad = f.UnidadId is { } x ? unidades.GetValueOrDefault(x) : null }),
+        });
     }
 
     /// <summary>Tendencia de los últimos 12 meses (incluido el actual): recibidos, atendidos y porcentaje atendido en plazo; de toda la institución o de una unidad.</summary>

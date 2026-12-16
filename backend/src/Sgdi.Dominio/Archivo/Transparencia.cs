@@ -76,6 +76,21 @@ public sealed class SolicitudInformacion : Entidad, IAuditable, IConFechas
     public string? ClaveConsultaHuella { get; set; }
 }
 
+/// <summary>Opinión de la persona sobre la atención recibida: una por solicitud o por documento presentado, al cerrarse.</summary>
+public sealed class EncuestaSatisfaccion : Entidad
+{
+    public Guid? SolicitudId { get; set; }
+    public Guid? DocumentoId { get; set; }
+    /// <summary>1 (muy mala) a 5 (excelente).</summary>
+    public int Puntaje { get; set; }
+    /// <summary>¿Se resolvió lo que pidió?</summary>
+    public bool? Resuelto { get; set; }
+    public string? Comentario { get; set; }
+    /// <summary>Unidad que atendió (para el tablero).</summary>
+    public Guid? UnidadId { get; set; }
+    public DateTimeOffset CreadoEn { get; set; }
+}
+
 /// <summary>
 /// Archivo que la persona adjunta al presentar en el portal (PDF o imagen), cifrado como cualquier archivo del sistema.
 /// Mientras la presentación no se confirma solo tiene <see cref="PresentacionId"/>; al confirmarse se liga a la solicitud.

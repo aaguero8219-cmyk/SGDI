@@ -192,6 +192,8 @@ public sealed class Distribucion : Entidad, IAuditable, IConFechas
     public DateOnly? UltimoRecordatorio { get; set; }
     /// <summary>Escalamiento por atraso ya avisado: 0 ninguno, 1 a la jefatura de la unidad, 2 a la jefatura superior.</summary>
     public int Escalamiento { get; set; }
+    /// <summary>Suplencia por la que se reasignó al suplente: al terminar, si sigue abierta, vuelve a la persona titular.</summary>
+    public Guid? SuplenciaId { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }
 }

@@ -87,6 +87,8 @@ public sealed class Documento : Entidad, IAuditable, IConFechas
     public string? CanalRecepcion { get; set; }
     /// <summary>«De» de la correspondencia: persona interna o ente externo (texto «Nombre, Cargo, Unidad»).</summary>
     public string? Remitente { get; set; }
+    /// <summary>Número que el remitente le dio a su documento (p. ej. «DFOE-0123-2026»): sirve para detectar registros repetidos.</summary>
+    public string? NumeroRemitente { get; set; }
     /// <summary>«Para» de la correspondencia: una o varias personas o entes, separados por «; ».</summary>
     public string? Destinatario { get; set; }
     /// <summary>
@@ -124,6 +126,10 @@ public sealed class Documento : Entidad, IAuditable, IConFechas
     public Guid? RespondeAId { get; set; }
     /// <summary>Huella de la clave con la que quien lo presentó consulta su estado en el portal, sin cuenta (correspondencia recibida).</summary>
     public string? ClaveConsultaHuella { get; set; }
+    /// <summary>Correo de quien lo presentó, para avisarle cuando cambie el estado (solo si lo pidió en la ventanilla).</summary>
+    public string? CorreoSeguimiento { get; set; }
+    /// <summary>Último estado del que se le avisó (Recibido, EnTramite, Atendido, Respondido).</summary>
+    public string? EstadoAvisado { get; set; }
     /// <summary>Correo capturado del que este documento es un adjunto.</summary>
     public Guid? CorreoOrigenId { get; set; }
     public int? VersionOrigen { get; set; }

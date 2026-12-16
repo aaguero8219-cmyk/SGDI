@@ -104,6 +104,7 @@ public static class ClavesParametro
     public const string SolicitudesPlazoPeticion = "solicitudes.plazo_peticion";
     public const string SolicitudesPlazoDatos = "solicitudes.plazo_datos";
     public const string SolicitudesProrrogaMaxima = "solicitudes.prorroga_maxima";
+    public const string PortalAdjuntosDias = "portal.adjuntos_dias";
     public const string SolicitudesAvisoDias = "solicitudes.aviso_dias";
     public const string PrefijoSolicitud = "solicitudes.prefijo";
     public const string FirmaDigitalHabilitada = "firma_digital.habilitada";

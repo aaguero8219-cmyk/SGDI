@@ -129,3 +129,13 @@ export async function bajarArchivo(http: import('@angular/common/http').HttpClie
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
+
+/** Abre un PDF en otra pestaña para imprimirlo (o lo descarga si el navegador bloquea la ventana). */
+export function abrirPdf(blob: Blob, nombre: string): void {
+  const url = URL.createObjectURL(blob);
+  // Sin «noopener»: con él window.open devuelve null y no se sabría si se bloqueó la ventana.
+  const v = window.open(url, '_blank');
+  if (v) v.opener = null;
+  else Object.assign(document.createElement('a'), { href: url, download: nombre }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}

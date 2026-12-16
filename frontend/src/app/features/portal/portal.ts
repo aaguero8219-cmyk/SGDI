@@ -209,6 +209,27 @@ const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
                     <div class="aviso-banda info"><app-icono nombre="inbox" /><div>Lo recibimos y está pendiente de enviarse a la unidad responsable.</div></div>
                   }
                 </section>
+                @if (dc.puedeOpinar && !opinado()) {
+                  <section class="pt-tarjeta encuesta" aria-labelledby="enc-t">
+                    <h2 id="enc-t" style="margin:0 0 .3rem;font-size:1rem">¿Cómo le atendimos?</h2>
+                    <p class="pequeno tenue" style="margin:0 0 .6rem">Su opinión es anónima para quien lo atendió y nos ayuda a mejorar.</p>
+                    <div class="estrellas" role="radiogroup" aria-label="Calificación de 1 a 5">
+                      @for (n of [1, 2, 3, 4, 5]; track n) {
+                        <button type="button" role="radio" [attr.aria-checked]="puntaje() === n" [class.activa]="puntaje() >= n" (click)="puntaje.set(n)" [attr.aria-label]="n + (n === 1 ? ' estrella' : ' estrellas')">★</button>
+                      }
+                      <span class="pequeno tenue">{{ ['', 'Muy mala', 'Mala', 'Regular', 'Buena', 'Excelente'][puntaje()] }}</span>
+                    </div>
+                    <div class="fila" style="gap:.5rem;margin:.6rem 0;flex-wrap:wrap">
+                      <span class="pequeno">¿Se resolvió lo que necesitaba?</span>
+                      <button type="button" class="chip" [class.activo]="resuelto() === true" (click)="resuelto.set(true)">Sí</button>
+                      <button type="button" class="chip" [class.activo]="resuelto() === false" (click)="resuelto.set(false)">No</button>
+                    </div>
+                    <textarea class="entrada" rows="2" maxlength="1000" placeholder="Comentario (opcional)" [ngModel]="comentarioEnc()" (ngModelChange)="comentarioEnc.set($event)" name="comentarioEnc"></textarea>
+                    <button class="btn prim chico" type="button" style="margin-top:.6rem" [disabled]="!puntaje() || ocupado()" (click)="opinar(dc.codigo)">Enviar opinión</button>
+                  </section>
+                } @else if (opinado()) {
+                  <section class="pt-tarjeta"><div class="aviso-banda ok"><app-icono nombre="circle-check" /><div>¡Gracias por su opinión!</div></div></section>
+                }
               </div>
               <aside>
                 <section class="pt-tarjeta">
@@ -367,6 +388,27 @@ const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
                   <section class="pt-tarjeta"><div class="aviso-banda info"><app-icono nombre="hourglass" /><div>Su solicitud está en trámite. Le avisaremos por correo cuando tenga respuesta; también aparecerá {{ vista() === 'consulta' ? 'en esta consulta' : 'aquí' }}.</div></div></section>
                 }
                 <section class="pt-tarjeta"><h2 style="margin:0 0 .4rem;font-size:1rem">Lo que solicitó</h2><p class="pt-texto">{{ s.detalle }}</p></section>
+                @if (s.puedeOpinar && !opinado()) {
+                  <section class="pt-tarjeta encuesta" aria-labelledby="enc-t">
+                    <h2 id="enc-t" style="margin:0 0 .3rem;font-size:1rem">¿Cómo le atendimos?</h2>
+                    <p class="pequeno tenue" style="margin:0 0 .6rem">Su opinión es anónima para quien lo atendió y nos ayuda a mejorar.</p>
+                    <div class="estrellas" role="radiogroup" aria-label="Calificación de 1 a 5">
+                      @for (n of [1, 2, 3, 4, 5]; track n) {
+                        <button type="button" role="radio" [attr.aria-checked]="puntaje() === n" [class.activa]="puntaje() >= n" (click)="puntaje.set(n)" [attr.aria-label]="n + (n === 1 ? ' estrella' : ' estrellas')">★</button>
+                      }
+                      <span class="pequeno tenue">{{ ['', 'Muy mala', 'Mala', 'Regular', 'Buena', 'Excelente'][puntaje()] }}</span>
+                    </div>
+                    <div class="fila" style="gap:.5rem;margin:.6rem 0;flex-wrap:wrap">
+                      <span class="pequeno">¿Se resolvió lo que necesitaba?</span>
+                      <button type="button" class="chip" [class.activo]="resuelto() === true" (click)="resuelto.set(true)">Sí</button>
+                      <button type="button" class="chip" [class.activo]="resuelto() === false" (click)="resuelto.set(false)">No</button>
+                    </div>
+                    <textarea class="entrada" rows="2" maxlength="1000" placeholder="Comentario (opcional)" [ngModel]="comentarioEnc()" (ngModelChange)="comentarioEnc.set($event)" name="comentarioEnc"></textarea>
+                    <button class="btn prim chico" type="button" style="margin-top:.6rem" [disabled]="!puntaje() || ocupado()" (click)="opinar(s.codigo)">Enviar opinión</button>
+                  </section>
+                } @else if (opinado()) {
+                  <section class="pt-tarjeta"><div class="aviso-banda ok"><app-icono nombre="circle-check" /><div>¡Gracias por su opinión!</div></div></section>
+                }
               </div>
               <aside>
                 <section class="pt-tarjeta">
@@ -432,6 +474,10 @@ export class Portal {
   protected readonly recibo = signal<{ codigo: string; clave: string; vence: string } | null>(null);
   protected readonly copiado = signal(false);
   protected readonly docConsulta = signal<ConsultaDocumento | null>(null);
+  protected readonly puntaje = signal(0);
+  protected readonly resuelto = signal<boolean | null>(null);
+  protected readonly comentarioEnc = signal('');
+  protected readonly opinado = signal(false);
   protected readonly adjuntos = signal<{ id: string; nombreArchivo: string; tamano: number }[]>([]);
   protected readonly subiendo = signal(false);
 
@@ -455,7 +501,18 @@ export class Portal {
       if (v === 'nueva' && this.tipos.some((t) => t.valor === this.tipoInicial())) this.tipo.set(this.tipoInicial() as TipoSolicitud);
       if (v === 'solicitudes') void this.cargarLista();
       if (v === 'detalle' && this.codigo_()) void this.cargarDetalle(this.codigo_()!);
+      this.opinado.set(false); this.puntaje.set(0); this.resuelto.set(null); this.comentarioEnc.set('');
       if (v === 'consulta' || v === 'sinCuenta') { this.actual.set(null); this.docConsulta.set(null); this.recibo.set(null); this.pendiente.set(null); }
+      // Desde el QR del comprobante: ?codigo=…#clave=… (la clave viaja en el fragmento, que no llega al servidor).
+      if (v === 'consulta' && this.codigo_()) {
+        this.numero.set(this.codigo_()!);
+        const clave = new URLSearchParams(location.hash.slice(1)).get('clave');
+        if (clave) {
+          this.clave.set(clave);
+          history.replaceState(null, '', location.pathname);
+          void this.consultar();
+        }
+      }
     });
   }
 
@@ -570,6 +627,14 @@ export class Portal {
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e) { if (!this.sinSesion(e)) this.error.set(mensajeError(e, 'No se pudo descargar el documento.')); }
+  }
+
+  protected async opinar(codigo: string): Promise<void> {
+    this.ocupado.set(true);
+    try {
+      await this.ciudadano.opinar(codigo, this.vista() === 'consulta' ? this.clave().trim() : null, this.puntaje(), this.resuelto(), this.comentarioEnc());
+      this.opinado.set(true);
+    } catch (e) { this.fallo(e); } finally { this.ocupado.set(false); }
   }
 
   protected async consultar(): Promise<void> {

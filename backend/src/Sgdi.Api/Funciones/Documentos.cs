@@ -32,7 +32,7 @@ public sealed record DocumentoDetalleDto(Guid Id, string Codigo, string Titulo, 
     NivelPermiso MiNivel, bool HeredaPermisos, Guid? AreaProductoraId = null, string? AreaProductora = null, Guid? ProcesoProductorId = null, string? ProcesoProductor = null,
     ValoracionDto? Valoracion = null, string? NumeroOficial = null, IReadOnlyList<UnidadAsociadaDto>? Unidades = null,
     IReadOnlyList<string>? AreasProductorasAdicionales = null, bool? EsCorrespondencia = null, IReadOnlyList<UnidadDestinoDto>? UnidadesDestino = null,
-    IReadOnlyList<string>? Faltantes = null, DocumentoVinculadoDto? RespondeA = null, IReadOnlyList<DocumentoVinculadoDto>? Respuestas = null);
+    IReadOnlyList<string>? Faltantes = null, DocumentoVinculadoDto? RespondeA = null, IReadOnlyList<DocumentoVinculadoDto>? Respuestas = null, string? NumeroRemitente = null);
 /// <summary>Documento ligado por una respuesta: el que este responde o una de sus respuestas (número oficial o código).</summary>
 public sealed record DocumentoVinculadoDto(Guid Id, string Codigo, string Titulo, DateOnly? Fecha, EstadoDocumento Estado);
 /// <summary>Unidad a la que va dirigido el documento.</summary>
@@ -48,7 +48,7 @@ public sealed record DatosDocumento(
     [Required, MaxLength(10)] string NivelAcceso, [MaxLength(10)] string? Soporte, [MaxLength(60)] string? CanalRecepcion,
     [MaxLength(250)] string? Remitente, [MaxLength(1000)] string? Destinatario, DateOnly? FechaDocumento, [MaxLength(500)] string? PalabrasClave,
     Guid? ExpedienteId, Guid? UnidadId, [MaxLength(60)] string? Serie = null, Guid? AreaProductoraId = null, Guid? ProcesoProductorId = null,
-    bool? EsCorrespondencia = null, IReadOnlyList<Guid>? UnidadesDestino = null);
+    bool? EsCorrespondencia = null, IReadOnlyList<Guid>? UnidadesDestino = null, [MaxLength(80)] string? NumeroRemitente = null);
 public sealed record SolicitudAnular([Required, MinLength(10), MaxLength(500)] string Motivo);
 public sealed record SolicitudEditarDocumento(
     [Required, MaxLength(300)] string Titulo, [MaxLength(2000)] string? Asunto, [Required, MaxLength(60)] string TipoDocumental,
@@ -176,7 +176,7 @@ public static class Documentos
         var rutas = d.AreaProductoraId is null && d.ProcesoProductorId is null && adicionales.Count == 0 ? null : await productor.ResumenesAsync(ct);
         string? Ruta(Guid? n) => n is { } v && rutas is not null && rutas.TryGetValue(v, out var r) ? r.Ruta : null;
         var extra = await db.Documentos.AsNoTracking().Where(x => x.Id == id).Select(x => new { x.DeclaratoriaValor, x.DeclaratoriaNumero, x.DeclaratoriaFecha,
-            SerieCodigo = x.Serie ?? (x.Expediente != null ? x.Expediente.Serie : null), x.DocumentoOrigenId, x.VersionOrigen, x.FundamentoTachado, x.MarcasTachado, x.RespondeAId }).FirstAsync(ct);
+            SerieCodigo = x.Serie ?? (x.Expediente != null ? x.Expediente.Serie : null), x.DocumentoOrigenId, x.VersionOrigen, x.FundamentoTachado, x.MarcasTachado, x.RespondeAId, x.NumeroRemitente }).FirstAsync(ct);
         // Respuesta vinculada, en los dos sentidos: solo lo que la persona puede ver.
         var visibles = ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), s);
         var respondeA = extra.RespondeAId is { } raid ? await visibles.Where(x => x.Id == raid)
@@ -190,7 +190,7 @@ public static class Documentos
         var valoracion = new ValoracionDto(extra.DeclaratoriaValor, extra.DeclaratoriaNumero, extra.DeclaratoriaFecha, serieDoc?.DeclaratoriaValor == true, serieDoc?.DeclaratoriaNumero,
             serieDoc?.DatosPersonales ?? Dominio.Archivo.DatosPersonales.Ninguno, extra.DocumentoOrigenId, origen, extra.VersionOrigen, extra.FundamentoTachado, extra.MarcasTachado, publicas);
         d = d with { MiNivel = await acceso.NivelDocumentoAsync(s, id, ct), AreaProductora = Ruta(d.AreaProductoraId), ProcesoProductor = Ruta(d.ProcesoProductorId), Valoracion = valoracion,
-            Unidades = await UnidadesAsociadasAsync(db, id, d.UnidadId, ct),
+            Unidades = await UnidadesAsociadasAsync(db, id, d.UnidadId, ct), NumeroRemitente = extra.NumeroRemitente,
             AreasProductorasAdicionales = adicionales.Select(a => Ruta(a)).OfType<string>().ToList(),
             EsCorrespondencia = regla.EsCorrespondencia, UnidadesDestino = destinos,
             Faltantes = ReglasDocumento.Faltantes(regla.TipoDocumental, regla.Productor, regla.UnidadesDestino, regla.EsCorrespondencia, d.Remitente, d.Destinatario),
@@ -379,6 +379,7 @@ public static class Documentos
             Codigo = await consecutivos.SiguienteAsync("documento", ct),
             Titulo = datos.Titulo.Trim(), Asunto = datos.Asunto?.Trim(), TipoDocumental = datos.TipoDocumental, NivelAcceso = datos.NivelAcceso,
             Soporte = datos.Soporte ?? "ELE", CanalRecepcion = datos.CanalRecepcion, Remitente = datos.Remitente?.Trim(), Destinatario = datos.Destinatario?.Trim(),
+            NumeroRemitente = string.IsNullOrWhiteSpace(datos.NumeroRemitente) ? null : datos.NumeroRemitente.Trim(),
             FechaDocumento = datos.FechaDocumento, PalabrasClave = datos.PalabrasClave?.Trim(), ExpedienteId = datos.ExpedienteId,
             UnidadId = datos.UnidadId ?? sol.UnidadId, CreadoPor = sol.UsuarioId,
             AreaProductoraId = prod.AreaId, ProcesoProductorId = prod.ProcesoId,

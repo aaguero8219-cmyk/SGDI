@@ -6,6 +6,7 @@ export interface EstadoIa { configurado: boolean; busquedaSemantica: boolean; ni
 export interface SugerenciaIa {
   titulo: string | null; asunto: string | null; tipoDocumental: string | null; serie: string | null; palabrasClave: string | null; remitente: string | null;
   destinatario: string | null; fechaDocumento: string | null; justificacion: string | null;
+  numeroRemitente?: string | null; unidadesDestino?: string[] | null;
 }
 export interface ResumenIa { resumen: string; puntos: string[]; fechas: string[]; modelo: string; generadoEn: string; }
 
