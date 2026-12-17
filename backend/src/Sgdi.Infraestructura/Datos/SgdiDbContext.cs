@@ -24,6 +24,11 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<ChequeoServicio> ChequeosServicio => Set<ChequeoServicio>();
     public DbSet<ModeloExpediente> ModelosExpediente => Set<ModeloExpediente>();
     public DbSet<CitaVentanilla> CitasVentanilla => Set<CitaVentanilla>();
+    public DbSet<CongelamientoLegal> Congelamientos => Set<CongelamientoLegal>();
+    public DbSet<ElementoCongelado> ElementosCongelados => Set<ElementoCongelado>();
+    public DbSet<CampoTipoDocumental> CamposTipoDocumental => Set<CampoTipoDocumental>();
+    public DbSet<ValorMetadato> ValoresMetadato => Set<ValorMetadato>();
+    public DbSet<Dominio.FirmaDigital.InvitacionFirma> InvitacionesFirma => Set<Dominio.FirmaDigital.InvitacionFirma>();
     public DbSet<Parametro> Parametros => Set<Parametro>();
     public DbSet<ElementoCatalogo> Catalogos => Set<ElementoCatalogo>();
     public DbSet<EnteExterno> EntesExternos => Set<EnteExterno>();
@@ -198,6 +203,65 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.HasOne(x => x.Rol).WithMany().HasForeignKey(x => x.RolId).OnDelete(DeleteBehavior.Cascade);
         });
 
+        m.Entity<CongelamientoLegal>(e =>
+        {
+            e.ToTable("congelamientos_legales");
+            e.Property(x => x.Codigo).HasMaxLength(20);
+            e.HasIndex(x => x.Codigo).IsUnique();
+            e.Property(x => x.Nombre).HasMaxLength(200);
+            e.Property(x => x.Referencia).HasMaxLength(200);
+            e.Property(x => x.Motivo).HasMaxLength(1000);
+            e.Property(x => x.Series).HasMaxLength(2000);
+            e.Property(x => x.MotivoLevantamiento).HasMaxLength(1000);
+            e.HasMany(x => x.Elementos).WithOne().HasForeignKey(x => x.CongelamientoId).OnDelete(DeleteBehavior.Cascade);
+        });
+        m.Entity<ElementoCongelado>(e =>
+        {
+            e.ToTable("elementos_congelados");
+            e.Property(x => x.EntidadTipo).HasMaxLength(20);
+            e.HasIndex(x => new { x.CongelamientoId, x.EntidadTipo, x.EntidadId }).IsUnique();
+            e.HasIndex(x => new { x.EntidadTipo, x.EntidadId });
+        });
+        m.Entity<CampoTipoDocumental>(e =>
+        {
+            e.ToTable("campos_metadato");
+            e.Property(x => x.TipoDocumental).HasMaxLength(60);
+            e.Property(x => x.Clave).HasMaxLength(40);
+            e.Property(x => x.Etiqueta).HasMaxLength(100);
+            e.Property(x => x.Opciones).HasMaxLength(4000);
+            e.Property(x => x.Ayuda).HasMaxLength(300);
+            e.Property(x => x.Tipo).HasConversion<string>().HasMaxLength(10);
+            e.HasIndex(x => new { x.TipoDocumental, x.Clave }).IsUnique();
+        });
+        m.Entity<ValorMetadato>(e =>
+        {
+            e.ToTable("valores_metadato");
+            e.Property(x => x.Clave).HasMaxLength(40);
+            e.Property(x => x.Valor).HasMaxLength(500);
+            e.Property(x => x.Numero).HasPrecision(20, 4);
+            e.HasIndex(x => new { x.DocumentoId, x.Clave }).IsUnique();
+            e.HasIndex(x => new { x.Clave, x.Valor });
+            e.HasOne<Documento>().WithMany().HasForeignKey(x => x.DocumentoId).OnDelete(DeleteBehavior.Cascade);
+        });
+        m.Entity<Dominio.FirmaDigital.InvitacionFirma>(e =>
+        {
+            e.ToTable("invitaciones_firma");
+            e.Property(x => x.Nombre).HasMaxLength(200);
+            e.Property(x => x.Correo).HasMaxLength(254);
+            e.Property(x => x.Identificacion).HasMaxLength(30);
+            e.Property(x => x.Mensaje).HasMaxLength(1000);
+            e.Property(x => x.Metodo).HasMaxLength(10);
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(12);
+            e.Property(x => x.TokenHuella).HasMaxLength(64);
+            e.HasIndex(x => x.TokenHuella).IsUnique();
+            e.Property(x => x.HuellaDocumento).HasMaxLength(64);
+            e.Property(x => x.CodigoHuella).HasMaxLength(64);
+            e.Property(x => x.NombreFirma).HasMaxLength(200);
+            e.Property(x => x.Ip).HasMaxLength(64);
+            e.Property(x => x.Agente).HasMaxLength(300);
+            e.Property(x => x.MotivoRechazo).HasMaxLength(500);
+            e.HasIndex(x => x.DocumentoId);
+        });
         m.Entity<CitaVentanilla>(e =>
         {
             e.ToTable("citas_ventanilla");

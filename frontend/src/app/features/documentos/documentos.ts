@@ -32,7 +32,8 @@ interface BusquedaGuardada { id: string; nombre: string; filtros: string; alerta
     <div class="pagina-cab">
       <div><div class="ceja">Consulta y análisis</div><h1>Documentos</h1>
         <p>Solo aparecen los documentos que su nivel de acceso y su unidad le permiten ver. Cada consulta de una ficha queda en la bitácora.</p></div>
-      @if (sesion.tiene('documentos.crear')) { <a class="btn" routerLink="/captura"><app-icono nombre="file-plus-2" [tam]="16" />Registrar documento</a> }
+      <div class="fila-btn"><a class="btn sec" routerLink="/buscar/campos"><app-icono nombre="list-checks" [tam]="16" />Buscar por datos del tipo</a>
+        @if (sesion.tiene('documentos.crear')) { <a class="btn" routerLink="/captura"><app-icono nombre="file-plus-2" [tam]="16" />Registrar documento</a> }</div>
     </div>
     @if (seleccion().length) {
       <div class="barra-accion" role="region" aria-label="Firma por lote">

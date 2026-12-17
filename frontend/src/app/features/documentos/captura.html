@@ -28,6 +28,7 @@
         </select>
         @if (errores()['tipoDocumental']) { <small class="error-campo">{{ errores()['tipoDocumental'] }}</small> }
       </label>
+      <div class="campo-ancho"><app-campos-tipo [tipo]="datos().tipoDocumental" [(valores)]="metadatos" [errores]="errores()" /></div>
       <label class="campo"><span>Nivel de acceso <em>*</em></span>
         <select name="nivel" [ngModel]="datos().nivelAcceso" (ngModelChange)="campo('nivelAcceso', $event)" [attr.aria-invalid]="!!errores()['nivelAcceso']">
           @for (n of nivelesPermitidos(); track n.codigo) { <option [value]="n.codigo">{{ n.nombre }}</option> }

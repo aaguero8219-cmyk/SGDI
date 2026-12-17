@@ -85,7 +85,8 @@
       </div></div>
   }
   @if (d.bloqueoLegal) {
-    <div class="aviso-banda aviso" style="margin-bottom:1.2rem"><app-icono nombre="gavel" /><div><b>Bloqueo legal.</b> {{ d.motivoBloqueo }} No se puede eliminar mientras esté vigente.</div></div>
+    <div class="aviso-banda aviso" style="margin-bottom:1.2rem"><app-icono nombre="gavel" /><div><b>Bloqueo legal.</b> {{ d.motivoBloqueo }} No se puede eliminar mientras esté vigente.
+      @for (c of congelamientos(); track c.id) { <br /><a [routerLink]="['/congelamientos']" [queryParams]="{ id: c.id }">Retenido por {{ c.codigo }} · {{ c.nombre }}</a> }</div></div>
   }
   @if (d.valoracion; as v) {
     @if (v.origenId) {
@@ -167,6 +168,8 @@
           }
         </dl>
       </section>
+      <app-datos-tipo [documentoId]="d.id" [version]="d" />
+      <app-firmas-externas [documentoId]="d.id" [puedeInvitar]="d.estado === 'Registrado' && alcanzaEditar()" />
 
       @if (flujos(); as fl) {
         @if (fl.length || (opcionesFlujo().length && puedeIniciarFlujo())) {

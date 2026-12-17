@@ -165,6 +165,8 @@ public sealed class SolicitudFirmaRubrica : Entidad, IConCreacion
     public string? Detalle { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ResueltaEn { get; set; }
+    /// <summary>Firma de una persona externa invitada (no cuenta como firma de quien la pidió).</summary>
+    public bool Externa { get; set; }
 }
 
 /// <summary>Entregas de RÚBRICA ya procesadas (para descartar repeticiones: el HMAC no tiene marca de tiempo).</summary>

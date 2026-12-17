@@ -80,7 +80,7 @@ public static class FirmaRubricaApi
         if (await RedaccionFormulario.ValidarTurnoAsync(db, id, yo, ct) is { } turno) return turno;
 
         // Si ya hay un trámite pendiente de esta persona para esta versión, se reutiliza (otro enlace, el mismo trámite).
-        var s = await db.FirmasRubrica.FirstOrDefaultAsync(x => x.DocumentoId == id && x.VersionNumero == numero && x.UsuarioId == yo
+        var s = await db.FirmasRubrica.FirstOrDefaultAsync(x => x.DocumentoId == id && x.VersionNumero == numero && x.UsuarioId == yo && !x.Externa
             && x.Estado == EstadoFirmaRubrica.Pendiente, ct);
         try
         {
@@ -120,7 +120,7 @@ public static class FirmaRubricaApi
     private static async Task<IResult> DelDocumento(Guid id, HttpContext http, SgdiDbContext db, CancellationToken ct)
     {
         var yo = http.User.IdObligatorio();
-        var l = await db.FirmasRubrica.AsNoTracking().Where(s => s.DocumentoId == id && s.UsuarioId == yo).OrderByDescending(s => s.CreadoEn).Take(10).ToListAsync(ct);
+        var l = await db.FirmasRubrica.AsNoTracking().Where(s => s.DocumentoId == id && s.UsuarioId == yo && !s.Externa).OrderByDescending(s => s.CreadoEn).Take(10).ToListAsync(ct);
         return Results.Ok(l.Select(s => Dto(s)));
     }
 
@@ -299,7 +299,7 @@ public static class FirmaRubricaApi
         {
             db.FirmasCertificadas.Add(new FirmaCertificada
             {
-                DocumentoId = doc.Id, VersionFirmada = v.Numero, VersionResultado = nueva.Numero, FirmanteId = s.UsuarioId, Calidad = s.Calidad,
+                DocumentoId = doc.Id, VersionFirmada = v.Numero, VersionResultado = nueva.Numero, FirmanteId = s.Externa ? Guid.Empty : s.UsuarioId, Calidad = s.Calidad,
                 NombreCertificado = mia.NombreComun ?? mia.FirmadoPor ?? "—", Identificacion = s.Identificacion, SerieCertificado = $"RÚBRICA {s.Codigo}",
                 EmisorCertificado = mia.FirmadoPor ?? "—", CertificadoVence = mia.CertificadoVence ?? DateTimeOffset.UtcNow, Nivel = mia.Nivel ?? "?",
                 FirmadoEn = mia.FechaFirma ?? DateTimeOffset.UtcNow, Indicacion = mia.Indicacion,

@@ -1,4 +1,5 @@
 import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http';
+import { CongelamientoResumen, CongelamientosService } from '@core/congelamientos';
 import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, input, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -505,7 +506,8 @@ export class Expedientes extends ConFormulario {
           <div><b>Consulta por préstamo.</b> Tiene acceso de solo lectura mientras su préstamo esté vigente; cada consulta queda en la bitácora.</div></div> }
       @if (e.bloqueoLegal) {
         <div class="aviso-banda error" style="margin-bottom:1rem"><app-icono nombre="gavel" />
-          <div><b>Bloqueo legal activo.</b> {{ e.motivoBloqueo }} No se transferirá ni eliminará mientras dure.</div></div> }
+          <div><b>Bloqueo legal activo.</b> {{ e.motivoBloqueo }} No se transferirá ni eliminará mientras dure.
+            @for (c of congelamientos(); track c.id) { <br /><a [routerLink]="['/congelamientos']" [queryParams]="{ id: c.id }">Retenido por {{ c.codigo }} · {{ c.nombre }}</a> }</div></div> }
       @if (e.valoracion; as v) {
         @if (v.declaratoriaValor || v.serieDeclarada) {
           <div class="aviso-banda ok" style="margin-bottom:1rem"><app-icono nombre="landmark" /><div><b>Valor científico-cultural.</b>
@@ -668,6 +670,14 @@ export class Expediente extends ConFormulario {
   readonly id = input.required<string>();
   protected readonly dlg = viewChild<ElementRef<HTMLDialogElement>>('dlg');
   protected readonly exp = signal<ExpedienteDetalle | null>(null);
+  /** Congelamientos legales vigentes que retienen este expediente. */
+  protected readonly congelamientos = signal<CongelamientoResumen[]>([]);
+  private readonly retenciones = inject(CongelamientosService);
+  private readonly cargarCongelamientos = effect(() => {
+    const e = this.exp();
+    if (!e?.bloqueoLegal) { this.congelamientos.set([]); return; }
+    void this.retenciones.de('Expediente', e.id).then((l) => this.congelamientos.set(l));
+  });
   protected readonly compartir = viewChild(Compartir);
   protected readonly declaratoria = viewChild(Declaratoria);
   protected readonly alcanza = alcanza;

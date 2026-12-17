@@ -452,6 +452,8 @@ public static class Disposicion
         var e = await db.Expedientes.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (e is null) return Respuestas.NoEncontrado("El expediente");
         if (e.Fase == FaseArchivo.Eliminado) return Respuestas.Error("El expediente ya fue eliminado.", 409);
+        if (!s.Activo && await CongelamientosApi.RetenidoPorAsync(db, CongelamientosApi.Expediente, id, ct) is { } cl)
+            return Respuestas.Error($"Lo retiene el congelamiento legal {cl}: se libera al levantarlo (Congelamientos legales).", 409);
         e.BloqueoLegal = s.Activo;
         e.MotivoBloqueo = s.Motivo.Trim();
         await db.SaveChangesAsync(ct);
@@ -465,6 +467,8 @@ public static class Disposicion
         var d = await db.Documentos.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (d is null) return Respuestas.NoEncontrado("El documento");
         if (d.Estado == EstadoDocumento.Eliminado) return Respuestas.Error("El documento ya fue eliminado.", 409);
+        if (!s.Activo && await CongelamientosApi.RetenidoPorAsync(db, CongelamientosApi.Documento, id, ct) is { } cl)
+            return Respuestas.Error($"Lo retiene el congelamiento legal {cl}: se libera al levantarlo (Congelamientos legales).", 409);
         d.BloqueoLegal = s.Activo;
         d.MotivoBloqueo = s.Motivo.Trim();
         await db.SaveChangesAsync(ct);

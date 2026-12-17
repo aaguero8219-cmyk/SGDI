@@ -182,7 +182,7 @@ public static class PortalCiudadanoApi
 
     /// <summary>Correo inmediato al ciudadano (no pasa por la cola de avisos internos, que es por usuario del sistema).</summary>
     internal static async Task<bool> EnviarAsync(IServiceProvider sp, string para, string nombre, string asunto, string titulo, string cuerpo, string? codigo, string? enlace, CancellationToken ct,
-        string tipo = "cuenta", Guid? cuenta = null, Guid? solicitud = null)
+        string tipo = "cuenta", Guid? cuenta = null, Guid? solicitud = null, string textoBoton = "Abrir el portal")
     {
         var correo = sp.GetRequiredService<IProveedorCorreo>();
         var parametros = sp.GetRequiredService<IServicioParametros>();
@@ -190,7 +190,7 @@ public static class PortalCiudadanoApi
         if (solicitud is { } sid && tipo.StartsWith("solicitud.", StringComparison.Ordinal)) await AvisarMovilAsync(sp, sid, titulo, enlace, log, ct);
         if (!correo.Configurado)
         {
-            if (sp.GetRequiredService<IHostEnvironment>().IsDevelopment()) log.LogWarning("Correo sin configurar. Código para {Correo}: {Codigo}", para, codigo);
+            if (sp.GetRequiredService<IHostEnvironment>().IsDevelopment()) log.LogWarning("Correo sin configurar. Código para {Correo}: {Codigo} {Enlace}", para, codigo, enlace);
             await RegistrarCorreoAsync(sp, para, nombre, asunto, tipo, cuenta, solicitud, null, "El servicio de correo no está configurado.", ct);
             return false;
         }
@@ -202,7 +202,7 @@ public static class PortalCiudadanoApi
         var bloqueCodigo = codigo is null ? "" :
             $"<p style=\"margin:18px 0;font:700 30px/1 Consolas,monospace;letter-spacing:8px;color:{E(color)}\">{E(codigo)}</p><p style=\"color:#64748b;font-size:13px\">El código vence en 15 minutos. Si usted no lo pidió, ignore este correo.</p>";
         var boton = enlace is null || url is null ? "" :
-            $"<p style=\"margin:20px 0\"><a href=\"{E(url + enlace)}\" style=\"background:{E(color)};color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600\">Abrir el portal</a></p>";
+            $"<p style=\"margin:20px 0\"><a href=\"{E(url + enlace)}\" style=\"background:{E(color)};color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600\">{E(textoBoton)}</a></p>";
         var html = $"""
             <!doctype html><html lang="es"><body style="margin:0;background:#f3f6fb;font-family:Segoe UI,Arial,sans-serif;color:#0b1f4b">
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">

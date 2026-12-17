@@ -18,7 +18,7 @@ public static class FirmasPrevias
         => await db.FirmasCertificadas.AsNoTracking().AnyAsync(f => f.DocumentoId == documentoId
                && (f.FirmanteId == usuarioId || (identificacion != null && f.Identificacion == identificacion)), ct)
            || await db.FirmasRubrica.AsNoTracking().AnyAsync(s => s.DocumentoId == documentoId
-               && (s.UsuarioId == usuarioId || (identificacion != null && s.Identificacion == identificacion)) && s.Estado == EstadoFirmaRubrica.Completada, ct);
+               && ((s.UsuarioId == usuarioId && !s.Externa) || (identificacion != null && s.Identificacion == identificacion)) && s.Estado == EstadoFirmaRubrica.Completada, ct);
 
     /// <summary>El error 409 si ya firmó; null si puede firmar.</summary>
     public static async Task<IResult?> ValidarAsync(SgdiDbContext db, Guid documentoId, Guid usuarioId, string? identificacion, CancellationToken ct)

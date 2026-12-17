@@ -1,6 +1,6 @@
 import { rechazaArchivo, revisarFirmas } from '@core/revision-firmas';
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, inject, input, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, input, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -37,6 +37,9 @@ interface Edicion {
 }
 
 import { Productor } from '@shared/productor';
+import { DatosTipo } from './datos-tipo';
+import { FirmasExternas } from './firmas-externas';
+import { CongelamientoResumen, CongelamientosService } from '@core/congelamientos';
 import { OpcionProductor } from '@core/estructura';
 import { Selector } from '@shared/selector';
 import { SuplenciasService } from '@core/suplencias.service';
@@ -44,7 +47,7 @@ import { Corresponsales } from '@shared/corresponsales';
 import { FuentesService, opcionDe } from '@core/fuentes';
 @Component({
   selector: 'app-documento',
-  imports: [FormsModule, RouterLink, Icono, FechaPipe, HacePipe, Nivel, Distribuir, Reautenticar, Compartir, Visor, AgenteFirma, ResultadoFirmas, Productor, Declaratoria, Selector, Corresponsales, CorrespondenciaUnidad],
+  imports: [FormsModule, RouterLink, Icono, FechaPipe, HacePipe, Nivel, Distribuir, Reautenticar, Compartir, Visor, AgenteFirma, ResultadoFirmas, Productor, Declaratoria, Selector, Corresponsales, CorrespondenciaUnidad, DatosTipo, FirmasExternas],
   templateUrl: './documento.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -72,6 +75,15 @@ export class Documento {
   protected readonly publicas = signal<VersionPublicaResumen[]>([]);
   protected readonly tienePdf = computed(() => this.vigentes().some((v) => this.esPdf(v)));
   protected readonly nivel = computed(() => this.doc()?.miNivel ?? 'Ninguno');
+  protected readonly alcanzaEditar = computed(() => alcanza(this.nivel(), 'Editar'));
+  /** Congelamientos legales vigentes que retienen este documento (o su expediente). */
+  protected readonly congelamientos = signal<CongelamientoResumen[]>([]);
+  private readonly retenciones = inject(CongelamientosService);
+  private readonly cargarCongelamientos = effect(() => {
+    const d = this.doc();
+    if (!d?.bloqueoLegal) { this.congelamientos.set([]); return; }
+    void this.retenciones.de('Documento', d.id).then((l) => this.congelamientos.set(l));
+  });
   protected readonly alcanza = alcanza;
   protected readonly nombreNivel = (n: string) => NOMBRE_NIVEL[n as keyof typeof NOMBRE_NIVEL];
   protected readonly dist = viewChild(Distribuir);

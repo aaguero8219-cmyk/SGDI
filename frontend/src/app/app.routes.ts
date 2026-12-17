@@ -27,6 +27,7 @@ export const routes: Routes = [
   { path: 'office/word', canActivate: [autenticado], title: 'SGDI para Word', data: { modo: 'word' }, loadComponent: () => import('./features/office/office').then((m) => m.OfficePanel) },
   { path: 'verificar', title: 'Verificar documento', loadComponent: () => import('./features/verificar/verificar').then((m) => m.Verificar) },
   { path: 'verificar/:codigo', title: 'Verificar documento', loadComponent: () => import('./features/verificar/verificar').then((m) => m.Verificar) },
+  { path: 'firma/:token', title: 'Firmar documento', loadComponent: () => import('./features/firma-externa/firma-externa').then((m) => m.FirmaExterna) },
   {
     path: '',
     canActivate: [autenticado],
@@ -74,6 +75,9 @@ export const routes: Routes = [
       { path: 'transferencias', title: 'Transferencias', canActivate: [conPermiso], data: { permiso: 'disposicion.gestionar' }, loadComponent: () => import('./features/transferencias/transferencias').then((m) => m.Transferencias) },
       { path: 'estructura', title: 'Estructura archivística', canActivate: [conPermiso], data: { permiso: 'expedientes.ver' }, loadComponent: () => import('./features/estructura/estructura').then((m) => m.EstructuraArchivistica) },
       { path: 'clasificacion', title: 'Cuadro de clasificación', canActivate: [conPermiso], data: { permiso: 'expedientes.ver' }, loadComponent: () => import('./features/clasificacion/clasificacion').then((m) => m.Clasificacion) },
+      { path: 'congelamientos', title: 'Congelamientos legales', canActivate: [conPermiso], data: { permiso: 'expedientes.bloqueo_legal|disposicion.gestionar' }, loadComponent: () => import('./features/congelamientos/congelamientos').then((m) => m.Congelamientos) },
+      { path: 'campos-tipo-documental', title: 'Campos por tipo documental', canActivate: [conPermiso], data: { permiso: 'parametros.ver' }, loadComponent: () => import('./features/campos-tipo-documental/campos-tipo-documental').then((m) => m.CamposTipoDocumental) },
+      { path: 'buscar/campos', title: 'Buscar por datos del tipo', canActivate: [conPermiso], data: { permiso: 'documentos.ver' }, loadComponent: () => import('./features/busqueda-campos/busqueda-campos').then((m) => m.BusquedaCampos) },
       { path: 'retencion', title: 'Retención y disposición', canActivate: [conPermiso], data: { permiso: 'disposicion.gestionar|disposicion.aprobar' }, loadComponent: () => import('./features/retencion/retencion').then((m) => m.Retencion) },
       { path: 'prestamos', title: 'Préstamos', canActivate: [conPermiso], data: { permiso: 'prestamos.solicitar|prestamos.gestionar' }, loadComponent: () => import('./features/prestamos/prestamos').then((m) => m.Prestamos) },
       { path: 'recepcion', title: 'Recepción y distribución', canActivate: [conPermiso], data: { permiso: 'recepcion.gestionar' }, loadComponent: () => import('./features/recepcion/recepcion').then((m) => m.Recepcion) },

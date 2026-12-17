@@ -48,7 +48,8 @@ public sealed record DatosDocumento(
     [Required, MaxLength(10)] string NivelAcceso, [MaxLength(10)] string? Soporte, [MaxLength(60)] string? CanalRecepcion,
     [MaxLength(250)] string? Remitente, [MaxLength(1000)] string? Destinatario, DateOnly? FechaDocumento, [MaxLength(500)] string? PalabrasClave,
     Guid? ExpedienteId, Guid? UnidadId, [MaxLength(60)] string? Serie = null, Guid? AreaProductoraId = null, Guid? ProcesoProductorId = null,
-    bool? EsCorrespondencia = null, IReadOnlyList<Guid>? UnidadesDestino = null, [MaxLength(80)] string? NumeroRemitente = null);
+    bool? EsCorrespondencia = null, IReadOnlyList<Guid>? UnidadesDestino = null, [MaxLength(80)] string? NumeroRemitente = null,
+    IReadOnlyDictionary<string, string?>? Metadatos = null);
 public sealed record SolicitudAnular([Required, MinLength(10), MaxLength(500)] string Motivo);
 public sealed record SolicitudEditarDocumento(
     [Required, MaxLength(300)] string Titulo, [MaxLength(2000)] string? Asunto, [Required, MaxLength(60)] string TipoDocumental,
@@ -369,6 +370,8 @@ public static class Documentos
         var prod = await productor.ResolverAsync(datos.AreaProductoraId, datos.ProcesoProductorId, datos.ExpedienteId, datos.UnidadId ?? sol.UnidadId,
             datos.ExpedienteId is null ? datos.Serie : null, ct);
         if (!prod.Ok) return (null, Respuestas.Validacion(prod.Campo!, prod.Error!));
+        var (metadatos, errMetadatos) = await MetadatosApi.ValidarRegistroAsync(db, datos.TipoDocumental, datos.Metadatos, estricto, ct);
+        if (errMetadatos is not null) return (null, errMetadatos);
 
         ArchivoGuardado guardado;
         await using (var flujo = archivo!.OpenReadStream())
@@ -390,6 +393,7 @@ public static class Documentos
         ajustar?.Invoke(doc);
         doc.Versiones.Add(NuevaVersionEntidad(doc.Id, 1, archivo, guardado, sol.UsuarioId, "Versión inicial"));
         db.Documentos.Add(doc);
+        foreach (var m in metadatos ?? []) { m.DocumentoId = doc.Id; db.ValoresMetadato.Add(m); }
         try
         {
             await db.SaveChangesAsync(ct);
@@ -569,6 +573,8 @@ public static class Documentos
         if (nivel < NivelPermiso.Administrar) return await NivelInsuficienteAsync(bitacora, "Documento", id, nivel, NivelPermiso.Administrar, ct);
         if (doc.Estado == EstadoDocumento.Anulado) return Results.NoContent();
         if (doc.Estado == EstadoDocumento.Eliminado) return Respuestas.Error("El documento fue eliminado por disposición.", 409);
+        if (await CongelamientosApi.DocumentoRetenidoAsync(db, doc, ct))
+            return Respuestas.Error("El documento está retenido por un bloqueo o congelamiento legal: no se puede anular mientras esté vigente.", 409);
         doc.Estado = EstadoDocumento.Anulado;
         doc.MotivoAnulacion = s.Motivo.Trim();
         doc.AnuladoEn = DateTimeOffset.UtcNow;

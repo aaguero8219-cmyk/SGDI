@@ -20,6 +20,7 @@ import { Selector } from '@shared/selector';
 import { Corresponsales } from '@shared/corresponsales';
 import { FuentesService, opcionDe, opcionesSeries } from '@core/fuentes';
 import { RevisionFirmas, rechazaArchivo, revisarFirmas } from '@core/revision-firmas';
+import { CamposTipo } from '@shared/campos-tipo';
 
 interface Datos {
   titulo: string; asunto: string; tipoDocumental: string; nivelAcceso: string; soporte: string; canalRecepcion: string;
@@ -34,7 +35,7 @@ interface Duplicados { visibles: { id: string; codigo: string; titulo: string; r
 
 @Component({
   selector: 'app-captura',
-  imports: [FormsModule, RouterLink, Icono, Destinos, Productor, Selector, Corresponsales, DatePipe],
+  imports: [FormsModule, RouterLink, Icono, Destinos, Productor, Selector, Corresponsales, DatePipe, CamposTipo],
   templateUrl: './captura.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -67,6 +68,9 @@ export class Captura {
     // Lo que entra por Recepción es correspondencia.
     esCorrespondencia: this.recepcion ? 'si' : '', unidadesDestino: [], numeroRemitente: '',
   });
+  /** Datos propios del tipo documental (n.º de factura, monto…), según lo que defina la administración. */
+  protected readonly metadatos = signal<Record<string, string>>({});
+  private readonly camposTipo = viewChild(CamposTipo);
   protected readonly esCorr = computed(() => this.datos().esCorrespondencia === 'si');
   /** Remitente, asunto y tipo: con ellos las reglas de distribución sugieren destinos (solo en recepción). */
   private readonly claveReglas = computed(() => { const d = this.datos(); return `${d.remitente.trim()}|${(d.asunto || d.titulo).trim()}|${d.tipoDocumental}`; });
@@ -247,6 +251,7 @@ export class Captura {
     if (d.esCorrespondencia === 'si' && !d.remitente.trim()) errores['remitente'] = 'Es correspondencia: indique de quién es (De).';
     if (d.esCorrespondencia === 'si' && !d.destinatario.trim()) errores['destinatario'] = 'Es correspondencia: indique para quién es (Para).';
     if (!d.unidadesDestino.length) errores['unidadesDestino'] = 'Indique al menos una unidad destino.';
+    for (const c of this.camposTipo()?.faltantes() ?? []) errores['metadatos.' + c.clave] = `«${c.etiqueta}» es obligatorio para este tipo documental.`;
     this.errores.set(errores);
     if (Object.keys(errores).length) return;
 
@@ -258,6 +263,7 @@ export class Captura {
       serie: d.expedienteId ? null : d.serie || null,
       areaProductoraId: d.expedienteId ? null : d.areaProductoraId || null, procesoProductorId: d.expedienteId ? null : d.procesoProductorId || null,
       esCorrespondencia: d.esCorrespondencia === 'si', unidadesDestino: d.unidadesDestino, numeroRemitente: d.numeroRemitente.trim() || null,
+      metadatos: this.metadatos(),
     }));
     form.append('archivo', f!, f!.name);
     this.progreso.set(0);

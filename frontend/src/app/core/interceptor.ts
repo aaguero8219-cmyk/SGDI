@@ -7,7 +7,7 @@ import { SesionService } from './sesion.service';
 import { ConfirmacionService, PedidoConfirmacion } from './confirmacion.service';
 import { cerrarSesionCiudadana, tokenCiudadano } from './ciudadano';
 
-const SIN_TOKEN = ['/api/auth/ingresar', '/api/auth/mfa', '/api/auth/renovar', '/api/auth/salir', '/api/publico/'];
+const SIN_TOKEN = ['/api/auth/ingresar', '/api/auth/mfa', '/api/auth/renovar', '/api/auth/salir', '/api/publico/', '/api/firma-externa/'];
 
 function conToken(req: HttpRequest<unknown>, token: string | null): HttpRequest<unknown> {
   return token ? req.clone({ setHeaders: { Authorization: `Bearer ${token}` } }) : req;
