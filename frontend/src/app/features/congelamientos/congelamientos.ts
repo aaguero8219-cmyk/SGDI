@@ -101,8 +101,12 @@ const VACIO: Form = { nombre: '', referencia: '', motivo: '', series: [], unidad
         </section>
       } @else if (detalle(); as c) {
         <section class="tarjeta">
-          <div class="tarjeta-cab"><div><h2><span class="mono">{{ c.codigo }}</span> · {{ c.nombre }}</h2>
-            <p>{{ c.activo ? 'Vigente desde el ' : 'Creado el ' }}{{ c.creadoEn | fecha }} por {{ c.creadoPor ?? '—' }}</p></div></div>
+          <div class="tarjeta-cab fila-entre"><div><h2><span class="mono">{{ c.codigo }}</span> · {{ c.nombre }}</h2>
+            <p>{{ c.activo ? 'Vigente desde el ' : 'Creado el ' }}{{ c.creadoEn | fecha }} por {{ c.creadoPor ?? '—' }}</p></div>
+            @if (puedeGestionar() && c.elementos.length) {
+              <button class="btn sec chico" type="button" (click)="paquete(c)" [disabled]="empaquetando()" title="ZIP con los archivos, índice, bitácora, huellas SHA-256 selladas y constancia de cadena de custodia">
+                <app-icono nombre="download" [tam]="14" />{{ empaquetando() ? 'Armando el paquete…' : 'Paquete para juicio o auditoría' }}</button>
+            }</div>
           <dl class="dl">
             @if (c.referencia) { <dt>Referencia</dt><dd>{{ c.referencia }}</dd> }
             <dt>Motivo</dt><dd>{{ c.motivo }}</dd>
@@ -253,6 +257,22 @@ export class Congelamientos {
       await firstValueFrom(this.http.delete(`/api/congelamientos/${c.id}/elementos/${elemento}`));
       await Promise.all([this.cargar(), this.abrir(c.id)]);
     } catch (e) { this.avisos.error(mensajeError(e)); }
+  }
+
+  protected readonly empaquetando = signal(false);
+
+  /** Descarga el paquete con cadena de custodia (puede tardar si hay muchos archivos). */
+  protected async paquete(c: Congelamiento): Promise<void> {
+    this.empaquetando.set(true);
+    try {
+      const b = await firstValueFrom(this.http.get(`/api/congelamientos/${c.id}/paquete`, { responseType: 'blob' }));
+      const url = URL.createObjectURL(b);
+      const a = document.createElement('a');
+      a.href = url; a.download = `paquete-${c.codigo}.zip`; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      this.avisos.ok('Paquete descargado. Incluye la constancia de cadena de custodia.');
+    } catch (e) { this.avisos.error(mensajeError(e)); }
+    finally { this.empaquetando.set(false); }
   }
 
   protected async levantar(c: Congelamiento): Promise<void> {

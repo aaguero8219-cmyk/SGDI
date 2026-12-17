@@ -55,7 +55,7 @@ public static class FirmaExternaApi
     }
 
     internal static string Huella(string v) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(v)));
-    private static string NuevoToken() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+    internal static string NuevoToken() => Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     internal static string HuellaCodigo(Guid id, string codigo) => Huella($"{id:N}:{codigo.Trim()}");
 
     internal static string Enmascarar(string correo)
@@ -93,13 +93,15 @@ public static class FirmaExternaApi
         await db.SaveChangesAsync(ct);
     }
 
-    private static async Task<bool> EnviarInvitacionAsync(IServiceProvider sp, InvitacionFirma x, Documento doc, string token, string? solicitante, CancellationToken ct)
+    internal static async Task<bool> EnviarInvitacionAsync(IServiceProvider sp, InvitacionFirma x, Documento doc, string token, string? solicitante, CancellationToken ct,
+        bool recordatorio = false)
     {
         var metodo = x.Metodo == "rubrica" ? "con su Firma Digital (tarjeta)" : "con un código que le enviaremos a este correo";
-        var cuerpo = $"{solicitante ?? "La institución"} le invita a firmar «{doc.Titulo}» ({doc.Codigo}) {metodo}. "
+        var cuerpo = (recordatorio ? "Recordatorio: todavía está pendiente su firma. Use este enlace; el del correo anterior ya no sirve. " : "")
+            + $"{solicitante ?? "La institución"} le invita a firmar «{doc.Titulo}» ({doc.Codigo}) {metodo}. "
             + (string.IsNullOrWhiteSpace(x.Mensaje) ? "" : $"Mensaje: «{x.Mensaje}». ")
             + $"El enlace vence el {x.VenceEn.ToOffset(TimeSpan.FromHours(-6)):dd/MM/yyyy}. No lo reenvíe: es personal.";
-        return await PortalCiudadanoApi.EnviarAsync(sp, x.Correo, x.Nombre, $"Documento para firmar: {doc.Codigo}", "Tiene un documento para firmar", cuerpo, null,
+        return await PortalCiudadanoApi.EnviarAsync(sp, x.Correo, x.Nombre, $"{(recordatorio ? "Recordatorio · " : "")}Documento para firmar: {doc.Codigo}", "Tiene un documento para firmar", cuerpo, null,
             $"/firma/{token}", ct, "firma_externa.invitacion", textoBoton: "Revisar y firmar");
     }
 
@@ -157,7 +159,7 @@ public static class FirmaExternaApi
         var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
         if (!await ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), sol).AnyAsync(d => d.Id == id, ct))
             return await Documentos.NoVisibleAsync(bitacora, "Documento", id, ct);
-        var lista = await db.InvitacionesFirma.Where(x => x.DocumentoId == id).OrderByDescending(x => x.CreadoEn).Take(50).ToListAsync(ct);
+        var lista = await db.InvitacionesFirma.Where(x => x.DocumentoId == id && x.SobreId == null).OrderByDescending(x => x.CreadoEn).Take(50).ToListAsync(ct);
         foreach (var x in lista) await ActualizarAsync(db, x, reloj.GetUtcNow(), ct);
         var personas = lista.Select(x => x.CreadoPorId).Distinct().ToList();
         var nombres = await db.Usuarios.AsNoTracking().Where(u => personas.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.NombreCompleto, ct);
@@ -178,8 +180,9 @@ public static class FirmaExternaApi
     {
         var (x, error) = await PropiaAsync(iid, http, db, acceso, bitacora, ct);
         if (error is not null) return error;
-        await ActualizarAsync(db, x!, reloj.GetUtcNow(), ct);
-        if (x!.Estado != EstadoInvitacionFirma.Pendiente) return Respuestas.Error("La invitación ya no está pendiente.", 409);
+        if (x!.SobreId is not null) return Respuestas.Error("Esta firma es parte de un sobre: cancele el sobre completo.", 409);
+        await ActualizarAsync(db, x, reloj.GetUtcNow(), ct);
+        if (x.Estado != EstadoInvitacionFirma.Pendiente) return Respuestas.Error("La invitación ya no está pendiente.", 409);
         if (x.FirmaRubricaId is { } fr && await db.FirmasRubrica.FirstOrDefaultAsync(s => s.Id == fr, ct) is { Codigo: { } codigo } s && s.Estado == EstadoFirmaRubrica.Pendiente)
         {
             try { await rubrica.CancelarAsync(codigo, ct); s.Estado = EstadoFirmaRubrica.Cancelada; s.ResueltaEn = reloj.GetUtcNow(); }
@@ -198,9 +201,11 @@ public static class FirmaExternaApi
     {
         var (x, error) = await PropiaAsync(iid, http, db, acceso, bitacora, ct);
         if (error is not null) return error;
-        await ActualizarAsync(db, x!, reloj.GetUtcNow(), ct);
+        if (x!.SobreId is not null && !x.Enviada) return Respuestas.Error("A esta persona todavía no le toca firmar.", 409);
+        await ActualizarAsync(db, x, reloj.GetUtcNow(), ct);
         var ahora = reloj.GetUtcNow();
-        if (x!.Estado == EstadoInvitacionFirma.Vencida || (x.Estado == EstadoInvitacionFirma.Pendiente && x.VenceEn < ahora.AddDays(2)))
+        if (x.SobreId is not null && x.Estado == EstadoInvitacionFirma.Vencida) return Respuestas.Error("El sobre venció: cree uno nuevo.", 409);
+        if (x.Estado == EstadoInvitacionFirma.Vencida || (x.Estado == EstadoInvitacionFirma.Pendiente && x.VenceEn < ahora.AddDays(2)))
         { x.Estado = EstadoInvitacionFirma.Pendiente; x.VenceEn = ahora.AddDays(7); x.ResueltaEn = null; }
         if (x.Estado != EstadoInvitacionFirma.Pendiente) return Respuestas.Error("Solo se reenvían invitaciones pendientes o vencidas.", 409);
         var token = NuevoToken();
@@ -362,12 +367,14 @@ public static class FirmaExternaApi
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "firma_externa.firmada", Severidad: SeveridadEvento.Media,
             Descripcion: $"{x.NombreFirma} firmó electrónicamente {doc!.Codigo} v{x.VersionNumero} (correo verificado {Enmascarar(x.Correo)}).",
             EntidadTipo: "Documento", EntidadId: doc.Id.ToString(), Detalle: new { invitacion = x.Id, huella = x.HuellaDocumento, ip = x.Ip }), ct);
-        await avisos.AUsuariosAsync([x.CreadoPorId], new Aviso("firma_externa.firmada", $"{x.Nombre} firmó {doc.Codigo}",
-            $"Firmó «{doc.Titulo}» con código por correo. La constancia está en la ficha del documento.", $"/documentos/{doc.Id}"), null, ct);
+        if (x.SobreId is null)
+            await avisos.AUsuariosAsync([x.CreadoPorId], new Aviso("firma_externa.firmada", $"{x.Nombre} firmó {doc.Codigo}",
+                $"Firmó «{doc.Titulo}» con código por correo. La constancia está en la ficha del documento.", $"/documentos/{doc.Id}"), null, ct);
+        else await SobresFirmaApi.TrasResolverAsync(http.RequestServices, db, x, ct);
         return Results.Ok(new { estado = x.Estado.ToString() });
     }
 
-    private static async Task<IResult> Rechazar(string token, SolicitudRechazarExterna s, SgdiDbContext db, IRegistroBitacora bitacora, ServicioNotificaciones avisos,
+    private static async Task<IResult> Rechazar(string token, SolicitudRechazarExterna s, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora, ServicioNotificaciones avisos,
         TimeProvider reloj, CancellationToken ct)
     {
         var (x, doc, error) = await PorTokenAsync(token, db, reloj, ct);
@@ -377,8 +384,10 @@ public static class FirmaExternaApi
         await db.SaveChangesAsync(ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "firma_externa.rechazada", Descripcion: $"{x.Nombre} no firmó {doc!.Codigo}: {x.MotivoRechazo}",
             EntidadTipo: "Documento", EntidadId: doc.Id.ToString()), ct);
-        await avisos.AUsuariosAsync([x.CreadoPorId], new Aviso("firma_externa.rechazada", $"{x.Nombre} no firmó {doc.Codigo}", $"Motivo: {x.MotivoRechazo}",
-            $"/documentos/{doc.Id}"), null, ct);
+        if (x.SobreId is null)
+            await avisos.AUsuariosAsync([x.CreadoPorId], new Aviso("firma_externa.rechazada", $"{x.Nombre} no firmó {doc.Codigo}", $"Motivo: {x.MotivoRechazo}",
+                $"/documentos/{doc.Id}"), null, ct);
+        else await SobresFirmaApi.TrasResolverAsync(http.RequestServices, db, x, ct);
         return Results.Ok(new { estado = x.Estado.ToString() });
     }
 

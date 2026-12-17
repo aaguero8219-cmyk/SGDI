@@ -1,4 +1,7 @@
 import { ChangeDetectionStrategy, Component, effect, inject, input, signal } from '@angular/core';
+import { HttpClient } from '@angular/common/http';
+import { firstValueFrom } from 'rxjs';
+import { IaService } from '@core/ia.service';
 import { erroresCampo, mensajeError } from '@core/interceptor';
 import { MetadatosDocumento, MetadatosService, valorLegible } from '@core/metadatos';
 import { NotificacionesService } from '@core/notificaciones.service';
@@ -22,6 +25,9 @@ import { Icono } from '@shared/icono';
               <div class="fila-btn" style="margin-top:.6rem">
                 <button class="btn primario chico" type="submit" [disabled]="guardando()">Guardar</button>
                 <button class="btn sec chico" type="button" (click)="editando.set(false)">Cancelar</button>
+                @if (ia.permite(nivelAcceso())) {
+                  <button class="btn fantasma chico" type="button" (click)="sugerir()" [disabled]="sugiriendo()"><app-icono nombre="sparkles" [tam]="14" />{{ sugiriendo() ? 'Leyendo el documento…' : 'Sugerir con IA' }}</button>
+                }
               </div>
             </form>
           } @else {
@@ -41,6 +47,11 @@ export class DatosTipo {
   readonly documentoId = input.required<string>();
   /** Cambia cuando la ficha se recarga (por ejemplo, al cambiar el tipo documental). */
   readonly version = input<unknown>(null);
+  /** Nivel de acceso del documento: la IA solo lee los niveles que la política permite. */
+  readonly nivelAcceso = input('');
+  protected readonly ia = inject(IaService);
+  private readonly http = inject(HttpClient);
+  protected readonly sugiriendo = signal(false);
   protected readonly datos = signal<MetadatosDocumento | null>(null);
   protected readonly editando = signal(false);
   protected readonly guardando = signal(false);
@@ -49,6 +60,7 @@ export class DatosTipo {
   protected readonly legible = valorLegible;
 
   constructor() {
+    void this.ia.cargar();
     effect(() => { const id = this.documentoId(); this.version(); void this.cargar(id); });
   }
 
@@ -62,6 +74,18 @@ export class DatosTipo {
     this.valores.set(Object.fromEntries(m.campos.map((c) => [c.clave, c.valor ?? ''])));
     this.errores.set({});
     this.editando.set(true);
+  }
+
+  /** Propone con IA los campos vacíos, leyendo el documento; la persona revisa y guarda. */
+  protected async sugerir(): Promise<void> {
+    this.sugiriendo.set(true);
+    try {
+      const m = await firstValueFrom(this.http.post<Record<string, string>>(`/api/ia/documentos/${this.documentoId()}/metadatos`, {}));
+      let n = 0;
+      this.valores.update((x) => { const r = { ...x }; for (const k of Object.keys(m)) if (!(r[k] ?? '').trim()) { r[k] = m[k]; n++; } return r; });
+      if (n) this.avisos.ok(`La IA llenó ${n} dato${n === 1 ? '' : 's'}: revíselos antes de guardar.`); else this.avisos.info('La IA no encontró datos nuevos en el documento.');
+    } catch (e) { this.avisos.error(mensajeError(e)); }
+    finally { this.sugiriendo.set(false); }
   }
 
   protected async guardar(): Promise<void> {

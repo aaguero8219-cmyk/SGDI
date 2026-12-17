@@ -40,4 +40,14 @@ public sealed class InvitacionFirma : Entidad, IConCreacion
     public string? MotivoRechazo { get; set; }
     /// <summary>Trámite de RÚBRICA cuando el método es «rubrica».</summary>
     public Guid? FirmaRubricaId { get; set; }
+    /// <summary>Sobre al que pertenece (firma de varias personas) y su turno; null en una invitación suelta.</summary>
+    public Guid? SobreId { get; set; }
+    public int Orden { get; set; }
+    /// <summary>Persona de la institución que firma por enlace (null si es externa).</summary>
+    public Guid? UsuarioId { get; set; }
+    /// <summary>En un sobre en orden, false hasta que le toque (todavía no recibió su enlace).</summary>
+    public bool Enviada { get; set; } = true;
+    public DateTimeOffset? EnviadaEn { get; set; }
+    public DateTimeOffset? UltimoRecordatorio { get; set; }
+    public int Recordatorios { get; set; }
 }

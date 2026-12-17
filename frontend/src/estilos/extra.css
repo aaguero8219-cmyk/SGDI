@@ -426,8 +426,8 @@ dialog.ri[open] { display: flex; flex-direction: column; }
 .mv-cifras span { font-size: .76rem; color: var(--texto-suave); }
 .mv-cifras .alerta { border-color: color-mix(in srgb, var(--error) 40%, transparent); background: color-mix(in srgb, var(--error) 7%, var(--blanco)); }
 .mv-cifras .alerta b { color: var(--error); }
-.mv-rapidos { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-.mv-rapidos a { display: grid; justify-items: center; gap: 6px; padding: .8rem .3rem; border-radius: 14px; background: var(--realce); color: var(--azul); text-decoration: none; font-size: .78rem; font-weight: 600; }
+.mv-rapidos { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.mv-rapidos a { display: grid; justify-items: center; gap: 6px; padding: .8rem .3rem; border-radius: 14px; background: var(--realce); color: var(--azul); text-decoration: none; font-size: .72rem; font-weight: 600; }
 .mv-rapidos a:focus-visible { outline: 2px solid var(--azul); outline-offset: 2px; }
 .mv-grupo h2 { display: flex; align-items: center; gap: 8px; font-size: 1rem; margin: .4rem 0 .6rem; }
 .mv-num { display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 999px; background: var(--sup-2); font-size: .76rem; }

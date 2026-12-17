@@ -14,7 +14,7 @@ public class PruebasRutasProtegidas
 {
     private static readonly string[] PrefijosPublicos =
     [
-        "/api/auth/", "/api/publico/", "/api/firma-externa/", "/api/ciudadano/", "/api/oidc/", "/api/firma-digital/", "/api/agente/", "/api/oficina/", "/api/dav/",
+        "/api/auth/", "/api/publico/", "/api/firma-externa/", "/api/sala/", "/api/ciudadano/", "/api/oidc/", "/api/firma-digital/", "/api/agente/", "/api/oficina/", "/api/dav/",
         "/api/demo", "/api/webhooks/", "/api/integraciones/rubrica/", "/api/manual/", "/salud", "/scim/", "/api/registro-externo/", "/api/captura-correo/",
         // Retornos y webhooks firmados (state + cookie, o HMAC); OpenAPI solo existe en desarrollo.
         "/api/firma-remota/retorno", "/api/integracion/rubrica/", "/api/correo/webhook", "/openapi/",

@@ -28,6 +28,7 @@ export const routes: Routes = [
   { path: 'verificar', title: 'Verificar documento', loadComponent: () => import('./features/verificar/verificar').then((m) => m.Verificar) },
   { path: 'verificar/:codigo', title: 'Verificar documento', loadComponent: () => import('./features/verificar/verificar').then((m) => m.Verificar) },
   { path: 'firma/:token', title: 'Firmar documento', loadComponent: () => import('./features/firma-externa/firma-externa').then((m) => m.FirmaExterna) },
+  { path: 'sala/:token', title: 'Sala de datos', loadComponent: () => import('./features/sala-datos/sala-datos').then((m) => m.SalaDatosPublica) },
   {
     path: '',
     canActivate: [autenticado],
@@ -78,6 +79,8 @@ export const routes: Routes = [
       { path: 'congelamientos', title: 'Congelamientos legales', canActivate: [conPermiso], data: { permiso: 'expedientes.bloqueo_legal|disposicion.gestionar' }, loadComponent: () => import('./features/congelamientos/congelamientos').then((m) => m.Congelamientos) },
       { path: 'campos-tipo-documental', title: 'Campos por tipo documental', canActivate: [conPermiso], data: { permiso: 'parametros.ver' }, loadComponent: () => import('./features/campos-tipo-documental/campos-tipo-documental').then((m) => m.CamposTipoDocumental) },
       { path: 'buscar/campos', title: 'Buscar por datos del tipo', canActivate: [conPermiso], data: { permiso: 'documentos.ver' }, loadComponent: () => import('./features/busqueda-campos/busqueda-campos').then((m) => m.BusquedaCampos) },
+      { path: 'cumplimiento', title: 'Tablero de cumplimiento', canActivate: [conPermiso], data: { permiso: 'reportes.ver' }, loadComponent: () => import('./features/cumplimiento/cumplimiento').then((m) => m.Cumplimiento) },
+      { path: 'captura-camara', title: 'Capturar con la cámara', canActivate: [conPermiso], data: { permiso: 'documentos.crear' }, loadComponent: () => import('./features/captura-camara/captura-camara').then((m) => m.CapturaCamara) },
       { path: 'retencion', title: 'Retención y disposición', canActivate: [conPermiso], data: { permiso: 'disposicion.gestionar|disposicion.aprobar' }, loadComponent: () => import('./features/retencion/retencion').then((m) => m.Retencion) },
       { path: 'prestamos', title: 'Préstamos', canActivate: [conPermiso], data: { permiso: 'prestamos.solicitar|prestamos.gestionar' }, loadComponent: () => import('./features/prestamos/prestamos').then((m) => m.Prestamos) },
       { path: 'recepcion', title: 'Recepción y distribución', canActivate: [conPermiso], data: { permiso: 'recepcion.gestionar' }, loadComponent: () => import('./features/recepcion/recepcion').then((m) => m.Recepcion) },

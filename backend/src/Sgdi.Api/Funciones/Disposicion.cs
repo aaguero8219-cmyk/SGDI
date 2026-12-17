@@ -101,8 +101,10 @@ public static class Disposicion
     }
 
     private static async Task<IResult> Resumen(SgdiDbContext db, TimeProvider reloj, CancellationToken ct)
+        => Results.Ok(await ResumenAsync(db, reloj.GetUtcNow(), ct));
+
+    internal static async Task<ResumenRetencion> ResumenAsync(SgdiDbContext db, DateTimeOffset ahora, CancellationToken ct)
     {
-        var ahora = reloj.GetUtcNow();
         var (filas, series) = await CargarAsync(db, ct, db.Expedientes.AsNoTracking().Where(e => e.Fase != FaseArchivo.Eliminado));
         var dtos = filas.Select(f => Dto(f, series, ahora)).ToList();
         dtos.AddRange((await CargarDocumentosAsync(db, db.Documentos.AsNoTracking().Where(d => d.Fase != FaseArchivo.Eliminado && d.Estado == EstadoDocumento.Registrado), ct))
@@ -110,13 +112,13 @@ public static class Disposicion
         var eliminados = await db.Expedientes.CountAsync(e => e.Fase == FaseArchivo.Eliminado, ct)
             + await db.Documentos.CountAsync(d => d.ExpedienteId == null && d.Fase == FaseArchivo.Eliminado, ct);
         var actas = await db.Actas.GroupBy(a => a.Estado).Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N, ct);
-        return Results.Ok(new ResumenRetencion(
+        return new ResumenRetencion(
             dtos.Count(d => d.Fase == FaseArchivo.Gestion), dtos.Count(d => d.Fase == FaseArchivo.Central), dtos.Count(d => d.Fase == FaseArchivo.Historico), eliminados,
             dtos.Count(d => d.Acciones.Contains(TipoActa.Transferencia)),
             dtos.Count(d => d.Acciones.Contains(TipoActa.Eliminacion) || d.Acciones.Contains(TipoActa.Conservacion)),
             dtos.Count(d => d.Vence is { } v && v > ahora && v <= ahora.AddDays(90) && d.Estado == EstadoExpediente.Cerrado && !d.BloqueoLegal),
             dtos.Count(d => d.BloqueoLegal), dtos.Count(d => d.Serie is null || !series.ContainsKey(d.Serie)),
-            actas.GetValueOrDefault(EstadoActa.PorAprobar), actas.GetValueOrDefault(EstadoActa.Aprobada)));
+            actas.GetValueOrDefault(EstadoActa.PorAprobar), actas.GetValueOrDefault(EstadoActa.Aprobada));
     }
 
     /// <summary>Expedientes con su situación de retención. vista: pendientes (les corresponde un acta), proximos, bloqueados, todos.</summary>

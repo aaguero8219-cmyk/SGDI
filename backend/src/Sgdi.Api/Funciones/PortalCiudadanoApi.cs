@@ -223,7 +223,8 @@ public static class PortalCiudadanoApi
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             log.LogError(ex, "No se pudo enviar el correo del portal ciudadano a {Correo}", para);
-            if (codigo is not null && sp.GetRequiredService<IHostEnvironment>().IsDevelopment()) log.LogWarning("Código para {Correo}: {Codigo}", para, codigo);
+            if ((codigo is not null || enlace is not null) && sp.GetRequiredService<IHostEnvironment>().IsDevelopment())
+                log.LogWarning("Código para {Correo}: {Codigo} {Enlace}", para, codigo, enlace);
             await RegistrarCorreoAsync(sp, para, nombre, asunto, tipo, cuenta, solicitud, null, ex.Message, ct);
             return false;
         }

@@ -14,6 +14,7 @@ import { SesionService } from '@core/sesion.service';
 import { FechaPipe, Paginador, Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { Nivel } from '@shared/nivel';
+import { SalasDatos } from '@shared/salas-datos';
 import { Compartir, NOMBRE_NIVEL, alcanza } from '@shared/compartir';
 import { Productor } from '@shared/productor';
 import { Declaratoria } from '@shared/declaratoria';
@@ -446,7 +447,7 @@ export class Expedientes extends ConFormulario {
 
 @Component({
   selector: 'app-expediente',
-  imports: [FormsModule, RouterLink, Icono, Vacio, FechaPipe, Nivel, Compartir, Productor, Declaratoria, Selector, ResumenExpedienteIa],
+  imports: [FormsModule, RouterLink, Icono, Vacio, FechaPipe, Nivel, Compartir, Productor, Declaratoria, Selector, ResumenExpedienteIa, SalasDatos],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (error()) {
@@ -605,6 +606,7 @@ export class Expedientes extends ConFormulario {
           } @else { <p class="tenue pequeno">Sin carpeta en papel registrada.</p> }
         </section>
       </div>
+      @if (!e.porPrestamo && alcanza(e.miNivel, 'Editar')) { <app-salas-datos tipo="expedientes" [entidadId]="e.id" [puedeCrear]="alcanza(e.miNivel, 'Administrar')" /> }
       ${PLANTILLA_FORM}
       <app-compartir tipo="expedientes" [id]="e.id" [codigo]="e.codigo" (cambiado)="cargar()" />
       <app-declaratoria (cambiada)="cargar()" />

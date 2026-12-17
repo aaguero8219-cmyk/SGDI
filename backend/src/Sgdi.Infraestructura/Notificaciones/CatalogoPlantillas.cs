@@ -104,6 +104,8 @@ public static partial class CatalogoPlantillas
             "María Pérez firmó DOC-2026-000123", "Firmó «Contrato de servicios» con código por correo. La constancia está en la ficha del documento."),
         Texto("firma_externa.rechazada", "Firma externa rechazada", "A quien invitó a firmar, cuando la persona externa no firma.",
             "María Pérez no firmó DOC-2026-000123", "Motivo: el monto no coincide con la oferta."),
+        Texto("firma_sobre.turno", "Le toca firmar (sobre)", "A una persona de la institución, cuando le llega su turno en un sobre de firma.",
+            "Documento para firmar: DOC-2026-000123", "Ana Rojas le pidió firmar «Contrato de servicios». El enlace llegó a su correo."),
         Texto("seguridad.archivo_bloqueado", "Archivo bloqueado por el antivirus", "A quienes revisan la bitácora, cuando el antivirus rechaza un archivo subido.",
             "Archivo bloqueado por el antivirus", "Se rechazó un archivo con «Eicar-Test-Signature» en el registro de documentos (subido por jose.chaves). No se guardó."),
         Texto("borrador.firma", "Documento por firmar", "Un documento aprobado espera su firma.", "Borrador aprobado: listo para firmar", "Circular sobre la transferencia anual de documentos."),

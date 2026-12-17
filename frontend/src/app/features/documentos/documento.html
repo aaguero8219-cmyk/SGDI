@@ -168,8 +168,10 @@
           }
         </dl>
       </section>
-      <app-datos-tipo [documentoId]="d.id" [version]="d" />
+      <app-datos-tipo [documentoId]="d.id" [version]="d" [nivelAcceso]="d.nivelAcceso" />
       <app-firmas-externas [documentoId]="d.id" [puedeInvitar]="d.estado === 'Registrado' && alcanzaEditar()" />
+      <app-sobres-firma [documentoId]="d.id" [puedeCrear]="d.estado === 'Registrado' && alcanzaEditar()" />
+      @if (alcanzaEditar()) { <app-salas-datos tipo="documentos" [entidadId]="d.id" [puedeCrear]="alcanzaAdministrar() && d.estado === 'Registrado'" /> }
 
       @if (flujos(); as fl) {
         @if (fl.length || (opcionesFlujo().length && puedeIniciarFlujo())) {

@@ -29,6 +29,9 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<CampoTipoDocumental> CamposTipoDocumental => Set<CampoTipoDocumental>();
     public DbSet<ValorMetadato> ValoresMetadato => Set<ValorMetadato>();
     public DbSet<Dominio.FirmaDigital.InvitacionFirma> InvitacionesFirma => Set<Dominio.FirmaDigital.InvitacionFirma>();
+    public DbSet<Dominio.FirmaDigital.SobreFirma> SobresFirma => Set<Dominio.FirmaDigital.SobreFirma>();
+    public DbSet<SalaDatos> SalasDatos => Set<SalaDatos>();
+    public DbSet<AccesoSalaDatos> AccesosSalaDatos => Set<AccesoSalaDatos>();
     public DbSet<Parametro> Parametros => Set<Parametro>();
     public DbSet<ElementoCatalogo> Catalogos => Set<ElementoCatalogo>();
     public DbSet<EnteExterno> EntesExternos => Set<EnteExterno>();
@@ -243,9 +246,42 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.HasIndex(x => new { x.Clave, x.Valor });
             e.HasOne<Documento>().WithMany().HasForeignKey(x => x.DocumentoId).OnDelete(DeleteBehavior.Cascade);
         });
+        m.Entity<Dominio.FirmaDigital.SobreFirma>(e =>
+        {
+            e.ToTable("sobres_firma");
+            e.Property(x => x.Titulo).HasMaxLength(200);
+            e.Property(x => x.Mensaje).HasMaxLength(1000);
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(12);
+            e.Property(x => x.HuellaDocumento).HasMaxLength(64);
+            e.HasIndex(x => x.DocumentoId);
+        });
+        m.Entity<SalaDatos>(e =>
+        {
+            e.ToTable("salas_datos");
+            e.Property(x => x.EntidadTipo).HasMaxLength(12);
+            e.Property(x => x.Nombre).HasMaxLength(200);
+            e.Property(x => x.Correo).HasMaxLength(254);
+            e.Property(x => x.Organizacion).HasMaxLength(200);
+            e.Property(x => x.Motivo).HasMaxLength(500);
+            e.Property(x => x.TokenHuella).HasMaxLength(64);
+            e.HasIndex(x => x.TokenHuella).IsUnique();
+            e.Property(x => x.CodigoHuella).HasMaxLength(64);
+            e.Property(x => x.SesionHuella).HasMaxLength(64);
+            e.HasIndex(x => new { x.EntidadTipo, x.EntidadId });
+        });
+        m.Entity<AccesoSalaDatos>(e =>
+        {
+            e.ToTable("accesos_sala_datos");
+            e.Property(x => x.Accion).HasMaxLength(20);
+            e.Property(x => x.Ip).HasMaxLength(64);
+            e.Property(x => x.Agente).HasMaxLength(300);
+            e.HasIndex(x => x.SalaId);
+            e.HasOne<SalaDatos>().WithMany().HasForeignKey(x => x.SalaId).OnDelete(DeleteBehavior.Cascade);
+        });
         m.Entity<Dominio.FirmaDigital.InvitacionFirma>(e =>
         {
             e.ToTable("invitaciones_firma");
+            e.HasIndex(x => x.SobreId);
             e.Property(x => x.Nombre).HasMaxLength(200);
             e.Property(x => x.Correo).HasMaxLength(254);
             e.Property(x => x.Identificacion).HasMaxLength(30);

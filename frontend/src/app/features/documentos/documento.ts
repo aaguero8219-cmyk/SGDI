@@ -39,6 +39,8 @@ interface Edicion {
 import { Productor } from '@shared/productor';
 import { DatosTipo } from './datos-tipo';
 import { FirmasExternas } from './firmas-externas';
+import { SobresFirma } from './sobres-firma';
+import { SalasDatos } from '@shared/salas-datos';
 import { CongelamientoResumen, CongelamientosService } from '@core/congelamientos';
 import { OpcionProductor } from '@core/estructura';
 import { Selector } from '@shared/selector';
@@ -47,7 +49,7 @@ import { Corresponsales } from '@shared/corresponsales';
 import { FuentesService, opcionDe } from '@core/fuentes';
 @Component({
   selector: 'app-documento',
-  imports: [FormsModule, RouterLink, Icono, FechaPipe, HacePipe, Nivel, Distribuir, Reautenticar, Compartir, Visor, AgenteFirma, ResultadoFirmas, Productor, Declaratoria, Selector, Corresponsales, CorrespondenciaUnidad, DatosTipo, FirmasExternas],
+  imports: [FormsModule, RouterLink, Icono, FechaPipe, HacePipe, Nivel, Distribuir, Reautenticar, Compartir, Visor, AgenteFirma, ResultadoFirmas, Productor, Declaratoria, Selector, Corresponsales, CorrespondenciaUnidad, DatosTipo, FirmasExternas, SobresFirma, SalasDatos],
   templateUrl: './documento.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -76,6 +78,7 @@ export class Documento {
   protected readonly tienePdf = computed(() => this.vigentes().some((v) => this.esPdf(v)));
   protected readonly nivel = computed(() => this.doc()?.miNivel ?? 'Ninguno');
   protected readonly alcanzaEditar = computed(() => alcanza(this.nivel(), 'Editar'));
+  protected readonly alcanzaAdministrar = computed(() => alcanza(this.nivel(), 'Administrar'));
   /** Congelamientos legales vigentes que retienen este documento (o su expediente). */
   protected readonly congelamientos = signal<CongelamientoResumen[]>([]);
   private readonly retenciones = inject(CongelamientosService);

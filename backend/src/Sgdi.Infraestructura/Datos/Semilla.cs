@@ -525,6 +525,7 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         ("busqueda_ia", "Búsqueda inteligente", GruposMenu.Consulta, "/busqueda-inteligente", "sparkles", Permisos.DocumentosVer, false),
         ("tablero", "Tablero de gestión", GruposMenu.Consulta, "/tablero", "gauge", Permisos.ReportesVer, false),
         ("reportes", "Reportes e indicadores", GruposMenu.Consulta, "/reportes", "chart-column", Permisos.ReportesVer, false),
+        ("cumplimiento", "Tablero de cumplimiento", GruposMenu.Consulta, "/cumplimiento", "shield-alert", Permisos.ReportesVer, false),
         ("clasificacion", "Cuadro de clasificación", GruposMenu.Archivo, "/clasificacion", "network", Permisos.ExpedientesVer, false),
         ("modelos_expediente", "Expedientes modelo", GruposMenu.Archivo, "/modelos-expediente", "folder-check", Permisos.ClasificacionGestionar, false),
         ("estructura", "Estructura archivística", GruposMenu.Archivo, "/estructura", "folder-tree", Permisos.ExpedientesVer, false),

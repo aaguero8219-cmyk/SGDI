@@ -1,3 +1,4 @@
+import { CapturaPendiente } from '@core/captura-pendiente';
 import { HttpClient, HttpEventType } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { DatePipe } from '@angular/common';
@@ -108,6 +109,8 @@ export class Captura {
   protected readonly nivelesPermitidos = computed(() => this.niveles().filter((n) => n.codigo !== 'RES' || this.sesion.tiene('documentos.restringidos')));
 
   constructor() {
+    const pendiente = inject(CapturaPendiente).tomar();
+    if (pendiente) queueMicrotask(() => this.elegir(pendiente));
     void this.ia.cargar();
     void this.seriesSrv.lista().then((s) => this.series.set(s)).catch(() => null);
     void Promise.all([
@@ -126,6 +129,7 @@ export class Captura {
     const form = new FormData();
     form.append('archivo', f, f.name);
     form.append('nivelAcceso', this.datos().nivelAcceso);
+    if (this.datos().tipoDocumental) form.append('tipoDocumental', this.datos().tipoDocumental);
     try {
       const s = await firstValueFrom(this.http.post<SugerenciaIa>('/api/ia/sugerencias', form));
       this.sugerencia.set(s);
@@ -137,6 +141,8 @@ export class Captura {
         numeroRemitente: d.numeroRemitente || s.numeroRemitente || '',
         unidadesDestino: d.unidadesDestino.length ? d.unidadesDestino : (s.unidadesDestino ?? []),
       }));
+      // Datos propios del tipo (n.º de factura, monto…): solo llena los que la persona no escribió.
+      if (s.metadatos) { const m = s.metadatos; this.metadatos.update((x) => { const r = { ...x }; for (const k of Object.keys(m)) if (!(r[k] ?? '').trim()) r[k] = m[k]; return r; }); }
       // En recepción, si ninguna regla sugirió destinos y no se eligieron a mano, la IA propone a quién distribuirlo.
       if (this.recepcion && s.unidadesDestino?.length) this.destinos()?.proponerUnidades(s.unidadesDestino);
     } catch (e) {

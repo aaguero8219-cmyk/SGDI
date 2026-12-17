@@ -17,7 +17,8 @@ using Sgdi.Infraestructura.Parametrizacion;
 namespace Sgdi.Api.Funciones;
 
 public sealed record SugerenciaIa(string? Titulo, string? Asunto, string? TipoDocumental, string? Serie, string? PalabrasClave, string? Remitente, string? Destinatario,
-    DateOnly? FechaDocumento, string? Justificacion, string? NumeroRemitente = null, IReadOnlyList<Guid>? UnidadesDestino = null);
+    DateOnly? FechaDocumento, string? Justificacion, string? NumeroRemitente = null, IReadOnlyList<Guid>? UnidadesDestino = null,
+    IReadOnlyDictionary<string, string>? Metadatos = null);
 
 /// <summary>
 /// Inteligencia artificial con Azure OpenAI: sugerir la clasificación y los metadatos de un documento, resumirlo y buscar
@@ -33,6 +34,7 @@ public static class IaApi
         g.MapGet("/estado", Estado).RequierePermiso(Permisos.DocumentosVer);
         g.MapPost("/sugerencias", SugerirArchivo).RequierePermiso(Permisos.DocumentosCrear).DisableAntiforgery();
         g.MapPost("/documentos/{id:guid}/sugerencias", SugerirDocumento).RequierePermiso(Permisos.DocumentosVer);
+        g.MapPost("/documentos/{id:guid}/metadatos", SugerirMetadatos).RequierePermiso(Permisos.DocumentosVer);
         g.MapPost("/documentos/{id:guid}/resumen", Resumir).RequierePermiso(Permisos.DocumentosVer);
         g.MapPost("/expedientes/{id:guid}/resumen", ResumirExpediente).RequierePermiso(Permisos.ExpedientesVer);
         g.MapGet("/buscar", Buscar).RequierePermiso(Permisos.DocumentosVer);
@@ -65,7 +67,8 @@ public static class IaApi
         await archivo.CopyToAsync(ms, ct);
         var texto = (await Extraccion.ExtraerAsync(ms.ToArray(), archivo.FileName, new HerramientasOcr(null, null, 0), false, ct)).Texto;
         if (string.IsNullOrWhiteSpace(texto)) return Respuestas.Error("El archivo no tiene texto que analizar (por ejemplo, una imagen escaneada sin reconocimiento de texto).", 422);
-        var s = await SugerirAsync(ia, db, $"Nombre del archivo: {Documentos.NombreSeguro(archivo.FileName)}\n\n{Recortar(texto)}", ct);
+        var tipoDado = form["tipoDocumental"].ToString();
+        var s = await SugerirAsync(ia, db, $"Nombre del archivo: {Documentos.NombreSeguro(archivo.FileName)}\n\n{Recortar(texto)}", ct, string.IsNullOrWhiteSpace(tipoDado) ? null : tipoDado);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "ia.sugerencia",
             Descripcion: $"Sugerencia de clasificación con IA para el archivo {Documentos.NombreSeguro(archivo.FileName)} (nivel {nivel}; se enviaron {Math.Min(texto.Length, MaxTexto)} caracteres).",
             Detalle: new { modelo = ia.ModeloChat }), ct);
@@ -98,7 +101,7 @@ public static class IaApi
     }
 
     /// <summary>Pide la clasificación con los catálogos reales y descarta lo que no exista en ellos.</summary>
-    internal static async Task<SugerenciaIa> SugerirAsync(ClienteIa ia, SgdiDbContext db, string documento, CancellationToken ct)
+    internal static async Task<SugerenciaIa> SugerirAsync(ClienteIa ia, SgdiDbContext db, string documento, CancellationToken ct, string? tipoDado = null)
     {
         var tipos = await db.Catalogos.AsNoTracking().Where(c => c.Catalogo == "tipo_documental" && c.Activo && c.Codigo != "IDX" && c.Codigo != "VPU")
             .Select(c => new { c.Codigo, c.Nombre }).ToListAsync(ct);
@@ -122,13 +125,60 @@ public static class IaApi
         var tipo = T("tipoDocumental", 60);
         var serie = T("serie", 60);
         DateOnly? fecha = DateOnly.TryParseExact(T("fechaDocumento", 10), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var f) ? f : null;
-        return new SugerenciaIa(T("titulo", 300), T("asunto", 2000), tipos.Any(x => x.Codigo == tipo) ? tipo : null, series.Any(x => x.Codigo == serie) ? serie : null,
+        tipo = tipos.Any(x => x.Codigo == tipo) ? tipo : null;
+        // Los datos propios del tipo (n.º de factura, monto…): del tipo que ya eligió la persona o, si no, del sugerido.
+        var metadatos = await ExtraerMetadatosAsync(ia, db, tipoDado ?? tipo, documento, ct);
+        return new SugerenciaIa(T("titulo", 300), T("asunto", 2000), tipo, series.Any(x => x.Codigo == serie) ? serie : null,
             T("palabrasClave", 500), T("remitente", 250), T("destinatario", 250), fecha, T("justificacion", 500), T("numeroRemitente", 80),
             j["unidadesDestino"] is JsonArray ua ? ua.Select(x => x?.ToString()).Select(c => unidades.FirstOrDefault(u => string.Equals(u.Codigo, c, StringComparison.OrdinalIgnoreCase))?.Id)
-                .OfType<Guid>().Distinct().Take(5).ToList() : null);
+                .OfType<Guid>().Distinct().Take(5).ToList() : null, metadatos);
+    }
+
+    /// <summary>
+    /// Extrae los campos propios del tipo documental. Lo que devuelve la IA pasa por la misma validación que lo escrito a mano
+    /// (números, fechas, opciones de lista): lo que no cumple se descarta y la persona lo completa.
+    /// </summary>
+    internal static async Task<IReadOnlyDictionary<string, string>?> ExtraerMetadatosAsync(ClienteIa ia, SgdiDbContext db, string? tipo, string documento, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(tipo)) return null;
+        var campos = await MetadatosApi.CamposAsync(db, tipo, ct);
+        if (campos.Count == 0) return null;
+        var lista = new StringBuilder();
+        foreach (var c in campos)
+        {
+            var forma = c.Tipo switch
+            {
+                TipoCampoDocumental.Numero => "número, sin separador de miles y con punto decimal",
+                TipoCampoDocumental.Fecha => "fecha AAAA-MM-DD",
+                TipoCampoDocumental.SiNo => "«si» o «no»",
+                TipoCampoDocumental.Lista => "exactamente una de: " + string.Join(" | ", MetadatosApi.Opciones(c.Opciones)),
+                _ => "texto tal como aparece",
+            };
+            lista.Append(CultureInfo.InvariantCulture, $"\n- {c.Clave}: {c.Etiqueta} ({forma})");
+            if (c.Ayuda is { Length: > 0 } a) lista.Append(CultureInfo.InvariantCulture, $" — {a}");
+        }
+        var j = await ia.JsonAsync("Extrae del documento los siguientes datos. Devuelve un JSON con exactamente estas claves; usa null en lo que no "
+            + "aparezca con claridad en el documento (no lo deduzcas ni lo inventes)." + lista, documento, ct, 600);
+        var valores = new Dictionary<string, string?>();
+        foreach (var c in campos) if (j[c.Clave] is JsonValue v && v.ToString() is { Length: > 0 } t) valores[c.Clave] = t;
+        var (validos, _) = MetadatosApi.Normalizar(campos, valores, estricto: false);
+        // Para el formulario: fechas en AAAA-MM-DD y números con punto, como los espera la captura.
+        return validos.Count == 0 ? null : validos.ToDictionary(v => v.Clave, v => v.Valor);
     }
 
     // ───────────── Resumen ─────────────
+
+    /// <summary>Propone los campos propios de un documento ya registrado (para completarlos desde su ficha).</summary>
+    private static async Task<IResult> SugerirMetadatos(Guid id, HttpContext http, ClienteIa ia, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora, CancellationToken ct)
+    {
+        if (!ia.Configurado) return Respuestas.Error("La IA no está configurada.", 409);
+        var (d, texto, error) = await TextoDocumentoAsync(id, http, db, acceso, bitacora, ct);
+        if (error is not null) return error;
+        var m = await ExtraerMetadatosAsync(ia, db, d!.TipoDocumental, $"Título: {d.Titulo}\n\n{Recortar(texto!)}", ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "ia.metadatos", Descripcion: $"Extracción de datos del tipo con IA para {d.Codigo}.",
+            EntidadTipo: "Documento", EntidadId: id.ToString(), Detalle: new { modelo = ia.ModeloChat, encontrados = m?.Count ?? 0 }), ct);
+        return Results.Ok(m ?? new Dictionary<string, string>());
+    }
 
     private static async Task<IResult> Resumir(Guid id, HttpContext http, ClienteIa ia, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora, CancellationToken ct)
     {

@@ -40,6 +40,7 @@ interface Resumen { avisos: number; pendientes: number; vencidos: number; grupos
 
         <nav class="mv-rapidos" aria-label="Accesos rápidos">
           <a routerLink="/captura"><app-icono nombre="file-plus-2" [tam]="20" />Registrar</a>
+          <a routerLink="/captura-camara"><app-icono nombre="camera" [tam]="20" />Fotografiar</a>
           <a routerLink="/tareas"><app-icono nombre="list-checks" [tam]="20" />Tareas</a>
           <a routerLink="/recepcion"><app-icono nombre="inbox" [tam]="20" />Recibidos</a>
           <a routerLink="/verificar"><app-icono nombre="badge-check" [tam]="20" />Verificar</a>
