@@ -4,6 +4,9 @@
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
 
 [hidden] { display: none !important; }
+/* Los campos miden su ancho con relleno y borde incluidos: con width:100% no se salen de su celda o columna. */
+:where(input, select, textarea, button) { box-sizing: border-box; max-width: 100%; }
+:where(input:not([type=checkbox]):not([type=radio]), select, textarea) { min-width: 0; }
 html, body { height: 100%; margin: 0; }
 html { font-size: calc(16px * var(--escala)); }
 body { font-family: var(--tipo); font-size: .9375rem; line-height: 1.55; color: var(--texto); background: var(--niebla); -webkit-font-smoothing: antialiased; }
@@ -114,7 +117,7 @@ i[data-lucide], svg.lucide { width: 18px; height: 18px; stroke-width: 1.7; flex:
 .campo .ayuda { font-size: .74rem; color: var(--texto-tenue); }
 .rejilla-campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
 
-.tabla-envoltura { overflow-x: auto; margin: 0 -1.35rem; padding: 0 1.35rem; }
+.tabla-envoltura { position: relative; overflow-x: auto; margin: 0 -1.35rem; padding: 0 1.35rem; }
 .tabla { width: 100%; border-collapse: collapse; font-size: .86rem; }
 .tabla th { padding: .65rem .8rem; text-align: left; font-size: .68rem; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--texto-tenue); border-bottom: 1px solid var(--borde); white-space: nowrap; }
 .tabla td { padding: .7rem .8rem; border-bottom: 1px solid var(--borde-suave); vertical-align: middle; }

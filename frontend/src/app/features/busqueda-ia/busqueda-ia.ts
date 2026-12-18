@@ -40,6 +40,7 @@ const EJEMPLOS = ['Contratos de mantenimiento firmados el año pasado', 'Oficios
     .pregunta .campo { flex: 1; }
     .pregunta input { font-size: 1.05rem; padding: .8rem 1rem .8rem 2.4rem; }
     .opciones { display: flex; flex-wrap: wrap; gap: .8rem 1.2rem; align-items: center; margin-top: .8rem; }
+    .opciones .pastilla { white-space: normal; max-width: 100%; }
     .respuesta { border-left: 4px solid var(--primario, #1e4fd8); }
     .respuesta p { white-space: pre-line; line-height: 1.6; margin: .2rem 0 .8rem; }
     .cita { font-size: .75em; vertical-align: super; font-weight: 700; color: var(--primario, #1e4fd8); text-decoration: none; padding: 0 .1rem; }

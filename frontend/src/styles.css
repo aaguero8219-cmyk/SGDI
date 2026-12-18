@@ -86,8 +86,8 @@ code.clave { font-size: 1.05rem; padding: .3rem .6rem; letter-spacing: .04em; us
 .item-rol[aria-current="true"] { background: var(--realce); box-shadow: inset 3px 0 0 var(--azul); }
 .item-rol .txt { display: grid; flex: 1; min-width: 0; }
 .item-rol small { font-size: .74rem; }
-.modulos { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
-.modulo { border: 1px solid var(--borde-suave); border-radius: var(--r-md); padding: .4rem .9rem .8rem; margin: 0; display: grid; gap: 4px; }
+.modulos { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 12px; }
+.modulo { border: 1px solid var(--borde-suave); border-radius: var(--r-md); padding: .4rem .9rem .8rem; margin: 0; display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
 .modulo legend { padding: 0 6px; font-weight: 700; }
 .casilla, .permiso { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
 .permiso { padding: .45rem .2rem; border-top: 1px solid var(--borde-suave); }

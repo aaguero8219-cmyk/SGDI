@@ -63,7 +63,8 @@
 .buscar { position: relative; flex: 1 1 260px; }
 .buscar input { width: 100%; box-sizing: border-box; padding-left: 2.2rem; }
 .buscar app-icono { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--icono); display: flex; }
-.orden select { min-height: 38px; }
+.orden { min-width: 0; max-width: 100%; }
+.orden select { min-height: 38px; max-width: 100%; }
 .cuenta { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: var(--azul); color: #fff; font-size: .68rem; font-weight: 700; }
 .aviso-ia { display: flex; align-items: center; gap: 8px; padding: .5rem .7rem; border-radius: var(--r-md); background: color-mix(in srgb, var(--azul) 7%, var(--blanco));
   color: var(--texto); font-size: .84rem; }

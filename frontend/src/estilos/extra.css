@@ -146,9 +146,9 @@ kbd { font-family: var(--mono); font-size: .78em; padding: 1px 5px; border: 1px 
 .avisos-categorias input:disabled { cursor: not-allowed; opacity: .7; }
 
 /* Estado del servicio de correo (Parámetros › Notificaciones) */
-.correo-estado { margin: 0 0 1rem; padding: .85rem 1rem; border: 1px solid var(--borde); border-radius: var(--r-md); background: var(--sup-2); display: grid; gap: .75rem; }
-.correo-estado-cab { display: flex; align-items: center; gap: .7rem; }
-.correo-estado-cab > div { display: grid; flex: 1; min-width: 0; }
+.correo-estado { margin: 0 0 1rem; padding: .85rem 1rem; border: 1px solid var(--borde); border-radius: var(--r-md); background: var(--sup-2); display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+.correo-estado-cab { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; }
+.correo-estado-cab > div { display: grid; flex: 1 1 12rem; min-width: 0; }
 .correo-estado .punto { width: 10px; height: 10px; border-radius: 50%; background: var(--aviso, #b45309); flex: none; }
 .correo-estado .punto.ok { background: var(--ok, #126f50); }
 .correo-estado .punto.mal { background: var(--peligro, #b03030); }
@@ -282,9 +282,9 @@ dialog.ri[open] { display: flex; flex-direction: column; }
 .al-chip code { font-size: .72rem; color: var(--azul); font-weight: 700; }
 .al-chip button { all: unset; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; cursor: pointer; }
 .al-chip button:hover, .al-chip button:focus-visible { background: var(--borde-suave); }
-.al-chip-nuevo { display: inline-flex; gap: 6px; align-items: center; }
-.al-chip-nuevo input { height: 32px; width: 7rem; }
-.al-chip-nuevo input + input { width: 12rem; }
+.al-chip-nuevo { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: 100%; }
+.al-chip-nuevo input { height: 32px; width: 7rem; min-width: 0; flex: 0 1 7rem; }
+.al-chip-nuevo input + input { width: 12rem; flex: 1 1 10rem; }
 .al-pegar { margin-bottom: 1rem; padding: .7rem .9rem; border-radius: 12px; background: var(--sup-2); }
 .al-pegar summary { cursor: pointer; font-weight: 600; font-size: .86rem; display: flex; gap: 6px; align-items: center; }
 .al-pegar textarea { width: 100%; margin: .6rem 0; font-family: var(--mono); font-size: .8rem; }
@@ -340,7 +340,7 @@ dialog.ri[open] { display: flex; flex-direction: column; }
 .tg-fill { width: min(100%, 40px); border-radius: 4px 4px 0 0; background: var(--azul); transition: filter .15s; }
 .tg-col:hover .tg-fill, .tg-col:focus-visible .tg-fill { filter: brightness(1.15); }
 .tg-col:focus-visible { box-shadow: 0 0 0 2px var(--azul); border-radius: 6px; }
-.tg-val { font-size: .72rem; font-weight: 600; color: var(--texto-suave); margin-bottom: 3px; font-variant-numeric: tabular-nums; }
+.tg-val { font-size: clamp(.6rem, 2.6vw, .72rem); white-space: nowrap; font-weight: 600; color: var(--texto-suave); margin-bottom: 3px; font-variant-numeric: tabular-nums; }
 .tg-mes { position: absolute; bottom: -1.5rem; font-size: .74rem; color: var(--texto-tenue); }
 .tg-tip { position: absolute; bottom: calc(100% + 6px); left: 50%; translate: -50% 0; z-index: 5; display: none; min-width: 11rem; padding: .5rem .65rem; border-radius: 10px;
   background: var(--marino, #0b1f4b); color: #fff; font-size: .76rem; line-height: 1.45; pointer-events: none; box-shadow: 0 12px 24px -12px rgba(0, 0, 0, .5); }
