@@ -42,6 +42,17 @@ interface Rol { id: string; codigo: string; nombre: string; }
       </ul>
       <p class="tenue">Documentación técnica completa en <code>docs/API-REGISTRO-EXTERNO.md</code> y especificación OpenAPI en <code>docs/openapi-registro-externo.yaml</code>. Para que SGDI archive solo, con perfil y metadatos propios, use «Archivado automático».</p>
     </details>
+    <details class="tarjeta ayuda-api">
+      <summary><b>Control de acuerdos desde otro sistema</b> <span class="tenue">— actas, sitio web, ERP</span></summary>
+      <p>Conecte el sistema como tipo API con un rol que tenga los permisos de acuerdos que necesite y, para registrar o dar seguimiento, agregue su cuenta de
+        servicio como Secretaría del órgano. Se aplican los mismos permisos y la misma confidencialidad que a las personas.</p>
+      <ul>
+        <li><code>GET /api/acuerdos</code> y <code>GET /api/acuerdos/&#123;id&#125;</code>: búsqueda y ficha completa.</li>
+        <li><code>POST /api/acuerdos</code>, <code>/comunicar</code>, <code>/avances</code>, <code>/informes</code>: registro y seguimiento.</li>
+        <li>Webhooks: <code>acuerdo.registro</code>, <code>acuerdo.comunicado</code>, <code>acuerdo.cumplido</code>, <code>acuerdo.sin_efecto</code> y otros.</li>
+      </ul>
+      <p class="tenue">Especificación OpenAPI en <span class="mono">/openapi/acuerdos.json</span> (con la clave) y guía en <code>docs/API-ACUERDOS.md</code>.</p>
+    </details>
     <section class="tarjeta">
       <div class="tabla-envoltura">
         <table class="tabla">

@@ -7,7 +7,7 @@ namespace Sgdi.Api.Funciones.Acuerdos;
 
 /// <summary>
 /// Acuerdos en el portal de transparencia. Solo se publican los de órganos que lo tienen activado, con nivel de acceso público
-/// y ya en firme. Se muestra la unidad responsable, nunca el nombre de la persona.
+/// y ya en firme, salvo los que la Secretaría retiró con justificación. Se muestra la unidad responsable, nunca el nombre de la persona.
 /// </summary>
 public static class PortalAcuerdosApi
 {
@@ -48,7 +48,7 @@ public static class PortalAcuerdosApi
     private static IQueryable<Acuerdo> Base(SgdiDbContext db)
         => from a in db.Acuerdos.AsNoTracking()
            join o in db.OrganosColegiados.AsNoTracking() on a.OrganoId equals o.Id
-           where o.PublicarEnPortal && o.Activo && a.NivelAcceso == NivelesAcceso.Publico && a.Firme && Publicables.Contains(a.Estado)
+           where o.PublicarEnPortal && o.Activo && a.NivelAcceso == NivelesAcceso.Publico && a.Firme && !a.RetiradoDelPortal && Publicables.Contains(a.Estado)
            select a;
 
     private static async Task<IResult> Organos(SgdiDbContext db, CancellationToken ct)

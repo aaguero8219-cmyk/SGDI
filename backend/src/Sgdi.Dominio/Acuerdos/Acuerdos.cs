@@ -11,6 +11,12 @@ public enum TipoSesionOrgano { Ordinaria, Extraordinaria }
 /// <summary>Solo los de ejecución y seguimiento periódico generan tareas; los demás se archivan al quedar en firme.</summary>
 public enum TipoAcuerdo { Ejecucion, SeguimientoPeriodico, Informativo, TrasladoComision }
 
+/// <summary>Periodicidad de los informes de un acuerdo de seguimiento periódico; el valor es la cantidad de meses.</summary>
+public enum Periodicidad { Mensual = 1, Bimestral = 2, Trimestral = 3, Semestral = 6, Anual = 12 }
+
+/// <summary>Pendiente → presentado por el responsable → aceptado o devuelto por la Secretaría (devuelto se vuelve a presentar).</summary>
+public enum EstadoInforme { Pendiente, Presentado, Aceptado, Devuelto }
+
 /// <summary>Ordinaria: queda en firme al aprobarse el acta. Definitiva o con dispensa de trámite: en firme de inmediato.</summary>
 public enum AprobacionAcuerdo { Ordinaria, Definitiva, DispensaTramite }
 
@@ -91,6 +97,8 @@ public sealed class SesionOrgano : Entidad, IAuditable, IConFechas
     public DateTimeOffset? ActaAprobadaEn { get; set; }
     /// <summary>Sesión en la que se aprobó el acta de esta.</summary>
     public Guid? AprobadaEnSesionId { get; set; }
+    /// <summary>Cuándo se avisó a la Secretaría de los puntos de seguimiento para el orden del día de esta sesión.</summary>
+    public DateTimeOffset? OrdenDelDiaAvisadoEn { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }
 }
@@ -149,6 +157,14 @@ public sealed class Acuerdo : Entidad, IAuditable, IConFechas
     public int? DiasRestantesAlSuspender { get; set; }
     /// <summary>Versión vigente del texto: sube con cada corrección de un error material.</summary>
     public int Version { get; set; } = 1;
+    /// <summary>Seguimiento periódico: cada cuánto entrega informe el responsable y hasta cuándo.</summary>
+    public Periodicidad? Periodicidad { get; set; }
+    public DateOnly? FinPeriodicidad { get; set; }
+    /// <summary>Retirado del portal de transparencia por la Secretaría, con justificación (queda en la bitácora).</summary>
+    public bool RetiradoDelPortal { get; set; }
+    public string? MotivoRetiroPortal { get; set; }
+    public DateTimeOffset? RetiradoDelPortalEn { get; set; }
+    public Guid? RetiradoDelPortalPorId { get; set; }
     public Guid CreadoPorId { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }
@@ -322,6 +338,24 @@ public sealed class TrasladoAcuerdo : Entidad, IAuditable, IConFechas
     public Guid? ResueltoPorId { get; set; }
     public DateTimeOffset? ResueltoEn { get; set; }
     public string? MotivoResolucion { get; set; }
+    public DateTimeOffset CreadoEn { get; set; }
+    public DateTimeOffset? ModificadoEn { get; set; }
+}
+
+/// <summary>Cada informe de un acuerdo de seguimiento periódico: su propio vencimiento, estado y evidencia.</summary>
+public sealed class InformePeriodico : Entidad, IAuditable, IConFechas
+{
+    public Guid AcuerdoId { get; set; }
+    public int Numero { get; set; }
+    public DateOnly Vence { get; set; }
+    public EstadoInforme Estado { get; set; } = EstadoInforme.Pendiente;
+    public string? Comentario { get; set; }
+    public Guid? DocumentoId { get; set; }
+    public DateTimeOffset? PresentadoEn { get; set; }
+    public Guid? PresentadoPorId { get; set; }
+    public DateTimeOffset? RevisadoEn { get; set; }
+    public Guid? RevisadoPorId { get; set; }
+    public string? Observacion { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }
 }

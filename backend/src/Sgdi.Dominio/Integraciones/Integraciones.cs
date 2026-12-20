@@ -80,5 +80,14 @@ public static class EventosPublicables
         ["prestamo.solicitud"] = "Préstamo solicitado",
         ["prestamo.devolucion"] = "Préstamo devuelto",
         ["lote.cierre"] = "Lote de digitalización cerrado",
+        ["acuerdo.registro"] = "Acuerdo registrado",
+        ["acuerdo.comunicado"] = "Acuerdo comunicado a sus responsables",
+        ["acuerdo.recurso"] = "Recurso o veto registrado contra un acuerdo",
+        ["acuerdo.informe_presentado"] = "Informe periódico de un acuerdo presentado",
+        ["acuerdo.cumplido"] = "Acuerdo cumplido",
+        ["acuerdo.suspendido"] = "Acuerdo suspendido",
+        ["acuerdo.reactivado"] = "Acuerdo reactivado",
+        ["acuerdo.corregido"] = "Error material corregido en un acuerdo",
+        ["acuerdo.sin_efecto"] = "Acuerdo dejado sin efecto",
     };
 }

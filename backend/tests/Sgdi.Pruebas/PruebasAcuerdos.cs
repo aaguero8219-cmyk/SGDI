@@ -507,4 +507,126 @@ public sealed class PruebasAcuerdos
         Assert.Equal(["Acuerdos", "Bitácora"], hojas);
         Assert.Equal("JD-1-40-2026", HojaExcel.LeerXlsx(new MemoryStream(bytes))[1][0]);
     }
+
+    // ── Release 3: seguimiento periódico, portal y orden del día ──
+
+    [Fact]
+    public void Los_informes_mensuales_caen_en_dia_habil()
+    {
+        var f = ReglasAcuerdo.FechasInformes(new DateOnly(2026, 10, 25), Periodicidad.Mensual, new DateOnly(2027, 1, 31), Feriados);
+        // 25/12 es Navidad (viernes): pasa al lunes 28.
+        Assert.Equal([new DateOnly(2026, 11, 25), new DateOnly(2026, 12, 28), new DateOnly(2027, 1, 25)], f);
+        var t = ReglasAcuerdo.FechasInformes(new DateOnly(2026, 12, 20), Periodicidad.Trimestral, new DateOnly(2027, 12, 20), Feriados);
+        Assert.Equal(4, t.Count);
+        Assert.All(t, d => Assert.True(Sgdi.Infraestructura.Archivo.CalendarioHabil.EsHabil(d, Feriados)));
+        Assert.Equal(new DateOnly(2027, 3, 22), t[0]); // 20/03/2027 es sábado
+    }
+
+    [Fact]
+    public void Programar_informes_exige_seguimiento_periodico_en_curso_y_un_fin_razonable()
+    {
+        var hoy = new DateOnly(2026, 12, 20);
+        Assert.NotNull(ReglasAcuerdo.ErrorPeriodicidad(TipoAcuerdo.Ejecucion, EstadoAcuerdo.EnProceso, Periodicidad.Mensual, hoy, hoy.AddMonths(6)));
+        Assert.NotNull(ReglasAcuerdo.ErrorPeriodicidad(TipoAcuerdo.SeguimientoPeriodico, EstadoAcuerdo.Cumplido, Periodicidad.Mensual, hoy, hoy.AddMonths(6)));
+        Assert.Contains("20/03/2027", ReglasAcuerdo.ErrorPeriodicidad(TipoAcuerdo.SeguimientoPeriodico, EstadoAcuerdo.PorIniciar, Periodicidad.Trimestral, hoy, hoy.AddMonths(2)));
+        Assert.NotNull(ReglasAcuerdo.ErrorPeriodicidad(TipoAcuerdo.SeguimientoPeriodico, EstadoAcuerdo.EnProceso, Periodicidad.Anual, hoy, hoy.AddYears(11)));
+        Assert.NotNull(ReglasAcuerdo.ErrorPeriodicidad(TipoAcuerdo.SeguimientoPeriodico, EstadoAcuerdo.EnProceso, (Periodicidad)5, hoy, hoy.AddYears(1)));
+        Assert.Null(ReglasAcuerdo.ErrorPeriodicidad(TipoAcuerdo.SeguimientoPeriodico, EstadoAcuerdo.EnProceso, Periodicidad.Mensual, hoy, hoy.AddMonths(6)));
+    }
+
+    [Fact]
+    public void El_acuerdo_periodico_vence_con_el_proximo_informe_que_falta()
+    {
+        var d = new DateOnly(2027, 1, 10);
+        Assert.Equal(d.AddMonths(1), ReglasAcuerdo.ProximoInforme(
+            [(d, EstadoInforme.Aceptado), (d.AddMonths(1), EstadoInforme.Devuelto), (d.AddMonths(2), EstadoInforme.Pendiente), (d.AddDays(-5), EstadoInforme.Presentado)]));
+        Assert.Null(ReglasAcuerdo.ProximoInforme([(d, EstadoInforme.Presentado), (d.AddMonths(1), EstadoInforme.Aceptado)]));
+        Assert.Equal(25, ReglasAcuerdo.AvanceInformes(1, 4));
+        Assert.Equal(0, ReglasAcuerdo.AvanceInformes(0, 0));
+        Assert.False(ReglasAcuerdo.InformesCompletos([]));
+        Assert.False(ReglasAcuerdo.InformesCompletos([EstadoInforme.Aceptado, EstadoInforme.Presentado]));
+        Assert.True(ReglasAcuerdo.InformesCompletos([EstadoInforme.Aceptado, EstadoInforme.Aceptado]));
+        Assert.Null(ReglasAcuerdo.ErrorPresentarInforme(EstadoInforme.Pendiente));
+        Assert.Null(ReglasAcuerdo.ErrorPresentarInforme(EstadoInforme.Devuelto));
+        Assert.NotNull(ReglasAcuerdo.ErrorPresentarInforme(EstadoInforme.Presentado));
+        Assert.NotNull(ReglasAcuerdo.ErrorPresentarInforme(EstadoInforme.Aceptado));
+    }
+
+    [Fact]
+    public void El_portal_no_publica_lo_retirado_y_solo_se_retira_una_vez()
+    {
+        Assert.True(ReglasAcuerdo.PublicableEnPortal(true, NivelesAcceso.Publico, true, EstadoAcuerdo.EnProceso, false));
+        Assert.False(ReglasAcuerdo.PublicableEnPortal(true, NivelesAcceso.Publico, true, EstadoAcuerdo.EnProceso, true));
+        Assert.False(ReglasAcuerdo.PublicableEnPortal(false, NivelesAcceso.Publico, true, EstadoAcuerdo.EnProceso, false));
+        Assert.False(ReglasAcuerdo.PublicableEnPortal(true, NivelesAcceso.Interno, true, EstadoAcuerdo.EnProceso, false));
+        Assert.False(ReglasAcuerdo.PublicableEnPortal(true, NivelesAcceso.Publico, false, EstadoAcuerdo.PendienteFirmeza, false));
+        Assert.NotNull(ReglasAcuerdo.ErrorPortal(retirar: true, yaRetirado: true));
+        Assert.NotNull(ReglasAcuerdo.ErrorPortal(retirar: false, yaRetirado: false));
+        Assert.Null(ReglasAcuerdo.ErrorPortal(retirar: true, yaRetirado: false));
+        Assert.Null(ReglasAcuerdo.ErrorPortal(retirar: false, yaRetirado: true));
+    }
+
+    [Theory]
+    [InlineData(2, false, true)]
+    [InlineData(3, false, true)]
+    [InlineData(0, false, true)]
+    [InlineData(4, false, false)]
+    [InlineData(-1, false, false)]
+    [InlineData(1, true, false)]
+    public void El_aviso_del_orden_del_dia_llega_una_vez_en_los_dias_previos(int diasParaLaSesion, bool yaAvisado, bool esperado)
+    {
+        var hoy = new DateOnly(2026, 12, 20);
+        Assert.Equal(esperado, ReglasAcuerdo.AvisarOrdenDelDia(hoy.AddDays(diasParaLaSesion), hoy, yaAvisado));
+    }
+
+    [Fact]
+    public async Task El_orden_del_dia_reune_los_puntos_de_seguimiento_del_organo()
+    {
+        await using var db = Db();
+        var organo = Guid.NewGuid();
+        var hoy = new DateOnly(2026, 12, 21);
+        Acuerdo A(string n, EstadoAcuerdo e, DateOnly? vence, string nivel = NivelesAcceso.Interno, Guid? org = null)
+        {
+            var a = new Acuerdo { Numero = n, OrganoId = org ?? organo, SesionId = Guid.NewGuid(), Articulo = "1", Titulo = "Título " + n, Texto = "Texto", Estado = e, VenceEn = vence,
+                NivelAcceso = nivel, Tipo = TipoAcuerdo.Ejecucion };
+            db.Acuerdos.Add(a);
+            return a;
+        }
+        A("JD-1", EstadoAcuerdo.EnProceso, hoy.AddDays(-3), NivelesAcceso.Confidencial);
+        A("JD-2", EstadoAcuerdo.EnProceso, hoy.AddDays(5));
+        var periodico = A("JD-3", EstadoAcuerdo.EnProceso, hoy.AddDays(-1));
+        periodico.Periodicidad = Periodicidad.Mensual;
+        db.InformesPeriodicos.AddRange(
+            new InformePeriodico { AcuerdoId = periodico.Id, Numero = 1, Vence = hoy.AddDays(-30), Estado = EstadoInforme.Aceptado },
+            new InformePeriodico { AcuerdoId = periodico.Id, Numero = 2, Vence = hoy.AddDays(-1) },
+            new InformePeriodico { AcuerdoId = periodico.Id, Numero = 3, Vence = hoy.AddDays(29), Estado = EstadoInforme.Presentado, PresentadoEn = DateTimeOffset.UtcNow });
+        A("JD-4", EstadoAcuerdo.EnValidacion, hoy.AddDays(2));
+        var conProrroga = A("JD-5", EstadoAcuerdo.EnProceso, hoy.AddDays(4));
+        db.ProrrogasAcuerdo.Add(new ProrrogaAcuerdo { AcuerdoId = conProrroga.Id, SolicitanteId = Guid.NewGuid(), FechaActual = hoy.AddDays(4), FechaPropuesta = hoy.AddDays(20), Motivo = "Falta el proveedor." });
+        var suspendido = A("JD-6", EstadoAcuerdo.Suspendido, null);
+        suspendido.MotivoSuspension = "Recurso en trámite.";
+        db.RecursosAcuerdo.Add(new RecursoAcuerdo { AcuerdoId = suspendido.Id, Tipo = TipoRecurso.Revision, Fecha = hoy.AddDays(-4), Recurrente = "Un directivo", SuspendeEjecucion = true });
+        A("JD-7", EstadoAcuerdo.Cumplido, hoy.AddDays(-40));
+        A("CM-1", EstadoAcuerdo.EnProceso, hoy.AddDays(-9), org: Guid.NewGuid());
+        await db.SaveChangesAsync();
+
+        var p = await OrdenDelDiaAcuerdosApi.PuntosAsync(db, organo, hoy, Feriados, CancellationToken.None);
+
+        Assert.Equal(["JD-1"], p.Where(x => x.Seccion == "Acuerdos vencidos").Select(x => x.Numero));
+        Assert.Equal("(acceso restringido)", p.Single(x => x.Numero == "JD-1").Titulo);
+        Assert.Contains("de atraso", p.Single(x => x.Numero == "JD-1").Detalle);
+        var informes = p.Where(x => x.Seccion == "Informes periódicos").Select(x => x.Detalle).ToList();
+        Assert.Equal(2, informes.Count);
+        Assert.Contains(informes, d => d.StartsWith("Informe 2 venció", StringComparison.Ordinal));
+        Assert.Contains(informes, d => d.StartsWith("Informe 3 presentado", StringComparison.Ordinal));
+        Assert.Equal(["JD-4"], p.Where(x => x.Seccion == "Cumplimientos por validar").Select(x => x.Numero));
+        Assert.Equal(["JD-5"], p.Where(x => x.Seccion == "Prórrogas por resolver").Select(x => x.Numero));
+        Assert.Equal(["JD-6"], p.Where(x => x.Seccion == "Recursos en trámite").Select(x => x.Numero));
+        Assert.Equal(["JD-6"], p.Where(x => x.Seccion == "Acuerdos suspendidos").Select(x => x.Numero));
+        Assert.DoesNotContain(p, x => x.Numero is "JD-2" or "JD-7" or "CM-1");
+
+        QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
+        var pdf = OrdenDelDiaAcuerdosApi.Pdf("Empresa", "#1e4fd8", new OrdenDelDiaAcuerdosApi.OrdenDelDia("Junta Directiva", new(Guid.NewGuid(), "43-2026", hoy.AddDays(2)), hoy, p));
+        Assert.Equal("%PDF", System.Text.Encoding.ASCII.GetString(pdf, 0, 4));
+    }
 }

@@ -1994,7 +1994,9 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
         var s41 = new SesionOrgano { OrganoId = jd.Id, Numero = $"41-{anio}", Tipo = TipoSesionOrgano.Ordinaria, Fecha = _hoy.AddDays(-28), ActaAprobada = true, ActaAprobadaEn = Hace(21) };
         var s42 = new SesionOrgano { OrganoId = jd.Id, Numero = $"42-{anio}", Tipo = TipoSesionOrgano.Extraordinaria, Fecha = _hoy.AddDays(-3) };
         s40.AprobadaEnSesionId = s41.Id;
-        db.SesionesOrgano.AddRange(s40, s41, s42);
+        // Próxima sesión: la Secretaría prepara con el sistema los puntos de seguimiento para su orden del día.
+        var s43 = new SesionOrgano { OrganoId = jd.Id, Numero = $"43-{anio}", Tipo = TipoSesionOrgano.Ordinaria, Fecha = _hoy.AddDays(2) };
+        db.SesionesOrgano.AddRange(s40, s41, s42, s43);
 
         Acuerdo A(SesionOrgano s, string art, string titulo, string texto, TipoAcuerdo tipo, string tema, EstadoAcuerdo estado, string? responsable, int? comunicadoHace,
             int? venceEn, int avance = 0, string nivel = NivelesAcceso.Interno, AprobacionAcuerdo ap = AprobacionAcuerdo.Ordinaria, int recordatorios = 0)
@@ -2037,8 +2039,21 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
             Texto = "Se acuerda que Tecnologías de Información migre el correo institucional a la nube con doble factor opcional.",
             Justificacion = "El acta aprobada dice «doble factor obligatorio»; al transcribir se escribió «opcional». Lo advirtió la Presidencia.", CorregidoPorId = U("daniel.quiros"),
         });
-        A(s41, "6", "Transferencia anual al archivo central", "Se acuerda que cada unidad transfiera al archivo central los expedientes cerrados según el calendario de transferencias.",
-            TipoAcuerdo.SeguimientoPeriodico, "Gestión documental", EstadoAcuerdo.PorIniciar, "sofia.campos", 20, 12, nivel: NivelesAcceso.Publico);
+        var periodico = A(s41, "6", "Transferencia anual al archivo central", "Se acuerda que cada unidad transfiera al archivo central los expedientes cerrados según el calendario de transferencias, e informe mensualmente.",
+            TipoAcuerdo.SeguimientoPeriodico, "Gestión documental", EstadoAcuerdo.EnProceso, "jose.chaves", 40, 20, 25, nivel: NivelesAcceso.Publico);
+        // Seguimiento periódico: informe mensual durante cuatro meses; el primero ya se aceptó.
+        periodico.Periodicidad = Periodicidad.Mensual;
+        periodico.FinPeriodicidad = _hoy.AddDays(80);
+        periodico.PlazoTipo = PlazoAcuerdo.FechaFija;
+        periodico.FechaFija = periodico.FinPeriodicidad;
+        periodico.VenceOriginal = periodico.FinPeriodicidad;
+        db.InformesPeriodicos.Add(new InformePeriodico
+        {
+            AcuerdoId = periodico.Id, Numero = 1, Vence = _hoy.AddDays(-10), Estado = EstadoInforme.Aceptado, PresentadoPorId = U("jose.chaves"), PresentadoEn = Hace(12),
+            Comentario = "Transfirieron Finanzas y Talento Humano (38 cajas). Operaciones lo hará la próxima semana.", RevisadoPorId = U("daniel.quiros"), RevisadoEn = Hace(9),
+        });
+        for (var i = 2; i <= 4; i++)
+            db.InformesPeriodicos.Add(new InformePeriodico { AcuerdoId = periodico.Id, Numero = i, Vence = _hoy.AddDays(20 + (i - 2) * 30) });
         var cumplido = A(s40, "2", "Informe de satisfacción del cliente", "Se acuerda solicitar a Servicio al Cliente el informe de satisfacción del segundo semestre.",
             TipoAcuerdo.Ejecucion, "Servicio al cliente", EstadoAcuerdo.Cumplido, "paola.herrera", 34, -10, 100, NivelesAcceso.Publico);
         cumplido.CumplidoEn = Hace(17);

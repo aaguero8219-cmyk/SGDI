@@ -53,6 +53,22 @@ builder.Services.AddProblemDetails(o => o.CustomizeProblemDetails = c =>
     c.ProblemDetails.Extensions["correlacion"] = System.Diagnostics.Activity.Current?.TraceId.ToString() ?? c.HttpContext.TraceIdentifier);
 builder.Services.AddExceptionHandler<ManejadorErrores>();
 builder.Services.AddOpenApi();
+// Documento OpenAPI propio de la API de acuerdos (HU-30), para sistemas externos (actas, sitio web, ERP). Se sirve también en producción,
+// solo con sesión o clave de API; la autorización de cada operación es la misma que para las personas.
+builder.Services.AddOpenApi("acuerdos", o =>
+{
+    o.ShouldInclude = d => d.RelativePath is { } r
+        && (r.StartsWith("api/acuerdos", StringComparison.Ordinal) || r.StartsWith("api/mis-acuerdos", StringComparison.Ordinal) || r.StartsWith("api/publico/acuerdos", StringComparison.Ordinal)
+            || r.StartsWith("api/actas/importaciones", StringComparison.Ordinal));
+    o.AddDocumentTransformer((doc, _, _) =>
+    {
+        doc.Info.Title = "SGDI · API de control de acuerdos";
+        doc.Info.Version = "1";
+        doc.Info.Description = "Consulta, registro y seguimiento de acuerdos de órganos colegiados. Autenticación: X-Api-Key: sgdi_… o Authorization: Bearer sgdi_… "
+            + "(clave de un sistema conectado). Se aplican los mismos permisos y el mismo ámbito por órgano que a las personas.";
+        return Task.CompletedTask;
+    });
+});
 
 // Esquema compuesto: claves de API de sistemas conectados (sgdi_…) o el token de sesión de las personas.
 builder.Services.AddAuthentication(o => { o.DefaultScheme = "Sgdi"; o.DefaultChallengeScheme = "Sgdi"; })
@@ -256,6 +272,7 @@ app.Use(async (http, siguiente) =>
 app.UseAuthorization();
 
 if (app.Environment.IsDevelopment()) app.MapOpenApi().AllowAnonymous();
+else app.MapOpenApi("/openapi/{documentName:regex(^acuerdos$)}.json");
 app.MapHealthChecks("/salud").AllowAnonymous();
 
 Autenticacion.Mapear(app);
@@ -350,6 +367,8 @@ MatrizAcuerdosApi.Mapear(app);
 PortalAcuerdosApi.Mapear(app);
 ModificacionesAcuerdoApi.Mapear(app);
 AuditoriaAcuerdosApi.Mapear(app);
+SeguimientoPeriodicoApi.Mapear(app);
+OrdenDelDiaAcuerdosApi.Mapear(app);
 SalasDatosApi.Mapear(app);
 PaqueteLegalApi.Mapear(app);
 CumplimientoApi.Mapear(app);

@@ -10,7 +10,11 @@ import { FechaPipe } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { EstadoAcuerdo, FilaAcuerdo, NOMBRE_ESTADO, Organo, SEMAFORO, Semaforo, descargar } from './modelo';
 
-type Vista = 'tablero' | 'lista' | 'mis' | 'indicadores';
+type Vista = 'tablero' | 'lista' | 'mis' | 'indicadores' | 'agenda';
+
+interface PuntoAgenda { seccion: string; acuerdoId: string; numero: string; titulo: string; responsable: string | null; detalle: string }
+interface OrdenDelDia { organo: string; sesion: { id: string; numero: string; fecha: string } | null; corte: string; puntos: PuntoAgenda[] }
+const SECCIONES = ['Acuerdos vencidos', 'Informes periódicos', 'Cumplimientos por validar', 'Prórrogas por resolver', 'Recursos en trámite', 'Acuerdos suspendidos'];
 
 interface Grupo { nombre: string; total: number; cumplidos: number; aTiempo: number; enCurso: number; vencidos: number; porVencer: number }
 interface Indicadores {
@@ -64,6 +68,9 @@ const COLUMNAS: { estado: EstadoAcuerdo; titulo: string }[] = [
     .ind-kpi .val { display: block; font-size: 1.6rem; font-weight: 650; font-variant-numeric: tabular-nums; }
     .ind-grupos { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 26rem), 1fr)); gap: 1rem; }
     td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+    .agenda h3 { display: flex; gap: .5rem; align-items: center; font-size: 1rem; margin: 1.1rem 0 .3rem; }
+    .agenda ul { list-style: none; margin: 0; padding: 0; }
+    .agenda li { padding: .5rem 0; border-top: 1px solid var(--borde, #e2e7f0); overflow-wrap: anywhere; }
   `,
   template: `
     <div class="pagina-cab">
@@ -80,7 +87,7 @@ const COLUMNAS: { estado: EstadoAcuerdo; titulo: string }[] = [
     @if (error()) { <div class="aviso-banda error" role="alert"><app-icono nombre="circle-alert" /><div>{{ error() }}</div></div> }
 
     <div class="pestanas" role="tablist" aria-label="Vista" style="margin-bottom:1rem">
-      @for (v of vistas; track v.v) {
+      @for (v of vistasVisibles(); track v.v) {
         <button type="button" role="tab" [attr.aria-selected]="vista() === v.v" (click)="cambiarVista(v.v)"><app-icono [nombre]="v.i" [tam]="14" />{{ v.t }}</button>
       }
     </div>
@@ -92,7 +99,11 @@ const COLUMNAS: { estado: EstadoAcuerdo; titulo: string }[] = [
             <option value="">Todos</option>
             @for (o of organos(); track o.id) { <option [value]="o.id">{{ o.codigo }} · {{ o.nombre }}</option> }
           </select></label>
-        @if (vista() !== 'indicadores') {
+        @if (vista() === 'agenda') {
+          <div class="fila-btn">
+            <button class="btn sec" type="button" [disabled]="!organo()" (click)="ordenPdf()"><app-icono nombre="file-down" [tam]="16" />Descargar PDF</button>
+          </div>
+        } @else if (vista() !== 'indicadores') {
           <label class="campo"><span>Estado</span>
             <select [ngModel]="estado()" (ngModelChange)="estado.set($event); cargar()">
               <option value="">Todos</option>
@@ -117,6 +128,25 @@ const COLUMNAS: { estado: EstadoAcuerdo; titulo: string }[] = [
     }
 
     @switch (vista()) {
+      @case ('agenda') {
+        @if (!organo()) { <p class="tenue">Elija el órgano para preparar los puntos de seguimiento de su orden del día.</p> }
+        @else if (agenda(); as d) {
+          <section class="tarjeta agenda" [attr.aria-busy]="cargando()">
+            <div class="tarjeta-cab"><h2>{{ d.organo }}@if (d.sesion) { · sesión {{ d.sesion.numero }} del {{ d.sesion.fecha | fecha: false }} }</h2></div>
+            <p class="tenue">Puntos de seguimiento de acuerdos para incluir en el orden del día, con corte al {{ d.corte | fecha: false }}.
+              @if (d.sesion) { La Secretaría recibe este resumen por aviso en los días previos a la sesión. }</p>
+            @for (g of agendaGrupos(); track g.seccion; let i = $index) {
+              <h3>{{ i + 1 }}. {{ g.seccion }} <span class="pastilla">{{ g.puntos.length }}</span></h3>
+              <ul>
+                @for (p of g.puntos; track $index) {
+                  <li><a [routerLink]="['/acuerdos', p.acuerdoId]">{{ p.numero }}</a> · {{ p.titulo }}<br />
+                    <small class="tenue">{{ p.responsable ?? 'Sin responsable' }}</small><br />{{ p.detalle }}</li>
+                }
+              </ul>
+            } @empty { <p>No hay acuerdos vencidos ni asuntos de seguimiento pendientes para la sesión.</p> }
+          </section>
+        }
+      }
       @case ('tablero') {
         <div class="kanban" [attr.aria-busy]="cargando()">
           @for (c of columnas; track c.estado) {
@@ -250,12 +280,15 @@ export class Acuerdos {
     { v: 'tablero', t: 'Tablero', i: 'layout-dashboard' }, { v: 'lista', t: 'Lista', i: 'list' }, { v: 'mis', t: 'Mis acuerdos', i: 'user-check' },
     { v: 'indicadores', t: 'Indicadores', i: 'chart-column' },
   ];
+  /** «Orden del día» solo le sirve a la Secretaría; también se muestra si se llegó por el enlace del aviso. */
+  protected readonly vistasVisibles = computed(() => this.puede().registrar || this.vista() === 'agenda'
+    ? [...this.vistas, { v: 'agenda' as Vista, t: 'Orden del día', i: 'list-ordered' }] : this.vistas);
   protected readonly columnas = COLUMNAS;
   protected readonly estados: EstadoAcuerdo[] = ['PendienteFirmeza', 'EnFirme', 'PorIniciar', 'EnProceso', 'EnValidacion', 'Cumplido', 'Archivado'];
 
   protected readonly vista = signal<Vista>((this.ruta.snapshot.queryParamMap.get('vista') as Vista) ?? 'tablero');
   protected readonly organos = signal<Organo[]>([]);
-  protected readonly organo = signal('');
+  protected readonly organo = signal(this.ruta.snapshot.queryParamMap.get('organo') ?? '');
   protected readonly estado = signal('');
   protected readonly q = signal('');
   protected readonly soloVencidos = signal(this.ruta.snapshot.queryParamMap.get('atrasado') === 'true');
@@ -263,6 +296,9 @@ export class Acuerdos {
   protected readonly hasta = signal('');
   protected readonly filas = signal<FilaAcuerdo[]>([]);
   protected readonly ind = signal<Indicadores | null>(null);
+  protected readonly agenda = signal<OrdenDelDia | null>(null);
+  protected readonly agendaGrupos = computed(() => SECCIONES.map((seccion) => ({ seccion, puntos: (this.agenda()?.puntos ?? []).filter((p) => p.seccion === seccion) }))
+    .filter((g) => g.puntos.length));
   protected readonly puede = signal({ registrar: false, administrar: false, recordar: false });
   protected readonly cargando = signal(false);
   protected readonly error = signal('');
@@ -300,6 +336,9 @@ export class Acuerdos {
     this.cargando.set(true);
     try {
       if (this.vista() === 'mis') this.filas.set(await firstValueFrom(this.http.get<FilaAcuerdo[]>('/api/mis-acuerdos')));
+      else if (this.vista() === 'agenda') {
+        this.agenda.set(this.organo() ? await firstValueFrom(this.http.get<OrdenDelDia>('/api/acuerdos/orden-del-dia', { params: { organo: this.organo() } })) : null);
+      }
       else if (this.vista() === 'indicadores') this.ind.set(await firstValueFrom(this.http.get<Indicadores>('/api/acuerdos/indicadores', { params: this.paramsIndicadores() })));
       else {
         let p = new HttpParams();
@@ -329,6 +368,13 @@ export class Acuerdos {
     try {
       const b = await firstValueFrom(this.http.get('/api/acuerdos/informe', { params: this.paramsIndicadores().set('formato', formato), responseType: 'blob' }));
       descargar(b, formato === 'pdf' ? 'informe-acuerdos.pdf' : 'acuerdos.xlsx');
+    } catch (e) { this.avisos.error(mensajeError(e)); }
+  }
+
+  protected async ordenPdf(): Promise<void> {
+    try {
+      const b = await firstValueFrom(this.http.get('/api/acuerdos/orden-del-dia', { params: { organo: this.organo(), formato: 'pdf' }, responseType: 'blob' }));
+      descargar(b, 'orden-del-dia-acuerdos.pdf');
     } catch (e) { this.avisos.error(mensajeError(e)); }
   }
 

@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Sgdi.Dominio.Acuerdos;
 using Sgdi.Dominio.Archivo;
+using Sgdi.Dominio.Documentos;
 using Sgdi.Infraestructura.Archivo;
 
 namespace Sgdi.Api.Funciones.Acuerdos;
@@ -175,6 +176,74 @@ internal static partial class ReglasAcuerdo
     }
 
     private static string Limpio(string t) => NoValido().Replace(t.Trim().ToUpperInvariant(), "");
+
+    // ── Seguimiento periódico (HU-17) ──
+
+    /// <summary>Vencimientos de los informes: cada N meses desde el inicio hasta el fin (inclusive). Si cae en día inhábil, pasa al siguiente hábil.</summary>
+    public static IReadOnlyList<DateOnly> FechasInformes(DateOnly inicio, Periodicidad p, DateOnly fin, IReadOnlyCollection<Feriado> feriados, int maximo = 120)
+    {
+        var r = new List<DateOnly>();
+        for (var k = 1; r.Count < maximo; k++)
+        {
+            var d = inicio.AddMonths(k * (int)p);
+            if (d > fin) break;
+            while (!CalendarioHabil.EsHabil(d, feriados)) d = d.AddDays(1);
+            r.Add(d);
+        }
+        return r;
+    }
+
+    public static string? ErrorPeriodicidad(TipoAcuerdo t, EstadoAcuerdo e, Periodicidad p, DateOnly inicio, DateOnly fin)
+    {
+        if (t != TipoAcuerdo.SeguimientoPeriodico) return "Solo los acuerdos de seguimiento periódico llevan informes.";
+        if (!Activos.Contains(e)) return "Programe los informes cuando el acuerdo esté comunicado y en curso.";
+        if (!Enum.IsDefined(p)) return "Periodicidad no válida.";
+        var primero = inicio.AddMonths((int)p);
+        if (fin < primero) return $"Con esa periodicidad, la fecha de fin debe ser el {primero:dd/MM/yyyy} o posterior.";
+        if (fin > inicio.AddYears(10)) return "El seguimiento no puede pasar de 10 años.";
+        return null;
+    }
+
+    /// <summary>El acuerdo vence con el próximo informe que falta (pendiente o devuelto); los presentados esperan a la Secretaría.</summary>
+    public static DateOnly? ProximoInforme(IEnumerable<(DateOnly Vence, EstadoInforme Estado)> informes)
+        => informes.Where(x => x.Estado is EstadoInforme.Pendiente or EstadoInforme.Devuelto).Select(x => (DateOnly?)x.Vence).Min();
+
+    public static int AvanceInformes(int aceptados, int total) => total == 0 ? 0 : aceptados * 100 / total;
+
+    /// <summary>Todos los informes aceptados: el acuerdo queda cumplido.</summary>
+    public static bool InformesCompletos(IReadOnlyCollection<EstadoInforme> estados) => estados.Count > 0 && estados.All(x => x == EstadoInforme.Aceptado);
+
+    public static string? ErrorPresentarInforme(EstadoInforme e) => e switch
+    {
+        EstadoInforme.Presentado => "Ese informe ya se presentó y espera la revisión de la Secretaría.",
+        EstadoInforme.Aceptado => "Ese informe ya fue aceptado.",
+        _ => null,
+    };
+
+    public static string NombrePeriodicidad(Periodicidad p) => p switch
+    {
+        Periodicidad.Mensual => "mensual", Periodicidad.Bimestral => "bimestral", Periodicidad.Trimestral => "trimestral",
+        Periodicidad.Semestral => "semestral", _ => "anual",
+    };
+
+    // ── Portal de transparencia (HU-31) ──
+
+    /// <summary>Se publica solo si el órgano lo tiene activo, es público, está en firme en adelante y nadie lo retiró.</summary>
+    public static bool PublicableEnPortal(bool organoPublica, string nivelAcceso, bool firme, EstadoAcuerdo e, bool retirado)
+        => organoPublica && nivelAcceso == NivelesAcceso.Publico && firme && !retirado && PortalAcuerdosApi.Publicables.Contains(e);
+
+    public static string? ErrorPortal(bool retirar, bool yaRetirado) => (retirar, yaRetirado) switch
+    {
+        (true, true) => "El acuerdo ya está retirado del portal.",
+        (false, false) => "El acuerdo no está retirado del portal.",
+        _ => null,
+    };
+
+    // ── Orden del día (capacidad 16) ──
+
+    /// <summary>Se avisa una sola vez, en los días previos a la sesión (por omisión, 3 días naturales antes).</summary>
+    public static bool AvisarOrdenDelDia(DateOnly fechaSesion, DateOnly hoy, bool yaAvisado, int diasAntes = 3)
+        => !yaAvisado && fechaSesion >= hoy && fechaSesion.DayNumber - hoy.DayNumber <= diasAntes;
 
     [GeneratedRegex(@"[-/ ]\d{4}$")]
     private static partial Regex AnioFinal();

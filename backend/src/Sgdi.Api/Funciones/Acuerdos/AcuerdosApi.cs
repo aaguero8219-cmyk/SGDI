@@ -4,6 +4,7 @@ using Sgdi.Api.Web;
 using Sgdi.Dominio.Acuerdos;
 using Sgdi.Dominio.Archivo;
 using Sgdi.Dominio.Bitacora;
+using Sgdi.Dominio.Documentos;
 using Sgdi.Dominio.Seguridad;
 using Sgdi.Infraestructura.Bitacora;
 using Sgdi.Infraestructura.Datos;
@@ -189,7 +190,8 @@ public static class AcuerdosApi
                                    select new { x.Id, x.Tipo, x.Mensaje, x.CopiaJefatura, x.CreadoEn, destinatario = u.NombreCompleto }).ToListAsync(ct);
         var entidad = id.ToString();
         var suspensiones = await db.Bitacora.AsNoTracking()
-            .Where(b => b.EntidadTipo == "Acuerdo" && b.EntidadId == entidad && (b.Accion == "acuerdo.suspendido" || b.Accion == "acuerdo.reactivado"))
+            .Where(b => b.EntidadTipo == "Acuerdo" && b.EntidadId == entidad
+                && (b.Accion == "acuerdo.suspendido" || b.Accion == "acuerdo.reactivado" || b.Accion == "acuerdo.informe_presentado" || b.Accion == "acuerdo.informe_revisado"))
             .OrderBy(b => b.Fecha)
             .Select(b => new { b.Id, b.Accion, b.Descripcion, b.Fecha, persona = db.Usuarios.Where(u => u.Id == b.UsuarioId).Select(u => u.NombreCompleto).FirstOrDefault() ?? b.Usuario })
             .ToListAsync(ct);
@@ -219,6 +221,14 @@ public static class AcuerdosApi
                                    unidadDestino = db.Unidades.Where(n => n.Id == x.UnidadDestinoId).Select(n => n.Nombre).FirstOrDefault(),
                                    directo = x.UnidadOrigenId != null && x.UnidadOrigenId == x.UnidadDestinoId,
                                }).ToListAsync(ct);
+        var informes = await db.InformesPeriodicos.AsNoTracking().Where(x => x.AcuerdoId == id).OrderBy(x => x.Numero)
+            .Select(x => new
+            {
+                x.Id, x.Numero, x.Vence, x.Estado, x.Comentario, x.DocumentoId, x.PresentadoEn, x.RevisadoEn, x.Observacion,
+                presentadoPor = db.Usuarios.Where(u => u.Id == x.PresentadoPorId).Select(u => u.NombreCompleto).FirstOrDefault(),
+                revisadoPor = db.Usuarios.Where(u => u.Id == x.RevisadoPorId).Select(u => u.NombreCompleto).FirstOrDefault(),
+                documento = db.Documentos.Where(d => d.Id == x.DocumentoId).Select(d => d.Codigo).FirstOrDefault(),
+            }).ToListAsync(ct);
         var hoy = await servicio.HoyAsync(ct);
         var feriados = await servicio.FeriadosAsync(ct);
         var secretaria = amb.EsSecretaria(a.OrganoId);
@@ -238,15 +248,23 @@ public static class AcuerdosApi
             cumplidoATiempo = a.Estado == EstadoAcuerdo.Cumplido ? ReglasAcuerdo.CumplidoATiempo(a.CumplidoEn, a.VenceOriginal) : (bool?)null,
             asignaciones, vinculos, avances, prorrogas, validaciones, historialRecordatorios = recordatorios, suspensiones,
             a.Version, recursos, relaciones = afecta.Concat(afectadoPor).OrderBy(x => x.CreadoEn).ToList(), versiones, traslados,
+            a.Periodicidad, a.FinPeriodicidad, informes,
+            portal = new
+            {
+                organoPublica = organo.PublicarEnPortal,
+                publicado = ReglasAcuerdo.PublicableEnPortal(organo.PublicarEnPortal && organo.Activo, a.NivelAcceso, a.Firme, a.Estado, a.RetiradoDelPortal),
+                retirado = a.RetiradoDelPortal, motivo = a.MotivoRetiroPortal, retiradoEn = a.RetiradoDelPortalEn,
+                retiradoPor = await db.Usuarios.Where(u => u.Id == a.RetiradoDelPortalPorId).Select(u => u.NombreCompleto).FirstOrDefaultAsync(ct),
+            },
             puede = new
             {
                 editar = secretaria && a.Estado is EstadoAcuerdo.PendienteFirmeza or EstadoAcuerdo.EnFirme,
                 asignar = secretaria && a.Estado is EstadoAcuerdo.PendienteFirmeza or EstadoAcuerdo.EnFirme or EstadoAcuerdo.PorIniciar or EstadoAcuerdo.EnProceso,
                 comunicar = secretaria && ReglasAcuerdo.GeneraTareas(a.Tipo) && a.Estado is EstadoAcuerdo.PendienteFirmeza or EstadoAcuerdo.EnFirme,
-                avanzar = (asignado || secretaria) && activo,
+                avanzar = (asignado || secretaria) && activo && a.Periodicidad is null,
                 acusar = asignado && asignaciones.First(x => x.UsuarioId == amb.UsuarioId).AcuseEn is null && a.ComunicadoEn is not null,
                 validar = secretaria && a.Estado == EstadoAcuerdo.EnValidacion,
-                prorroga = asignado && activo && a.VenceEn is not null && !prorrogas.Any(p => p.Estado == EstadoProrroga.Pendiente),
+                prorroga = asignado && activo && a.Periodicidad is null && a.VenceEn is not null && !prorrogas.Any(p => p.Estado == EstadoProrroga.Pendiente),
                 resolverProrroga = secretaria,
                 recordar = activo && (secretaria || amb.Superior && asignaciones.Any(x => x.UnidadId == amb.UnidadId)),
                 vincular = (asignado || secretaria) && a.Estado != EstadoAcuerdo.Cumplido,
@@ -258,6 +276,10 @@ public static class AcuerdosApi
                 corregir = secretaria && ReglasAcuerdo.ErrorCorreccion(a.Estado) is null,
                 trasladar = asignado && activo && !traslados.Any(t => t.Estado == EstadoTraslado.Pendiente),
                 resolverTraslado = secretaria,
+                programarInformes = secretaria && a.Tipo == TipoAcuerdo.SeguimientoPeriodico && activo,
+                presentarInforme = (asignado || secretaria) && activo,
+                revisarInforme = secretaria,
+                portal = secretaria && organo.PublicarEnPortal && a.NivelAcceso == NivelesAcceso.Publico && a.Firme,
             },
         });
     }

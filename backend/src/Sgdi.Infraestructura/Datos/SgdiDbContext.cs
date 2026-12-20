@@ -48,6 +48,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<RelacionAcuerdo> RelacionesAcuerdo => Set<RelacionAcuerdo>();
     public DbSet<VersionAcuerdo> VersionesAcuerdo => Set<VersionAcuerdo>();
     public DbSet<TrasladoAcuerdo> TrasladosAcuerdo => Set<TrasladoAcuerdo>();
+    public DbSet<InformePeriodico> InformesPeriodicos => Set<InformePeriodico>();
     public DbSet<ImportacionActa> ImportacionesActa => Set<ImportacionActa>();
     public DbSet<BorradorAcuerdo> BorradoresAcuerdo => Set<BorradorAcuerdo>();
     public DbSet<Parametro> Parametros => Set<Parametro>();
@@ -1536,6 +1537,8 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.Origen).HasConversion<string>().HasMaxLength(8);
             e.Property(x => x.MotivoSuspension).HasMaxLength(1000);
             e.Property(x => x.EstadoAntesDeSuspender).HasConversion<string>().HasMaxLength(18);
+            e.Property(x => x.Periodicidad).HasConversion<string>().HasMaxLength(12);
+            e.Property(x => x.MotivoRetiroPortal).HasMaxLength(1000);
             e.HasIndex(x => new { x.OrganoId, x.Estado });
             e.HasIndex(x => x.SesionId);
             e.HasIndex(x => x.VenceEn);
@@ -1640,6 +1643,17 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.HasIndex(x => x.AcuerdoId);
             e.HasOne<Acuerdo>().WithMany().HasForeignKey(x => x.AcuerdoId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<Usuario>().WithMany().HasForeignKey(x => x.DestinoId).OnDelete(DeleteBehavior.Restrict);
+        });
+        m.Entity<InformePeriodico>(e =>
+        {
+            e.ToTable("informes_periodicos_acuerdo");
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(10);
+            e.Property(x => x.Comentario).HasMaxLength(2000);
+            e.Property(x => x.Observacion).HasMaxLength(1000);
+            e.HasIndex(x => new { x.AcuerdoId, x.Numero }).IsUnique();
+            e.HasIndex(x => x.Vence);
+            e.HasOne<Acuerdo>().WithMany().HasForeignKey(x => x.AcuerdoId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Documento>().WithMany().HasForeignKey(x => x.DocumentoId).OnDelete(DeleteBehavior.SetNull);
         });
         m.Entity<ImportacionActa>(e =>
         {

@@ -32,12 +32,25 @@ interface Ficha {
   versiones: { id: string; version: number; titulo: string; texto: string; considerandos: string | null; justificacion: string; creadoEn: string; persona: string }[];
   traslados: { id: string; estado: 'Pendiente' | 'Aprobado' | 'Rechazado'; motivo: string; motivoResolucion: string | null; creadoEn: string; resueltoEn: string | null;
     solicitante: string; destino: string; unidadDestino: string | null; directo: boolean }[];
+  periodicidad: Periodicidad | null; finPeriodicidad: string | null;
+  informes: Informe[];
+  portal: { organoPublica: boolean; publicado: boolean; retirado: boolean; motivo: string | null; retiradoEn: string | null; retiradoPor: string | null };
   puede: { editar: boolean; asignar: boolean; comunicar: boolean; avanzar: boolean; acusar: boolean; validar: boolean; prorroga: boolean; resolverProrroga: boolean; recordar: boolean;
-    vincular: boolean; suspender: boolean; reactivar: boolean; recurso: boolean; resolverRecurso: boolean; relacionar: boolean; corregir: boolean; trasladar: boolean; resolverTraslado: boolean };
+    vincular: boolean; suspender: boolean; reactivar: boolean; recurso: boolean; resolverRecurso: boolean; relacionar: boolean; corregir: boolean; trasladar: boolean; resolverTraslado: boolean;
+    programarInformes: boolean; presentarInforme: boolean; revisarInforme: boolean; portal: boolean };
 }
 
 type Modo = 'avance' | 'validar' | 'prorroga' | 'comunicar' | 'asignar' | 'vincular' | 'recordar' | 'resolver' | 'suspender' | 'reactivar'
-  | 'recurso' | 'resolverRecurso' | 'relacionar' | 'corregir' | 'trasladar' | 'rechazarTraslado';
+  | 'recurso' | 'resolverRecurso' | 'relacionar' | 'corregir' | 'trasladar' | 'rechazarTraslado' | 'programar' | 'presentarInforme' | 'devolverInforme' | 'portal';
+
+type Periodicidad = 'Mensual' | 'Bimestral' | 'Trimestral' | 'Semestral' | 'Anual';
+type EstadoInforme = 'Pendiente' | 'Presentado' | 'Aceptado' | 'Devuelto';
+interface Informe {
+  id: string; numero: number; vence: string; estado: EstadoInforme; comentario: string | null; documentoId: string | null; documento: string | null;
+  presentadoEn: string | null; presentadoPor: string | null; revisadoEn: string | null; revisadoPor: string | null; observacion: string | null;
+}
+const PERIODICIDAD: Record<Periodicidad, string> = { Mensual: 'Mensual', Bimestral: 'Bimestral', Trimestral: 'Trimestral', Semestral: 'Semestral', Anual: 'Anual' };
+const ESTADO_INFORME: Record<EstadoInforme, string> = { Pendiente: 'Pendiente', Presentado: 'Por revisar', Aceptado: 'Aceptado', Devuelto: 'Devuelto' };
 
 type TipoRecurso = 'Revocatoria' | 'Apelacion' | 'Revision' | 'ExtraordinarioRevision' | 'Veto';
 type TipoRelacion = 'Modifica' | 'Aclara' | 'Revoca' | 'Deroga';
@@ -84,6 +97,7 @@ const RELACION: Record<string, string> = { Soporte: 'Soporte', Acta: 'Acta', Ofi
     .lista-sim { list-style: none; margin: 0; padding: 0; }
     .lista-sim li { display: flex; gap: .5rem; align-items: flex-start; justify-content: space-between; padding: .45rem 0; border-top: 1px solid var(--borde, #e2e7f0); overflow-wrap: anywhere; }
     .lista-sim li > div { min-width: 0; }
+    .lista-sim li > .btn { flex-shrink: 0; white-space: nowrap; }
     .prorroga { border: 1px solid #fcd34d; background: #fffbeb; border-radius: 8px; padding: .6rem .8rem; margin-bottom: .8rem; }
     :host-context(.oscuro) .prorroga { background: #2b2410; border-color: #a16207; }
     .rango { display: flex; gap: .8rem; align-items: center; } .rango input { flex: 1; } .rango output { font-weight: 650; min-width: 3.2rem; text-align: right; }
@@ -109,6 +123,7 @@ const RELACION: Record<string, string> = { Soporte: 'Soporte', Acta: 'Acta', Ofi
         @if (a.puede.comunicar) { <button class="btn" type="button" (click)="abrir('comunicar')"><app-icono nombre="send" [tam]="16" />Comunicar</button> }
         @if (a.puede.prorroga) { <button class="btn sec" type="button" (click)="abrir('prorroga')"><app-icono nombre="calendar-clock" [tam]="16" />Pedir prórroga</button> }
         @if (a.puede.recordar) { <button class="btn sec" type="button" (click)="abrir('recordar')"><app-icono nombre="bell-ring" [tam]="16" />Recordatorio</button> }
+        @if (a.puede.programarInformes) { <button class="btn sec" type="button" (click)="abrir('programar')"><app-icono nombre="calendar-days" [tam]="16" />{{ a.informes.length ? 'Reprogramar informes' : 'Programar informes' }}</button> }
         @if (a.puede.asignar) { <button class="btn sec" type="button" (click)="abrir('asignar')"><app-icono nombre="user-plus" [tam]="16" />Asignar</button> }
         @if (a.puede.vincular) { <button class="btn sec" type="button" (click)="abrir('vincular')"><app-icono nombre="paperclip" [tam]="16" />Vincular documento</button> }
         @if (a.puede.reactivar) { <button class="btn" type="button" (click)="abrir('reactivar')"><app-icono nombre="play" [tam]="16" />Reactivar</button> }
@@ -117,6 +132,7 @@ const RELACION: Record<string, string> = { Soporte: 'Soporte', Acta: 'Acta', Ofi
         @if (a.puede.recurso) { <button class="btn fantasma" type="button" (click)="abrir('recurso')"><app-icono nombre="gavel" [tam]="16" />Registrar recurso</button> }
         @if (a.puede.relacionar) { <button class="btn fantasma" type="button" (click)="abrir('relacionar')"><app-icono nombre="link" [tam]="16" />Relacionar acuerdo</button> }
         @if (a.puede.corregir) { <button class="btn fantasma" type="button" (click)="abrir('corregir')"><app-icono nombre="pencil" [tam]="16" />Corregir error material</button> }
+        @if (a.puede.portal) { <button class="btn fantasma" type="button" (click)="abrir('portal')"><app-icono [nombre]="a.portal.retirado ? 'play' : 'eye-off'" [tam]="16" />{{ a.portal.retirado ? 'Volver a publicar en el portal' : 'Retirar del portal' }}</button> }
       </div>
 
       @if (a.estado === 'Suspendido') {
@@ -146,6 +162,20 @@ const RELACION: Record<string, string> = { Soporte: 'Soporte', Acta: 'Acta', Ofi
               <button class="btn sec chico" type="button" (click)="trasladoId.set(t.id); abrir('rechazarTraslado')">Rechazar</button>
             </div>
           } @else { <br /><small class="tenue">Espera la decisión de la Secretaría del órgano.</small> }
+        </div>
+      }
+
+      @for (i of informesPorRevisar(); track i.id) {
+        <div class="prorroga" role="status">
+          <b>Informe {{ i.numero }} presentado</b> por {{ i.presentadoPor }}{{ i.presentadoEn ? ' el ' : '' }}@if (i.presentadoEn) {<span>{{ i.presentadoEn | fecha: false }}</span>}.
+          @if (i.comentario) { <br />{{ i.comentario }} }
+          @if (i.documentoId) { <br /><a [routerLink]="['/documentos', i.documentoId]">{{ i.documento }}</a> }
+          @if (a.puede.revisarInforme) {
+            <div class="fila-btn" style="margin-top:.5rem">
+              <button class="btn chico" type="button" (click)="aceptarInforme(i.id)">Aceptar</button>
+              <button class="btn sec chico" type="button" (click)="informeId.set(i.id); abrir('devolverInforme')">Devolver</button>
+            </div>
+          } @else { <br /><small class="tenue">Espera la revisión de la Secretaría del órgano.</small> }
         </div>
       }
 
@@ -182,6 +212,28 @@ const RELACION: Record<string, string> = { Soporte: 'Soporte', Acta: 'Acta', Ofi
               <div class="af-barra" role="progressbar" [attr.aria-valuenow]="a.avance" aria-valuemin="0" aria-valuemax="100" aria-label="Avance"><span [style.width.%]="a.avance"></span></div>
             }
           </section>
+          @if (a.informes.length) {
+            <section class="tarjeta" style="margin-top:1rem">
+              <div class="tarjeta-cab"><h2>Informes periódicos</h2>
+                @if (a.periodicidad) { <span class="pastilla">{{ periodicidad(a.periodicidad) }}@if (a.finPeriodicidad) { hasta el {{ a.finPeriodicidad | fecha: false }} }</span> }</div>
+              <ul class="lista-sim">
+                @for (i of a.informes; track i.id) {
+                  <li><div><b>Informe {{ i.numero }}</b> · vence el {{ i.vence | fecha: false }} ·
+                    <span [class]="'sem ' + tonoInforme(i)">{{ estadoInforme(i.estado) }}</span>
+                    @if (i.comentario) { <br /><span>{{ i.comentario }}</span> }
+                    @if (i.documentoId) { <br /><a [routerLink]="['/documentos', i.documentoId]">{{ i.documento }}</a> }
+                    @if (i.presentadoPor) { <br /><small class="tenue">Presentó {{ i.presentadoPor }}@if (i.presentadoEn) { el {{ i.presentadoEn | fecha: false }} }@if (i.revisadoPor) { · revisó {{ i.revisadoPor }} }</small> }
+                    @if (i.observacion) { <br /><small>Observación: {{ i.observacion }}</small> }</div>
+                    @if (a.puede.presentarInforme && i.id === siguienteInforme()?.id) {
+                      <button class="btn chico" type="button" (click)="informeId.set(i.id); abrir('presentarInforme')">Presentar</button>
+                    }</li>
+                }
+              </ul>
+            </section>
+          } @else if (a.puede.programarInformes) {
+            <div class="aviso-banda" role="note" style="margin-top:1rem"><app-icono nombre="calendar-days" /><div>Es un acuerdo de seguimiento periódico.
+              Programe los informes para que cada entrega tenga su vencimiento, estado y evidencia, sin crearlos a mano.</div></div>
+          }
           <section class="tarjeta" style="margin-top:1rem">
             <div class="tarjeta-cab"><h2>Historial</h2></div>
             <ol class="linea">
@@ -208,6 +260,10 @@ const RELACION: Record<string, string> = { Soporte: 'Soporte', Acta: 'Acta', Ofi
               <dt>Acceso</dt><dd>{{ a.nivelAcceso === 'CON' ? 'Confidencial' : a.nivelAcceso === 'RES' ? 'Restringido' : a.nivelAcceso === 'PUB' ? 'Público' : 'Interno' }}</dd>
               @if (a.expedienteId) { <dt>Expediente</dt><dd><a [routerLink]="['/expedientes', a.expedienteId]">{{ a.expediente }}</a></dd> }
               <dt>Recordatorios</dt><dd>{{ a.recordatorios }}</dd>
+              @if (a.portal.organoPublica) {
+                <dt>Portal</dt><dd>{{ a.portal.publicado ? 'Publicado en transparencia' : a.portal.retirado ? 'Retirado' : 'No se publica' }}
+                  @if (a.portal.retirado) { <br /><small class="tenue">{{ a.portal.motivo }}@if (a.portal.retiradoPor) { · {{ a.portal.retiradoPor }} }</small> }</dd>
+              }
             </dl>
           </section>
           <section class="tarjeta" style="margin-top:1rem">
@@ -403,6 +459,37 @@ const RELACION: Record<string, string> = { Soporte: 'Soporte', Acta: 'Acta', Ofi
                 <label class="campo"><span>Motivo del rechazo</span><textarea name="mot" rows="3" maxlength="1000" [ngModel]="texto()" (ngModelChange)="texto.set($event)"></textarea>
                   @if (err()['motivo']; as e) { <small class="error-campo">{{ e }}</small> }</label>
               }
+              @case ('programar') {
+                <p>Cada informe tiene su propio vencimiento, estado y evidencia. El acuerdo vence con el próximo informe pendiente, y los avisos y el escalamiento se aplican a cada uno.</p>
+                <div class="rejilla-campos">
+                  <label class="campo"><span>Periodicidad</span><select name="peri" [ngModel]="periodicidadSel()" (ngModelChange)="periodicidadSel.set($event)">
+                    @for (p of periodicidades; track p) { <option [value]="p">{{ periodicidad(p) }}</option> }</select></label>
+                  <label class="campo"><span>Hasta</span><input type="date" name="fin" [ngModel]="fecha()" (ngModelChange)="fecha.set($event)" />
+                    @if (err()['fin']; as e) { <small class="error-campo">{{ e }}</small> }</label>
+                </div>
+                @if (a.informes.length) { <small class="ayuda">Los informes ya presentados, revisados o vencidos se conservan; los pendientes futuros se vuelven a calcular.</small> }
+              }
+              @case ('presentarInforme') {
+                <label class="campo"><span>Informe</span><textarea name="inf" rows="5" maxlength="2000" placeholder="Qué se hizo en el periodo y qué falta" [ngModel]="texto()" (ngModelChange)="texto.set($event)"></textarea>
+                  @if (err()['comentario']; as e) { <small class="error-campo">{{ e }}</small> }</label>
+                <div class="campo"><span>Documento del informe (opcional)</span>
+                  <app-selector name="doc" [fuente]="documentos" placeholder="Busque un documento registrado" [ngModel]="documento()" (ngModelChange)="documento.set($event)" />
+                  @if (err()['documentoId']; as e) { <small class="error-campo">{{ e }}</small> }</div>
+              }
+              @case ('devolverInforme') {
+                <label class="campo"><span>Qué falta en el informe</span><textarea name="obs" rows="3" maxlength="1000" [ngModel]="texto()" (ngModelChange)="texto.set($event)"></textarea>
+                  @if (err()['observacion']; as e) { <small class="error-campo">{{ e }}</small> }</label>
+              }
+              @case ('portal') {
+                @if (a.portal.retirado) {
+                  <p>El acuerdo vuelve a mostrarse en el portal de transparencia, solo con sus campos públicos.</p>
+                  <label class="campo"><span>Nota (opcional)</span><textarea name="mot" rows="2" maxlength="1000" [ngModel]="texto()" (ngModelChange)="texto.set($event)"></textarea></label>
+                } @else {
+                  <p>El acuerdo deja de mostrarse en el portal de transparencia. La justificación queda en la bitácora y se puede volver a publicar.</p>
+                  <label class="campo"><span>Justificación</span><textarea name="mot" rows="3" maxlength="1000" placeholder="Ej.: lo ordena la resolución de la Sala Constitucional n.º …" [ngModel]="texto()" (ngModelChange)="texto.set($event)"></textarea>
+                    @if (err()['motivo']; as e) { <small class="error-campo">{{ e }}</small> }</label>
+                }
+              }
               @case ('recordar') {
                 <label class="campo"><span>Mensaje (opcional)</span><textarea name="msg" rows="4" maxlength="2000" [ngModel]="texto()" (ngModelChange)="texto.set($event)"
                   placeholder="Si lo deja en blanco, se envía un texto con el número y el vencimiento."></textarea></label>
@@ -456,9 +543,15 @@ export class AcuerdoFicha {
   protected readonly tituloCorr = signal('');
   protected readonly textoCorr = signal('');
   protected readonly consCorr = signal('');
+  protected readonly informeId = signal('');
+  protected readonly periodicidades = Object.keys(PERIODICIDAD) as Periodicidad[];
+  protected readonly periodicidadSel = signal<Periodicidad>('Mensual');
 
   protected readonly pendientes = computed(() => (this.f()?.prorrogas ?? []).filter((p) => p.estado === 'Pendiente'));
   protected readonly recursosPendientes = computed(() => (this.f()?.recursos ?? []).filter((r) => !r.resultado));
+  protected readonly informesPorRevisar = computed(() => (this.f()?.informes ?? []).filter((i) => i.estado === 'Presentado'));
+  /** El responsable presenta en orden: primero el más antiguo que falta. */
+  protected readonly siguienteInforme = computed(() => (this.f()?.informes ?? []).find((i) => i.estado === 'Pendiente' || i.estado === 'Devuelto') ?? null);
   protected readonly trasladosPendientes = computed(() => (this.f()?.traslados ?? []).filter((t) => t.estado === 'Pendiente'));
   protected readonly eventos = computed<Evento[]>(() => {
     const a = this.f();
@@ -473,8 +566,23 @@ export class AcuerdoFicha {
       if (p.resueltoEn) l.push({ fecha: p.resueltoEn, icono: p.estado === 'Aprobada' ? 'circle-check' : 'circle-x', titulo: `Prórroga ${p.estado === 'Aprobada' ? 'aprobada' : 'rechazada'}`, detalle: p.motivoResolucion, tono: p.estado === 'Aprobada' ? 'ok' : 'mal' });
     }
     for (const v of a.validaciones) l.push({ fecha: v.creadoEn, icono: v.resultado === 'Aprobado' ? 'badge-check' : 'rotate-ccw', titulo: v.resultado === 'Aprobado' ? `${v.persona} validó el cumplimiento` : `${v.persona} lo devolvió`, detalle: v.motivo, tono: v.resultado === 'Aprobado' ? 'ok' : 'mal' });
-    for (const x of a.suspensiones) l.push({ fecha: x.fecha, icono: x.accion === 'acuerdo.suspendido' ? 'pause' : 'play',
-      titulo: `${x.accion === 'acuerdo.suspendido' ? 'Suspendido' : 'Reactivado'}${x.persona ? ' por ' + x.persona : ''}`, detalle: x.descripcion, tono: x.accion === 'acuerdo.suspendido' ? 'mal' : 'ok' });
+    for (const x of a.suspensiones) {
+      if (x.accion === 'acuerdo.informe_presentado' || x.accion === 'acuerdo.informe_revisado') {
+        // Cada presentación y revisión queda en la bitácora: así se ven también las devoluciones de un informe que luego se aceptó.
+        const n = /informe (\d+)/.exec(x.descripcion ?? '')?.[1] ?? '';
+        const devuelto = (x.descripcion ?? '').startsWith('Se devolvió');
+        if (x.accion === 'acuerdo.informe_presentado') {
+          const texto = /Informe: ([\s\S]*)$/.exec(x.descripcion ?? '')?.[1] ?? null;
+          l.push({ fecha: x.fecha, icono: 'file-text', titulo: `${x.persona ?? 'El responsable'} presentó el informe ${n}`, detalle: texto });
+        } else {
+          l.push({ fecha: x.fecha, icono: devuelto ? 'rotate-ccw' : 'circle-check', titulo: `Informe ${n} ${devuelto ? 'devuelto' : 'aceptado'}${x.persona ? ' por ' + x.persona : ''}`,
+            detalle: devuelto ? (x.descripcion ?? '').replace(/^[^:]*: /, '') : null, tono: devuelto ? 'mal' : 'ok' });
+        }
+        continue;
+      }
+      l.push({ fecha: x.fecha, icono: x.accion === 'acuerdo.suspendido' ? 'pause' : 'play',
+        titulo: `${x.accion === 'acuerdo.suspendido' ? 'Suspendido' : 'Reactivado'}${x.persona ? ' por ' + x.persona : ''}`, detalle: x.descripcion, tono: x.accion === 'acuerdo.suspendido' ? 'mal' : 'ok' });
+    }
     for (const r of a.historialRecordatorios) l.push({ fecha: r.creadoEn, icono: r.tipo === 'Escalamiento' ? 'triangle-alert' : 'bell', titulo: r.tipo === 'Manual' ? `Recordatorio a ${r.destinatario}${r.copiaJefatura ? ' (con copia a la jefatura)' : ''}` : r.tipo === 'Escalamiento' ? `Escalado a ${r.destinatario}` : `Aviso automático a ${r.destinatario}`, detalle: r.mensaje });
     for (const r of a.recursos) {
       l.push({ fecha: r.creadoEn, icono: 'gavel', titulo: `${RECURSO[r.tipo]} de ${r.recurrente}${r.persona ? ' (registró ' + r.persona + ')' : ''}`, detalle: r.detalle, tono: r.suspendeEjecucion ? 'mal' : null });
@@ -485,6 +593,13 @@ export class AcuerdoFicha {
       l.push({ fecha: t.creadoEn, icono: 'arrow-right-left', titulo: `${t.solicitante} ${t.directo ? 'trasladó' : 'pidió trasladar'} el acuerdo a ${t.destino}`, detalle: t.motivo });
       if (!t.directo && t.resueltoEn) l.push({ fecha: t.resueltoEn, icono: t.estado === 'Aprobado' ? 'circle-check' : 'circle-x', titulo: `Traslado ${t.estado === 'Aprobado' ? 'aprobado' : 'rechazado'}`, detalle: t.motivoResolucion, tono: t.estado === 'Aprobado' ? 'ok' : 'mal' });
     }
+    const enBitacora = new Set(a.suspensiones.filter((x) => x.accion.startsWith('acuerdo.informe_')).map((x) => /informe (\d+)/.exec(x.descripcion ?? '')?.[1]));
+    for (const i of a.informes.filter((x) => !enBitacora.has(String(x.numero)))) {
+      if (i.presentadoEn) l.push({ fecha: i.presentadoEn, icono: 'file-text', titulo: `${i.presentadoPor ?? 'El responsable'} presentó el informe ${i.numero}`, detalle: i.comentario });
+      if (i.revisadoEn && i.estado !== 'Presentado') l.push({ fecha: i.revisadoEn, icono: i.estado === 'Aceptado' ? 'circle-check' : 'rotate-ccw',
+        titulo: `Informe ${i.numero} ${i.estado === 'Aceptado' ? 'aceptado' : 'devuelto'}${i.revisadoPor ? ' por ' + i.revisadoPor : ''}`, detalle: i.observacion, tono: i.estado === 'Aceptado' ? 'ok' : 'mal' });
+    }
+    if (a.portal.retirado && a.portal.retiradoEn) l.push({ fecha: a.portal.retiradoEn, icono: 'eye-off', titulo: `Retirado del portal${a.portal.retiradoPor ? ' por ' + a.portal.retiradoPor : ''}`, detalle: a.portal.motivo, tono: 'mal' });
     for (const r of a.relaciones) l.push({ fecha: r.creadoEn, icono: 'link', titulo: this.relacionAcuerdo(r) + ' ' + r.numero, detalle: r.nota, tono: (r.tipo === 'Revoca' || r.tipo === 'Deroga') && r.sentido === 'afectadoPor' ? 'mal' : null });
     return l.sort((x, y) => y.fecha.localeCompare(x.fecha));
   });
@@ -503,18 +618,27 @@ export class AcuerdoFicha {
   protected relacion = (r: string) => RELACION[r] ?? r;
   protected recurso = (t: TipoRecurso) => RECURSO[t] ?? t;
   protected resultado = (r: string) => RESULTADO[r] ?? r;
+  protected periodicidad = (p: Periodicidad) => PERIODICIDAD[p] ?? p;
+  protected estadoInforme = (e: EstadoInforme) => ESTADO_INFORME[e] ?? e;
+  protected tonoInforme(i: Informe): string {
+    if (i.estado === 'Aceptado') return 'verde';
+    if (i.estado === 'Presentado') return 'ambar';
+    return i.estado === 'Devuelto' || i.vence < new Date().toISOString().slice(0, 10) ? 'rojo' : '';
+  }
   protected relacionAcuerdo = (r: { tipo: TipoRelacion; sentido: 'afecta' | 'afectadoPor' }) => RELACION_ACUERDO[r.tipo][r.sentido === 'afecta' ? 0 : 1];
 
   protected tituloDialogo(): string {
     return { avance: 'Registrar avance', validar: 'Validar cumplimiento', prorroga: 'Pedir prórroga', comunicar: 'Comunicar el acuerdo', asignar: 'Asignar responsable',
       vincular: 'Vincular documento', recordar: 'Enviar recordatorio', resolver: 'Rechazar prórroga', suspender: 'Suspender el acuerdo', reactivar: 'Reactivar el acuerdo',
       recurso: 'Registrar recurso', resolverRecurso: 'Resolución del recurso', relacionar: 'Relacionar con otro acuerdo', corregir: 'Corregir error material',
-      trasladar: 'Trasladar el acuerdo', rechazarTraslado: 'Rechazar traslado' }[this.modo()];
+      trasladar: 'Trasladar el acuerdo', rechazarTraslado: 'Rechazar traslado', programar: 'Programar informes periódicos', presentarInforme: 'Presentar informe',
+      devolverInforme: 'Devolver informe', portal: this.f()?.portal.retirado ? 'Volver a publicar en el portal' : 'Retirar del portal de transparencia' }[this.modo()];
   }
 
   protected boton(): string {
     return { avance: 'Guardar', validar: 'Confirmar', prorroga: 'Solicitar', comunicar: 'Comunicar', asignar: 'Asignar', vincular: 'Vincular', recordar: 'Enviar', resolver: 'Rechazar', suspender: 'Suspender', reactivar: 'Reactivar',
-      recurso: 'Registrar', resolverRecurso: 'Guardar resolución', relacionar: 'Relacionar', corregir: 'Guardar corrección', trasladar: 'Trasladar', rechazarTraslado: 'Rechazar' }[this.modo()];
+      recurso: 'Registrar', resolverRecurso: 'Guardar resolución', relacionar: 'Relacionar', corregir: 'Guardar corrección', trasladar: 'Trasladar', rechazarTraslado: 'Rechazar',
+      programar: 'Programar', presentarInforme: 'Presentar', devolverInforme: 'Devolver', portal: this.f()?.portal.retirado ? 'Publicar' : 'Retirar' }[this.modo()];
   }
 
   private async cargar(): Promise<void> {
@@ -528,6 +652,8 @@ export class AcuerdoFicha {
     this.porcentaje.set(Math.min(95, this.f()?.avance ?? 0));
     this.tipoRecurso.set('Revision'); this.recurrente.set(''); this.suspende.set(false); this.resultadoSel.set('Rechazado'); this.archivar.set(false);
     this.tipoRel.set('Modifica'); this.numeroRel.set('');
+    this.periodicidadSel.set(this.f()?.periodicidad ?? 'Mensual');
+    if (m === 'programar') this.fecha.set(this.f()?.finPeriodicidad ?? '');
     this.tituloCorr.set(this.f()?.titulo ?? ''); this.textoCorr.set(this.f()?.texto ?? ''); this.consCorr.set(this.f()?.considerandos ?? '');
     this.dlg()?.nativeElement.showModal();
   }
@@ -556,6 +682,10 @@ export class AcuerdoFicha {
       corregir: () => firstValueFrom(this.http.post(`/api/acuerdos/${id}/correccion`, { titulo: this.tituloCorr(), texto: this.textoCorr(), considerandos: this.consCorr() || null, justificacion: t })),
       trasladar: () => firstValueFrom(this.http.post<{ aplicado: boolean }>(`/api/acuerdos/${id}/traslados`, { destinoId: this.persona(), motivo: t })),
       rechazarTraslado: () => firstValueFrom(this.http.post(`/api/acuerdos/${id}/traslados/${this.trasladoId()}/resolucion`, { aprobado: false, motivo: t })),
+      programar: () => firstValueFrom(this.http.post<{ informes: number }>(`/api/acuerdos/${id}/periodicidad`, { periodicidad: this.periodicidadSel(), fin: this.fecha() || null })),
+      presentarInforme: () => firstValueFrom(this.http.post(`/api/acuerdos/${id}/informes/${this.informeId()}`, { comentario: t, documentoId: this.documento() })),
+      devolverInforme: () => firstValueFrom(this.http.post(`/api/acuerdos/${id}/informes/${this.informeId()}/revision`, { aceptado: false, observacion: t })),
+      portal: () => firstValueFrom(this.http.post(`/api/acuerdos/${id}/portal`, { retirar: !this.f()?.portal.retirado, motivo: t })),
     };
     this.enviando.set(true);
     this.err.set({});
@@ -564,6 +694,8 @@ export class AcuerdoFicha {
       if (this.modo() === 'recordar' && (r as { enviados: number }).enviados === 0) { this.avisos.aviso('No se envió: el acuerdo no está en curso o no tiene responsable.'); return; }
       if (this.modo() === 'trasladar') this.avisos.ok((r as { aplicado: boolean }).aplicado ? 'Acuerdo trasladado.' : 'Traslado enviado a la Secretaría para su aprobación.');
       else if (this.modo() === 'relacionar' && (r as { archivado: boolean }).archivado) this.avisos.ok(`Relación registrada: el acuerdo ${(r as { anterior: string }).anterior} quedó sin efecto y se archivó.`);
+      else if (this.modo() === 'programar') this.avisos.ok(`Se programaron ${(r as { informes: number }).informes} informes.`);
+      else if (this.modo() === 'portal') this.avisos.ok(this.f()?.portal.retirado ? 'El acuerdo volvió a publicarse en el portal.' : 'El acuerdo se retiró del portal.');
       else this.avisos.ok('Listo.');
       this.cerrar();
       await this.cargar();
@@ -586,6 +718,14 @@ export class AcuerdoFicha {
   protected async resolverTraslado(tid: string, aprobado: boolean): Promise<void> {
     try { await firstValueFrom(this.http.post(`/api/acuerdos/${this.id()}/traslados/${tid}/resolucion`, { aprobado, motivo: null })); this.avisos.ok('Traslado aprobado.'); await this.cargar(); }
     catch (e) { this.avisos.error(mensajeError(e)); }
+  }
+
+  protected async aceptarInforme(iid: string): Promise<void> {
+    try {
+      const r = await firstValueFrom(this.http.post<{ cumplido: boolean }>(`/api/acuerdos/${this.id()}/informes/${iid}/revision`, { aceptado: true, observacion: null }));
+      this.avisos.ok(r.cumplido ? 'Informe aceptado: era el último, el acuerdo quedó cumplido.' : 'Informe aceptado.');
+      await this.cargar();
+    } catch (e) { this.avisos.error(mensajeError(e)); }
   }
 
   protected async quitarRelacion(rid: string): Promise<void> {

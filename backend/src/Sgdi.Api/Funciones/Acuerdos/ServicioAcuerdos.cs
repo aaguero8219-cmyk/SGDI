@@ -365,12 +365,13 @@ public sealed class ServicioAcuerdos(SgdiDbContext db, ServicioNotificaciones av
                            where !x.ActaAprobada && x.ActaDocumentoId != null && o.FirmezaAlFirmarActa
                            select x.ActaDocumentoId!.Value).Distinct().ToListAsync(ct);
         foreach (var doc in actas) await ActaFirmadaAsync(doc, ct);
+        var ordenes = await AvisarOrdenDelDiaAsync(hoy, feriados, ct);
         var activos = await db.Acuerdos.Where(a => ReglasAcuerdo.Activos.Contains(a.Estado) && a.VenceEn != null).ToListAsync(ct);
-        if (activos.Count == 0 && hoy.DayOfWeek != DayOfWeek.Monday) return 0;
+        if (activos.Count == 0 && hoy.DayOfWeek != DayOfWeek.Monday) return ordenes;
         var ids = activos.Select(a => a.Id).ToList();
         var asign = (await db.AsignacionesAcuerdo.AsNoTracking().Where(x => ids.Contains(x.AcuerdoId) && x.Activa).ToListAsync(ct)).ToLookup(x => x.AcuerdoId);
         var organos = await db.OrganosColegiados.AsNoTracking().ToDictionaryAsync(o => o.Id, ct);
-        var enviados = 0;
+        var enviados = ordenes;
         foreach (var a in activos)
         {
             var restantes = CalendarioHabil.Restantes(hoy, a.VenceEn!.Value, feriados);
@@ -413,6 +414,33 @@ public sealed class ServicioAcuerdos(SgdiDbContext db, ServicioNotificaciones av
         }
         await db.SaveChangesAsync(ct);
         if (hoy.DayOfWeek == DayOfWeek.Monday) enviados += await ResumenSemanalAsync(hoy, feriados, ct);
+        return enviados;
+    }
+
+    /// <summary>
+    /// En los días previos a cada sesión registrada, avisa una sola vez a la Secretaría de los puntos de seguimiento de acuerdos
+    /// que conviene incluir en el orden del día (capacidad 16).
+    /// </summary>
+    private async Task<int> AvisarOrdenDelDiaAsync(DateOnly hoy, IReadOnlyCollection<Feriado> feriados, CancellationToken ct)
+    {
+        var limite = hoy.AddDays(3);
+        var sesiones = await db.SesionesOrgano.Where(s => s.OrdenDelDiaAvisadoEn == null && s.Fecha >= hoy && s.Fecha <= limite).ToListAsync(ct);
+        if (sesiones.Count == 0) return 0;
+        var enviados = 0;
+        foreach (var s in sesiones.Where(s => ReglasAcuerdo.AvisarOrdenDelDia(s.Fecha, hoy, yaAvisado: false)))
+        {
+            var puntos = await OrdenDelDiaAcuerdosApi.PuntosAsync(db, s.OrganoId, hoy, feriados, ct);
+            s.OrdenDelDiaAvisadoEn = reloj.GetUtcNow();
+            if (puntos.Count == 0) continue;
+            var resumen = string.Join(", ", OrdenDelDiaAcuerdosApi.Secciones.Select(x => (x, n: puntos.Count(p => p.Seccion == x))).Where(x => x.n > 0)
+                .Select(x => $"{x.x.ToLowerInvariant()}: {x.n}"));
+            await avisos.AUsuariosAsync(await AmbitoAcuerdos.SecretariaDeAsync(db, s.OrganoId, ct), new Aviso("acuerdo.orden_del_dia",
+                $"Seguimiento de acuerdos para la sesión {s.Numero}",
+                $"Para la sesión del {s.Fecha:dd/MM/yyyy} hay {puntos.Count} {(puntos.Count == 1 ? "punto" : "puntos")} de seguimiento ({resumen}). Descargue el detalle para el orden del día.",
+                $"/acuerdos?vista=agenda&organo={s.OrganoId}"), null, ct);
+            enviados++;
+        }
+        await db.SaveChangesAsync(ct);
         return enviados;
     }
 
