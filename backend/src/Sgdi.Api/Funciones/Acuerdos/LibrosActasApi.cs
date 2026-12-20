@@ -60,7 +60,7 @@ public static class LibrosActasApi
         var lids = libros.Select(l => l.Id).ToList();
         var cuentas = await db.AsientosLibro.AsNoTracking().Where(a => lids.Contains(a.LibroId)).GroupBy(a => a.LibroId).Select(x => new { x.Key, n = x.Count() })
             .ToDictionaryAsync(x => x.Key, x => x.n, ct);
-        var porAsentar = await db.SesionesOrgano.AsNoTracking().Where(s => ids.Contains(s.OrganoId) && s.EstadoActa == EstadoActa.Firmada)
+        var porAsentar = await db.SesionesOrgano.AsNoTracking().Where(s => ids.Contains(s.OrganoId) && s.EstadoActa == EstadoActaSesion.Firmada)
             .GroupBy(s => s.OrganoId).Select(x => new { x.Key, n = x.Count() }).ToDictionaryAsync(x => x.Key, x => x.n, ct);
         var legaliza = new Dictionary<Guid, bool>();
         foreach (var o in organos) legaliza[o.Id] = await LegalizaAsync(db, acceso, yo, o.Id, ct);
@@ -107,7 +107,7 @@ public static class LibrosActasApi
             Descripcion: $"La Auditoría Interna abrió el tomo {tomo} del libro de actas del {o.Nombre} (razón de apertura {doc.Codigo}).", EntidadTipo: "LibroActas", EntidadId: libro.Id.ToString()), ct);
         // Las actas ya firmadas que esperaban un tomo abierto se asientan ahora, en orden.
         var asentadas = 0;
-        foreach (var x in await db.SesionesOrgano.Where(y => y.OrganoId == id && y.EstadoActa == EstadoActa.Firmada).OrderBy(y => y.Fecha).ThenBy(y => y.Consecutivo).ToListAsync(ct))
+        foreach (var x in await db.SesionesOrgano.Where(y => y.OrganoId == id && y.EstadoActa == EstadoActaSesion.Firmada).OrderBy(y => y.Fecha).ThenBy(y => y.Consecutivo).ToListAsync(ct))
             if (await actas.AsentarAsync(x, yo, ct) is null) asentadas++;
         return Results.Created($"/api/acuerdos/libros/{libro.Id}", new { libro.Id, libro.Tomo, documentoId = doc.Id, asentadas });
     }

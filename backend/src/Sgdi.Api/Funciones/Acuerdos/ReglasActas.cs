@@ -4,7 +4,7 @@ using Sgdi.Dominio.Acuerdos;
 namespace Sgdi.Api.Funciones.Acuerdos;
 
 /// <summary>Un voto para calcular el resultado: quién, en qué sentido y si es quien preside (voto de calidad).</summary>
-public sealed record VotoComputo(Guid UsuarioId, SentidoVoto Sentido, bool Preside);
+public sealed record VotoComputo(Guid UsuarioId, SentidoVotoSesion Sentido, bool Preside);
 
 /// <summary>Resultado de una votación según la mayoría que exige.</summary>
 public sealed record ComputoVotacion(int Base, int AFavor, int EnContra, int Inhibidos, ResultadoVotacion Resultado, bool VotoCalidad);
@@ -51,9 +51,9 @@ internal static class ReglasActas
     /// </summary>
     public static ComputoVotacion Computar(IReadOnlyList<VotoComputo> votos, MayoriaRequerida mayoria, int integrantes)
     {
-        var aFavor = votos.Count(v => v.Sentido == SentidoVoto.AFavor);
-        var enContra = votos.Count(v => v.Sentido == SentidoVoto.EnContra);
-        var inhibidos = votos.Count(v => v.Sentido == SentidoVoto.Inhibido);
+        var aFavor = votos.Count(v => v.Sentido == SentidoVotoSesion.AFavor);
+        var enContra = votos.Count(v => v.Sentido == SentidoVotoSesion.EnContra);
+        var inhibidos = votos.Count(v => v.Sentido == SentidoVotoSesion.Inhibido);
         var b = aFavor + enContra;
         var calidad = false;
         bool aprobada;
@@ -66,10 +66,10 @@ internal static class ReglasActas
                 aprobada = b > 0 && enContra == 0;
                 break;
             default:
-                if (b > 0 && aFavor == enContra && votos.FirstOrDefault(v => v.Preside) is { Sentido: not SentidoVoto.Inhibido } p)
+                if (b > 0 && aFavor == enContra && votos.FirstOrDefault(v => v.Preside) is { Sentido: not SentidoVotoSesion.Inhibido } p)
                 {
                     calidad = true;
-                    aprobada = p.Sentido == SentidoVoto.AFavor;
+                    aprobada = p.Sentido == SentidoVotoSesion.AFavor;
                 }
                 else aprobada = b > 0 && aFavor >= MayoriaAbsoluta(b);
                 break;
@@ -78,14 +78,14 @@ internal static class ReglasActas
     }
 
     /// <summary>Por qué la lista de votos no es válida (null si lo es): cada miembro presente con voto vota una sola vez.</summary>
-    public static string? ErrorVotos(IReadOnlyCollection<Guid> presentesConVoto, IReadOnlyList<(Guid UsuarioId, SentidoVoto Sentido, string? Razonamiento)> votos)
+    public static string? ErrorVotos(IReadOnlyCollection<Guid> presentesConVoto, IReadOnlyList<(Guid UsuarioId, SentidoVotoSesion Sentido, string? Razonamiento)> votos)
     {
         if (presentesConVoto.Count == 0) return "No hay miembros presentes con voto: registre la asistencia.";
         if (votos.Select(v => v.UsuarioId).Distinct().Count() != votos.Count) return "Cada miembro vota una sola vez.";
         if (votos.Any(v => !presentesConVoto.Contains(v.UsuarioId))) return "Solo votan los miembros con voto presentes en la sesión.";
         if (presentesConVoto.Any(p => votos.All(v => v.UsuarioId != p)))
             return "Todos los miembros presentes con voto deben votar (a favor o en contra). Si alguno tiene impedimento, márquelo como inhibido con su motivo.";
-        if (votos.Any(v => v.Sentido == SentidoVoto.Inhibido && string.IsNullOrWhiteSpace(v.Razonamiento)))
+        if (votos.Any(v => v.Sentido == SentidoVotoSesion.Inhibido && string.IsNullOrWhiteSpace(v.Razonamiento)))
             return "Indique el motivo de cada inhibición (art. 230 LGAP).";
         return null;
     }
@@ -130,7 +130,7 @@ internal static class ReglasActas
     // ── Aprobación y firmas del acta ──
 
     /// <summary>Estado del acta teniendo en cuenta las aprobadas antes del módulo (solo con la marca de aprobación).</summary>
-    public static EstadoActa EstadoEfectivo(EstadoActa e, bool actaAprobada) => actaAprobada && e < EstadoActa.Aprobada ? EstadoActa.Aprobada : e;
+    public static EstadoActaSesion EstadoEfectivo(EstadoActaSesion e, bool actaAprobada) => actaAprobada && e < EstadoActaSesion.Aprobada ? EstadoActaSesion.Aprobada : e;
 
     /// <summary>El acta se aprueba en una sesión posterior del mismo órgano (art. 56.2: «en la siguiente sesión ordinaria»).</summary>
     public static string? ErrorAprobarActa(SesionOrgano acta, SesionOrgano en)
@@ -140,7 +140,7 @@ internal static class ReglasActas
         if (acta.ActaAprobada) return $"El acta de la sesión {acta.Numero} ya está aprobada.";
         if (acta.Fecha > en.Fecha || (acta.Fecha == en.Fecha && acta.Consecutivo > 0 && en.Consecutivo > 0 && acta.Consecutivo >= en.Consecutivo))
             return $"El acta de la sesión {acta.Numero} solo se aprueba en una sesión posterior.";
-        if (acta.Estado is EstadoSesion.Cancelada or EstadoSesion.SinQuorum) return $"La sesión {acta.Numero} no se celebró.";
+        if (acta.Estado is EstadoSesionOrgano.Cancelada or EstadoSesionOrgano.SinQuorum) return $"La sesión {acta.Numero} no se celebró.";
         return null;
     }
 
@@ -225,15 +225,15 @@ internal static class ReglasActas
 
     public static string Nombre(ModalidadSesion m) => m switch { ModalidadSesion.Virtual => "virtual", ModalidadSesion.Hibrida => "híbrida", _ => "presencial" };
 
-    public static string Nombre(TipoPunto t) => t switch
+    public static string Nombre(TipoPuntoSesion t) => t switch
     {
-        TipoPunto.AprobacionOrdenDelDia => "Aprobación del orden del día",
-        TipoPunto.AprobacionActas => "Aprobación de actas",
-        TipoPunto.Correspondencia => "Correspondencia",
-        TipoPunto.Informe => "Informe",
-        TipoPunto.Resolucion => "Asunto para resolver",
-        TipoPunto.Mocion => "Moción",
-        TipoPunto.AsuntosVarios => "Asuntos varios",
+        TipoPuntoSesion.AprobacionOrdenDelDia => "Aprobación del orden del día",
+        TipoPuntoSesion.AprobacionActas => "Aprobación de actas",
+        TipoPuntoSesion.Correspondencia => "Correspondencia",
+        TipoPuntoSesion.Informe => "Informe",
+        TipoPuntoSesion.Resolucion => "Asunto para resolver",
+        TipoPuntoSesion.Mocion => "Moción",
+        TipoPuntoSesion.AsuntosVarios => "Asuntos varios",
         _ => "Otro",
     };
 }

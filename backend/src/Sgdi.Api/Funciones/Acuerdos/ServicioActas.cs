@@ -164,7 +164,7 @@ public sealed class ServicioActas(SgdiDbContext db, ServicioAlmacenamiento almac
         var preside = s.PresidePorId ?? await db.MiembrosOrgano.AsNoTracking()
             .Where(m => m.OrganoId == o.Id && m.Activo && m.Rol == RolOrgano.Presidencia).Select(m => (Guid?)m.UsuarioId).FirstOrDefaultAsync(ct);
         var vids = db.VotacionesSesion.Where(v => v.SesionId == s.Id).Select(v => v.Id);
-        var disidentes = await db.VotosSesion.AsNoTracking().Where(v => vids.Contains(v.VotacionId) && v.Sentido == SentidoVoto.EnContra)
+        var disidentes = await db.VotosSesion.AsNoTracking().Where(v => vids.Contains(v.VotacionId) && v.Sentido == SentidoVotoSesion.EnContra)
             .Select(v => v.UsuarioId).Distinct().ToListAsync(ct);
         var secretaria = await AmbitoAcuerdos.SecretariaDeAsync(db, o.Id, ct);
         var ids = ReglasActas.Firmantes(preside, disidentes, secretaria, o.FirmaSecretariaEnActa);
@@ -186,11 +186,11 @@ public sealed class ServicioActas(SgdiDbContext db, ServicioAlmacenamiento almac
     /// </summary>
     public async Task<string?> RevisarFirmasAsync(SesionOrgano s, Guid usuarioId, CancellationToken ct)
     {
-        if (s.ActaDocumentoId is null || ReglasActas.EstadoEfectivo(s.EstadoActa, s.ActaAprobada) != EstadoActa.Aprobada) return null;
+        if (s.ActaDocumentoId is null || ReglasActas.EstadoEfectivo(s.EstadoActa, s.ActaAprobada) != EstadoActaSesion.Aprobada) return null;
         var o = await db.OrganosColegiados.AsNoTracking().FirstAsync(x => x.Id == s.OrganoId, ct);
         var firmantes = await FirmantesAsync(s, o, ct);
         if (firmantes.Count == 0 || firmantes.Any(f => !f.Firmo)) return null;
-        s.EstadoActa = EstadoActa.Firmada;
+        s.EstadoActa = EstadoActaSesion.Firmada;
         s.ActaFirmadaEn = reloj.GetUtcNow();
         await db.SaveChangesAsync(ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "acta.firmada", Severidad: SeveridadEvento.Media,
@@ -205,8 +205,8 @@ public sealed class ServicioActas(SgdiDbContext db, ServicioAlmacenamiento almac
     /// </summary>
     public async Task<string?> AsentarAsync(SesionOrgano s, Guid usuarioId, CancellationToken ct)
     {
-        if (s.EstadoActa == EstadoActa.Asentada) return "El acta ya está asentada.";
-        if (s.EstadoActa != EstadoActa.Firmada || s.ActaDocumentoId is not { } docId) return "Solo se asienta un acta aprobada y firmada.";
+        if (s.EstadoActa == EstadoActaSesion.Asentada) return "El acta ya está asentada.";
+        if (s.EstadoActa != EstadoActaSesion.Firmada || s.ActaDocumentoId is not { } docId) return "Solo se asienta un acta aprobada y firmada.";
         var libro = await db.LibrosActas.FirstOrDefaultAsync(l => l.OrganoId == s.OrganoId && l.Estado == EstadoLibro.Abierto, ct);
         if (libro is null) return "El acta quedó firmada. No hay un tomo abierto del libro de actas: la Auditoría Interna debe abrirlo para asentarla.";
         var version = await db.Versiones.AsNoTracking().Where(v => v.DocumentoId == docId && v.DestruidaEn == null).OrderByDescending(v => v.Numero).FirstAsync(ct);
@@ -217,7 +217,7 @@ public sealed class ServicioActas(SgdiDbContext db, ServicioAlmacenamiento almac
             LibroId = libro.Id, Numero = numero, SesionId = s.Id, DocumentoId = docId, VersionNumero = version.Numero, Titulo = doc.Titulo,
             Huella = version.HuellaSha256, AsentadoPorId = usuarioId,
         });
-        s.EstadoActa = EstadoActa.Asentada; s.LibroId = libro.Id; s.Asiento = numero;
+        s.EstadoActa = EstadoActaSesion.Asentada; s.LibroId = libro.Id; s.Asiento = numero;
         await db.SaveChangesAsync(ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "acta.asentada", Severidad: SeveridadEvento.Media,
             Descripcion: $"Se asentó el acta de la sesión {s.Numero} en el tomo {libro.Tomo}, asiento {numero} (SHA-256 {version.HuellaSha256}).",

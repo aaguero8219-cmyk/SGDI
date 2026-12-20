@@ -1707,8 +1707,8 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
         m.Entity<SesionOrgano>(e =>
         {
             e.Property(x => x.Modalidad).HasConversion(Tolerante(ModalidadSesion.Presencial)).HasMaxLength(12);
-            e.Property(x => x.Estado).HasConversion(Tolerante(EstadoSesion.Finalizada)).HasMaxLength(12);
-            e.Property(x => x.EstadoActa).HasConversion(Tolerante(EstadoActa.SinIniciar)).HasMaxLength(12);
+            e.Property(x => x.Estado).HasConversion(Tolerante(EstadoSesionOrgano.Finalizada)).HasMaxLength(12);
+            e.Property(x => x.EstadoActa).HasConversion(Tolerante(EstadoActaSesion.SinIniciar)).HasMaxLength(12);
             e.Property(x => x.Lugar).HasMaxLength(300);
             e.Property(x => x.EnlaceVirtual).HasMaxLength(500);
             e.Property(x => x.MotivoCancelacion).HasMaxLength(1000);

@@ -10,14 +10,14 @@ public sealed record MarcaActa(string Empresa, string Color, string? Lugar);
 public sealed record AsistenteActa(string Nombre, string? Cargo, TipoAsistente Tipo, EstadoAsistencia Estado, string? Justificacion, ModalidadSesion Modalidad,
     string? Ubicacion, TimeOnly? Ingreso, TimeOnly? Salida, bool ConVoto);
 
-public sealed record VotoActa(string Nombre, SentidoVoto Sentido, string? Razonamiento);
+public sealed record VotoActa(string Nombre, SentidoVotoSesion Sentido, string? Razonamiento);
 
 public sealed record VotacionActa(TipoVotacion Tipo, string Objeto, string? Texto, string? Considerandos, int? NumeroEnActa, string? NumeroAcuerdo,
     ResultadoVotacion Resultado, int AFavor, int EnContra, int Inhibidos, bool VotoCalidad, bool Firme, IReadOnlyList<VotoActa> Votos);
 
 public sealed record IntervencionActa(string Orador, string Texto, string? Marca);
 
-public sealed record PuntoActa(int Capitulo, string Numero, string Titulo, string? Descripcion, TipoPunto Tipo, string? Expositor, EstadoPunto Estado, bool Urgente,
+public sealed record PuntoActa(int Capitulo, string Numero, string Titulo, string? Descripcion, TipoPuntoSesion Tipo, string? Expositor, EstadoPunto Estado, bool Urgente,
     string? Deliberacion, IReadOnlyList<IntervencionActa> Intervenciones, IReadOnlyList<VotacionActa> Votaciones);
 
 public sealed record FirmanteActa(string Nombre, string Calidad);
@@ -73,13 +73,13 @@ internal static class DocumentosActas
         2 => "APROBACIÓN DE ACTAS",
         _ => (puntos.FirstOrDefault()?.Tipo switch
         {
-            TipoPunto.Correspondencia => "CORRESPONDENCIA",
-            TipoPunto.Informe => "INFORMES",
-            TipoPunto.Resolucion => "ASUNTOS PARA RESOLVER",
-            TipoPunto.Mocion => "MOCIONES",
-            TipoPunto.AsuntosVarios => "ASUNTOS VARIOS",
-            TipoPunto.AprobacionActas => "APROBACIÓN DE ACTAS",
-            TipoPunto.AprobacionOrdenDelDia => "APROBACIÓN DEL ORDEN DEL DÍA",
+            TipoPuntoSesion.Correspondencia => "CORRESPONDENCIA",
+            TipoPuntoSesion.Informe => "INFORMES",
+            TipoPuntoSesion.Resolucion => "ASUNTOS PARA RESOLVER",
+            TipoPuntoSesion.Mocion => "MOCIONES",
+            TipoPuntoSesion.AsuntosVarios => "ASUNTOS VARIOS",
+            TipoPuntoSesion.AprobacionActas => "APROBACIÓN DE ACTAS",
+            TipoPuntoSesion.AprobacionOrdenDelDia => "APROBACIÓN DEL ORDEN DEL DÍA",
             _ => "ASUNTOS",
         }),
     };
@@ -89,8 +89,8 @@ internal static class DocumentosActas
     /// <summary>«aprobado por unanimidad de los cinco miembros presentes» o «por cuatro votos a favor (…) y uno en contra (…)».</summary>
     internal static string TextoVotacion(VotacionActa v)
     {
-        var favor = v.Votos.Where(x => x.Sentido == SentidoVoto.AFavor).ToList();
-        var contra = v.Votos.Where(x => x.Sentido == SentidoVoto.EnContra).ToList();
+        var favor = v.Votos.Where(x => x.Sentido == SentidoVotoSesion.AFavor).ToList();
+        var contra = v.Votos.Where(x => x.Sentido == SentidoVotoSesion.EnContra).ToList();
         var r = v.Resultado == ResultadoVotacion.Aprobada ? "Aprobado" : "Rechazado";
         string detalle;
         if (contra.Count == 0 && favor.Count > 0)
@@ -157,7 +157,7 @@ internal static class DocumentosActas
                 Grupo("MIEMBROS AUSENTES SIN JUSTIFICACIÓN:", d.Asistentes.Where(a => a.Tipo == TipoAsistente.Miembro && a.Estado == EstadoAsistencia.AusenteSinJustificar).ToList(), Persona);
                 Grupo("INVITADOS:", d.Asistentes.Where(a => a.Tipo == TipoAsistente.Invitado && a.Estado == EstadoAsistencia.Presente).ToList(), a => Persona(a) + Remoto(a) + Horas(a));
                 Grupo("FUNCIONARIOS:", d.Asistentes.Where(a => a.Tipo == TipoAsistente.Funcionario && a.Estado == EstadoAsistencia.Presente).ToList(), a => Persona(a) + Remoto(a) + Horas(a));
-                if (s.Estado == EstadoSesion.SinQuorum)
+                if (s.Estado == EstadoSesionOrgano.SinQuorum)
                     c.Item().PaddingTop(6).Text($"Transcurrido el plazo legal, no se alcanzó el quórum de {ReglasActas.EnLetras(s.QuorumRequerido)} miembros con voto (art. 53 LGAP): " +
                         "la sesión no se celebra y se levanta esta constancia.");
                 else if (s.QuorumRequerido > 0)
@@ -203,11 +203,11 @@ internal static class DocumentosActas
                             else
                                 c.Item().PaddingTop(4).Text($"Se somete a votación: {v.Objeto}.");
                             c.Item().Text(t => { t.Span("Votación: ").SemiBold(); t.Span(TextoVotacion(v)); });
-                            foreach (var x in v.Votos.Where(x => x.Sentido == SentidoVoto.Inhibido))
+                            foreach (var x in v.Votos.Where(x => x.Sentido == SentidoVotoSesion.Inhibido))
                                 c.Item().Text($"Se inhibe de votar {x.Nombre}: {x.Razonamiento}.");
-                            foreach (var x in v.Votos.Where(x => x.Sentido == SentidoVoto.EnContra && !string.IsNullOrWhiteSpace(x.Razonamiento)))
+                            foreach (var x in v.Votos.Where(x => x.Sentido == SentidoVotoSesion.EnContra && !string.IsNullOrWhiteSpace(x.Razonamiento)))
                                 c.Item().Text(t => { t.Span($"Voto salvado de {x.Nombre} (art. 57 LGAP): ").SemiBold(); t.Span(x.Razonamiento!); });
-                            foreach (var x in v.Votos.Where(x => x.Sentido == SentidoVoto.AFavor && !string.IsNullOrWhiteSpace(x.Razonamiento)))
+                            foreach (var x in v.Votos.Where(x => x.Sentido == SentidoVotoSesion.AFavor && !string.IsNullOrWhiteSpace(x.Razonamiento)))
                                 c.Item().Text(t => { t.Span($"Voto razonado de {x.Nombre}: ").SemiBold(); t.Span(x.Razonamiento!); });
                             if (v.Firme && v.Resultado == ResultadoVotacion.Aprobada) c.Item().Text("ACUERDO FIRME.").Bold();
                         }
@@ -215,7 +215,7 @@ internal static class DocumentosActas
                 }
 
                 var fin = s.HoraFin;
-                if (s.Estado != EstadoSesion.SinQuorum)
+                if (s.Estado != EstadoSesionOrgano.SinQuorum)
                     c.Item().PaddingTop(10).Text(fin is { } horaFin
                         ? $"Sin más asuntos que tratar, se levanta la sesión a las {ReglasActas.HoraEnLetras(horaFin)}."
                         : "Sin más asuntos que tratar, se levanta la sesión.");

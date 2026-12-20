@@ -17,14 +17,14 @@ public enum ModalidadSesion { Presencial, Virtual, Hibrida }
 /// «Finalizada» va primero porque es el valor por defecto: las sesiones que se registran después de celebradas (sesión
 /// anterior, matriz de Excel) no pasan por el flujo de la sesión.
 /// </summary>
-public enum EstadoSesion { Finalizada, Programada, Convocada, EnCurso, SinQuorum, Cancelada }
+public enum EstadoSesionOrgano { Finalizada, Programada, Convocada, EnCurso, SinQuorum, Cancelada }
 
 /// <summary>
 /// En redacción (tras la sesión) → en revisión (circulada a los miembros para observaciones) → aprobada por el órgano en
 /// una sesión posterior (art. 56.2) → firmada (Presidencia, disidentes y, si el órgano lo exige, Secretaría: art. 56.3)
 /// → asentada en el libro de actas legalizado.
 /// </summary>
-public enum EstadoActa { SinIniciar, EnRedaccion, EnRevision, Aprobada, Firmada, Asentada }
+public enum EstadoActaSesion { SinIniciar, EnRedaccion, EnRevision, Aprobada, Firmada, Asentada }
 
 /// <summary>
 /// Art. 56.2 LGAP vigente: transcripción literal de las intervenciones. «Resumen fiel» queda disponible para los órganos
@@ -33,7 +33,7 @@ public enum EstadoActa { SinIniciar, EnRedaccion, EnRevision, Aprobada, Firmada,
 public enum ModalidadActa { TranscripcionLiteral, ResumenFiel }
 
 /// <summary>NTN-006: capítulo I aprobación del orden del día, capítulo II aprobación de actas, del III en adelante los temas.</summary>
-public enum TipoPunto { AprobacionOrdenDelDia, AprobacionActas, Correspondencia, Informe, Resolucion, Mocion, AsuntosVarios, Otro }
+public enum TipoPuntoSesion { AprobacionOrdenDelDia, AprobacionActas, Correspondencia, Informe, Resolucion, Mocion, AsuntosVarios, Otro }
 
 public enum EstadoPunto { Pendiente, Conocido, Pospuesto, Retirado }
 
@@ -56,7 +56,7 @@ public enum ResultadoVotacion { Aprobada, Rechazada }
 /// El miembro presente con voto no puede simplemente abstenerse: vota a favor o en contra. «Inhibido» es la abstención por
 /// un motivo de impedimento (art. 230 LGAP) y lleva su justificación.
 /// </summary>
-public enum SentidoVoto { AFavor, EnContra, Inhibido }
+public enum SentidoVotoSesion { AFavor, EnContra, Inhibido }
 
 public enum EstadoObservacion { Pendiente, Incorporada, Rechazada }
 
@@ -75,7 +75,7 @@ public sealed class PuntoSesion : Entidad, IAuditable, IConFechas
     public required string Numero { get; set; }
     public required string Titulo { get; set; }
     public string? Descripcion { get; set; }
-    public TipoPunto Tipo { get; set; }
+    public TipoPuntoSesion Tipo { get; set; }
     /// <summary>Quién lo presenta o expone.</summary>
     public string? Expositor { get; set; }
     public EstadoPunto Estado { get; set; }
@@ -158,7 +158,7 @@ public sealed class VotoSesion : Entidad, IConCreacion
     public Guid VotacionId { get; set; }
     public Guid UsuarioId { get; set; }
     public required string Nombre { get; set; }
-    public SentidoVoto Sentido { get; set; }
+    public SentidoVotoSesion Sentido { get; set; }
     public string? Razonamiento { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
 }

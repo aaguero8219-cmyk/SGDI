@@ -1997,7 +1997,7 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
         var s42 = new SesionOrgano { OrganoId = jd.Id, Numero = $"42-{anio}", Tipo = TipoSesionOrgano.Extraordinaria, Fecha = _hoy.AddDays(-3) };
         s40.AprobadaEnSesionId = s41.Id;
         // Próxima sesión: la Secretaría prepara con el sistema los puntos de seguimiento para su orden del día.
-        var s43 = new SesionOrgano { OrganoId = jd.Id, Numero = $"43-{anio}", Tipo = TipoSesionOrgano.Ordinaria, Fecha = _hoy.AddDays(2), Estado = EstadoSesion.Programada,
+        var s43 = new SesionOrgano { OrganoId = jd.Id, Numero = $"43-{anio}", Tipo = TipoSesionOrgano.Ordinaria, Fecha = _hoy.AddDays(2), Estado = EstadoSesionOrgano.Programada,
             HoraConvocada = new TimeOnly(16, 0), Lugar = "Sala de sesiones de la Junta Directiva" };
         db.SesionesOrgano.AddRange(s40, s41, s42, s43);
 

@@ -27,12 +27,12 @@ public static class ActasApi
 
     public sealed record SolicitudMotivo([MaxLength(1000)] string? Motivo);
 
-    public sealed record VotoEntrada(Guid UsuarioId, SentidoVoto Sentido, [MaxLength(10000)] string? Razonamiento);
+    public sealed record VotoEntrada(Guid UsuarioId, SentidoVotoSesion Sentido, [MaxLength(10000)] string? Razonamiento);
 
-    public sealed record SolicitudPunto([Required, MaxLength(300)] string Titulo, [MaxLength(4000)] string? Descripcion, TipoPunto Tipo, [Range(1, 50)] int? Capitulo,
+    public sealed record SolicitudPunto([Required, MaxLength(300)] string Titulo, [MaxLength(4000)] string? Descripcion, TipoPuntoSesion Tipo, [Range(1, 50)] int? Capitulo,
         [MaxLength(200)] string? Expositor, List<VotoEntrada>? VotosUrgencia);
 
-    public sealed record SolicitudEditarPunto([Required, MaxLength(300)] string Titulo, [MaxLength(4000)] string? Descripcion, TipoPunto Tipo, [Range(1, 50)] int Capitulo,
+    public sealed record SolicitudEditarPunto([Required, MaxLength(300)] string Titulo, [MaxLength(4000)] string? Descripcion, TipoPuntoSesion Tipo, [Range(1, 50)] int Capitulo,
         [MaxLength(200)] string? Expositor, [MaxLength(200000)] string? Deliberacion, EstadoPunto Estado, [Required, MaxLength(12)] string Numero);
 
     public sealed record SolicitudOrden([Required] List<Guid> Ids, bool Renumerar);
@@ -106,9 +106,9 @@ public static class ActasApi
     {
         public bool Gestiona => Ambito.EsSecretaria(Organo.Id);
         public bool Miembro => Ambito.OrganosMiembro.Contains(Organo.Id);
-        public EstadoActa EstadoActa => ReglasActas.EstadoEfectivo(Sesion.EstadoActa, Sesion.ActaAprobada);
+        public EstadoActaSesion EstadoActa => ReglasActas.EstadoEfectivo(Sesion.EstadoActa, Sesion.ActaAprobada);
         /// <summary>Lo que se redacta (puntos, intervenciones, asistencia) se puede corregir hasta que el órgano aprueba el acta.</summary>
-        public bool Redactable => EstadoActa < EstadoActa.Aprobada && Sesion.Estado != EstadoSesion.Cancelada;
+        public bool Redactable => EstadoActa < EstadoActaSesion.Aprobada && Sesion.Estado != EstadoSesionOrgano.Cancelada;
     }
 
     /// <summary>Carga la sesión (con seguimiento) si la persona la ve; con <paramref name="gestionar"/>, exige ser Secretaría del órgano.</summary>
@@ -145,7 +145,7 @@ public static class ActasApi
         if (organoId is { } filtroOrgano) q = q.Where(s => s.OrganoId == filtroOrgano);
         if (anio is { } filtroAnio) q = q.Where(s => s.Fecha.Year == filtroAnio);
         var sesiones = await q.OrderByDescending(s => s.Fecha).ThenByDescending(s => s.Consecutivo).Take(500).ToListAsync(ct);
-        if (Enum.TryParse<EstadoSesion>(estado, true, out var filtroEstado)) sesiones = sesiones.Where(s => s.Estado == filtroEstado).ToList();
+        if (Enum.TryParse<EstadoSesionOrgano>(estado, true, out var filtroEstado)) sesiones = sesiones.Where(s => s.Estado == filtroEstado).ToList();
         var ids = sesiones.Select(s => s.Id).ToList();
         var organos = await db.OrganosColegiados.AsNoTracking().ToDictionaryAsync(x => x.Id, ct);
         var puntos = await db.PuntosSesion.AsNoTracking().Where(p => ids.Contains(p.SesionId)).GroupBy(p => p.SesionId).Select(x => new { x.Key, n = x.Count() })
@@ -212,24 +212,24 @@ public static class ActasApi
                                    orderby x.CreadoEn
                                    select new { x.Id, x.UsuarioId, usuario = u.NombreCompleto, x.Texto, x.Estado, x.Respuesta, x.CreadoEn, x.ResueltoEn }).ToListAsync(ct);
         var pendientes = await db.SesionesOrgano.AsNoTracking()
-            .Where(x => x.OrganoId == o.Id && x.Id != s.Id && !x.ActaAprobada && x.Fecha <= s.Fecha && x.Estado != EstadoSesion.Cancelada && x.Estado != EstadoSesion.Programada
-                && x.Estado != EstadoSesion.Convocada && x.Estado != EstadoSesion.EnCurso)
+            .Where(x => x.OrganoId == o.Id && x.Id != s.Id && !x.ActaAprobada && x.Fecha <= s.Fecha && x.Estado != EstadoSesionOrgano.Cancelada && x.Estado != EstadoSesionOrgano.Programada
+                && x.Estado != EstadoSesionOrgano.Convocada && x.Estado != EstadoSesionOrgano.EnCurso)
             .OrderBy(x => x.Fecha).ThenBy(x => x.Consecutivo).Select(x => new { x.Id, x.Numero, x.Fecha, x.Tipo }).ToListAsync(ct);
         var integrantes = await actas.IntegrantesAsync(o, ct);
         var presentes = asistentes.Count(a => a.Tipo == TipoAsistente.Miembro && a.Estado == EstadoAsistencia.Presente && a.ConVoto);
         var aprobadaEn = s.AprobadaEnSesionId is { } en ? await db.SesionesOrgano.AsNoTracking().Where(x => x.Id == en).Select(x => x.Numero).FirstOrDefaultAsync(ct) : null;
         var libro = s.LibroId is { } lid ? await db.LibrosActas.AsNoTracking().Where(l => l.Id == lid).Select(l => (int?)l.Tomo).FirstOrDefaultAsync(ct) : null;
-        var firmantes = s.ActaDocumentoId is not null && ctx.EstadoActa >= EstadoActa.Aprobada ? await actas.FirmantesAsync(s, o, ct) : new List<FirmanteEstado>();
+        var firmantes = s.ActaDocumentoId is not null && ctx.EstadoActa >= EstadoActaSesion.Aprobada ? await actas.FirmantesAsync(s, o, ct) : new List<FirmanteEstado>();
         var inicio = new DateTimeOffset(s.Fecha.ToDateTime(s.HoraConvocada ?? new TimeOnly(0, 0)), TimeSpan.FromHours(-6));
         var advertencias = new List<string>();
-        if (s.Estado is EstadoSesion.Programada or EstadoSesion.Convocada)
+        if (s.Estado is EstadoSesionOrgano.Programada or EstadoSesionOrgano.Convocada)
         {
             if (ReglasActas.AdvertenciaConvocatoria(s.Tipo, s.ConvocadaEn, inicio, false) is { } adv) advertencias.Add(adv);
             if (!ReglasActas.HayQuorum(presentes, integrantes, false)) advertencias.Add($"Con la asistencia registrada no hay quórum: {presentes} de {ReglasActas.Quorum(integrantes, false)} miembros con voto requeridos.");
         }
-        if (s.Estado == EstadoSesion.EnCurso && presentes < s.QuorumRequerido)
+        if (s.Estado == EstadoSesionOrgano.EnCurso && presentes < s.QuorumRequerido)
             advertencias.Add($"Se perdió el quórum: hay {presentes} miembros con voto presentes y se requieren {s.QuorumRequerido}. No se pueden tomar acuerdos.");
-        if (ctx.EstadoActa == EstadoActa.Aprobada && s.ActaDocumentoId is null && s.Consecutivo > 0)
+        if (ctx.EstadoActa == EstadoActaSesion.Aprobada && s.ActaDocumentoId is null && s.Consecutivo > 0)
             advertencias.Add("El acta está aprobada: emítala para recoger las firmas digitales.");
         if (observaciones.Any(x => x.Estado == EstadoObservacion.Pendiente) && ctx.Gestiona)
             advertencias.Add("Hay observaciones de los miembros sin resolver.");
@@ -276,7 +276,7 @@ public static class ActasApi
             puede = new
             {
                 gestionar = ctx.Gestiona,
-                observar = ctx.Miembro && ctx.EstadoActa is EstadoActa.EnRedaccion or EstadoActa.EnRevision,
+                observar = ctx.Miembro && ctx.EstadoActa is EstadoActaSesion.EnRedaccion or EstadoActaSesion.EnRevision,
                 redactar = ctx.Gestiona && ctx.Redactable,
             },
         });
@@ -303,14 +303,14 @@ public static class ActasApi
         var sesion = new SesionOrgano
         {
             OrganoId = id, Numero = numero, Consecutivo = consecutivo, Tipo = s.Tipo, Fecha = s.Fecha, HoraConvocada = s.Hora, Modalidad = s.Modalidad,
-            Lugar = Limpio(s.Lugar), EnlaceVirtual = Limpio(s.EnlaceVirtual), Estado = EstadoSesion.Programada, EstadoActa = EstadoActa.SinIniciar,
+            Lugar = Limpio(s.Lugar), EnlaceVirtual = Limpio(s.EnlaceVirtual), Estado = EstadoSesionOrgano.Programada, EstadoActa = EstadoActaSesion.SinIniciar,
             PresidePorId = miembros.FirstOrDefault(m => m.Rol == RolOrgano.Presidencia)?.UsuarioId,
         };
         db.SesionesOrgano.Add(sesion);
         // NTN-006: capítulo I aprobación del orden del día; capítulo II aprobación de actas.
-        db.PuntosSesion.Add(new PuntoSesion { SesionId = sesion.Id, Orden = 1, Capitulo = 1, Numero = "1", Titulo = "Comprobación del quórum y aprobación del orden del día", Tipo = TipoPunto.AprobacionOrdenDelDia });
+        db.PuntosSesion.Add(new PuntoSesion { SesionId = sesion.Id, Orden = 1, Capitulo = 1, Numero = "1", Titulo = "Comprobación del quórum y aprobación del orden del día", Tipo = TipoPuntoSesion.AprobacionOrdenDelDia });
         if (s.Tipo == TipoSesionOrgano.Ordinaria)
-            db.PuntosSesion.Add(new PuntoSesion { SesionId = sesion.Id, Orden = 2, Capitulo = 2, Numero = "2", Titulo = "Lectura, discusión y aprobación de actas anteriores", Tipo = TipoPunto.AprobacionActas });
+            db.PuntosSesion.Add(new PuntoSesion { SesionId = sesion.Id, Orden = 2, Capitulo = 2, Numero = "2", Titulo = "Lectura, discusión y aprobación de actas anteriores", Tipo = TipoPuntoSesion.AprobacionActas });
         var orden = 0;
         foreach (var m in miembros)
             db.AsistentesSesion.Add(new AsistenteSesion
@@ -331,7 +331,7 @@ public static class ActasApi
         if (ctx is null) return error!;
         var s = ctx.Sesion;
         if (!ctx.Redactable) return Conflicto("El acta ya fue aprobada: los datos de la sesión no se modifican.");
-        var planificada = s.Estado is EstadoSesion.Programada or EstadoSesion.Convocada;
+        var planificada = s.Estado is EstadoSesionOrgano.Programada or EstadoSesionOrgano.Convocada;
         if (!planificada && (d.Fecha != s.Fecha || d.Tipo != s.Tipo || d.Numero.Trim() != s.Numero))
             return Conflicto("La sesión ya se inició: su número, tipo y fecha no cambian.");
         if (d.Modalidad != ModalidadSesion.Virtual && string.IsNullOrWhiteSpace(d.Lugar)) return Respuestas.Validacion("lugar", "Indique el lugar de la sesión.");
@@ -354,10 +354,10 @@ public static class ActasApi
         var (ctx, error) = await CargarAsync(sid, true, http, db, acceso, ct);
         if (ctx is null) return error!;
         var s = ctx.Sesion;
-        if (s.Estado is not (EstadoSesion.Programada or EstadoSesion.Convocada)) return Conflicto("Solo se cancela una sesión que no ha iniciado.");
+        if (s.Estado is not (EstadoSesionOrgano.Programada or EstadoSesionOrgano.Convocada)) return Conflicto("Solo se cancela una sesión que no ha iniciado.");
         if (string.IsNullOrWhiteSpace(m.Motivo)) return Respuestas.Validacion("motivo", "Indique el motivo de la cancelación.");
-        var convocada = s.Estado == EstadoSesion.Convocada;
-        s.Estado = EstadoSesion.Cancelada; s.MotivoCancelacion = m.Motivo.Trim();
+        var convocada = s.Estado == EstadoSesionOrgano.Convocada;
+        s.Estado = EstadoSesionOrgano.Cancelada; s.MotivoCancelacion = m.Motivo.Trim();
         await db.SaveChangesAsync(ct);
         await BitacoraAsync(bitacora, "sesion.cancelada", $"Se canceló la sesión {s.Numero}. Motivo: {s.MotivoCancelacion}", s, ct, SeveridadEvento.Media);
         if (convocada)
@@ -371,10 +371,10 @@ public static class ActasApi
 
     // ── Orden del día ──
 
-    private static int CapituloPorTipo(TipoPunto t, int ultimo) => t switch
+    private static int CapituloPorTipo(TipoPuntoSesion t, int ultimo) => t switch
     {
-        TipoPunto.AprobacionOrdenDelDia => 1,
-        TipoPunto.AprobacionActas => 2,
+        TipoPuntoSesion.AprobacionOrdenDelDia => 1,
+        TipoPuntoSesion.AprobacionActas => 2,
         _ => Math.Max(3, ultimo),
     };
 
@@ -394,7 +394,7 @@ public static class ActasApi
             Capitulo = p.Capitulo ?? CapituloPorTipo(p.Tipo, puntos.Count == 0 ? 3 : puntos.Max(x => x.Capitulo)),
             Numero = SiguienteNumero(puntos), Titulo = p.Titulo.Trim(), Descripcion = Limpio(p.Descripcion), Tipo = p.Tipo, Expositor = Limpio(p.Expositor),
         };
-        if (s.Estado == EstadoSesion.EnCurso)
+        if (s.Estado == EstadoSesionOrgano.EnCurso)
         {
             // Asunto fuera del orden del día: dos tercios presentes y urgencia declarada por todos (art. 54.4 LGAP).
             var o = ctx.Organo;
@@ -402,7 +402,7 @@ public static class ActasApi
             var presentes = await actas.PresentesConVotoAsync(s.Id, ct);
             var votos = p.VotosUrgencia ?? [];
             if (ReglasActas.ErrorVotos(presentes, votos.Select(v => (v.UsuarioId, v.Sentido, v.Razonamiento)).ToList()) is { } ev) return Respuestas.Validacion("votosUrgencia", ev);
-            var unanime = votos.All(v => v.Sentido == SentidoVoto.AFavor);
+            var unanime = votos.All(v => v.Sentido == SentidoVotoSesion.AFavor);
             if (ReglasActas.ErrorUrgencia(presentes.Count, integrantes, unanime) is { } eu) return Respuestas.Validacion("votosUrgencia", eu);
             nuevo.Urgente = true;
             db.PuntosSesion.Add(nuevo);
@@ -418,14 +418,14 @@ public static class ActasApi
             await BitacoraAsync(bitacora, "sesion.punto_urgente", $"En la sesión {s.Numero} se incluyó por urgencia el asunto «{nuevo.Titulo}».", s, ct, SeveridadEvento.Media);
             return Results.Created($"/api/acuerdos/sesiones/{s.Id}", new { nuevo.Id });
         }
-        if (s.Estado is not (EstadoSesion.Programada or EstadoSesion.Convocada))
+        if (s.Estado is not (EstadoSesionOrgano.Programada or EstadoSesionOrgano.Convocada))
             return Conflicto("La sesión ya terminó: no se agregan puntos al orden del día.");
         db.PuntosSesion.Add(nuevo);
         await db.SaveChangesAsync(ct);
         return Results.Created($"/api/acuerdos/sesiones/{s.Id}", new
         {
             nuevo.Id,
-            advertencia = s.Estado == EstadoSesion.Convocada ? "La sesión ya se convocó: vuelva a enviar la convocatoria para comunicar el orden del día actualizado." : null,
+            advertencia = s.Estado == EstadoSesionOrgano.Convocada ? "La sesión ya se convocó: vuelva a enviar la convocatoria para comunicar el orden del día actualizado." : null,
         });
     }
 
@@ -435,7 +435,7 @@ public static class ActasApi
         var (ctx, error) = await CargarAsync(sid, true, http, db, acceso, ct);
         if (ctx is null) return error!;
         var s = ctx.Sesion;
-        if (s.Estado is not (EstadoSesion.Programada or EstadoSesion.Convocada)) return Conflicto("El orden del día ya no se modifica.");
+        if (s.Estado is not (EstadoSesionOrgano.Programada or EstadoSesionOrgano.Convocada)) return Conflicto("El orden del día ya no se modifica.");
         var items = await OrdenDelDiaAcuerdosApi.PuntosAsync(db, s.OrganoId, await servicio.HoyAsync(ct), await servicio.FeriadosAsync(ct), ct);
         if (items.Count == 0) return Conflicto("No hay acuerdos con asuntos de seguimiento pendientes para este órgano.");
         var puntos = await db.PuntosSesion.Where(x => x.SesionId == s.Id).ToListAsync(ct);
@@ -445,7 +445,7 @@ public static class ActasApi
         {
             SesionId = s.Id, Orden = (puntos.Count == 0 ? 0 : puntos.Max(x => x.Orden)) + 1, Capitulo = Math.Max(3, puntos.Count == 0 ? 3 : puntos.Max(x => x.Capitulo)),
             Numero = SiguienteNumero(puntos), Titulo = "Informe de seguimiento de acuerdos", Descripcion = detalle.Length > 4000 ? detalle[..3990] + "…" : detalle,
-            Tipo = TipoPunto.Informe, Expositor = "Secretaría",
+            Tipo = TipoPuntoSesion.Informe, Expositor = "Secretaría",
         };
         db.PuntosSesion.Add(nuevo);
         await db.SaveChangesAsync(ct);
@@ -456,7 +456,7 @@ public static class ActasApi
     {
         var (ctx, error) = await CargarAsync(sid, true, http, db, acceso, ct);
         if (ctx is null) return error!;
-        if (ctx.Sesion.Estado is not (EstadoSesion.Programada or EstadoSesion.Convocada)) return Conflicto("El orden del día se reordena antes de iniciar la sesión.");
+        if (ctx.Sesion.Estado is not (EstadoSesionOrgano.Programada or EstadoSesionOrgano.Convocada)) return Conflicto("El orden del día se reordena antes de iniciar la sesión.");
         var puntos = await db.PuntosSesion.Where(x => x.SesionId == sid).ToListAsync(ct);
         if (o.Ids.Count != puntos.Count || puntos.Any(p => !o.Ids.Contains(p.Id))) return Respuestas.Validacion("ids", "Envíe todos los puntos del orden del día.");
         for (var i = 0; i < o.Ids.Count; i++)
@@ -491,7 +491,7 @@ public static class ActasApi
     {
         var (ctx, error) = await CargarAsync(sid, true, http, db, acceso, ct);
         if (ctx is null) return error!;
-        if (ctx.Sesion.Estado is not (EstadoSesion.Programada or EstadoSesion.Convocada))
+        if (ctx.Sesion.Estado is not (EstadoSesionOrgano.Programada or EstadoSesionOrgano.Convocada))
             return Conflicto("La sesión ya se inició: el punto no se elimina; márquelo como retirado o pospuesto.");
         var p = await db.PuntosSesion.FirstOrDefaultAsync(x => x.Id == pid && x.SesionId == sid, ct);
         if (p is null) return Respuestas.NoEncontrado("El punto");
@@ -506,7 +506,7 @@ public static class ActasApi
     {
         var (ctx, error) = await CargarAsync(sid, true, http, db, acceso, ct);
         if (ctx is null) return error!;
-        if (!ctx.Redactable || ctx.Sesion.Estado is EstadoSesion.Programada or EstadoSesion.Convocada)
+        if (!ctx.Redactable || ctx.Sesion.Estado is EstadoSesionOrgano.Programada or EstadoSesionOrgano.Convocada)
             return Conflicto("Las intervenciones se registran durante la sesión o al redactar el acta, antes de su aprobación.");
         if (!await db.PuntosSesion.AnyAsync(x => x.Id == pid && x.SesionId == sid, ct)) return Respuestas.NoEncontrado("El punto");
         var orden = (await db.IntervencionesPunto.Where(x => x.PuntoId == pid).MaxAsync(x => (int?)x.Orden, ct) ?? 0) + 1;
@@ -581,7 +581,7 @@ public static class ActasApi
         var (ctx, error) = await CargarAsync(sid, true, http, db, acceso, ct);
         if (ctx is null) return error!;
         var (s, o) = (ctx.Sesion, ctx.Organo);
-        if (s.Estado is not (EstadoSesion.Programada or EstadoSesion.Convocada)) return Conflicto("Solo se convoca una sesión que no ha iniciado.");
+        if (s.Estado is not (EstadoSesionOrgano.Programada or EstadoSesionOrgano.Convocada)) return Conflicto("Solo se convoca una sesión que no ha iniciado.");
         var puntos = await actas.PuntosAsync(s.Id, ct);
         if (s.Tipo == TipoSesionOrgano.Extraordinaria && !puntos.Any(p => p.Capitulo >= 3 && p.Estado != EstadoPunto.Retirado))
             return Respuestas.Validacion("puntos", "La convocatoria a sesión extraordinaria debe llevar el orden del día con los asuntos por tratar (art. 52.2 LGAP).");
@@ -603,8 +603,8 @@ public static class ActasApi
             $"Convocatoria y orden del día de la sesión {tipo} {s.Numero} del {o.Nombre}.", $"convocatoria-{o.Codigo}-{s.Numero}.pdf", expediente, o.UnidadSecretariaId,
             usuario.Id, true, codigo, NivelesAcceso.Interno, ct);
         db.DocumentosSesion.Add(new DocumentoSesion { SesionId = s.Id, DocumentoId = doc.Id, Tipo = TipoDocumentoSesion.Convocatoria, VinculadoPorId = usuario.Id });
-        var reconvocada = s.Estado == EstadoSesion.Convocada;
-        s.Estado = EstadoSesion.Convocada; s.ConvocadaEn = ahora; s.ConvocadaPorId = usuario.Id;
+        var reconvocada = s.Estado == EstadoSesionOrgano.Convocada;
+        s.Estado = EstadoSesionOrgano.Convocada; s.ConvocadaEn = ahora; s.ConvocadaPorId = usuario.Id;
         await db.SaveChangesAsync(ct);
         var destinatarios = convocados.Select(x => x.Id).Concat(invitados.Where(i => i.UsuarioId != null).Select(i => i.UsuarioId!.Value)).Distinct().ToList();
         var cuando = $"{s.Fecha:dd/MM/yyyy}{(s.HoraConvocada is { } h ? $" a las {h:HH\\:mm}" : "")}";
@@ -661,15 +661,15 @@ public static class ActasApi
         var (ctx, error) = await CargarAsync(sid, true, http, db, acceso, ct);
         if (ctx is null) return error!;
         var (s, o) = (ctx.Sesion, ctx.Organo);
-        if (s.Estado is not (EstadoSesion.Programada or EstadoSesion.Convocada)) return Conflicto("La sesión ya se inició o no está programada.");
+        if (s.Estado is not (EstadoSesionOrgano.Programada or EstadoSesionOrgano.Convocada)) return Conflicto("La sesión ya se inició o no está programada.");
         var integrantes = await actas.IntegrantesAsync(o, ct);
         if (integrantes == 0) return Conflicto("El órgano no tiene miembros con voto: regístrelos o indique sus integrantes.");
         var presentes = await actas.PresentesConVotoAsync(sid, ct);
         var requerido = ReglasActas.Quorum(integrantes, i.SegundaConvocatoria);
         if (i.SinQuorum)
         {
-            s.Estado = EstadoSesion.SinQuorum; s.HoraInicio = i.Hora; s.QuorumRequerido = requerido; s.PresentesAlIniciar = presentes.Count; s.SegundaConvocatoria = i.SegundaConvocatoria;
-            s.EstadoActa = EstadoActa.EnRedaccion;
+            s.Estado = EstadoSesionOrgano.SinQuorum; s.HoraInicio = i.Hora; s.QuorumRequerido = requerido; s.PresentesAlIniciar = presentes.Count; s.SegundaConvocatoria = i.SegundaConvocatoria;
+            s.EstadoActa = EstadoActaSesion.EnRedaccion;
             await db.SaveChangesAsync(ct);
             await BitacoraAsync(bitacora, "sesion.sin_quorum", $"La sesión {o.Codigo}-{s.Numero} no se celebró por falta de quórum ({presentes.Count} de {requerido}).", s, ct, SeveridadEvento.Media);
             return Results.Ok(new { estado = s.Estado });
@@ -685,7 +685,7 @@ public static class ActasApi
             .Select(a => a.Nombre).ToListAsync(ct);
         if (remotos.Count > 0)
             return Respuestas.Validacion("asistencia", $"Indique desde dónde (cantón y provincia) se conecta: {string.Join(", ", remotos)}. Lo exige la NTN-006 para quien asiste por medios telemáticos.");
-        s.Estado = EstadoSesion.EnCurso; s.HoraInicio = i.Hora; s.SegundaConvocatoria = i.SegundaConvocatoria; s.QuorumRequerido = requerido; s.PresentesAlIniciar = presentes.Count;
+        s.Estado = EstadoSesionOrgano.EnCurso; s.HoraInicio = i.Hora; s.SegundaConvocatoria = i.SegundaConvocatoria; s.QuorumRequerido = requerido; s.PresentesAlIniciar = presentes.Count;
         s.PresidePorId ??= await db.MiembrosOrgano.AsNoTracking().Where(m => m.OrganoId == o.Id && m.Activo && m.Rol == RolOrgano.Presidencia).Select(m => (Guid?)m.UsuarioId).FirstOrDefaultAsync(ct);
         await db.SaveChangesAsync(ct);
         await BitacoraAsync(bitacora, "sesion.iniciada", $"Se inició la sesión {o.Codigo}-{s.Numero} a las {i.Hora:HH\\:mm} con {presentes.Count} de {integrantes} miembros con voto" +
@@ -705,7 +705,7 @@ public static class ActasApi
         var (ctx, error) = await CargarAsync(sid, true, http, db, acceso, ct);
         if (ctx is null) return error!;
         var (s, o) = (ctx.Sesion, ctx.Organo);
-        if (s.Estado != EstadoSesion.EnCurso) return Conflicto("Las votaciones se registran con la sesión en curso.");
+        if (s.Estado != EstadoSesionOrgano.EnCurso) return Conflicto("Las votaciones se registran con la sesión en curso.");
         var punto = await db.PuntosSesion.FirstOrDefaultAsync(p => p.Id == v.PuntoId && p.SesionId == sid, ct);
         if (punto is null) return Respuestas.Validacion("puntoId", "Elija un punto del orden del día de esta sesión.");
         if (punto.Estado == EstadoPunto.Retirado) return Respuestas.Validacion("puntoId", "El punto fue retirado del orden del día.");
@@ -740,7 +740,7 @@ public static class ActasApi
                 if (!aprobada) break;
                 var previos = await db.VotacionesSesion.CountAsync(x => x.PuntoId == punto.Id && x.AcuerdoId != null, ct);
                 var numeroEnActa = await db.VotacionesSesion.CountAsync(x => x.SesionId == sid && x.AcuerdoId != null, ct) + 1;
-                var contra = votos.Where(x => x.Sentido == SentidoVoto.EnContra).Select(x => nombres.GetValueOrDefault(x.UsuarioId) ?? "—").ToList();
+                var contra = votos.Where(x => x.Sentido == SentidoVotoSesion.EnContra).Select(x => nombres.GetValueOrDefault(x.UsuarioId) ?? "—").ToList();
                 var (acuerdo, campo, err) = await acuerdos.RegistrarAsync(new DatosAcuerdo(o.Id, s.Id, ReglasActas.ArticuloAcuerdo(punto.Numero, previos), a.Titulo, a.Texto, a.Considerandos,
                     a.Tipo, a.TemaId, comp.AFavor, comp.EnContra, contra.Count == 0 ? null : string.Join(", ", contra),
                     v.Firmeza ? AprobacionAcuerdo.Definitiva : AprobacionAcuerdo.Ordinaria, a.PlazoTipo, a.PlazoDias, a.FechaFija, a.NivelAcceso, a.ResponsableId, a.Corresponsables),
@@ -785,7 +785,7 @@ public static class ActasApi
                 {
                     var (f, c) = await acuerdos.AprobarActaAsync(x, s.Id, ctx.Ambito.UsuarioId, $"en la sesión {s.Numero}", ct);
                     firmes += f; comunicados += c;
-                    if (x.EstadoActa < EstadoActa.Aprobada) x.EstadoActa = EstadoActa.Aprobada;
+                    if (x.EstadoActa < EstadoActaSesion.Aprobada) x.EstadoActa = EstadoActaSesion.Aprobada;
                 }
                 await db.SaveChangesAsync(ct);
                 await BitacoraAsync(bitacora, "sesion.votacion", $"{votacion.Objeto}: aprobada.", s, ct, SeveridadEvento.Media);
@@ -818,7 +818,7 @@ public static class ActasApi
     {
         var (ctx, error) = await CargarAsync(sid, true, http, db, acceso, ct);
         if (ctx is null) return error!;
-        if (ctx.Sesion.Estado != EstadoSesion.EnCurso) return Conflicto("Solo se anula una votación con la sesión en curso.");
+        if (ctx.Sesion.Estado != EstadoSesionOrgano.EnCurso) return Conflicto("Solo se anula una votación con la sesión en curso.");
         var v = await db.VotacionesSesion.FirstOrDefaultAsync(x => x.Id == vid && x.SesionId == sid, ct);
         if (v is null) return Respuestas.NoEncontrado("La votación");
         if (v.Tipo is TipoVotacion.AprobacionActa or TipoVotacion.Urgencia) return Conflicto("Esta votación ya produjo efectos (firmeza o inclusión de un asunto): no se anula.");
@@ -851,12 +851,12 @@ public static class ActasApi
         var (ctx, error) = await CargarAsync(sid, true, http, db, acceso, ct);
         if (ctx is null) return error!;
         var s = ctx.Sesion;
-        if (s.Estado != EstadoSesion.EnCurso) return Conflicto("La sesión no está en curso.");
+        if (s.Estado != EstadoSesionOrgano.EnCurso) return Conflicto("La sesión no está en curso.");
         if (s.HoraInicio is { } ini && h.Hora < ini) return Respuestas.Validacion("hora", "La hora de cierre es anterior a la de inicio.");
         foreach (var p in await db.PuntosSesion.Where(x => x.SesionId == sid && x.Estado == EstadoPunto.Pendiente).ToListAsync(ct))
-            if (p.Tipo is not (TipoPunto.AprobacionOrdenDelDia or TipoPunto.AprobacionActas) && !await db.VotacionesSesion.AnyAsync(x => x.PuntoId == p.Id, ct) && string.IsNullOrWhiteSpace(p.Deliberacion)) p.Estado = EstadoPunto.Pospuesto;
+            if (p.Tipo is not (TipoPuntoSesion.AprobacionOrdenDelDia or TipoPuntoSesion.AprobacionActas) && !await db.VotacionesSesion.AnyAsync(x => x.PuntoId == p.Id, ct) && string.IsNullOrWhiteSpace(p.Deliberacion)) p.Estado = EstadoPunto.Pospuesto;
             else p.Estado = EstadoPunto.Conocido;
-        s.Estado = EstadoSesion.Finalizada; s.HoraFin = h.Hora; s.EstadoActa = EstadoActa.EnRedaccion;
+        s.Estado = EstadoSesionOrgano.Finalizada; s.HoraFin = h.Hora; s.EstadoActa = EstadoActaSesion.EnRedaccion;
         await db.SaveChangesAsync(ct);
         await BitacoraAsync(bitacora, "sesion.finalizada", $"Se levantó la sesión {s.Numero} a las {h.Hora:HH\\:mm}.", s, ct);
         return Results.NoContent();
@@ -869,10 +869,10 @@ public static class ActasApi
         var (ctx, error) = await CargarAsync(sid, false, http, db, acceso, ct);
         if (ctx is null) return error!;
         var s = ctx.Sesion;
-        if (s.Estado is EstadoSesion.Programada or EstadoSesion.Convocada or EstadoSesion.Cancelada)
+        if (s.Estado is EstadoSesionOrgano.Programada or EstadoSesionOrgano.Convocada or EstadoSesionOrgano.Cancelada)
             return Conflicto("El acta se redacta una vez iniciada la sesión.");
-        var pdf = DocumentosActas.Acta(await actas.DatosAsync(s, ctx.EstadoActa < EstadoActa.Aprobada, ct));
-        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "acta.descarga", Descripcion: $"Descarga del {(ctx.EstadoActa < EstadoActa.Aprobada ? "borrador del " : "")}acta {ctx.Organo.Codigo}-{s.Numero}.",
+        var pdf = DocumentosActas.Acta(await actas.DatosAsync(s, ctx.EstadoActa < EstadoActaSesion.Aprobada, ct));
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "acta.descarga", Descripcion: $"Descarga del {(ctx.EstadoActa < EstadoActaSesion.Aprobada ? "borrador del " : "")}acta {ctx.Organo.Codigo}-{s.Numero}.",
             EntidadTipo: "SesionOrgano", EntidadId: s.Id.ToString()), ct);
         return Results.File(pdf, "application/pdf", $"acta-{ctx.Organo.Codigo}-{s.Numero}.pdf");
     }
@@ -883,8 +883,8 @@ public static class ActasApi
         var (ctx, error) = await CargarAsync(sid, true, http, db, acceso, ct);
         if (ctx is null) return error!;
         var s = ctx.Sesion;
-        if (ctx.EstadoActa is not (EstadoActa.EnRedaccion or EstadoActa.EnRevision)) return Conflicto("Solo se circula el borrador de un acta en redacción.");
-        s.EstadoActa = EstadoActa.EnRevision; s.ActaCirculadaEn = DateTimeOffset.UtcNow; s.ObservacionesHasta = c.Hasta;
+        if (ctx.EstadoActa is not (EstadoActaSesion.EnRedaccion or EstadoActaSesion.EnRevision)) return Conflicto("Solo se circula el borrador de un acta en redacción.");
+        s.EstadoActa = EstadoActaSesion.EnRevision; s.ActaCirculadaEn = DateTimeOffset.UtcNow; s.ObservacionesHasta = c.Hasta;
         await db.SaveChangesAsync(ct);
         var miembros = await MiembrosAvisoAsync(db, s.OrganoId, ct);
         await avisos.AUsuariosAsync(miembros, new Aviso("acta.borrador", $"Borrador del acta {ctx.Organo.Codigo}-{s.Numero} para revisión",
@@ -900,7 +900,7 @@ public static class ActasApi
         var (ctx, error) = await CargarAsync(sid, false, http, db, acceso, ct);
         if (ctx is null) return error!;
         if (!ctx.Miembro) return Respuestas.Error("Solo los miembros del órgano hacen observaciones al acta.", 403);
-        if (ctx.EstadoActa is not (EstadoActa.EnRedaccion or EstadoActa.EnRevision)) return Conflicto("El acta ya no recibe observaciones.");
+        if (ctx.EstadoActa is not (EstadoActaSesion.EnRedaccion or EstadoActaSesion.EnRevision)) return Conflicto("El acta ya no recibe observaciones.");
         var x = new ObservacionActa { SesionId = sid, UsuarioId = ctx.Ambito.UsuarioId, Texto = o.Texto.Trim() };
         db.ObservacionesActa.Add(x);
         await db.SaveChangesAsync(ct);
@@ -930,10 +930,10 @@ public static class ActasApi
     {
         var (ctx, error) = await CargarAsync(sid, true, http, db, acceso, ct);
         if (ctx is null) return error!;
-        if (ctx.EstadoActa >= EstadoActa.Firmada) return Conflicto("El acta ya está firmada.");
+        if (ctx.EstadoActa >= EstadoActaSesion.Firmada) return Conflicto("El acta ya está firmada.");
         ctx.Sesion.NotaCorreccion = Limpio(n.Nota);
         await db.SaveChangesAsync(ct);
-        return Results.Ok(new { reemitir = ctx.Sesion.ActaDocumentoId is not null && ctx.EstadoActa == EstadoActa.Aprobada });
+        return Results.Ok(new { reemitir = ctx.Sesion.ActaDocumentoId is not null && ctx.EstadoActa == EstadoActaSesion.Aprobada });
     }
 
     /// <summary>
@@ -946,9 +946,9 @@ public static class ActasApi
         var (ctx, error) = await CargarAsync(sid, true, http, db, acceso, ct);
         if (ctx is null) return error!;
         var (s, o) = (ctx.Sesion, ctx.Organo);
-        if (ctx.EstadoActa != EstadoActa.Aprobada) return Conflicto(ctx.EstadoActa < EstadoActa.Aprobada
+        if (ctx.EstadoActa != EstadoActaSesion.Aprobada) return Conflicto(ctx.EstadoActa < EstadoActaSesion.Aprobada
             ? "El acta se emite para firma una vez aprobada por el órgano en una sesión posterior (art. 56.2 LGAP)." : "El acta ya está firmada.");
-        if (s.Estado is EstadoSesion.Programada or EstadoSesion.Convocada or EstadoSesion.Cancelada) return Conflicto("La sesión no se celebró.");
+        if (s.Estado is EstadoSesionOrgano.Programada or EstadoSesionOrgano.Convocada or EstadoSesionOrgano.Cancelada) return Conflicto("La sesión no se celebró.");
         if (s.ActaDocumentoId is { } previo)
         {
             var firmantesPrevios = await actas.FirmantesAsync(s, o, ct);

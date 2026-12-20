@@ -12,7 +12,7 @@ public sealed class PruebasActas
 {
     private static readonly Guid A = Guid.NewGuid(), B = Guid.NewGuid(), C = Guid.NewGuid(), D = Guid.NewGuid(), E = Guid.NewGuid();
 
-    private static VotoComputo V(Guid u, SentidoVoto s, bool preside = false) => new(u, s, preside);
+    private static VotoComputo V(Guid u, SentidoVotoSesion s, bool preside = false) => new(u, s, preside);
 
     // ── Quórum y mayorías ──
 
@@ -44,22 +44,22 @@ public sealed class PruebasActas
     [Fact]
     public void Mayoria_absoluta_de_los_presentes_y_los_inhibidos_no_cuentan()
     {
-        var r = ReglasActas.Computar([V(A, SentidoVoto.AFavor), V(B, SentidoVoto.AFavor), V(C, SentidoVoto.EnContra), V(D, SentidoVoto.Inhibido)], MayoriaRequerida.Absoluta, 7);
+        var r = ReglasActas.Computar([V(A, SentidoVotoSesion.AFavor), V(B, SentidoVotoSesion.AFavor), V(C, SentidoVotoSesion.EnContra), V(D, SentidoVotoSesion.Inhibido)], MayoriaRequerida.Absoluta, 7);
         Assert.Equal(ResultadoVotacion.Aprobada, r.Resultado);
         Assert.Equal(3, r.Base);
         Assert.Equal(1, r.Inhibidos);
-        var rechazo = ReglasActas.Computar([V(A, SentidoVoto.AFavor), V(B, SentidoVoto.EnContra), V(C, SentidoVoto.EnContra)], MayoriaRequerida.Absoluta, 7);
+        var rechazo = ReglasActas.Computar([V(A, SentidoVotoSesion.AFavor), V(B, SentidoVotoSesion.EnContra), V(C, SentidoVotoSesion.EnContra)], MayoriaRequerida.Absoluta, 7);
         Assert.Equal(ResultadoVotacion.Rechazada, rechazo.Resultado);
     }
 
     [Fact]
     public void En_empate_decide_el_voto_de_calidad_de_la_presidencia()
     {
-        var aprueba = ReglasActas.Computar([V(A, SentidoVoto.AFavor, preside: true), V(B, SentidoVoto.AFavor), V(C, SentidoVoto.EnContra), V(D, SentidoVoto.EnContra)],
+        var aprueba = ReglasActas.Computar([V(A, SentidoVotoSesion.AFavor, preside: true), V(B, SentidoVotoSesion.AFavor), V(C, SentidoVotoSesion.EnContra), V(D, SentidoVotoSesion.EnContra)],
             MayoriaRequerida.Absoluta, 5);
         Assert.Equal(ResultadoVotacion.Aprobada, aprueba.Resultado);
         Assert.True(aprueba.VotoCalidad);
-        var rechaza = ReglasActas.Computar([V(A, SentidoVoto.EnContra, preside: true), V(B, SentidoVoto.AFavor), V(C, SentidoVoto.EnContra), V(D, SentidoVoto.AFavor)],
+        var rechaza = ReglasActas.Computar([V(A, SentidoVotoSesion.EnContra, preside: true), V(B, SentidoVotoSesion.AFavor), V(C, SentidoVotoSesion.EnContra), V(D, SentidoVotoSesion.AFavor)],
             MayoriaRequerida.Absoluta, 5);
         Assert.Equal(ResultadoVotacion.Rechazada, rechaza.Resultado);
         Assert.True(rechaza.VotoCalidad);
@@ -69,7 +69,7 @@ public sealed class PruebasActas
     public void La_mayoria_calificada_se_cuenta_sobre_la_totalidad_de_los_integrantes()
     {
         // 4 a favor de 7 integrantes: mayoría de presentes, pero no dos tercios de la totalidad (5).
-        var r = ReglasActas.Computar([V(A, SentidoVoto.AFavor), V(B, SentidoVoto.AFavor), V(C, SentidoVoto.AFavor), V(D, SentidoVoto.AFavor)], MayoriaRequerida.DosTerciosTotalidad, 7);
+        var r = ReglasActas.Computar([V(A, SentidoVotoSesion.AFavor), V(B, SentidoVotoSesion.AFavor), V(C, SentidoVotoSesion.AFavor), V(D, SentidoVotoSesion.AFavor)], MayoriaRequerida.DosTerciosTotalidad, 7);
         Assert.Equal(ResultadoVotacion.Rechazada, r.Resultado);
         Assert.True(ReglasActas.FirmezaValida(5, 7));
         Assert.False(ReglasActas.FirmezaValida(4, 7));
@@ -79,11 +79,11 @@ public sealed class PruebasActas
     public void Todos_los_presentes_con_voto_votan_una_vez_y_la_inhibicion_se_justifica()
     {
         Guid[] presentes = [A, B, C];
-        Assert.Null(ReglasActas.ErrorVotos(presentes, [(A, SentidoVoto.AFavor, null), (B, SentidoVoto.EnContra, "No comparto"), (C, SentidoVoto.Inhibido, "Parentesco con el oferente")]));
-        Assert.NotNull(ReglasActas.ErrorVotos(presentes, [(A, SentidoVoto.AFavor, null), (B, SentidoVoto.AFavor, null)]));
-        Assert.NotNull(ReglasActas.ErrorVotos(presentes, [(A, SentidoVoto.AFavor, null), (B, SentidoVoto.AFavor, null), (C, SentidoVoto.Inhibido, null)]));
-        Assert.NotNull(ReglasActas.ErrorVotos(presentes, [(A, SentidoVoto.AFavor, null), (A, SentidoVoto.AFavor, null), (B, SentidoVoto.AFavor, null), (C, SentidoVoto.AFavor, null)]));
-        Assert.NotNull(ReglasActas.ErrorVotos(presentes, [(A, SentidoVoto.AFavor, null), (B, SentidoVoto.AFavor, null), (C, SentidoVoto.AFavor, null), (E, SentidoVoto.AFavor, null)]));
+        Assert.Null(ReglasActas.ErrorVotos(presentes, [(A, SentidoVotoSesion.AFavor, null), (B, SentidoVotoSesion.EnContra, "No comparto"), (C, SentidoVotoSesion.Inhibido, "Parentesco con el oferente")]));
+        Assert.NotNull(ReglasActas.ErrorVotos(presentes, [(A, SentidoVotoSesion.AFavor, null), (B, SentidoVotoSesion.AFavor, null)]));
+        Assert.NotNull(ReglasActas.ErrorVotos(presentes, [(A, SentidoVotoSesion.AFavor, null), (B, SentidoVotoSesion.AFavor, null), (C, SentidoVotoSesion.Inhibido, null)]));
+        Assert.NotNull(ReglasActas.ErrorVotos(presentes, [(A, SentidoVotoSesion.AFavor, null), (A, SentidoVotoSesion.AFavor, null), (B, SentidoVotoSesion.AFavor, null), (C, SentidoVotoSesion.AFavor, null)]));
+        Assert.NotNull(ReglasActas.ErrorVotos(presentes, [(A, SentidoVotoSesion.AFavor, null), (B, SentidoVotoSesion.AFavor, null), (C, SentidoVotoSesion.AFavor, null), (E, SentidoVotoSesion.AFavor, null)]));
         Assert.NotNull(ReglasActas.ErrorVotos([], []));
     }
 
@@ -120,7 +120,7 @@ public sealed class PruebasActas
     // ── Aprobación y firmas ──
 
     private static SesionOrgano SesionDe(string numero, DateOnly fecha, int consecutivo, Guid? organo = null)
-        => new() { Numero = numero, Fecha = fecha, Consecutivo = consecutivo, OrganoId = organo ?? Guid.Empty, Estado = EstadoSesion.Finalizada };
+        => new() { Numero = numero, Fecha = fecha, Consecutivo = consecutivo, OrganoId = organo ?? Guid.Empty, Estado = EstadoSesionOrgano.Finalizada };
 
     [Fact]
     public void El_acta_se_aprueba_en_una_sesion_posterior_del_mismo_organo()
@@ -135,7 +135,7 @@ public sealed class PruebasActas
         anterior.ActaAprobada = true;
         Assert.NotNull(ReglasActas.ErrorAprobarActa(anterior, siguiente));
         var sinQuorum = SesionDe("003-2026", new DateOnly(2026, 12, 3), 3, organo);
-        sinQuorum.Estado = EstadoSesion.SinQuorum;
+        sinQuorum.Estado = EstadoSesionOrgano.SinQuorum;
         Assert.NotNull(ReglasActas.ErrorAprobarActa(sinQuorum, siguiente));
     }
 
@@ -150,9 +150,9 @@ public sealed class PruebasActas
     [Fact]
     public void El_estado_efectivo_reconoce_las_actas_aprobadas_antes_del_modulo()
     {
-        Assert.Equal(EstadoActa.Aprobada, ReglasActas.EstadoEfectivo(EstadoActa.SinIniciar, actaAprobada: true));
-        Assert.Equal(EstadoActa.Asentada, ReglasActas.EstadoEfectivo(EstadoActa.Asentada, actaAprobada: true));
-        Assert.Equal(EstadoActa.EnRevision, ReglasActas.EstadoEfectivo(EstadoActa.EnRevision, actaAprobada: false));
+        Assert.Equal(EstadoActaSesion.Aprobada, ReglasActas.EstadoEfectivo(EstadoActaSesion.SinIniciar, actaAprobada: true));
+        Assert.Equal(EstadoActaSesion.Asentada, ReglasActas.EstadoEfectivo(EstadoActaSesion.Asentada, actaAprobada: true));
+        Assert.Equal(EstadoActaSesion.EnRevision, ReglasActas.EstadoEfectivo(EstadoActaSesion.EnRevision, actaAprobada: false));
     }
 
     // ── Numeración y redacción (NTN-006) ──
@@ -214,7 +214,7 @@ public sealed class PruebasActas
     public void El_texto_de_la_votacion_nombra_a_los_votantes()
     {
         var v = new VotacionActa(TipoVotacion.Acuerdo, "Compra", "Aprobar la compra.", null, 1, "JD-5-001-2026", ResultadoVotacion.Aprobada, 3, 1, 0, false, true,
-            [new("Ana Mora", SentidoVoto.AFavor, null), new("Luis Soto", SentidoVoto.AFavor, null), new("Eva Ruiz", SentidoVoto.AFavor, null), new("Juan Vega", SentidoVoto.EnContra, "Falta estudio")]);
+            [new("Ana Mora", SentidoVotoSesion.AFavor, null), new("Luis Soto", SentidoVotoSesion.AFavor, null), new("Eva Ruiz", SentidoVotoSesion.AFavor, null), new("Juan Vega", SentidoVotoSesion.EnContra, "Falta estudio")]);
         var t = DocumentosActas.TextoVotacion(v);
         Assert.Contains("tres votos a favor (Ana Mora, Luis Soto, Eva Ruiz)", t);
         Assert.Contains("uno en contra (Juan Vega)", t);
@@ -229,19 +229,19 @@ public sealed class PruebasActas
         var s = new SesionOrgano
         {
             Numero = "001-2026", Consecutivo = 1, Tipo = TipoSesionOrgano.Ordinaria, Fecha = new DateOnly(2026, 12, 15), HoraInicio = new TimeOnly(14, 5), HoraFin = new TimeOnly(16, 40),
-            Modalidad = ModalidadSesion.Hibrida, Lugar = "Sala de sesiones", Estado = EstadoSesion.Finalizada, QuorumRequerido = 3, NotaCorreccion = "En el artículo 3 léase «2027».",
+            Modalidad = ModalidadSesion.Hibrida, Lugar = "Sala de sesiones", Estado = EstadoSesionOrgano.Finalizada, QuorumRequerido = 3, NotaCorreccion = "En el artículo 3 léase «2027».",
         };
         var votacion = new VotacionActa(TipoVotacion.Acuerdo, "Presupuesto", "Aprobar el presupuesto ordinario 2027.", "Que la ley exige aprobarlo.", 1, "JD-3-001-2026",
             ResultadoVotacion.Aprobada, 3, 1, 1, false, true,
-            [new("Ana Mora", SentidoVoto.AFavor, null), new("Luis Soto", SentidoVoto.AFavor, null), new("Eva Ruiz", SentidoVoto.AFavor, "Con la salvedad del rubro 3"),
-             new("Juan Vega", SentidoVoto.EnContra, "No se analizaron las alternativas"), new("Rita Paz", SentidoVoto.Inhibido, "Parentesco con un proveedor")]);
+            [new("Ana Mora", SentidoVotoSesion.AFavor, null), new("Luis Soto", SentidoVotoSesion.AFavor, null), new("Eva Ruiz", SentidoVotoSesion.AFavor, "Con la salvedad del rubro 3"),
+             new("Juan Vega", SentidoVotoSesion.EnContra, "No se analizaron las alternativas"), new("Rita Paz", SentidoVotoSesion.Inhibido, "Parentesco con un proveedor")]);
         var datos = new DatosActa(marca, "Junta Directiva", "JD", s, ModalidadActa.TranscripcionLiteral, 5,
             [new("Ana Mora", "Presidenta", TipoAsistente.Miembro, EstadoAsistencia.Presente, null, ModalidadSesion.Presencial, null, null, null, true),
              new("Juan Vega", "Director", TipoAsistente.Miembro, EstadoAsistencia.Presente, null, ModalidadSesion.Virtual, "Liberia, Guanacaste", null, new TimeOnly(16, 0), true),
              new("Marta Gil", "Directora", TipoAsistente.Miembro, EstadoAsistencia.AusenteJustificado, "Incapacidad", ModalidadSesion.Presencial, null, null, null, true),
              new("Pedro León", "Asesor legal", TipoAsistente.Invitado, EstadoAsistencia.Presente, null, ModalidadSesion.Presencial, null, null, null, false)],
-            [new(1, "1", "Aprobación del orden del día", null, TipoPunto.AprobacionOrdenDelDia, null, EstadoPunto.Conocido, false, null, [], []),
-             new(3, "3", "Presupuesto ordinario 2027", "Propuesta de la Gerencia.", TipoPunto.Resolucion, "Gerencia General", EstadoPunto.Conocido, false,
+            [new(1, "1", "Aprobación del orden del día", null, TipoPuntoSesion.AprobacionOrdenDelDia, null, EstadoPunto.Conocido, false, null, [], []),
+             new(3, "3", "Presupuesto ordinario 2027", "Propuesta de la Gerencia.", TipoPuntoSesion.Resolucion, "Gerencia General", EstadoPunto.Conocido, false,
                 "Se expone la propuesta.", [new("Ana Mora", "Abrimos la discusión.", "00:10:02")], [votacion])],
             [new("Ana Mora", "Presidencia"), new("Juan Vega", "Voto disidente")], Borrador: true);
         Assert.StartsWith("%PDF", System.Text.Encoding.ASCII.GetString(DocumentosActas.Acta(datos), 0, 4));

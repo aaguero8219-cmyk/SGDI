@@ -122,7 +122,7 @@ public sealed class SesionOrgano : Entidad, IAuditable, IConFechas
     public TimeOnly? HoraConvocada { get; set; }
     public TimeOnly? HoraInicio { get; set; }
     public TimeOnly? HoraFin { get; set; }
-    public EstadoSesion Estado { get; set; }
+    public EstadoSesionOrgano Estado { get; set; }
     public DateTimeOffset? ConvocadaEn { get; set; }
     public Guid? ConvocadaPorId { get; set; }
     /// <summary>Se sesionó en segunda convocatoria (quórum de la tercera parte: art. 53.2 LGAP).</summary>
@@ -132,7 +132,7 @@ public sealed class SesionOrgano : Entidad, IAuditable, IConFechas
     public int QuorumRequerido { get; set; }
     public int PresentesAlIniciar { get; set; }
     public string? MotivoCancelacion { get; set; }
-    public EstadoActa EstadoActa { get; set; }
+    public EstadoActaSesion EstadoActa { get; set; }
     public DateTimeOffset? ActaCirculadaEn { get; set; }
     public DateOnly? ObservacionesHasta { get; set; }
     /// <summary>Correcciones que se consignan antes de las firmas (no se borra ni se enmienda el texto: NTN-006).</summary>
