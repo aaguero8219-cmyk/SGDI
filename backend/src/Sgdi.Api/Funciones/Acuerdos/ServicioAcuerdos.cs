@@ -56,8 +56,10 @@ public sealed class ServicioAcuerdos(SgdiDbContext db, ServicioNotificaciones av
         var responsables = new List<Guid>();
         if (d.ResponsableId is { } r) responsables.Add(r);
         foreach (var c in d.Corresponsables ?? []) if (!responsables.Contains(c)) responsables.Add(c);
-        var usuarios = await db.Usuarios.AsNoTracking().Where(u => responsables.Contains(u.Id) && u.Activo).Select(u => new { u.Id, u.UnidadId }).ToListAsync(ct);
+        var usuarios = await db.Usuarios.AsNoTracking().Where(u => responsables.Contains(u.Id) && u.Activo).Select(u => new { u.Id, u.UnidadId, u.NombreCompleto }).ToListAsync(ct);
         if (usuarios.Count != responsables.Count) return (null, "responsableId", "Alguna de las personas responsables no existe o está inactiva.");
+        var conAcceso = await AmbitoAcuerdos.ConAcceso(db, reloj.GetUtcNow()).Where(x => responsables.Contains(x)).Distinct().ToListAsync(ct);
+        if (usuarios.FirstOrDefault(u => !conAcceso.Contains(u.Id)) is { } sin) return (null, "responsableId", AmbitoAcuerdos.SinAcceso(sin.NombreCompleto));
         if (responsables.Count > 0 && !ReglasAcuerdo.GeneraTareas(d.Tipo)) return (null, "responsableId", "Este tipo de acuerdo no genera tareas: no lleva responsable.");
 
         var numero = ReglasAcuerdo.Numero(organo.Codigo, d.Articulo, sesion.Numero, sesion.Fecha);
@@ -200,7 +202,20 @@ public sealed class ServicioAcuerdos(SgdiDbContext db, ServicioNotificaciones av
         if (a.Estado != EstadoAcuerdo.Suspendido) return "El acuerdo no está suspendido.";
         var hoy = await HoyAsync(ct);
         a.Estado = a.EstadoAntesDeSuspender ?? (a.ComunicadoEn is null ? EstadoAcuerdo.EnFirme : EstadoAcuerdo.PorIniciar);
-        if (a.VenceEn is not null) a.VenceEn = ReglasAcuerdo.VenceAlReactivar(a.DiasRestantesAlSuspender, hoy, await FeriadosAsync(ct));
+        var antes = a.VenceEn;
+        var feriados = await FeriadosAsync(ct);
+        if (a.VenceEn is not null) a.VenceEn = ReglasAcuerdo.VenceAlReactivar(a.DiasRestantesAlSuspender, hoy, feriados);
+        if (a.Periodicidad is not null && antes is not null && a.SuspendidoEn is { } suspendido)
+        {
+            // Seguimiento periódico: el calendario de informes pendientes se corre los días que estuvo detenido
+            // (un informe que ya estaba atrasado sigue atrasado; no se le regala el atraso).
+            var dias = (int)(reloj.GetUtcNow() - suspendido).TotalDays;
+            var informes = await db.InformesPeriodicos.Where(x => x.AcuerdoId == a.Id).ToListAsync(ct);
+            foreach (var inf in informes.Where(x => x.Estado is EstadoInforme.Pendiente or EstadoInforme.Devuelto))
+                inf.Vence = ReglasAcuerdo.CorrerInforme(inf.Vence, dias, feriados);
+            if (a.FinPeriodicidad is { } fin) a.FinPeriodicidad = a.FechaFija = ReglasAcuerdo.CorrerInforme(fin, dias, feriados);
+            a.VenceEn = ReglasAcuerdo.ProximoInforme(informes.Select(x => (x.Vence, x.Estado))) ?? a.VenceEn;
+        }
         // Los avisos automáticos se recalculan con el vencimiento nuevo.
         a.UltimoAvisoAutomatico = null;
         a.EstadoAntesDeSuspender = null; a.DiasRestantesAlSuspender = null; a.SuspendidoEn = null; a.MotivoSuspension = null;

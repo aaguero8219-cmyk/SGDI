@@ -66,6 +66,28 @@ builder.Services.AddOpenApi("acuerdos", o =>
         doc.Info.Version = "1";
         doc.Info.Description = "Consulta, registro y seguimiento de acuerdos de órganos colegiados. Autenticación: X-Api-Key: sgdi_… o Authorization: Bearer sgdi_… "
             + "(clave de un sistema conectado). Se aplican los mismos permisos y el mismo ámbito por órgano que a las personas.";
+        // Esquemas de seguridad declarados, para que Swagger UI, Postman y los generadores de clientes ofrezcan dónde poner la clave.
+        doc.Components ??= new Microsoft.OpenApi.OpenApiComponents();
+        doc.Components.SecuritySchemes ??= new Dictionary<string, Microsoft.OpenApi.IOpenApiSecurityScheme>();
+        doc.Components.SecuritySchemes["ClaveApi"] = new Microsoft.OpenApi.OpenApiSecurityScheme
+        {
+            Type = Microsoft.OpenApi.SecuritySchemeType.ApiKey, In = Microsoft.OpenApi.ParameterLocation.Header, Name = "X-Api-Key",
+            Description = "Clave de un sistema conectado (sgdi_…), emitida en Sistemas conectados.",
+        };
+        doc.Components.SecuritySchemes["Portador"] = new Microsoft.OpenApi.OpenApiSecurityScheme
+        {
+            Type = Microsoft.OpenApi.SecuritySchemeType.Http, Scheme = "bearer",
+            Description = "La misma clave sgdi_… en Authorization: Bearer, o el token de sesión de una persona.",
+        };
+        doc.Security ??= [];
+        doc.Security.Add(new Microsoft.OpenApi.OpenApiSecurityRequirement { [new Microsoft.OpenApi.OpenApiSecuritySchemeReference("ClaveApi", doc)] = [] });
+        doc.Security.Add(new Microsoft.OpenApi.OpenApiSecurityRequirement { [new Microsoft.OpenApi.OpenApiSecuritySchemeReference("Portador", doc)] = [] });
+        return Task.CompletedTask;
+    });
+    // El portal público de transparencia no pide credenciales.
+    o.AddOperationTransformer((op, ctx, _) =>
+    {
+        if (ctx.Description.RelativePath?.StartsWith("api/publico/", StringComparison.Ordinal) == true) op.Security = [];
         return Task.CompletedTask;
     });
 });

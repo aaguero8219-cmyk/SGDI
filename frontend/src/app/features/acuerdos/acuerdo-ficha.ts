@@ -137,7 +137,7 @@ const RELACION: Record<string, string> = { Soporte: 'Soporte', Acta: 'Acta', Ofi
 
       @if (a.estado === 'Suspendido') {
         <div class="prorroga" role="status">
-          <b>Acuerdo suspendido{{ a.suspendidoEn ? ' desde el ' + (a.suspendidoEn | fecha: false) : '' }}.</b> El plazo está congelado: al reactivarlo corre con los días hábiles que le quedaban.
+          <b>Acuerdo suspendido{{ a.suspendidoEn ? ' desde el ' + (a.suspendidoEn | fecha: false) : '' }}.</b> El plazo está congelado: {{ a.periodicidad ? 'al reactivarlo, los informes pendientes se corren los días que estuvo suspendido.' : 'al reactivarlo corre con los días hábiles que le quedaban.' }}
           @if (a.motivoSuspension) { <br />Motivo: {{ a.motivoSuspension }} }
         </div>
       }
@@ -353,6 +353,9 @@ const RELACION: Record<string, string> = { Soporte: 'Soporte', Acta: 'Acta', Ofi
                   @if (err()['motivo']; as e) { <small class="error-campo">{{ e }}</small> }</label>
               }
               @case ('prorroga') {
+                @if (siguienteInforme(); as inf) {
+                  <p class="ayuda">Se corre solo el informe {{ inf.numero }} (vence el {{ inf.vence | fecha: false }}); los demás conservan su fecha.</p>
+                }
                 <label class="campo"><span>Nueva fecha</span><input type="date" name="fecha" [ngModel]="fecha()" (ngModelChange)="fecha.set($event)" />
                   @if (err()['fecha']; as e) { <small class="error-campo">{{ e }}</small> }</label>
                 <label class="campo"><span>Motivo</span><textarea name="mot" rows="3" maxlength="1000" [ngModel]="texto()" (ngModelChange)="texto.set($event)"></textarea>

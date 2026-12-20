@@ -130,7 +130,7 @@ public static class MatrizAcuerdosApi
                 HojaExcel.FechaDe(V(Columna.Cumplido)));
             if (V(Columna.Fecha) is { } f && datos.Fecha is null) avisos.Add($"No se entendió la fecha «{f}».");
             if (V(Columna.Vence) is { } fv && datos.Vence is null) avisos.Add($"No se entendió el vencimiento «{fv}»: queda sin plazo.");
-            if (respTexto is not null && persona is null) avisos.Add($"No hay una persona activa llamada «{respTexto}»: el acuerdo queda en firme sin responsable.");
+            if (respTexto is not null && persona is null) avisos.Add($"No hay una persona activa con acceso a acuerdos llamada «{respTexto}»: el acuerdo queda en firme sin responsable.");
             var (numero, errores, mas) = Validar(datos, ctx, vistos);
             avisos.AddRange(mas);
             filas.Add(new FilaAnalizada(datos, numero, persona?.Nombre, errores, avisos));
@@ -379,7 +379,9 @@ public static class MatrizAcuerdosApi
 
     private static async Task<ContextoMatriz> ContextoAsync(SgdiDbContext db, OrganoColegiado organo, CancellationToken ct)
     {
-        var personas = await db.Usuarios.AsNoTracking().Where(u => u.Activo)
+        // Solo quien puede atender acuerdos: al resto no se le asigna (no podría abrirlos).
+        var conAcceso = AmbitoAcuerdos.ConAcceso(db, DateTimeOffset.UtcNow);
+        var personas = await db.Usuarios.AsNoTracking().Where(u => u.Activo && conAcceso.Contains(u.Id))
             .Select(u => new PersonaMatriz(u.Id, u.NombreCompleto, u.NombreUsuario, u.Correo, u.UnidadId)).ToListAsync(ct);
         var temas = await db.TemasAcuerdo.AsNoTracking().Where(t => t.Activo).Select(t => new TemaMatriz(t.Id, t.Nombre)).ToListAsync(ct);
         var prefijo = organo.Codigo + "-";

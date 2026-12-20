@@ -523,6 +523,34 @@ public sealed class PruebasAcuerdos
     }
 
     [Fact]
+    public void Al_reactivar_los_informes_se_corren_y_caen_en_dia_habil()
+    {
+        // 10 días suspendido: del martes 15/12 al viernes 25/12 (Navidad) → lunes 28/12.
+        Assert.Equal(new DateOnly(2026, 12, 28), ReglasAcuerdo.CorrerInforme(new DateOnly(2026, 12, 15), 10, Feriados));
+        Assert.Equal(new DateOnly(2027, 1, 15), ReglasAcuerdo.CorrerInforme(new DateOnly(2027, 1, 15), 0, Feriados));
+        Assert.Equal(new DateOnly(2027, 1, 15), ReglasAcuerdo.CorrerInforme(new DateOnly(2027, 1, 15), -3, Feriados));
+    }
+
+    [Fact]
+    public void Los_informes_se_presentan_en_orden()
+    {
+        var informes = new[] { (1, EstadoInforme.Aceptado), (2, EstadoInforme.Devuelto), (3, EstadoInforme.Pendiente), (4, EstadoInforme.Pendiente) };
+        Assert.Null(ReglasAcuerdo.ErrorOrdenInforme(2, informes));
+        Assert.Equal("Primero presente el informe 2.", ReglasAcuerdo.ErrorOrdenInforme(4, informes));
+        // Uno anterior en revisión no impide presentar el siguiente.
+        Assert.Null(ReglasAcuerdo.ErrorOrdenInforme(3, [(1, EstadoInforme.Aceptado), (2, EstadoInforme.Presentado), (3, EstadoInforme.Pendiente)]));
+    }
+
+    [Fact]
+    public void La_prorroga_de_un_informe_no_pasa_al_siguiente()
+    {
+        var siguiente = new DateOnly(2027, 2, 8);
+        Assert.Null(ReglasAcuerdo.ErrorProrrogaInforme(new DateOnly(2027, 1, 20), siguiente));
+        Assert.Contains("08/02/2027", ReglasAcuerdo.ErrorProrrogaInforme(siguiente, siguiente));
+        Assert.Null(ReglasAcuerdo.ErrorProrrogaInforme(new DateOnly(2028, 1, 1), null));
+    }
+
+    [Fact]
     public void Programar_informes_exige_seguimiento_periodico_en_curso_y_un_fin_razonable()
     {
         var hoy = new DateOnly(2026, 12, 20);

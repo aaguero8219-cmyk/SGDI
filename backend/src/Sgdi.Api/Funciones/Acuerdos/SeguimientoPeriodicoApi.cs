@@ -35,7 +35,7 @@ public static class SeguimientoPeriodicoApi
     private static string? Limpio(string? t) => string.IsNullOrWhiteSpace(t) ? null : t.Trim();
 
     /// <summary>Vencimiento y avance del acuerdo según sus informes. Si el vencimiento cambia, los avisos automáticos vuelven a empezar.</summary>
-    private static bool Sincronizar(Acuerdo a, IReadOnlyCollection<InformePeriodico> informes)
+    internal static bool Sincronizar(Acuerdo a, IReadOnlyCollection<InformePeriodico> informes)
     {
         if (ReglasAcuerdo.ProximoInforme(informes.Select(x => (x.Vence, x.Estado))) is { } proximo && proximo != a.VenceEn)
         {
@@ -98,6 +98,7 @@ public static class SeguimientoPeriodicoApi
         var inf = informes.FirstOrDefault(x => x.Id == iid);
         if (inf is null) return Respuestas.NoEncontrado("El informe");
         if (ReglasAcuerdo.ErrorPresentarInforme(inf.Estado) is { } e) return Respuestas.Error(e, 409);
+        if (ReglasAcuerdo.ErrorOrdenInforme(inf.Numero, informes.Select(x => (x.Numero, x.Estado))) is { } orden) return Respuestas.Error(orden, 409);
         if (string.IsNullOrWhiteSpace(s.Comentario) && s.DocumentoId is null) return Respuestas.Validacion("comentario", "Escriba el informe o adjunte el documento.");
         if (s.DocumentoId is { } d)
         {

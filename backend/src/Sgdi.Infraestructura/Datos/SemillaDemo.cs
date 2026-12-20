@@ -72,7 +72,7 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
         new("sofia.campos", "Sofía Campos Rojas", "archivista", "Archivista", "ARC", "Archivista",
             "Cuadro de clasificación, retención y disposición, préstamos, archivo físico y secretaría del comité."),
         new("ricardo.alfaro", "Ricardo Alfaro Céspedes", "comite_disposicion", "Comité de disposición", "LEG", "Asesor legal y presidente del comité",
-            "Vota en las sesiones del comité, aprueba la disposición documental y ordena bloqueos legales."),
+            "Vota en las sesiones del comité, aprueba la disposición documental y ordena bloqueos legales. Atiende los acuerdos que le asignan.", ["consulta"]),
         new("valeria.soto", "Valeria Soto Méndez", "transparencia", "Oficial de acceso a la información", "GG", "Oficial de acceso a la información",
             "Tramita las solicitudes de información y de datos personales; las versiones públicas las prepara el gestor documental."),
         new("marco.solano", "Marco Solano Quesada", "operador_digitalizacion", "Operador de digitalización", "ARC", "Técnico de digitalización",
@@ -82,13 +82,14 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
     ];
 
     /// <summary>Personas ficticias sin acceso (no tienen contraseña): integran el comité, son responsables y destinatarios.</summary>
-    private static readonly (string Usuario, string Nombre, string? Rol, string Unidad, string Cargo)[] Personal =
+    /// <remarks>Quien es responsable de acuerdos lleva además un rol con acceso al módulo (Extra), para poder atenderlos.</remarks>
+    private static readonly (string Usuario, string Nombre, string? Rol, string Unidad, string Cargo, string? Extra)[] Personal =
     [
-        ("gabriela.urena", "Gabriela Ureña Pacheco", "comite_disposicion", "GG", "Gerente de planificación"),
-        ("esteban.murillo", "Esteban Murillo Vindas", "comite_disposicion", "OPE", "Jefe de Operaciones"),
-        ("paola.herrera", "Paola Herrera Lobo", "colaborador", "SCL", "Ejecutiva de servicio al cliente"),
-        ("kevin.araya", "Kevin Araya Monge", "colaborador", "TI", "Analista de infraestructura"),
-        ("andrea.salas", "Andrea Salas Fonseca", "colaborador", "THU", "Encargada de Talento Humano"),
+        ("gabriela.urena", "Gabriela Ureña Pacheco", "comite_disposicion", "GG", "Gerente de planificación", "consulta"),
+        ("esteban.murillo", "Esteban Murillo Vindas", "comite_disposicion", "OPE", "Jefe de Operaciones", "consulta"),
+        ("paola.herrera", "Paola Herrera Lobo", "colaborador", "SCL", "Ejecutiva de servicio al cliente", null),
+        ("kevin.araya", "Kevin Araya Monge", "colaborador", "TI", "Analista de infraestructura", null),
+        ("andrea.salas", "Andrea Salas Fonseca", "colaborador", "THU", "Encargada de Talento Humano", null),
     ];
 
     private DateTimeOffset _ahora;
@@ -529,7 +530,7 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
     private async Task PersonalAsync(CancellationToken ct)
     {
         var roles = await db.Roles.ToDictionaryAsync(r => r.Codigo, ct);
-        foreach (var (usuario, nombre, rol, unidad, cargo) in Personal)
+        foreach (var (usuario, nombre, rol, unidad, cargo, extra) in Personal)
         {
             if (await db.Usuarios.FirstOrDefaultAsync(u => u.NombreUsuario == usuario, ct) is { } ya) { _u[usuario] = ya; continue; }
             var u = new Usuario
@@ -538,6 +539,7 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
                 DebeCambiarContrasena = false, NotificarPorCorreo = false,
             };
             if (rol is not null) u.Roles.Add(new UsuarioRol { UsuarioId = u.Id, RolId = roles[rol].Id, AsignadoEn = _ahora });
+            if (extra is not null) u.Roles.Add(new UsuarioRol { UsuarioId = u.Id, RolId = roles[extra].Id, AsignadoEn = _ahora });
             db.Usuarios.Add(u);
             _u[usuario] = u;
         }

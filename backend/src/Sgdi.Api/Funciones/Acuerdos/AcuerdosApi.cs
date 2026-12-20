@@ -45,6 +45,7 @@ public static class AcuerdosApi
         var g = app.MapGroup("/api").WithTags("Acuerdos");
         g.MapGet("/acuerdos", Listar).RequierePermiso(Permisos.AcuerdosVer);
         g.MapPost("/acuerdos", Registrar).RequiereAlgunPermiso(Permisos.AcuerdosRegistrar, Permisos.AcuerdosAdministrar);
+        g.MapGet("/acuerdos/permisos", PermisosPantalla).RequierePermiso(Permisos.AcuerdosVer);
         g.MapGet("/acuerdos/{id:guid}", Ficha).RequierePermiso(Permisos.AcuerdosVer);
         g.MapPut("/acuerdos/{id:guid}", Editar).RequiereAlgunPermiso(Permisos.AcuerdosRegistrar, Permisos.AcuerdosAdministrar);
         g.MapPost("/acuerdos/{id:guid}/asignaciones", Asignar).RequiereAlgunPermiso(Permisos.AcuerdosRegistrar, Permisos.AcuerdosAdministrar);
@@ -65,6 +66,18 @@ public static class AcuerdosApi
 
     /// <summary>Revisión periódica (avisos de vencimiento, escalamiento y resumen semanal), llamada desde el ciclo de alertas.</summary>
     public static Task<int> RevisarAsync(IServiceProvider sp, CancellationToken ct) => sp.GetRequiredService<ServicioAcuerdos>().RevisarAsync(ct);
+
+    /// <summary>Lo que la persona puede hacer en la pantalla de acuerdos (pestañas y botones), sin depender de la vista que abra primero.</summary>
+    internal static object Puede(AmbitoAcuerdos amb) => new
+    {
+        registrar = amb.Admin || amb.OrganosSecretaria.Count > 0 && amb.Registra,
+        administrar = amb.Admin,
+        recordar = amb.Admin || amb.Registra && amb.OrganosSecretaria.Count > 0 || amb.Superior,
+        ordenDelDia = amb.Total || amb.OrganosSecretaria.Count > 0,
+    };
+
+    private static async Task<IResult> PermisosPantalla(HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, CancellationToken ct) =>
+        Results.Ok(Puede(await AmbitoAcuerdos.DeAsync(db, acceso, http.User.IdObligatorio(), ct)));
 
     internal sealed record Fila(Guid Id, string Numero, Guid OrganoId, string Organo, string Sesion, DateOnly FechaSesion, string Articulo, string Titulo, TipoAcuerdo Tipo,
         string? Tema, EstadoAcuerdo Estado, bool Firme, int Avance, DateOnly? VenceEn, DateOnly? VenceOriginal, string NivelAcceso, int Recordatorios,
@@ -122,7 +135,7 @@ public static class AcuerdosApi
         return Results.Ok(new
         {
             filas, hoy,
-            puede = new { registrar = amb.Admin || amb.OrganosSecretaria.Count > 0 && amb.Registra, administrar = amb.Admin, recordar = amb.Admin || amb.Registra && amb.OrganosSecretaria.Count > 0 || amb.Superior },
+            puede = Puede(amb),
         });
     }
 
@@ -264,7 +277,7 @@ public static class AcuerdosApi
                 avanzar = (asignado || secretaria) && activo && a.Periodicidad is null,
                 acusar = asignado && asignaciones.First(x => x.UsuarioId == amb.UsuarioId).AcuseEn is null && a.ComunicadoEn is not null,
                 validar = secretaria && a.Estado == EstadoAcuerdo.EnValidacion,
-                prorroga = asignado && activo && a.Periodicidad is null && a.VenceEn is not null && !prorrogas.Any(p => p.Estado == EstadoProrroga.Pendiente),
+                prorroga = asignado && activo && a.VenceEn is not null && !prorrogas.Any(p => p.Estado == EstadoProrroga.Pendiente),
                 resolverProrroga = secretaria,
                 recordar = activo && (secretaria || amb.Superior && asignaciones.Any(x => x.UnidadId == amb.UnidadId)),
                 vincular = (asignado || secretaria) && a.Estado != EstadoAcuerdo.Cumplido,
@@ -316,6 +329,7 @@ public static class AcuerdosApi
         if (a.Estado is EstadoAcuerdo.EnValidacion or EstadoAcuerdo.Cumplido or EstadoAcuerdo.Archivado) return Respuestas.Error("El acuerdo ya no admite cambios de responsable.", 409);
         var u = await db.Usuarios.AsNoTracking().FirstOrDefaultAsync(x => x.Id == s.UsuarioId && x.Activo, ct);
         if (u is null) return Respuestas.Validacion("usuarioId", "La persona no existe o está inactiva.");
+        if (!await AmbitoAcuerdos.ConAcceso(db, reloj.GetUtcNow()).AnyAsync(x => x == u.Id, ct)) return Respuestas.Validacion("usuarioId", AmbitoAcuerdos.SinAcceso(u.NombreCompleto));
         var actuales = await db.AsignacionesAcuerdo.Where(x => x.AcuerdoId == id && x.Activa).ToListAsync(ct);
         if (actuales.Any(x => x.UsuarioId == s.UsuarioId)) return Respuestas.Validacion("usuarioId", "La persona ya está asignada.");
         var principal = s.Principal || actuales.Count == 0;
@@ -482,6 +496,12 @@ public static class AcuerdosApi
         if (string.IsNullOrWhiteSpace(s.Motivo)) return Respuestas.Validacion("motivo", "Indique por qué necesita más plazo.");
         if (s.Fecha <= a.VenceEn || s.Fecha <= await servicio.HoyAsync(ct)) return Respuestas.Validacion("fecha", "La nueva fecha debe ser posterior al vencimiento actual y a hoy.");
         if (await db.ProrrogasAcuerdo.AnyAsync(p => p.AcuerdoId == id && p.Estado == EstadoProrroga.Pendiente, ct)) return Respuestas.Error("Ya hay una prórroga pendiente.", 409);
+        if (a.Periodicidad is not null)
+        {
+            var siguiente = await db.InformesPeriodicos.Where(x => x.AcuerdoId == id && x.Vence > a.VenceEn && x.Estado != EstadoInforme.Aceptado)
+                .OrderBy(x => x.Vence).Select(x => (DateOnly?)x.Vence).FirstOrDefaultAsync(ct);
+            if (ReglasAcuerdo.ErrorProrrogaInforme(s.Fecha, siguiente) is { } err) return Respuestas.Validacion("fecha", err);
+        }
         db.ProrrogasAcuerdo.Add(new ProrrogaAcuerdo { AcuerdoId = id, SolicitanteId = amb.UsuarioId, FechaActual = a.VenceEn, FechaPropuesta = s.Fecha, Motivo = s.Motivo!.Trim() });
         await db.SaveChangesAsync(ct);
         await avisos.AUsuariosAsync(await AmbitoAcuerdos.SecretariaDeAsync(db, a.OrganoId, ct), new Aviso("acuerdo.prorroga", $"Prórroga solicitada: {a.Numero}",
@@ -501,7 +521,16 @@ public static class AcuerdosApi
         if (!s.Aprobada && string.IsNullOrWhiteSpace(s.Motivo)) return Respuestas.Validacion("motivo", "Indique por qué se rechaza.");
         p.Estado = s.Aprobada ? EstadoProrroga.Aprobada : EstadoProrroga.Rechazada;
         p.ResueltoPorId = amb.UsuarioId; p.ResueltoEn = reloj.GetUtcNow(); p.MotivoResolucion = string.IsNullOrWhiteSpace(s.Motivo) ? null : s.Motivo.Trim();
-        if (s.Aprobada)
+        if (s.Aprobada && a.Periodicidad is not null)
+        {
+            // En un acuerdo periódico se corre el informe que vencía; el vencimiento del acuerdo sigue al próximo informe.
+            var informes = await db.InformesPeriodicos.Where(x => x.AcuerdoId == id).ToListAsync(ct);
+            if (informes.Where(x => x.Estado is EstadoInforme.Pendiente or EstadoInforme.Devuelto && x.Vence == p.FechaActual).OrderBy(x => x.Numero).FirstOrDefault() is { } inf)
+                inf.Vence = p.FechaPropuesta;
+            SeguimientoPeriodicoApi.Sincronizar(a, informes);
+            a.UltimoAvisoAutomatico = null; a.EscaladoEn = null;
+        }
+        else if (s.Aprobada)
         {
             a.VenceEn = p.FechaPropuesta;
             a.UltimoAvisoAutomatico = null; a.EscaladoEn = null;

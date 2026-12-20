@@ -213,6 +213,28 @@ internal static partial class ReglasAcuerdo
     /// <summary>Todos los informes aceptados: el acuerdo queda cumplido.</summary>
     public static bool InformesCompletos(IReadOnlyCollection<EstadoInforme> estados) => estados.Count > 0 && estados.All(x => x == EstadoInforme.Aceptado);
 
+    /// <summary>
+    /// Corre una fecha de informe los días naturales que estuvo suspendido el acuerdo; si cae en día inhábil, pasa al siguiente hábil.
+    /// </summary>
+    public static DateOnly CorrerInforme(DateOnly vence, int dias, IReadOnlyCollection<Feriado> feriados)
+    {
+        var d = vence.AddDays(Math.Max(0, dias));
+        while (!CalendarioHabil.EsHabil(d, feriados)) d = d.AddDays(1);
+        return d;
+    }
+
+    /// <summary>Los informes se presentan en orden: no se presenta uno si queda pendiente o devuelto alguno anterior.</summary>
+    public static string? ErrorOrdenInforme(int numero, IEnumerable<(int Numero, EstadoInforme Estado)> informes)
+        => informes.Where(x => x.Numero < numero && x.Estado is EstadoInforme.Pendiente or EstadoInforme.Devuelto).Select(x => (int?)x.Numero).Min() is { } antes
+            ? $"Primero presente el informe {antes}."
+            : null;
+
+    /// <summary>
+    /// Prórroga de un acuerdo periódico: corre solo el informe que vence, y no puede pasar al siguiente (los informes conservan su orden).
+    /// </summary>
+    public static string? ErrorProrrogaInforme(DateOnly propuesta, DateOnly? siguiente)
+        => siguiente is { } s && propuesta >= s ? $"La nueva fecha debe ser anterior al informe siguiente, que vence el {s:dd/MM/yyyy}." : null;
+
     public static string? ErrorPresentarInforme(EstadoInforme e) => e switch
     {
         EstadoInforme.Presentado => "Ese informe ya se presentó y espera la revisión de la Secretaría.",

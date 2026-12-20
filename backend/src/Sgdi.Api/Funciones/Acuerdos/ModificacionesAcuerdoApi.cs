@@ -219,6 +219,8 @@ public static class ModificacionesAcuerdoApi
         var destino = await db.Usuarios.AsNoTracking().FirstOrDefaultAsync(u => u.Id == s.DestinoId && u.Activo, ct);
         if (destino is null) return Respuestas.Validacion("destinoId", "La persona no existe o está inactiva.");
         if (destino.Id == amb.UsuarioId) return Respuestas.Validacion("destinoId", "Elija a otra persona.");
+        if (!await AmbitoAcuerdos.ConAcceso(db, reloj.GetUtcNow()).AnyAsync(x => x == destino.Id, ct))
+            return Respuestas.Validacion("destinoId", AmbitoAcuerdos.SinAcceso(destino.NombreCompleto));
         if (await db.AsignacionesAcuerdo.AnyAsync(x => x.AcuerdoId == id && x.Activa && x.UsuarioId == destino.Id, ct))
             return Respuestas.Validacion("destinoId", "Esa persona ya es responsable del acuerdo.");
         if (await db.TrasladosAcuerdo.AnyAsync(x => x.AcuerdoId == id && x.Estado == EstadoTraslado.Pendiente, ct))

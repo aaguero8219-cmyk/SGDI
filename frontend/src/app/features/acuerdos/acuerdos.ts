@@ -13,6 +13,7 @@ import { EstadoAcuerdo, FilaAcuerdo, NOMBRE_ESTADO, Organo, SEMAFORO, Semaforo, 
 type Vista = 'tablero' | 'lista' | 'mis' | 'indicadores' | 'agenda';
 
 interface PuntoAgenda { seccion: string; acuerdoId: string; numero: string; titulo: string; responsable: string | null; detalle: string }
+interface Puede { registrar: boolean; administrar: boolean; recordar: boolean; ordenDelDia: boolean; }
 interface OrdenDelDia { organo: string; sesion: { id: string; numero: string; fecha: string } | null; corte: string; puntos: PuntoAgenda[] }
 const SECCIONES = ['Acuerdos vencidos', 'Informes periódicos', 'Cumplimientos por validar', 'Prórrogas por resolver', 'Recursos en trámite', 'Acuerdos suspendidos'];
 
@@ -281,7 +282,7 @@ export class Acuerdos {
     { v: 'indicadores', t: 'Indicadores', i: 'chart-column' },
   ];
   /** «Orden del día» solo le sirve a la Secretaría; también se muestra si se llegó por el enlace del aviso. */
-  protected readonly vistasVisibles = computed(() => this.puede().registrar || this.vista() === 'agenda'
+  protected readonly vistasVisibles = computed(() => this.puede().ordenDelDia || this.vista() === 'agenda'
     ? [...this.vistas, { v: 'agenda' as Vista, t: 'Orden del día', i: 'list-ordered' }] : this.vistas);
   protected readonly columnas = COLUMNAS;
   protected readonly estados: EstadoAcuerdo[] = ['PendienteFirmeza', 'EnFirme', 'PorIniciar', 'EnProceso', 'EnValidacion', 'Cumplido', 'Archivado'];
@@ -299,7 +300,7 @@ export class Acuerdos {
   protected readonly agenda = signal<OrdenDelDia | null>(null);
   protected readonly agendaGrupos = computed(() => SECCIONES.map((seccion) => ({ seccion, puntos: (this.agenda()?.puntos ?? []).filter((p) => p.seccion === seccion) }))
     .filter((g) => g.puntos.length));
-  protected readonly puede = signal({ registrar: false, administrar: false, recordar: false });
+  protected readonly puede = signal<Puede>({ registrar: false, administrar: false, recordar: false, ordenDelDia: false });
   protected readonly cargando = signal(false);
   protected readonly error = signal('');
   protected readonly seleccion = signal(new Set<string>());
@@ -322,6 +323,8 @@ export class Acuerdos {
 
   private async iniciar(): Promise<void> {
     try { this.organos.set(await firstValueFrom(this.http.get<Organo[]>('/api/acuerdos/organos'))); } catch { /* el filtro queda vacío */ }
+    // Las pestañas dependen de los permisos, sea cual sea la vista que se abra primero.
+    try { this.puede.set(await firstValueFrom(this.http.get<Puede>('/api/acuerdos/permisos'))); } catch { /* sin pestañas extra */ }
     await this.cargar();
   }
 
@@ -346,7 +349,7 @@ export class Acuerdos {
         if (this.estado()) p = p.set('estado', this.estado());
         if (this.q().trim()) p = p.set('q', this.q().trim());
         if (this.soloVencidos()) p = p.set('atrasado', true);
-        const r = await firstValueFrom(this.http.get<{ filas: FilaAcuerdo[]; puede: { registrar: boolean; administrar: boolean; recordar: boolean } }>('/api/acuerdos', { params: p }));
+        const r = await firstValueFrom(this.http.get<{ filas: FilaAcuerdo[]; puede: Puede }>('/api/acuerdos', { params: p }));
         this.filas.set(r.filas);
         this.puede.set(r.puede);
         this.seleccion.update((s) => new Set([...s].filter((id) => r.filas.some((f) => f.id === id))));

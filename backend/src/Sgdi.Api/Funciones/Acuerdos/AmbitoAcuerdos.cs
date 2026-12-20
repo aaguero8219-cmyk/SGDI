@@ -59,4 +59,16 @@ public sealed record AmbitoAcuerdos(Guid UsuarioId, Guid? UnidadId, bool Admin, 
     /// <summary>Secretaría (y presidencia) del órgano, para avisos de validación y prórroga.</summary>
     public static Task<List<Guid>> SecretariaDeAsync(SgdiDbContext db, Guid organoId, CancellationToken ct)
         => db.MiembrosOrgano.AsNoTracking().Where(m => m.OrganoId == organoId && m.Activo && m.Rol == RolOrgano.Secretaria).Select(m => m.UsuarioId).ToListAsync(ct);
+
+    /// <summary>
+    /// Personas que pueden atender acuerdos: algún rol vigente y activo les da el permiso de verlos. A las demás no se les asigna un acuerdo,
+    /// porque no podrían abrirlo ni responderlo.
+    /// </summary>
+    public static IQueryable<Guid> ConAcceso(SgdiDbContext db, DateTimeOffset ahora) => db.UsuariosRoles.AsNoTracking()
+        .Where(r => r.Rol!.Activo && (r.VigenteHasta == null || r.VigenteHasta > ahora)
+            && r.Rol.Permisos.Any(p => p.PermisoCodigo == Permisos.AcuerdosVer || p.PermisoCodigo == Permisos.AcuerdosRegistrar || p.PermisoCodigo == Permisos.AcuerdosAdministrar))
+        .Select(r => r.UsuarioId);
+
+    public static string SinAcceso(string nombre) =>
+        $"{nombre} no tiene acceso al control de acuerdos: pida que le asignen un rol que lo incluya (por ejemplo, Colaborador o Consulta).";
 }
