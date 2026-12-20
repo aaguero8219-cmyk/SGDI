@@ -16,9 +16,10 @@ public static class OrganosApi
     public sealed record SolicitudOrgano(
         [Required, MaxLength(12)] string Codigo, [Required, MaxLength(200)] string Nombre, [MaxLength(1000)] string? Descripcion,
         Guid? UnidadSecretariaId, [Range(1, 365)] int PlazoDiasDefecto, [Range(0, 90)] int DiasEscalamiento, [MaxLength(60)] string? Serie, bool Activo = true,
-        bool FirmezaAlFirmarActa = false, bool PublicarEnPortal = false);
+        bool FirmezaAlFirmarActa = false, bool PublicarEnPortal = false,
+        [Range(0, 99)] int Integrantes = 0, ModalidadActa ModalidadActa = ModalidadActa.TranscripcionLiteral, bool FirmaSecretariaEnActa = false);
 
-    public sealed record SolicitudMiembro([Required] Guid UsuarioId, RolOrgano Rol);
+    public sealed record SolicitudMiembro([Required] Guid UsuarioId, RolOrgano Rol, [MaxLength(80)] string? Cargo = null, bool SinVoto = false, [Range(0, 99)] int Orden = 0);
 
     public sealed record SolicitudSesion([Required, MaxLength(20)] string Numero, TipoSesionOrgano Tipo, DateOnly Fecha, Guid? ActaDocumentoId);
 
@@ -57,6 +58,7 @@ public static class OrganosApi
         {
             o.Id, o.Codigo, o.Nombre, o.Descripcion, o.UnidadSecretariaId, unidadSecretaria = o.UnidadSecretariaId is { } u ? unidades.GetValueOrDefault(u) : null,
             o.PlazoDiasDefecto, o.DiasEscalamiento, o.Serie, o.Activo, o.FirmezaAlFirmarActa, o.PublicarEnPortal, miembros = cuentas.GetValueOrDefault(o.Id),
+            o.Integrantes, o.ModalidadActa, o.FirmaSecretariaEnActa,
             soyMiembro = amb.OrganosMiembro.Contains(o.Id), soySecretaria = amb.EsSecretaria(o.Id),
         }));
     }
@@ -78,6 +80,7 @@ public static class OrganosApi
             Codigo = s.Codigo.Trim().ToUpperInvariant(), Nombre = s.Nombre.Trim(), Descripcion = s.Descripcion?.Trim(), UnidadSecretariaId = s.UnidadSecretariaId,
             PlazoDiasDefecto = s.PlazoDiasDefecto, DiasEscalamiento = s.DiasEscalamiento, Serie = string.IsNullOrWhiteSpace(s.Serie) ? null : s.Serie.Trim(), Activo = s.Activo,
             FirmezaAlFirmarActa = s.FirmezaAlFirmarActa, PublicarEnPortal = s.PublicarEnPortal,
+            Integrantes = s.Integrantes, ModalidadActa = s.ModalidadActa, FirmaSecretariaEnActa = s.FirmaSecretariaEnActa,
         };
         db.OrganosColegiados.Add(o);
         await db.SaveChangesAsync(ct);
@@ -95,6 +98,7 @@ public static class OrganosApi
         o.Codigo = codigo; o.Nombre = s.Nombre.Trim(); o.Descripcion = s.Descripcion?.Trim(); o.UnidadSecretariaId = s.UnidadSecretariaId;
         o.PlazoDiasDefecto = s.PlazoDiasDefecto; o.DiasEscalamiento = s.DiasEscalamiento; o.Serie = string.IsNullOrWhiteSpace(s.Serie) ? null : s.Serie.Trim(); o.Activo = s.Activo;
         o.FirmezaAlFirmarActa = s.FirmezaAlFirmarActa; o.PublicarEnPortal = s.PublicarEnPortal;
+        o.Integrantes = s.Integrantes; o.ModalidadActa = s.ModalidadActa; o.FirmaSecretariaEnActa = s.FirmaSecretariaEnActa;
         await db.SaveChangesAsync(ct);
         return Results.NoContent();
     }
@@ -103,16 +107,17 @@ public static class OrganosApi
         => Results.Ok(await (from m in db.MiembrosOrgano.AsNoTracking()
                              join u in db.Usuarios.AsNoTracking() on m.UsuarioId equals u.Id
                              where m.OrganoId == id && m.Activo
-                             orderby m.Rol, u.NombreCompleto
-                             select new { m.Id, m.UsuarioId, nombre = u.NombreCompleto, u.NombreUsuario, m.Rol }).ToListAsync(ct));
+                             orderby m.Orden, m.Rol, u.NombreCompleto
+                             select new { m.Id, m.UsuarioId, nombre = u.NombreCompleto, u.NombreUsuario, m.Rol, m.Cargo, m.SinVoto, m.Orden }).ToListAsync(ct));
 
     private static async Task<IResult> GuardarMiembro(Guid id, SolicitudMiembro s, SgdiDbContext db, CancellationToken ct)
     {
         if (!await db.OrganosColegiados.AnyAsync(o => o.Id == id, ct)) return Respuestas.NoEncontrado("El órgano");
         if (!await db.Usuarios.AnyAsync(u => u.Id == s.UsuarioId && u.Activo, ct)) return Respuestas.Validacion("usuarioId", "La persona no existe o está inactiva.");
         var m = await db.MiembrosOrgano.FirstOrDefaultAsync(x => x.OrganoId == id && x.UsuarioId == s.UsuarioId, ct);
-        if (m is null) db.MiembrosOrgano.Add(new MiembroOrgano { OrganoId = id, UsuarioId = s.UsuarioId, Rol = s.Rol });
-        else { m.Rol = s.Rol; m.Activo = true; }
+        var cargo = string.IsNullOrWhiteSpace(s.Cargo) ? null : s.Cargo.Trim();
+        if (m is null) db.MiembrosOrgano.Add(new MiembroOrgano { OrganoId = id, UsuarioId = s.UsuarioId, Rol = s.Rol, Cargo = cargo, SinVoto = s.SinVoto, Orden = s.Orden });
+        else { m.Rol = s.Rol; m.Activo = true; m.Cargo = cargo; m.SinVoto = s.SinVoto; m.Orden = s.Orden; }
         await db.SaveChangesAsync(ct);
         return Results.NoContent();
     }

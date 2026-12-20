@@ -1,0 +1,62 @@
+# Sesiones y actas de la Junta Directiva
+
+20 de diciembre de 2026 · Sección nueva del módulo de acuerdos: gestión completa de la sesión y de su acta, desde la convocatoria hasta el asiento en el libro legalizado.
+
+## Base normativa que aplica el sistema
+
+| Norma | Qué exige | Cómo lo aplica el SGDI |
+| --- | --- | --- |
+| LGAP art. 49 | La Presidencia resuelve el empate con voto de calidad | La votación nominal marca quién preside; en empate decide su voto y el acta lo indica |
+| LGAP art. 50 (Ley 10379) | La Secretaría graba la sesión y levanta el acta | Intervenciones con el minuto de la grabación; la grabación se vincula al expediente como apoyo |
+| LGAP art. 52 | Ordinarias sin convocatoria; extraordinarias con 24 h y orden del día; dispensa si asisten todos y lo acuerdan por unanimidad; sesiones virtuales (inc. 5) | Convocatoria sellada con el orden del día; advertencia si faltan 24 h; para iniciar sin convocatoria en regla se exige la asistencia de todos y la dispensa unánime; modalidad presencial, virtual o híbrida |
+| LGAP art. 53 | Quórum de mayoría absoluta; segunda convocatoria con la tercera parte; en virtual cuenta quien está conectado con audio y video | Cálculo con los integrantes con voto (los de su ley o los registrados); al iniciar y en cada votación se verifica que haya quórum |
+| LGAP art. 54 | Acuerdos por mayoría absoluta de los presentes; asunto fuera del orden del día solo con dos tercios presentes y urgencia declarada por todos | Cómputo en el servidor; «Asunto urgente» exige los dos tercios presentes y la votación unánime, que queda en el acta |
+| LGAP art. 55 | Recurso de revisión: se resuelve al conocerse el acta | No se aprueba un acta con recursos de revisión pendientes contra sus acuerdos |
+| LGAP art. 56 (Ley 10379) | Contenido del acta (transcripción literal de las intervenciones); aprobación en la siguiente sesión ordinaria; firmeza inmediata por dos tercios de la totalidad; firman la Presidencia y quienes votaron en contra | Acta generada con asistencia, lugar y hora, deliberación, intervenciones, votaciones y acuerdos; la aprobación se vota en una sesión posterior y da firmeza a los acuerdos; firmeza inmediata validada; firmantes calculados |
+| LGAP art. 57 | Voto contrario razonado exime de responsabilidad | El razonamiento del voto en contra se consigna como voto salvado |
+| LGAP art. 230 | Abstención por impedimento | Un miembro presente no se «abstiene»: vota o se inhibe con su motivo |
+| Ley General de Control Interno art. 22 e | La Auditoría Interna autoriza los libros de actas con razón de apertura (y cierre) | Tomos del libro electrónico abiertos y cerrados solo por la Auditoría, con sus razones en PDF para firma digital |
+| Ley 8454 | Equivalencia del documento electrónico firmado | El acta aprobada se emite como documento del SGDI y se firma con firma digital (agente, firma remota o RÚBRICA) |
+| NTN-006 (actualización 2026) | Estructura del acta: título «SESIÓN ORDINARIA JD-001-2026», encabezado con número, fecha y hora en letras, miembros en orden jerárquico, ausentes con y sin justificación, ubicación de quien asiste a distancia, capítulos en romanos, artículos, acuerdos numerados desde 1 en cada acta, «ACUERDO FIRME», cierre con hora en letras, nota de corrección antes de las firmas, índice electrónico con huella | Plantilla del acta conforme; numeración anual de tres dígitos compartida por ordinarias y extraordinarias; índice electrónico con huella SHA-256 y su verificación |
+
+El proyecto de ley 25.169 propone cambiar la transcripción literal por un «resumen fiel». Cada órgano tiene la opción «Redacción de las intervenciones» para pasar a resumen fiel si la norma cambia, sin tocar el sistema.
+
+## Flujo
+
+1. **Programar** (Secretaría): tipo, fecha, hora, modalidad, lugar o enlace. Se crean los capítulos I (orden del día) y II (actas) y la asistencia con los miembros.
+2. **Orden del día**: puntos por capítulo, expositor, documentos de soporte; botón «Seguimiento de acuerdos» agrega un informe con los vencidos, informes periódicos, cumplimientos por validar, prórrogas, recursos y suspensiones.
+3. **Convocar**: PDF sellado con el orden del día en el expediente de la sesión, aviso en la aplicación y por correo a miembros e invitados.
+4. **Asistencia y quórum**: presentes, ausentes con o sin justificación, invitados y funcionarios, modalidad, ubicación, horas de ingreso y salida, con voto o sin voto.
+5. **Iniciar**: verifica quórum, segunda convocatoria, dispensa de convocatoria o constancia de falta de quórum.
+6. **Desarrollo**: deliberación e intervenciones por artículo; votaciones nominales (acuerdo, orden del día, aprobación de actas, otras); el acuerdo aprobado se registra en el control de acuerdos con su número, votación, votantes en contra, firmeza y responsable, y los documentos del punto quedan como soporte.
+7. **Levantar la sesión**: hora de cierre; los puntos sin tratar quedan pospuestos; el acta pasa a redacción.
+8. **Borrador y observaciones**: se circula a los miembros con fecha límite; cada observación se incorpora o se rechaza con respuesta.
+9. **Aprobación**: en la sesión siguiente, capítulo II, se vota la aprobación; los acuerdos ordinarios quedan en firme y se comunican.
+10. **Emisión y firmas**: el acta aprobada se emite (sin marca de borrador) y se avisa a quien debe firmar; al completarse las firmas queda «Firmada».
+11. **Asiento**: se asienta en el tomo abierto con la huella SHA-256 de la versión firmada. Si no hay tomo abierto, se asienta al abrirse.
+12. **Libro**: la Auditoría abre el tomo (razón de apertura), verifica la integridad y lo cierra (índice electrónico sellado y razón de cierre). Un acta alterada impide el cierre.
+13. **Certificaciones**: desde la ficha del acuerdo, la Secretaría emite la certificación sellada con su estado de firmeza.
+
+## Permisos
+
+| Quién | Qué hace |
+| --- | --- |
+| Secretaría del órgano (`acuerdos.registrar` y rol Secretaría en el órgano) | Todo el flujo de la sesión y del acta, certificaciones |
+| Miembros del órgano | Ven sus sesiones, el borrador y el acta; hacen observaciones; firman |
+| Auditoría (`acuerdos.auditar` o rol Auditoría en el órgano) | Abre, verifica y cierra tomos del libro |
+| Administración (`acuerdos.administrar`) | Configura órganos y miembros (cargo, orden, con o sin voto, integrantes, redacción, firma de la Secretaría) |
+
+## Modelo de datos (migración `ActasSesiones`)
+
+- `sesiones_organo`: columnas nuevas de consecutivo, modalidad, lugar, enlace, horas, estado de la sesión y del acta, convocatoria, quórum, quien preside, circulación, nota de corrección, expediente, firma y asiento. Las sesiones existentes se leen como celebradas y sus actas aprobadas como aprobadas.
+- `organos_colegiados`: integrantes, redacción de las intervenciones, firma de la Secretaría. `miembros_organo`: cargo, sin voto, orden.
+- Tablas nuevas: `puntos_sesion`, `intervenciones_punto`, `asistentes_sesion`, `votaciones_sesion`, `votos_sesion`, `observaciones_acta`, `documentos_sesion`, `libros_actas`, `asientos_libro_actas`.
+- Tipos documentales nuevos: `CNV` convocatoria, `CER` certificación, `LIB` razón de libro legal.
+
+## Puesta en marcha
+
+Ejecute `herramientas\actas-sesiones.ps1`: restaura `dotnet-ef`, compila, genera la migración `ActasSesiones` y corre las pruebas de actas y acuerdos. Después:
+
+1. En **Órganos colegiados**, edite la Junta Directiva: integrantes con voto según su ley, redacción de las intervenciones y si firma la Secretaría.
+2. A cada miembro, asígnele su cargo y orden; marque «sin voto» al fiscal o a la secretaría de actas que no vota.
+3. La Auditoría Interna abre el primer tomo en **Libro de actas** y firma digitalmente la razón de apertura.

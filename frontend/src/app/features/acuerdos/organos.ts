@@ -11,7 +11,7 @@ import { Icono } from '@shared/icono';
 import { Selector } from '@shared/selector';
 import { Organo, Sesion, Tema, fuenteDocumentos, fuentePersonas } from './modelo';
 
-interface Miembro { id: string; usuarioId: string; nombre: string; nombreUsuario: string; rol: 'Secretaria' | 'Presidencia' | 'Miembro' | 'Auditoria' }
+interface Miembro { id: string; usuarioId: string; nombre: string; nombreUsuario: string; rol: 'Secretaria' | 'Presidencia' | 'Miembro' | 'Auditoria'; cargo: string | null; sinVoto: boolean; orden: number }
 interface Unidad { id: string; codigo: string; nombre: string; activa: boolean }
 
 const ROLES: { v: Miembro['rol']; t: string }[] = [
@@ -64,18 +64,20 @@ type Dialogo = 'organo' | 'miembro' | 'sesion' | 'acta' | 'asociar' | 'tema';
               <p>Código {{ o.codigo }} · plazo por defecto {{ o.plazoDiasDefecto }} días hábiles · {{ o.diasEscalamiento ? 'escala a la jefatura a los ' + o.diasEscalamiento + ' días de atraso' : 'sin escalamiento' }}
                 {{ o.unidadSecretaria ? ' · secretaría en ' + o.unidadSecretaria : '' }}
                 @if (o.firmezaAlFirmarActa) { · el acta se aprueba al firmarla la Presidencia y la Secretaría }
-                @if (o.publicarEnPortal) { · publica sus acuerdos públicos en el portal }</p></div>
+                @if (o.publicarEnPortal) { · publica sus acuerdos públicos en el portal }
+                · {{ o.integrantes ? o.integrantes + ' integrantes con voto' : 'integrantes: los miembros con voto' }} · actas con {{ o.modalidadActa === 'ResumenFiel' ? 'resumen fiel' : 'transcripción literal' }}{{ o.firmaSecretariaEnActa ? ' · firma la Secretaría' : '' }}</p></div>
               @if (admin) { <button class="btn sec chico" type="button" (click)="abrirOrgano(o)"><app-icono nombre="pencil" [tam]="14" />Editar</button> }</div>
           </section>
 
           <section class="tarjeta" style="margin-top:1rem">
             <div class="tarjeta-cab"><h2>Sesiones</h2>
-              @if (o.soySecretaria || admin) { <button class="btn sec chico" type="button" (click)="abrir('sesion')"><app-icono nombre="plus" [tam]="14" />Sesión</button> }</div>
+              <div class="fila-btn"><a class="btn sec chico" routerLink="/acuerdos/sesiones"><app-icono nombre="gavel" [tam]="14" />Sesiones y actas</a>
+              @if (o.soySecretaria || admin) { <button class="btn sec chico" type="button" (click)="abrir('sesion')"><app-icono nombre="plus" [tam]="14" />Registrar sesión anterior</button> }</div></div>
             <div class="tabla-envoltura"><table class="tabla">
               <thead><tr><th>Sesión</th><th>Fecha</th><th>Acuerdos</th><th>Acta</th><th></th></tr></thead>
               <tbody>
                 @for (s of sesiones(); track s.id) {
-                  <tr><td>{{ s.numero }}<small class="tenue"> · {{ s.tipo === 'Ordinaria' ? 'ordinaria' : 'extraordinaria' }}</small></td>
+                  <tr><td><a [routerLink]="['/acuerdos/sesiones', s.id]">{{ s.numero }}</a><small class="tenue"> · {{ s.tipo === 'Ordinaria' ? 'ordinaria' : 'extraordinaria' }}</small></td>
                     <td>{{ s.fecha | fecha: false }}</td>
                     <td>{{ s.acuerdos }}{{ s.pendientesFirmeza ? ' (' + s.pendientesFirmeza + ' pendientes de firmeza)' : '' }}</td>
                     <td>@if (s.actaAprobada) { Aprobada{{ s.aprobadaEn ? ' en la sesión ' + s.aprobadaEn : '' }} } @else { Sin aprobar }
@@ -95,8 +97,9 @@ type Dialogo = 'organo' | 'miembro' | 'sesion' | 'acta' | 'asociar' | 'tema';
               @if (admin) { <button class="btn sec chico" type="button" (click)="abrir('miembro')"><app-icono nombre="user-plus" [tam]="14" />Miembro</button> }</div>
             <ul class="lista-sim">
               @for (m of miembros(); track m.id) {
-                <li><div><b>{{ m.nombre }}</b><small class="tenue"> · {{ rol(m.rol) }}</small></div>
-                  @if (admin) { <button class="btn fantasma chico" type="button" (click)="quitarMiembro(m)" [attr.aria-label]="'Quitar a ' + m.nombre"><app-icono nombre="x" [tam]="14" /></button> }</li>
+                <li><div><b>{{ m.nombre }}</b><small class="tenue"> · {{ rol(m.rol) }}{{ m.cargo ? ' · ' + m.cargo : '' }}{{ m.sinVoto ? ' · sin voto' : '' }}</small></div>
+                  @if (admin) { <button class="btn fantasma chico" type="button" (click)="editarMiembro(m)" [attr.aria-label]="'Editar a ' + m.nombre"><app-icono nombre="pencil" [tam]="14" /></button>
+                    <button class="btn fantasma chico" type="button" (click)="quitarMiembro(m)" [attr.aria-label]="'Quitar a ' + m.nombre"><app-icono nombre="x" [tam]="14" /></button> }</li>
               } @empty { <li class="tenue">Sin miembros.</li> }
             </ul>
           </section>
@@ -127,6 +130,13 @@ type Dialogo = 'organo' | 'miembro' | 'sesion' | 'acta' | 'asociar' | 'tema';
               </div>
               <label class="casilla"><input type="checkbox" name="fir" [ngModel]="oFirmeza()" (ngModelChange)="oFirmeza.set($event)" />El acta queda aprobada al firmarla digitalmente la Presidencia y la Secretaría</label>
               <label class="casilla"><input type="checkbox" name="pub" [ngModel]="oPortal()" (ngModelChange)="oPortal.set($event)" />Publicar en el portal de transparencia sus acuerdos de acceso público</label>
+              <div class="rejilla r-2">
+                <label class="campo"><span>Integrantes con voto (según su ley)</span><input type="number" min="0" max="99" name="int" [ngModel]="oIntegrantes()" (ngModelChange)="oIntegrantes.set($event)" />
+                  <small class="ayuda">Base del quórum y de los dos tercios. 0: se cuentan los miembros con voto registrados.</small></label>
+                <label class="campo"><span>Redacción de las intervenciones</span><select name="mact" [ngModel]="oModalidadActa()" (ngModelChange)="oModalidadActa.set($event)">
+                  <option value="TranscripcionLiteral">Transcripción literal (art. 56.2 LGAP)</option><option value="ResumenFiel">Resumen fiel</option></select></label>
+              </div>
+              <label class="casilla"><input type="checkbox" name="fsec" [ngModel]="oFirmaSecretaria()" (ngModelChange)="oFirmaSecretaria.set($event)" />La Secretaría también firma las actas (además de la Presidencia y los disidentes)</label>
               <label class="casilla"><input type="checkbox" name="act" [ngModel]="oActivo()" (ngModelChange)="oActivo.set($event)" />Activo</label>
             }
             @case ('miembro') {
@@ -135,6 +145,11 @@ type Dialogo = 'organo' | 'miembro' | 'sesion' | 'acta' | 'asociar' | 'tema';
               <label class="campo"><span>Rol en el órgano</span><select name="rol" [ngModel]="rolSel()" (ngModelChange)="rolSel.set($event)">
                 @for (r of roles; track r.v) { <option [value]="r.v">{{ r.t }}</option> }</select>
                 <small class="ayuda">La Secretaría también necesita el rol «Secretaría de órganos colegiados» en Roles.</small></label>
+              <div class="rejilla r-2">
+                <label class="campo"><span>Cargo en el acta</span><input name="cargo" maxlength="80" [ngModel]="mCargo()" (ngModelChange)="mCargo.set($event)" placeholder="Presidente, Vicepresidenta, Director, Fiscal…" /></label>
+                <label class="campo"><span>Orden jerárquico</span><input type="number" min="0" max="99" name="ord" [ngModel]="mOrden()" (ngModelChange)="mOrden.set($event)" /></label>
+              </div>
+              <label class="casilla"><input type="checkbox" name="sv" [ngModel]="mSinVoto()" (ngModelChange)="mSinVoto.set($event)" />Con voz pero sin voto (fiscal, secretaría de actas, representante ejecutivo: art. 54.2 LGAP)</label>
             }
             @case ('sesion') {
               <div class="rejilla r-3">
@@ -197,6 +212,9 @@ export class Organos {
   protected readonly oUnidad = signal(''); protected readonly oSerie = signal(''); protected readonly oPlazo = signal(10); protected readonly oEscala = signal(5);
   protected readonly oActivo = signal(true); protected readonly oFirmeza = signal(false); protected readonly oPortal = signal(false);
   protected readonly persona = signal<string | null>(null); protected readonly rolSel = signal<Miembro['rol']>('Miembro');
+  protected readonly mCargo = signal(''); protected readonly mSinVoto = signal(false); protected readonly mOrden = signal(0);
+  protected readonly oIntegrantes = signal(0); protected readonly oModalidadActa = signal<'TranscripcionLiteral' | 'ResumenFiel'>('TranscripcionLiteral');
+  protected readonly oFirmaSecretaria = signal(true);
   protected readonly sNumero = signal(''); protected readonly sTipo = signal('Ordinaria'); protected readonly sFecha = signal(new Date().toISOString().slice(0, 10));
   protected readonly documento = signal<string | null>(null);
   protected readonly sesionActa = signal<Sesion | null>(null); protected readonly aprobadaEn = signal('');
@@ -233,6 +251,7 @@ export class Organos {
 
   protected abrir(d: Dialogo): void {
     this.dialogo.set(d); this.err.set({}); this.persona.set(null); this.documento.set(null); this.tNombre.set(''); this.sNumero.set('');
+    this.rolSel.set('Miembro'); this.mCargo.set(''); this.mSinVoto.set(false); this.mOrden.set(this.miembros().length + 1);
     this.dlg()?.nativeElement.showModal();
   }
 
@@ -241,7 +260,13 @@ export class Organos {
     this.oCodigo.set(o?.codigo ?? ''); this.oNombre.set(o?.nombre ?? ''); this.oDescripcion.set(o?.descripcion ?? ''); this.oUnidad.set(o?.unidadSecretariaId ?? '');
     this.oSerie.set(o?.serie ?? ''); this.oPlazo.set(o?.plazoDiasDefecto ?? 10); this.oEscala.set(o?.diasEscalamiento ?? 5); this.oActivo.set(o?.activo ?? true);
     this.oFirmeza.set(o?.firmezaAlFirmarActa ?? false); this.oPortal.set(o?.publicarEnPortal ?? false);
+    this.oIntegrantes.set(o?.integrantes ?? 0); this.oModalidadActa.set(o?.modalidadActa ?? 'TranscripcionLiteral'); this.oFirmaSecretaria.set(o?.firmaSecretariaEnActa ?? true);
     this.abrir('organo');
+  }
+
+  protected editarMiembro(m: Miembro): void {
+    this.abrir('miembro');
+    this.persona.set(m.usuarioId); this.rolSel.set(m.rol); this.mCargo.set(m.cargo ?? ''); this.mSinVoto.set(m.sinVoto); this.mOrden.set(m.orden);
   }
 
   protected abrirActa(s: Sesion): void { this.sesionActa.set(s); this.aprobadaEn.set(''); this.abrir('acta'); }
@@ -259,12 +284,14 @@ export class Organos {
         case 'organo': {
           const cuerpo = { codigo: this.oCodigo().trim(), nombre: this.oNombre().trim(), descripcion: this.oDescripcion().trim() || null, unidadSecretariaId: this.oUnidad() || null,
             plazoDiasDefecto: +this.oPlazo(), diasEscalamiento: +this.oEscala(), serie: this.oSerie().trim() || null, activo: this.oActivo(),
-            firmezaAlFirmarActa: this.oFirmeza(), publicarEnPortal: this.oPortal() };
+            firmezaAlFirmarActa: this.oFirmeza(), publicarEnPortal: this.oPortal(), integrantes: +this.oIntegrantes(), modalidadActa: this.oModalidadActa(),
+            firmaSecretariaEnActa: this.oFirmaSecretaria() };
           if (this.editando()) await firstValueFrom(this.http.put(`/api/acuerdos/organos/${this.editando()}`, cuerpo));
           else await firstValueFrom(this.http.post('/api/acuerdos/organos', cuerpo));
           break;
         }
-        case 'miembro': await firstValueFrom(this.http.post(`/api/acuerdos/organos/${o!.id}/miembros`, { usuarioId: this.persona(), rol: this.rolSel() })); break;
+        case 'miembro': await firstValueFrom(this.http.post(`/api/acuerdos/organos/${o!.id}/miembros`, {
+          usuarioId: this.persona(), rol: this.rolSel(), cargo: this.mCargo().trim() || null, sinVoto: this.mSinVoto(), orden: +this.mOrden() })); break;
         case 'sesion': await firstValueFrom(this.http.post(`/api/acuerdos/organos/${o!.id}/sesiones`, { numero: this.sNumero().trim(), tipo: this.sTipo(), fecha: this.sFecha(), actaDocumentoId: this.documento() })); break;
         case 'acta': {
           const r = await firstValueFrom(this.http.post<{ firmes: number; comunicados: number }>(`/api/acuerdos/sesiones/${this.sesionActa()!.id}/aprobar-acta`,

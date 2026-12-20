@@ -66,7 +66,7 @@ const RELACION_ACUERDO: Record<TipoRelacion, [string, string]> = {
 
 interface Evento { fecha: string; icono: string; titulo: string; detalle?: string | null; tono?: 'ok' | 'mal' | null }
 
-const RELACION: Record<string, string> = { Soporte: 'Soporte', Acta: 'Acta', Oficio: 'Oficio de comunicación', Evidencia: 'Evidencia' };
+const RELACION: Record<string, string> = { Soporte: 'Soporte', Acta: 'Acta', Oficio: 'Oficio de comunicación', Evidencia: 'Evidencia', Certificacion: 'Certificación' };
 
 /** Ficha del acuerdo: datos, responsables, documentos vinculados, línea de tiempo y las acciones que cada persona puede hacer. */
 @Component({
@@ -126,6 +126,7 @@ const RELACION: Record<string, string> = { Soporte: 'Soporte', Acta: 'Acta', Ofi
         @if (a.puede.programarInformes) { <button class="btn sec" type="button" (click)="abrir('programar')"><app-icono nombre="calendar-days" [tam]="16" />{{ a.informes.length ? 'Reprogramar informes' : 'Programar informes' }}</button> }
         @if (a.puede.asignar) { <button class="btn sec" type="button" (click)="abrir('asignar')"><app-icono nombre="user-plus" [tam]="16" />Asignar</button> }
         @if (a.puede.vincular) { <button class="btn sec" type="button" (click)="abrir('vincular')"><app-icono nombre="paperclip" [tam]="16" />Vincular documento</button> }
+        @if (a.puede.asignar && a.estado !== 'Borrador') { <button class="btn sec" type="button" (click)="certificar()"><app-icono nombre="stamp" [tam]="16" />Certificar</button> }
         @if (a.puede.reactivar) { <button class="btn" type="button" (click)="abrir('reactivar')"><app-icono nombre="play" [tam]="16" />Reactivar</button> }
         @if (a.puede.trasladar) { <button class="btn sec" type="button" (click)="abrir('trasladar')"><app-icono nombre="arrow-right-left" [tam]="16" />Trasladar</button> }
         @if (a.puede.suspender) { <button class="btn fantasma" type="button" (click)="abrir('suspender')"><app-icono nombre="pause" [tam]="16" />Suspender</button> }
@@ -706,6 +707,17 @@ export class AcuerdoFicha {
       const c = erroresCampo(e);
       if (Object.keys(c).length) this.err.set(c); else this.avisos.error(mensajeError(e));
     } finally { this.enviando.set(false); }
+  }
+
+  /** Certificación del acuerdo, sellada, con su estado de firmeza; queda vinculada al acuerdo. */
+  protected async certificar(): Promise<void> {
+    const destino = prompt('¿A solicitud de quién se extiende la certificación? (opcional)');
+    if (destino === null) return;
+    try {
+      const r = await firstValueFrom(this.http.post<{ codigo: string }>(`/api/acuerdos/${this.id()}/certificacion`, { destino: destino.trim() || null }));
+      this.avisos.ok(`Certificación ${r.codigo} emitida: está en los documentos vinculados.`);
+      await this.cargar();
+    } catch (e) { this.avisos.error(mensajeError(e)); }
   }
 
   protected async acusar(): Promise<void> {

@@ -155,6 +155,7 @@ builder.Services.AddAuthorization(o => o.FallbackPolicy = new Microsoft.AspNetCo
 builder.Services.AddHttpClient("oidc", c => c.Timeout = TimeSpan.FromSeconds(15));
 builder.Services.AddScoped<ServicioIndice>();
 builder.Services.AddScoped<ServicioAcuerdos>();
+builder.Services.AddScoped<ServicioActas>();
 builder.Services.AddScoped<ServicioMigracion>();
 builder.Services.AddScoped<Sgdi.Infraestructura.Archivo.ServicioProductor>();
 builder.Services.AddScoped<ConfirmacionReforzada>();
@@ -391,6 +392,8 @@ ModificacionesAcuerdoApi.Mapear(app);
 AuditoriaAcuerdosApi.Mapear(app);
 SeguimientoPeriodicoApi.Mapear(app);
 OrdenDelDiaAcuerdosApi.Mapear(app);
+ActasApi.Mapear(app);
+LibrosActasApi.Mapear(app);
 SalasDatosApi.Mapear(app);
 PaqueteLegalApi.Mapear(app);
 CumplimientoApi.Mapear(app);

@@ -1,0 +1,438 @@
+using QuestPDF.Fluent;
+using QuestPDF.Helpers;
+using QuestPDF.Infrastructure;
+using Sgdi.Dominio.Acuerdos;
+
+namespace Sgdi.Api.Funciones.Acuerdos;
+
+public sealed record MarcaActa(string Empresa, string Color, string? Lugar);
+
+public sealed record AsistenteActa(string Nombre, string? Cargo, TipoAsistente Tipo, EstadoAsistencia Estado, string? Justificacion, ModalidadSesion Modalidad,
+    string? Ubicacion, TimeOnly? Ingreso, TimeOnly? Salida, bool ConVoto);
+
+public sealed record VotoActa(string Nombre, SentidoVoto Sentido, string? Razonamiento);
+
+public sealed record VotacionActa(TipoVotacion Tipo, string Objeto, string? Texto, string? Considerandos, int? NumeroEnActa, string? NumeroAcuerdo,
+    ResultadoVotacion Resultado, int AFavor, int EnContra, int Inhibidos, bool VotoCalidad, bool Firme, IReadOnlyList<VotoActa> Votos);
+
+public sealed record IntervencionActa(string Orador, string Texto, string? Marca);
+
+public sealed record PuntoActa(int Capitulo, string Numero, string Titulo, string? Descripcion, TipoPunto Tipo, string? Expositor, EstadoPunto Estado, bool Urgente,
+    string? Deliberacion, IReadOnlyList<IntervencionActa> Intervenciones, IReadOnlyList<VotacionActa> Votaciones);
+
+public sealed record FirmanteActa(string Nombre, string Calidad);
+
+public sealed record DatosActa(MarcaActa Marca, string Organo, string CodigoOrgano, SesionOrgano Sesion, ModalidadActa Modalidad, int Integrantes,
+    IReadOnlyList<AsistenteActa> Asistentes, IReadOnlyList<PuntoActa> Puntos, IReadOnlyList<FirmanteActa> Firmantes, bool Borrador);
+
+public sealed record AsientoIndice(int Numero, string Titulo, DateOnly Fecha, string Documento, int Version, string Huella, DateTimeOffset Asentado, bool? Integro);
+
+/// <summary>
+/// Documentos PDF de las sesiones: acta (NTN-006), convocatoria, certificación de acuerdos, razones de apertura y de cierre del
+/// libro de actas e índice electrónico del tomo. Texto oscuro sobre blanco, tamaño 12 en el acta y folio en cada página.
+/// </summary>
+internal static class DocumentosActas
+{
+    private static readonly TimeSpan Cr = TimeSpan.FromHours(-6);
+    private const string Tenue = "#6b7280";
+    private const string Linea = "#e5e7eb";
+
+    private static string Hora(DateTimeOffset f) => f.ToOffset(Cr).ToString("dd/MM/yyyy HH:mm", ReglasActas.Cr);
+
+    private static void Membrete(IContainer c, MarcaActa m, string organo, string? marca)
+        => c.PaddingBottom(10).Column(col =>
+        {
+            col.Item().Row(r =>
+            {
+                r.RelativeItem().Column(k =>
+                {
+                    if (m.Empresa.Length > 0) k.Item().Text(m.Empresa).FontSize(12).Bold().FontColor(m.Color);
+                    k.Item().Text(organo).FontSize(10).SemiBold();
+                });
+                r.ConstantItem(150).AlignRight().Column(k =>
+                {
+                    k.Item().AlignRight().Text(t => { t.Span("Folio ").FontSize(9).FontColor(Tenue); t.CurrentPageNumber().FontSize(9).FontColor(Tenue); });
+                    if (marca is not null) k.Item().AlignRight().Text(marca).FontSize(9).Bold().FontColor("#b91c1c");
+                });
+            });
+            col.Item().PaddingTop(5).LineHorizontal(1.1f).LineColor(m.Color);
+        });
+
+    private static void Pie(IContainer c, string referencia)
+        => c.AlignCenter().Text(t =>
+        {
+            t.DefaultTextStyle(s => s.FontSize(8).FontColor("#9ca3af"));
+            t.Span($"{referencia} · página "); t.CurrentPageNumber(); t.Span(" de "); t.TotalPages();
+        });
+
+    // ── Acta ──
+
+    private static string Capitulo(int n, IEnumerable<PuntoActa> puntos) => n switch
+    {
+        1 => "APROBACIÓN DEL ORDEN DEL DÍA",
+        2 => "APROBACIÓN DE ACTAS",
+        _ => (puntos.FirstOrDefault()?.Tipo switch
+        {
+            TipoPunto.Correspondencia => "CORRESPONDENCIA",
+            TipoPunto.Informe => "INFORMES",
+            TipoPunto.Resolucion => "ASUNTOS PARA RESOLVER",
+            TipoPunto.Mocion => "MOCIONES",
+            TipoPunto.AsuntosVarios => "ASUNTOS VARIOS",
+            TipoPunto.AprobacionActas => "APROBACIÓN DE ACTAS",
+            TipoPunto.AprobacionOrdenDelDia => "APROBACIÓN DEL ORDEN DEL DÍA",
+            _ => "ASUNTOS",
+        }),
+    };
+
+    private static string Nombres(IEnumerable<VotoActa> v) => string.Join(", ", v.Select(x => x.Nombre));
+
+    /// <summary>«aprobado por unanimidad de los cinco miembros presentes» o «por cuatro votos a favor (…) y uno en contra (…)».</summary>
+    internal static string TextoVotacion(VotacionActa v)
+    {
+        var favor = v.Votos.Where(x => x.Sentido == SentidoVoto.AFavor).ToList();
+        var contra = v.Votos.Where(x => x.Sentido == SentidoVoto.EnContra).ToList();
+        var r = v.Resultado == ResultadoVotacion.Aprobada ? "Aprobado" : "Rechazado";
+        string detalle;
+        if (contra.Count == 0 && favor.Count > 0)
+            detalle = $"por unanimidad de {(favor.Count == 1 ? "el miembro" : $"los {ReglasActas.EnLetras(favor.Count)} miembros")} con voto presentes ({Nombres(favor)})";
+        else if (favor.Count == 0 && contra.Count > 0)
+            detalle = $"con {ReglasActas.EnLetras(contra.Count)} {(contra.Count == 1 ? "voto" : "votos")} en contra ({Nombres(contra)})";
+        else
+            detalle = $"por {ReglasActas.EnLetras(favor.Count)} {(favor.Count == 1 ? "voto" : "votos")} a favor ({Nombres(favor)}) y {ReglasActas.EnLetras(contra.Count)} en contra ({Nombres(contra)})";
+        var calidad = v.VotoCalidad ? ", con el voto de calidad de la Presidencia (art. 49 LGAP)" : "";
+        return $"{r} {detalle}{calidad}.";
+    }
+
+    public static byte[] Acta(DatosActa d)
+    {
+        var s = d.Sesion;
+        var tipo = s.Tipo == TipoSesionOrgano.Ordinaria ? "ordinaria" : "extraordinaria";
+        var titulo = ReglasActas.TituloActa(d.CodigoOrgano, s);
+        var presentes = d.Asistentes.Where(a => a.Tipo == TipoAsistente.Miembro && a.Estado == EstadoAsistencia.Presente).ToList();
+        var conVoto = presentes.Count(a => a.ConVoto);
+        return Document.Create(doc => doc.Page(p =>
+        {
+            p.Size(PageSizes.Letter);
+            p.MarginTop(2, Unit.Centimetre); p.MarginBottom(2, Unit.Centimetre);
+            p.MarginLeft(2.5f, Unit.Centimetre); p.MarginRight(2.5f, Unit.Centimetre);
+            // NTN-006 recomienda letra de 12 puntos con interlineado exacto de 23 puntos.
+            p.DefaultTextStyle(t => t.FontSize(12).LineHeight(23f / 12f).FontColor("#111827"));
+            p.Header().Element(c => Membrete(c, d.Marca, d.Organo, d.Borrador ? "BORRADOR — SIN APROBAR" : null));
+            p.Content().Column(c =>
+            {
+                c.Spacing(6);
+                c.Item().AlignCenter().Text(titulo).Bold().FontSize(13);
+                var lugar = s.Modalidad == ModalidadSesion.Virtual
+                    ? $"de forma virtual{(string.IsNullOrWhiteSpace(s.EnlaceVirtual) ? "" : " mediante la plataforma institucional")}"
+                    : s.Modalidad == ModalidadSesion.Hibrida ? $"de forma híbrida, en {s.Lugar ?? "la sede institucional"} y por medios telemáticos"
+                    : $"de forma presencial en {s.Lugar ?? "la sede institucional"}";
+                var hora = s.HoraInicio ?? s.HoraConvocada;
+                c.Item().Text(t =>
+                {
+                    t.Span($"Acta de la sesión {tipo} número {ReglasActas.NumeroSesionEnLetras(s)} del {d.Organo}, celebrada {lugar}");
+                    t.Span(hora is { } h ? $", a las {ReglasActas.HoraEnLetras(h)} del {ReglasActas.FechaEnLetras(s.Fecha)}" : $", el {ReglasActas.FechaEnLetras(s.Fecha)}");
+                    t.Span(s.SegundaConvocatoria ? ", en segunda convocatoria." : ".");
+                });
+
+                // Registro de asistencia (NTN-006 5.2.4.2).
+                void Grupo(string encabezado, IReadOnlyList<AsistenteActa> lista, Func<AsistenteActa, string> linea)
+                {
+                    if (lista.Count == 0) return;
+                    c.Item().PaddingTop(4).Text(encabezado).Bold();
+                    foreach (var a in lista) c.Item().PaddingLeft(14).Text(linea(a));
+                }
+                string Remoto(AsistenteActa a) => a.Modalidad == ModalidadSesion.Virtual
+                    ? $", por medios telemáticos{(string.IsNullOrWhiteSpace(a.Ubicacion) ? "" : $" desde {a.Ubicacion}")}" : "";
+                string Horas(AsistenteActa a) => (a.Ingreso, a.Salida) switch
+                {
+                    ({ } i, { } o) => $" (ingresa a las {i:HH\\:mm}, se retira a las {o:HH\\:mm})",
+                    ({ } i, null) when hora is { } h0 && i > h0 => $" (ingresa a las {i:HH\\:mm})",
+                    (null, { } o) => $" (se retira a las {o:HH\\:mm})",
+                    _ => "",
+                };
+                string Persona(AsistenteActa a) => $"{a.Nombre}{(string.IsNullOrWhiteSpace(a.Cargo) ? "" : $", {a.Cargo}")}";
+                Grupo("MIEMBROS PRESENTES:", presentes, a => Persona(a) + (a.ConVoto ? "" : " (con voz, sin voto)") + Remoto(a) + Horas(a));
+                Grupo("MIEMBROS AUSENTES CON JUSTIFICACIÓN:", d.Asistentes.Where(a => a.Tipo == TipoAsistente.Miembro && a.Estado == EstadoAsistencia.AusenteJustificado).ToList(),
+                    a => Persona(a) + (string.IsNullOrWhiteSpace(a.Justificacion) ? "" : $": {a.Justificacion}"));
+                Grupo("MIEMBROS AUSENTES SIN JUSTIFICACIÓN:", d.Asistentes.Where(a => a.Tipo == TipoAsistente.Miembro && a.Estado == EstadoAsistencia.AusenteSinJustificar).ToList(), Persona);
+                Grupo("INVITADOS:", d.Asistentes.Where(a => a.Tipo == TipoAsistente.Invitado && a.Estado == EstadoAsistencia.Presente).ToList(), a => Persona(a) + Remoto(a) + Horas(a));
+                Grupo("FUNCIONARIOS:", d.Asistentes.Where(a => a.Tipo == TipoAsistente.Funcionario && a.Estado == EstadoAsistencia.Presente).ToList(), a => Persona(a) + Remoto(a) + Horas(a));
+                if (s.Estado == EstadoSesion.SinQuorum)
+                    c.Item().PaddingTop(6).Text($"Transcurrido el plazo legal, no se alcanzó el quórum de {ReglasActas.EnLetras(s.QuorumRequerido)} miembros con voto (art. 53 LGAP): " +
+                        "la sesión no se celebra y se levanta esta constancia.");
+                else if (s.QuorumRequerido > 0)
+                    c.Item().PaddingTop(6).Text($"Se comprueba el quórum: {ReglasActas.EnLetras(conVoto)} de los {ReglasActas.EnLetras(d.Integrantes)} integrantes con voto presentes " +
+                        $"(se requieren {ReglasActas.EnLetras(s.QuorumRequerido)}{(s.SegundaConvocatoria ? ", segunda convocatoria" : "")}).");
+
+                // Cuerpo: capítulos en romanos y artículos (NTN-006 5.2.4.3).
+                foreach (var cap in d.Puntos.Where(x => x.Estado != EstadoPunto.Retirado).GroupBy(x => x.Capitulo).OrderBy(g => g.Key))
+                {
+                    c.Item().PaddingTop(10).Text($"CAPÍTULO {ReglasActas.Romano(cap.Key)}. {Capitulo(cap.Key, cap)}").Bold();
+                    foreach (var pt in cap)
+                    {
+                        c.Item().PaddingTop(6).Text(t =>
+                        {
+                            t.Span($"ARTÍCULO {pt.Numero.ToUpper(ReglasActas.Cr)}. ").Bold();
+                            t.Span(pt.Titulo).Bold();
+                            if (pt.Urgente) t.Span(" (asunto incluido por urgencia, art. 54.4 LGAP)").Italic();
+                        });
+                        if (!string.IsNullOrWhiteSpace(pt.Expositor)) c.Item().Text($"Presenta: {pt.Expositor}.");
+                        if (!string.IsNullOrWhiteSpace(pt.Descripcion)) c.Item().Text(pt.Descripcion!);
+                        if (pt.Estado == EstadoPunto.Pospuesto) c.Item().Text("Se pospone el conocimiento de este asunto para una próxima sesión.").Italic();
+                        if (!string.IsNullOrWhiteSpace(pt.Deliberacion)) c.Item().Text(pt.Deliberacion!);
+                        foreach (var i in pt.Intervenciones)
+                            c.Item().Text(t => { t.Span($"{i.Orador}: ").SemiBold(); t.Span(i.Texto); });
+                        foreach (var v in pt.Votaciones)
+                        {
+                            if (v.Tipo == TipoVotacion.Acuerdo && v.Resultado == ResultadoVotacion.Aprobada)
+                            {
+                                if (!string.IsNullOrWhiteSpace(v.Considerandos))
+                                {
+                                    c.Item().PaddingTop(4).Text("CONSIDERANDO:").Bold();
+                                    c.Item().Text(v.Considerandos!);
+                                    c.Item().Text("POR TANTO, SE ACUERDA:").Bold();
+                                }
+                                c.Item().PaddingTop(4).Text(t =>
+                                {
+                                    t.Span($"ACUERDO {v.NumeroEnActa}. ").Bold();
+                                    t.Span(v.Texto ?? v.Objeto);
+                                });
+                            }
+                            else if (v.Tipo == TipoVotacion.Acuerdo)
+                                c.Item().PaddingTop(4).Text($"Se somete a votación la propuesta «{v.Objeto}»{(string.IsNullOrWhiteSpace(v.Texto) ? "" : $": {v.Texto}")}");
+                            else
+                                c.Item().PaddingTop(4).Text($"Se somete a votación: {v.Objeto}.");
+                            c.Item().Text(t => { t.Span("Votación: ").SemiBold(); t.Span(TextoVotacion(v)); });
+                            foreach (var x in v.Votos.Where(x => x.Sentido == SentidoVoto.Inhibido))
+                                c.Item().Text($"Se inhibe de votar {x.Nombre}: {x.Razonamiento}.");
+                            foreach (var x in v.Votos.Where(x => x.Sentido == SentidoVoto.EnContra && !string.IsNullOrWhiteSpace(x.Razonamiento)))
+                                c.Item().Text(t => { t.Span($"Voto salvado de {x.Nombre} (art. 57 LGAP): ").SemiBold(); t.Span(x.Razonamiento!); });
+                            foreach (var x in v.Votos.Where(x => x.Sentido == SentidoVoto.AFavor && !string.IsNullOrWhiteSpace(x.Razonamiento)))
+                                c.Item().Text(t => { t.Span($"Voto razonado de {x.Nombre}: ").SemiBold(); t.Span(x.Razonamiento!); });
+                            if (v.Firme && v.Resultado == ResultadoVotacion.Aprobada) c.Item().Text("ACUERDO FIRME.").Bold();
+                        }
+                    }
+                }
+
+                var fin = s.HoraFin;
+                if (s.Estado != EstadoSesion.SinQuorum)
+                    c.Item().PaddingTop(10).Text(fin is { } horaFin
+                        ? $"Sin más asuntos que tratar, se levanta la sesión a las {ReglasActas.HoraEnLetras(horaFin)}."
+                        : "Sin más asuntos que tratar, se levanta la sesión.");
+                if (!string.IsNullOrWhiteSpace(s.NotaCorreccion))
+                    c.Item().PaddingTop(6).Text(t => { t.Span("Nota de corrección: ").Bold(); t.Span(s.NotaCorreccion!); });
+
+                // Firmas: Presidencia y disidentes (art. 56.3 LGAP); la Secretaría si el órgano lo exige.
+                c.Item().PaddingTop(30).Column(fx =>
+                {
+                    fx.Spacing(26);
+                    foreach (var par in d.Firmantes.Chunk(2))
+                        fx.Item().ShowEntire().Row(r =>
+                        {
+                            foreach (var f in par)
+                            {
+                                r.RelativeItem().Column(k =>
+                                {
+                                    k.Item().LineHorizontal(0.6f);
+                                    k.Item().Text(f.Nombre).FontSize(10.5f).SemiBold();
+                                    k.Item().Text(f.Calidad).FontSize(9.5f).FontColor(Tenue);
+                                });
+                                r.ConstantItem(30);
+                            }
+                            if (par.Length == 1) r.RelativeItem();
+                        });
+                });
+                if (d.Borrador)
+                    c.Item().PaddingTop(16).Text("Borrador para revisión de los miembros: no surte efectos hasta su aprobación por el órgano (art. 56.2 LGAP).")
+                        .FontSize(9).Italic().FontColor(Tenue);
+            });
+            p.Footer().Element(c => Pie(c, $"Acta {d.CodigoOrgano}-{s.Numero}"));
+        })).WithMetadata(new DocumentMetadata { Title = $"Acta {d.CodigoOrgano}-{s.Numero}", Author = d.Marca.Empresa, Subject = d.Organo }).GeneratePdf();
+    }
+
+    // ── Convocatoria ──
+
+    public static byte[] Convocatoria(MarcaActa m, string organo, string codigo, SesionOrgano s, IReadOnlyList<PuntoActa> puntos, IReadOnlyList<string> convocados,
+        string emisor, DateTimeOffset fecha, string? mensaje, string? codigoVerif, string? url)
+    {
+        var tipo = s.Tipo == TipoSesionOrgano.Ordinaria ? "ordinaria" : "extraordinaria";
+        return Document.Create(doc => doc.Page(p =>
+        {
+            p.Size(PageSizes.Letter);
+            p.Margin(2.2f, Unit.Centimetre);
+            p.DefaultTextStyle(t => t.FontSize(10.5f).LineHeight(1.35f).FontColor("#1f2937"));
+            p.Header().Element(c => Membrete(c, m, organo, null));
+            p.Content().Column(c =>
+            {
+                c.Spacing(9);
+                c.Item().Text($"Convocatoria a la sesión {tipo} {codigo}-{s.Numero}").FontSize(14).SemiBold();
+                c.Item().Text($"{m.Lugar ?? "San José"}, {fecha.ToOffset(Cr):dd/MM/yyyy}");
+                c.Item().Text(t => { t.Span("Para: ").SemiBold(); t.Span(string.Join("; ", convocados)); });
+                c.Item().Text($"Por instrucción de la Presidencia, se convoca a la sesión {tipo} del {organo} que se celebrará el {ReglasActas.FechaEnLetras(s.Fecha)}" +
+                    (s.HoraConvocada is { } h ? $" a las {h:HH\\:mm} horas" : "") + $", de forma {ReglasActas.Nombre(s.Modalidad)}" +
+                    (s.Modalidad != ModalidadSesion.Virtual && !string.IsNullOrWhiteSpace(s.Lugar) ? $" en {s.Lugar}" : "") + ".");
+                if (s.Modalidad != ModalidadSesion.Presencial)
+                    c.Item().Text("Quien participe por medios telemáticos debe mantener audio y video activos durante toda la sesión e indicar desde dónde se conecta " +
+                        "(art. 52.5 y 53.3 LGAP). El enlace de conexión se comunica por el sistema a cada miembro.").FontSize(9.5f).FontColor(Tenue);
+                if (!string.IsNullOrWhiteSpace(mensaje)) c.Item().Text(mensaje!);
+                c.Item().PaddingTop(4).Text("ORDEN DEL DÍA").Bold();
+                foreach (var cap in puntos.Where(x => x.Estado != EstadoPunto.Retirado).GroupBy(x => x.Capitulo).OrderBy(g => g.Key))
+                {
+                    c.Item().Text($"Capítulo {ReglasActas.Romano(cap.Key)}. {Capitulo(cap.Key, cap).ToLower(ReglasActas.Cr)}").SemiBold();
+                    foreach (var pt in cap)
+                        c.Item().PaddingLeft(14).Text(t =>
+                        {
+                            t.Span($"{pt.Numero}. ").SemiBold(); t.Span(pt.Titulo);
+                            if (!string.IsNullOrWhiteSpace(pt.Expositor)) t.Span($" — presenta {pt.Expositor}").FontColor(Tenue);
+                        });
+                }
+                if (s.Tipo == TipoSesionOrgano.Extraordinaria)
+                    c.Item().PaddingTop(4).Text("En la sesión extraordinaria solo se conocen los asuntos de este orden del día (art. 52 LGAP).").FontSize(9.5f).FontColor(Tenue);
+                c.Item().Text("Los documentos de cada punto están disponibles en el sistema, en la ficha de la sesión.").FontSize(9.5f).FontColor(Tenue);
+                c.Item().PaddingTop(22).Text(t => { t.Line(emisor).SemiBold(); t.Line($"Secretaría · {organo}"); });
+                if (codigoVerif is not null)
+                    c.Item().PaddingTop(8).Text($"Sello electrónico del sistema. Código de verificación: {codigoVerif}{(url is null ? "" : $" · {url}")}").FontSize(8).FontColor(Tenue);
+            });
+            p.Footer().Element(c => Pie(c, $"Convocatoria {codigo}-{s.Numero}"));
+        })).WithMetadata(new DocumentMetadata { Title = $"Convocatoria {codigo}-{s.Numero}", Author = m.Empresa }).GeneratePdf();
+    }
+
+    // ── Certificación de un acuerdo ──
+
+    public static byte[] Certificacion(MarcaActa m, string organo, SesionOrgano s, Acuerdo a, VotacionActa? votacion, bool actaAprobada, string? destino,
+        string emisor, DateTimeOffset fecha, string? codigoVerif, string? url)
+    {
+        var tipo = s.Tipo == TipoSesionOrgano.Ordinaria ? "ordinaria" : "extraordinaria";
+        return Document.Create(doc => doc.Page(p =>
+        {
+            p.Size(PageSizes.Letter);
+            p.Margin(2.4f, Unit.Centimetre);
+            p.DefaultTextStyle(t => t.FontSize(11).LineHeight(1.45f).FontColor("#1f2937"));
+            p.Header().Element(c => Membrete(c, m, organo, null));
+            p.Content().Column(c =>
+            {
+                c.Spacing(10);
+                c.Item().AlignCenter().Text("CERTIFICACIÓN").FontSize(15).Bold();
+                c.Item().Text($"Quien suscribe, en calidad de Secretaría del {organo}, CERTIFICA: que en el artículo {a.Articulo} de la sesión {tipo} " +
+                    $"número {s.Numero}, celebrada el {ReglasActas.FechaEnLetras(s.Fecha)}, se tomó el acuerdo {a.Numero}, que literalmente dice:");
+                c.Item().Background("#f6f8fb").Padding(12).Column(k =>
+                {
+                    k.Item().Text(a.Titulo).SemiBold();
+                    if (!string.IsNullOrWhiteSpace(a.Considerandos)) { k.Item().PaddingTop(4).Text("Considerando:").SemiBold(); k.Item().Text(a.Considerandos!); k.Item().Text("Por tanto, se acuerda:").SemiBold(); }
+                    k.Item().PaddingTop(4).Text(a.Texto);
+                });
+                if (votacion is not null) c.Item().Text($"Votación: {TextoVotacion(votacion)}");
+                else if (a.VotosFavor is not null || a.VotosContra is not null)
+                    c.Item().Text($"Votación: {a.VotosFavor ?? 0} a favor, {a.VotosContra ?? 0} en contra{(a.VotantesContra is null ? "" : $" ({a.VotantesContra})")}.");
+                var firmeza = a.Firme
+                    ? (a.Aprobacion == AprobacionAcuerdo.Ordinaria ? "El acuerdo se encuentra en firme por la aprobación del acta respectiva." : "Acuerdo declarado firme en la misma sesión (art. 56.2 LGAP).")
+                    : "El acuerdo no se encuentra en firme: el acta de la sesión está pendiente de aprobación (art. 56.2 LGAP).";
+                c.Item().Text(firmeza).SemiBold();
+                c.Item().Text(actaAprobada ? "El acta de la sesión se encuentra aprobada." : "El acta de la sesión aún no ha sido aprobada.");
+                if (a.Version > 1) c.Item().Text($"Texto vigente (versión {a.Version}), tras corrección de error material.").FontSize(9.5f).FontColor(Tenue);
+                c.Item().Text($"Se extiende la presente certificación{(string.IsNullOrWhiteSpace(destino) ? "" : $" a solicitud de {destino}")}, en {m.Lugar ?? "San José"}, " +
+                    $"a las {ReglasActas.HoraEnLetras(TimeOnly.FromDateTime(fecha.ToOffset(Cr).DateTime))} del {ReglasActas.FechaEnLetras(DateOnly.FromDateTime(fecha.ToOffset(Cr).DateTime))}.");
+                c.Item().PaddingTop(30).Text(t => { t.Line(emisor).SemiBold(); t.Line($"Secretaría · {organo}"); });
+                if (codigoVerif is not null)
+                    c.Item().PaddingTop(8).Text($"Sello electrónico del sistema. Código de verificación: {codigoVerif}{(url is null ? "" : $" · {url}")}").FontSize(8).FontColor(Tenue);
+            });
+            p.Footer().Element(c => Pie(c, $"Certificación del acuerdo {a.Numero}"));
+        })).WithMetadata(new DocumentMetadata { Title = $"Certificación del acuerdo {a.Numero}", Author = m.Empresa }).GeneratePdf();
+    }
+
+    // ── Libro de actas: razones de apertura y cierre, índice electrónico ──
+
+    public static byte[] RazonApertura(MarcaActa m, string organo, LibroActas l, string auditor, string? observaciones)
+        => Razon(m, organo, l, "RAZÓN DE APERTURA",
+            $"La Auditoría Interna, en ejercicio de la competencia que le asigna el artículo 22, inciso e), de la Ley General de Control Interno (n.° 8292), " +
+            $"autoriza mediante esta razón de apertura el TOMO {ReglasActas.EnLetras(l.Tomo).ToUpper(ReglasActas.Cr)} ({l.Tomo}) del libro de actas electrónico del {organo}, " +
+            $"correspondiente al año {l.Anio}, que se llevará en el sistema de gestión documental con las actas firmadas digitalmente conforme a la Ley de Certificados, " +
+            "Firmas Digitales y Documentos Electrónicos (n.° 8454). Cada acta se asienta con su número consecutivo y su huella digital SHA-256, que sustituyen la foliación; " +
+            "al cierre del tomo se emite el índice electrónico (NTN-006).",
+            l.AperturaEn, auditor, observaciones);
+
+    public static byte[] RazonCierre(MarcaActa m, string organo, LibroActas l, int asientos, string? huellaIndice, string auditor, string? observaciones)
+        => Razon(m, organo, l, "RAZÓN DE CIERRE",
+            $"La Auditoría Interna hace constar el cierre del TOMO {ReglasActas.EnLetras(l.Tomo).ToUpper(ReglasActas.Cr)} ({l.Tomo}) del libro de actas electrónico del {organo}, " +
+            $"abierto el {l.AperturaEn.ToOffset(Cr):dd/MM/yyyy}, con {ReglasActas.EnLetras(asientos)} ({asientos}) {(asientos == 1 ? "acta asentada" : "actas asentadas")}. " +
+            "La integridad de cada acta se verificó contra la huella registrada al asentarla y se emite el índice electrónico del tomo" +
+            (huellaIndice is null ? "." : $", cuya huella SHA-256 es {huellaIndice}."),
+            l.CierreEn ?? DateTimeOffset.UtcNow, auditor, observaciones);
+
+    private static byte[] Razon(MarcaActa m, string organo, LibroActas l, string titulo, string cuerpo, DateTimeOffset fecha, string auditor, string? observaciones)
+        => Document.Create(doc => doc.Page(p =>
+        {
+            p.Size(PageSizes.Letter);
+            p.Margin(2.4f, Unit.Centimetre);
+            p.DefaultTextStyle(t => t.FontSize(11.5f).LineHeight(1.5f).FontColor("#1f2937"));
+            p.Header().Element(c => Membrete(c, m, organo, null));
+            p.Content().Column(c =>
+            {
+                c.Spacing(12);
+                c.Item().AlignCenter().Text(titulo).FontSize(15).Bold();
+                c.Item().AlignCenter().Text($"Libro de actas electrónico · Tomo {l.Tomo} · {l.Anio}").FontColor(Tenue);
+                c.Item().Text(cuerpo);
+                if (!string.IsNullOrWhiteSpace(observaciones)) c.Item().Text(t => { t.Span("Observaciones: ").SemiBold(); t.Span(observaciones!); });
+                c.Item().Text($"Dado en {m.Lugar ?? "San José"}, el {ReglasActas.FechaEnLetras(DateOnly.FromDateTime(fecha.ToOffset(Cr).DateTime))}.");
+                c.Item().PaddingTop(40).Text(t => { t.Line(auditor).SemiBold(); t.Line("Auditoría Interna"); });
+                c.Item().PaddingTop(6).Text("Este documento debe firmarse digitalmente por la Auditoría Interna para surtir efecto.").FontSize(8.5f).FontColor(Tenue);
+            });
+            p.Footer().Element(c => Pie(c, $"{titulo.ToLower(ReglasActas.Cr)} · tomo {l.Tomo}"));
+        })).WithMetadata(new DocumentMetadata { Title = $"{titulo} — Tomo {l.Tomo}", Author = m.Empresa }).GeneratePdf();
+
+    /// <summary>
+    /// Índice electrónico (NTN-006 5.2.2.1.1): fondo y subfondo, fechas de apertura y cierre, número de asiento, título,
+    /// huella y su verificación. Sustituye la foliación del libro en papel.
+    /// </summary>
+    public static byte[] Indice(MarcaActa m, string organo, LibroActas l, IReadOnlyList<AsientoIndice> asientos, DateTimeOffset emitido)
+        => Document.Create(doc => doc.Page(p =>
+        {
+            p.Size(PageSizes.Letter.Landscape());
+            p.Margin(1.6f, Unit.Centimetre);
+            p.DefaultTextStyle(t => t.FontSize(9).FontColor("#1f2937"));
+            p.Header().Element(c => Membrete(c, m, organo, l.Estado == EstadoLibro.Abierto ? "TOMO ABIERTO — ÍNDICE PARCIAL" : null));
+            p.Content().Column(c =>
+            {
+                c.Spacing(8);
+                c.Item().Text($"Índice electrónico del libro de actas · Tomo {l.Tomo} ({l.Anio})").FontSize(13).SemiBold();
+                c.Item().Table(t =>
+                {
+                    t.ColumnsDefinition(cd => { cd.ConstantColumn(130); cd.RelativeColumn(); });
+                    void Fila(string et, string v)
+                    {
+                        t.Cell().BorderBottom(0.5f).BorderColor(Linea).PaddingVertical(3).Text(et).FontColor(Tenue);
+                        t.Cell().BorderBottom(0.5f).BorderColor(Linea).PaddingVertical(3).Text(v);
+                    }
+                    Fila("Fondo", m.Empresa.Length > 0 ? m.Empresa : "—");
+                    Fila("Subfondo", organo);
+                    Fila("Apertura", Hora(l.AperturaEn));
+                    Fila("Cierre", l.CierreEn is { } ci ? Hora(ci) : "Tomo abierto");
+                    Fila("Asientos", asientos.Count.ToString(ReglasActas.Cr));
+                    Fila("Emitido", Hora(emitido));
+                });
+                c.Item().PaddingTop(4).Table(t =>
+                {
+                    t.ColumnsDefinition(cd => { cd.ConstantColumn(42); cd.RelativeColumn(4); cd.ConstantColumn(64); cd.ConstantColumn(80); cd.RelativeColumn(5); cd.ConstantColumn(70); });
+                    t.Header(h =>
+                    {
+                        foreach (var e in (string[])["Asiento", "Título del documento", "Sesión", "Documento", "Huella SHA-256", "Verificación"])
+                            h.Cell().BorderBottom(1).BorderColor(m.Color).PaddingVertical(4).Text(e).SemiBold();
+                    });
+                    foreach (var a in asientos)
+                    {
+                        t.Cell().BorderBottom(0.4f).BorderColor(Linea).PaddingVertical(3).Text(a.Numero.ToString("000", ReglasActas.Cr));
+                        t.Cell().BorderBottom(0.4f).BorderColor(Linea).PaddingVertical(3).PaddingRight(4).Text(a.Titulo);
+                        t.Cell().BorderBottom(0.4f).BorderColor(Linea).PaddingVertical(3).Text(a.Fecha.ToString("dd/MM/yyyy", ReglasActas.Cr));
+                        t.Cell().BorderBottom(0.4f).BorderColor(Linea).PaddingVertical(3).Text($"{a.Documento} v{a.Version}");
+                        t.Cell().BorderBottom(0.4f).BorderColor(Linea).PaddingVertical(3).Text(a.Huella).FontSize(7);
+                        t.Cell().BorderBottom(0.4f).BorderColor(Linea).PaddingVertical(3).Text(a.Integro switch { true => "Íntegra", false => "ALTERADA", null => "Sin verificar" })
+                            .FontColor(a.Integro == false ? "#b91c1c" : "#1f2937");
+                    }
+                });
+                if (asientos.Count == 0) c.Item().Text("El tomo no tiene actas asentadas.").Italic().FontColor(Tenue);
+                c.Item().PaddingTop(6).Text("La huella de cada acta se calcula sobre la versión firmada asentada. Cualquier cambio en el archivo produce una huella distinta.")
+                    .FontSize(8).FontColor(Tenue);
+            });
+            p.Footer().Element(c => Pie(c, $"Índice electrónico · tomo {l.Tomo}"));
+        })).WithMetadata(new DocumentMetadata { Title = $"Índice electrónico — Tomo {l.Tomo}", Author = m.Empresa }).GeneratePdf();
+}

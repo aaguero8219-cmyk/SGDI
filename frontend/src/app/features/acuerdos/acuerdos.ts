@@ -78,6 +78,7 @@ const COLUMNAS: { estado: EstadoAcuerdo; titulo: string }[] = [
       <div><div class="ceja">Órganos colegiados</div><h1>Control de acuerdos</h1>
         <p>Seguimiento de los acuerdos de la Junta Directiva, el Concejo y las comisiones: quién los atiende, cuándo vencen y si se cumplieron.</p></div>
       <div class="fila-btn">
+        <a class="btn sec" routerLink="/acuerdos/sesiones"><app-icono nombre="gavel" [tam]="16" />Sesiones y actas</a>
         @if (puede().registrar) {
           <a class="btn sec" routerLink="/acuerdos/matriz"><app-icono nombre="table" [tam]="16" />Importar matriz</a>
           <a class="btn sec" routerLink="/acuerdos/importar"><app-icono nombre="sparkles" [tam]="16" />Importar acta</a>
