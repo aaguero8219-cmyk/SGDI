@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Sgdi.Dominio.Acuerdos;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
 using QuestPDF.Infrastructure;
@@ -63,6 +64,11 @@ public static class CumplimientoApi
         var salas = await db.SalasDatos.AsNoTracking().Where(s => s.Activa && s.VenceEn > ahora).Select(s => s.VenceEn).ToListAsync(ct);
         var enlacesPublicos = await db.InvitacionesFirma.CountAsync(i => i.Estado == EstadoInvitacionFirma.Pendiente && i.Enviada && i.VenceEn > ahora, ct);
 
+        var hoyAc = DateOnly.FromDateTime(ahora.ToOffset(TimeSpan.FromHours(-6)).DateTime);
+        var acVencidos = await db.Acuerdos.CountAsync(a => (a.Estado == EstadoAcuerdo.PorIniciar || a.Estado == EstadoAcuerdo.EnProceso) && a.VenceEn < hoyAc, ct);
+        var acValidar = await db.Acuerdos.CountAsync(a => a.Estado == EstadoAcuerdo.EnValidacion, ct);
+        var acFirmeza = await db.Acuerdos.CountAsync(a => a.Estado == EstadoAcuerdo.PendienteFirmeza, ct);
+        var acProrrogas = await db.ProrrogasAcuerdo.CountAsync(x => x.Estado == EstadoProrroga.Pendiente, ct);
         var grupos = new List<GrupoCumplimiento>
         {
             new("Retención documental",
@@ -99,6 +105,12 @@ public static class CumplimientoApi
             [
                 new("salas", "Salas de datos abiertas", salas.Count, "info", $"{salas.Count(v => v < en30)} vencen en 30 días; cada consulta queda registrada.", null),
                 new("enlaces_firma", "Enlaces de firma vigentes", enlacesPublicos, "info", "Enlaces enviados por correo a firmantes que aún no resuelven.", null),
+            ]),
+            new("Acuerdos de órganos colegiados", [
+                new("acuerdos_vencidos", "Acuerdos vencidos", acVencidos, Nivel(acVencidos, 1, 20), "Acuerdos comunicados cuyo plazo venció sin cumplirse.", "/acuerdos?atrasado=true"),
+                new("acuerdos_validar", "Cumplimientos por validar", acValidar, Nivel(acValidar, 10), "Acuerdos que el responsable dio por finalizados y esperan a la Secretaría.", "/acuerdos"),
+                new("acuerdos_firmeza", "Pendientes de firmeza", acFirmeza, "info", "Acuerdos ordinarios que esperan la aprobación del acta.", "/acuerdos"),
+                new("acuerdos_prorrogas", "Prórrogas por resolver", acProrrogas, Nivel(acProrrogas, 5), "Solicitudes de más plazo sin respuesta.", "/acuerdos"),
             ]),
         };
         return new TableroCumplimiento(ahora, grupos.SelectMany(g => g.Indicadores).Count(i => i.Nivel is "alerta" or "critico"), grupos);

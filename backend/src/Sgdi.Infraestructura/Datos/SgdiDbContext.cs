@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Sgdi.Dominio.Acuerdos;
 using Sgdi.Dominio.Archivo;
 using Sgdi.Dominio.Bitacora;
 using Sgdi.Dominio.Documentos;
@@ -32,6 +33,19 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<Dominio.FirmaDigital.SobreFirma> SobresFirma => Set<Dominio.FirmaDigital.SobreFirma>();
     public DbSet<SalaDatos> SalasDatos => Set<SalaDatos>();
     public DbSet<AccesoSalaDatos> AccesosSalaDatos => Set<AccesoSalaDatos>();
+    public DbSet<OrganoColegiado> OrganosColegiados => Set<OrganoColegiado>();
+    public DbSet<MiembroOrgano> MiembrosOrgano => Set<MiembroOrgano>();
+    public DbSet<SesionOrgano> SesionesOrgano => Set<SesionOrgano>();
+    public DbSet<TemaAcuerdo> TemasAcuerdo => Set<TemaAcuerdo>();
+    public DbSet<Acuerdo> Acuerdos => Set<Acuerdo>();
+    public DbSet<AsignacionAcuerdo> AsignacionesAcuerdo => Set<AsignacionAcuerdo>();
+    public DbSet<VinculoAcuerdo> VinculosAcuerdo => Set<VinculoAcuerdo>();
+    public DbSet<AvanceAcuerdo> AvancesAcuerdo => Set<AvanceAcuerdo>();
+    public DbSet<ProrrogaAcuerdo> ProrrogasAcuerdo => Set<ProrrogaAcuerdo>();
+    public DbSet<ValidacionAcuerdo> ValidacionesAcuerdo => Set<ValidacionAcuerdo>();
+    public DbSet<RecordatorioAcuerdo> RecordatoriosAcuerdo => Set<RecordatorioAcuerdo>();
+    public DbSet<ImportacionActa> ImportacionesActa => Set<ImportacionActa>();
+    public DbSet<BorradorAcuerdo> BorradoresAcuerdo => Set<BorradorAcuerdo>();
     public DbSet<Parametro> Parametros => Set<Parametro>();
     public DbSet<ElementoCatalogo> Catalogos => Set<ElementoCatalogo>();
     public DbSet<EnteExterno> EntesExternos => Set<EnteExterno>();
@@ -269,6 +283,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.SesionHuella).HasMaxLength(64);
             e.HasIndex(x => new { x.EntidadTipo, x.EntidadId });
         });
+        ConfigurarAcuerdos(m);
         m.Entity<AccesoSalaDatos>(e =>
         {
             e.ToTable("accesos_sala_datos");
@@ -1457,6 +1472,150 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.HasKey(x => new { x.SolicitudId, x.DocumentoId });
             e.HasOne<SolicitudInformacion>().WithMany(s => s.Documentos).HasForeignKey(x => x.SolicitudId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(x => x.Documento).WithMany().HasForeignKey(x => x.DocumentoId).OnDelete(DeleteBehavior.Restrict);
+        });
+    }
+
+    /// <summary>Control de acuerdos de órganos colegiados.</summary>
+    private static void ConfigurarAcuerdos(ModelBuilder m)
+    {
+        m.Entity<OrganoColegiado>(e =>
+        {
+            e.ToTable("organos_colegiados");
+            e.Property(x => x.Codigo).HasMaxLength(12);
+            e.HasIndex(x => x.Codigo).IsUnique();
+            e.Property(x => x.Nombre).HasMaxLength(200);
+            e.Property(x => x.Descripcion).HasMaxLength(1000);
+            e.Property(x => x.Serie).HasMaxLength(60);
+            e.HasOne<Unidad>().WithMany().HasForeignKey(x => x.UnidadSecretariaId).OnDelete(DeleteBehavior.SetNull);
+        });
+        m.Entity<MiembroOrgano>(e =>
+        {
+            e.ToTable("miembros_organo");
+            e.Property(x => x.Rol).HasConversion<string>().HasMaxLength(14);
+            e.HasIndex(x => new { x.OrganoId, x.UsuarioId }).IsUnique();
+            e.HasIndex(x => x.UsuarioId);
+            e.HasOne<OrganoColegiado>().WithMany().HasForeignKey(x => x.OrganoId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Usuario>().WithMany().HasForeignKey(x => x.UsuarioId).OnDelete(DeleteBehavior.Restrict);
+        });
+        m.Entity<SesionOrgano>(e =>
+        {
+            e.ToTable("sesiones_organo");
+            e.Property(x => x.Numero).HasMaxLength(20);
+            e.Property(x => x.Tipo).HasConversion<string>().HasMaxLength(14);
+            e.HasIndex(x => new { x.OrganoId, x.Numero }).IsUnique();
+            e.HasOne<OrganoColegiado>().WithMany().HasForeignKey(x => x.OrganoId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Documento>().WithMany().HasForeignKey(x => x.ActaDocumentoId).OnDelete(DeleteBehavior.SetNull);
+        });
+        m.Entity<TemaAcuerdo>(e =>
+        {
+            e.ToTable("temas_acuerdo");
+            e.Property(x => x.Nombre).HasMaxLength(100);
+            e.HasIndex(x => x.Nombre).IsUnique();
+        });
+        m.Entity<Acuerdo>(e =>
+        {
+            e.ToTable("acuerdos");
+            e.Property(x => x.Numero).HasMaxLength(60);
+            e.HasIndex(x => x.Numero).IsUnique();
+            e.Property(x => x.Articulo).HasMaxLength(20);
+            e.Property(x => x.Titulo).HasMaxLength(200);
+            e.Property(x => x.Texto).HasMaxLength(20000);
+            e.Property(x => x.Considerandos).HasMaxLength(20000);
+            e.Property(x => x.VotantesContra).HasMaxLength(500);
+            e.Property(x => x.ExcepcionFirmeza).HasMaxLength(1000);
+            e.Property(x => x.NivelAcceso).HasMaxLength(10);
+            e.Property(x => x.UltimoAvisoAutomatico).HasMaxLength(10);
+            e.Property(x => x.Tipo).HasConversion<string>().HasMaxLength(22);
+            e.Property(x => x.Aprobacion).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(18);
+            e.Property(x => x.PlazoTipo).HasConversion<string>().HasMaxLength(12);
+            e.Property(x => x.Origen).HasConversion<string>().HasMaxLength(8);
+            e.HasIndex(x => new { x.OrganoId, x.Estado });
+            e.HasIndex(x => x.SesionId);
+            e.HasIndex(x => x.VenceEn);
+            e.HasOne<OrganoColegiado>().WithMany().HasForeignKey(x => x.OrganoId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<SesionOrgano>().WithMany().HasForeignKey(x => x.SesionId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<TemaAcuerdo>().WithMany().HasForeignKey(x => x.TemaId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<Expediente>().WithMany().HasForeignKey(x => x.ExpedienteId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<Documento>().WithMany().HasForeignKey(x => x.OficioDocumentoId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<Usuario>().WithMany().HasForeignKey(x => x.CreadoPorId).OnDelete(DeleteBehavior.Restrict);
+        });
+        m.Entity<AsignacionAcuerdo>(e =>
+        {
+            e.ToTable("asignaciones_acuerdo");
+            e.HasIndex(x => new { x.UsuarioId, x.Activa });
+            e.HasIndex(x => x.AcuerdoId);
+            e.HasOne<Acuerdo>().WithMany().HasForeignKey(x => x.AcuerdoId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Usuario>().WithMany().HasForeignKey(x => x.UsuarioId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Unidad>().WithMany().HasForeignKey(x => x.UnidadId).OnDelete(DeleteBehavior.SetNull);
+        });
+        m.Entity<VinculoAcuerdo>(e =>
+        {
+            e.ToTable("vinculos_acuerdo");
+            e.Property(x => x.Relacion).HasConversion<string>().HasMaxLength(10);
+            e.HasIndex(x => new { x.AcuerdoId, x.DocumentoId, x.Relacion }).IsUnique();
+            e.HasIndex(x => x.DocumentoId);
+            e.HasOne<Acuerdo>().WithMany().HasForeignKey(x => x.AcuerdoId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Documento>().WithMany().HasForeignKey(x => x.DocumentoId).OnDelete(DeleteBehavior.Cascade);
+        });
+        m.Entity<AvanceAcuerdo>(e =>
+        {
+            e.ToTable("avances_acuerdo");
+            e.Property(x => x.Comentario).HasMaxLength(2000);
+            e.Property(x => x.Tipo).HasConversion<string>().HasMaxLength(12);
+            e.HasIndex(x => x.AcuerdoId);
+            e.HasOne<Acuerdo>().WithMany().HasForeignKey(x => x.AcuerdoId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Documento>().WithMany().HasForeignKey(x => x.DocumentoId).OnDelete(DeleteBehavior.SetNull);
+        });
+        m.Entity<ProrrogaAcuerdo>(e =>
+        {
+            e.ToTable("prorrogas_acuerdo");
+            e.Property(x => x.Motivo).HasMaxLength(1000);
+            e.Property(x => x.MotivoResolucion).HasMaxLength(1000);
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(10);
+            e.HasIndex(x => x.AcuerdoId);
+            e.HasOne<Acuerdo>().WithMany().HasForeignKey(x => x.AcuerdoId).OnDelete(DeleteBehavior.Cascade);
+        });
+        m.Entity<ValidacionAcuerdo>(e =>
+        {
+            e.ToTable("validaciones_acuerdo");
+            e.Property(x => x.Motivo).HasMaxLength(1000);
+            e.Property(x => x.Resultado).HasConversion<string>().HasMaxLength(10);
+            e.HasIndex(x => x.AcuerdoId);
+            e.HasOne<Acuerdo>().WithMany().HasForeignKey(x => x.AcuerdoId).OnDelete(DeleteBehavior.Cascade);
+        });
+        m.Entity<RecordatorioAcuerdo>(e =>
+        {
+            e.ToTable("recordatorios_acuerdo");
+            e.Property(x => x.Mensaje).HasMaxLength(2000);
+            e.Property(x => x.Tipo).HasConversion<string>().HasMaxLength(14);
+            e.HasIndex(x => x.AcuerdoId);
+            e.HasOne<Acuerdo>().WithMany().HasForeignKey(x => x.AcuerdoId).OnDelete(DeleteBehavior.Cascade);
+        });
+        m.Entity<ImportacionActa>(e =>
+        {
+            e.ToTable("importaciones_acta");
+            e.Property(x => x.NombreArchivo).HasMaxLength(255);
+            e.Property(x => x.ModeloIa).HasMaxLength(100);
+            e.Property(x => x.Error).HasMaxLength(1000);
+            e.Property(x => x.SesionDetectada).HasMaxLength(500);
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(12);
+            e.HasIndex(x => x.OrganoId);
+            e.HasOne<OrganoColegiado>().WithMany().HasForeignKey(x => x.OrganoId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<SesionOrgano>().WithMany().HasForeignKey(x => x.SesionId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<Documento>().WithMany().HasForeignKey(x => x.DocumentoId).OnDelete(DeleteBehavior.SetNull);
+        });
+        m.Entity<BorradorAcuerdo>(e =>
+        {
+            e.ToTable("borradores_acuerdo");
+            e.Property(x => x.Articulo).HasMaxLength(20);
+            e.Property(x => x.Titulo).HasMaxLength(200);
+            e.Property(x => x.Texto).HasMaxLength(20000);
+            e.Property(x => x.Votacion).HasMaxLength(200);
+            e.Property(x => x.Cita).HasMaxLength(1000);
+            e.Property(x => x.Tipo).HasConversion<string>().HasMaxLength(22);
+            e.HasIndex(x => x.ImportacionId);
+            e.HasOne<ImportacionActa>().WithMany().HasForeignKey(x => x.ImportacionId).OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

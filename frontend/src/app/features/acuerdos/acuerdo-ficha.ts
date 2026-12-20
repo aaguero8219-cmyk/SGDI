@@ -1,0 +1,370 @@
+import { HttpClient } from '@angular/common/http';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, input, signal, viewChild } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
+import { firstValueFrom } from 'rxjs';
+import { erroresCampo, mensajeError } from '@core/interceptor';
+import { NotificacionesService } from '@core/notificaciones.service';
+import { FechaPipe } from '@shared/comunes';
+import { Icono } from '@shared/icono';
+import { Selector } from '@shared/selector';
+import { EstadoAcuerdo, NOMBRE_ESTADO, NOMBRE_TIPO, SEMAFORO, Semaforo, TipoAcuerdo, fuenteDocumentos, fuentePersonas } from './modelo';
+
+interface Ficha {
+  id: string; numero: string; organoId: string; organo: string; organoCodigo: string; sesion: string; sesionTipo: string; fechaSesion: string; actaAprobada: boolean;
+  actaDocumentoId: string | null; articulo: string; titulo: string; texto: string; considerandos: string | null; tipo: TipoAcuerdo; tema: string | null;
+  votosFavor: number | null; votosContra: number | null; votantesContra: string | null; aprobacion: string; firme: boolean; firmeEn: string | null;
+  excepcionFirmeza: string | null; estado: EstadoAcuerdo; avance: number; plazoTipo: string; plazoDias: number | null; venceEn: string | null; venceOriginal: string | null;
+  comunicadoEn: string | null; cumplidoEn: string | null; nivelAcceso: string; expedienteId: string | null; expediente: string | null; oficioDocumentoId: string | null;
+  recordatorios: number; origen: 'Manual' | 'Ia'; creadoEn: string; atrasado: boolean; diasAtraso: number; semaforo: Semaforo; cumplidoATiempo: boolean | null;
+  asignaciones: { id: string; usuarioId: string; nombre: string; unidad: string | null; principal: boolean; notificadoEn: string | null; acuseEn: string | null }[];
+  vinculos: { id: string; documentoId: string; relacion: string; codigo: string; titulo: string | null; puedeVer: boolean; creadoEn: string }[];
+  avances: { id: string; porcentaje: number; comentario: string | null; documentoId: string | null; tipo: 'Avance' | 'Finalizacion'; creadoEn: string; persona: string }[];
+  prorrogas: { id: string; fechaActual: string | null; fechaPropuesta: string; motivo: string; estado: 'Pendiente' | 'Aprobada' | 'Rechazada'; resueltoEn: string | null;
+    motivoResolucion: string | null; creadoEn: string; persona: string }[];
+  validaciones: { id: string; resultado: 'Aprobado' | 'Devuelto'; motivo: string | null; creadoEn: string; persona: string }[];
+  historialRecordatorios: { id: string; tipo: string; mensaje: string | null; copiaJefatura: boolean; creadoEn: string; destinatario: string }[];
+  puede: { editar: boolean; asignar: boolean; comunicar: boolean; avanzar: boolean; acusar: boolean; validar: boolean; prorroga: boolean; resolverProrroga: boolean; recordar: boolean; vincular: boolean };
+}
+
+type Modo = 'avance' | 'validar' | 'prorroga' | 'comunicar' | 'asignar' | 'vincular' | 'recordar' | 'resolver';
+
+interface Evento { fecha: string; icono: string; titulo: string; detalle?: string | null; tono?: 'ok' | 'mal' | null }
+
+const RELACION: Record<string, string> = { Soporte: 'Soporte', Acta: 'Acta', Oficio: 'Oficio de comunicación', Evidencia: 'Evidencia' };
+
+/** Ficha del acuerdo: datos, responsables, documentos vinculados, línea de tiempo y las acciones que cada persona puede hacer. */
+@Component({
+  selector: 'app-acuerdo-ficha',
+  imports: [FormsModule, RouterLink, Icono, FechaPipe, Selector],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  styles: `
+    .af-cuerpo { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+    @media (max-width: 960px) { .af-cuerpo { grid-template-columns: minmax(0, 1fr); } }
+    .af-num { font-family: var(--mono, monospace); font-size: .9rem; color: var(--texto-tenue, #64748b); }
+    .af-texto { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--sup-2, #f6f8fb); border-radius: 8px; padding: .8rem 1rem; margin: .4rem 0 .8rem; }
+    .datos { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .35rem .9rem; margin: 0; font-size: .9rem; }
+    .datos dt { color: var(--texto-tenue, #64748b); }
+    .datos dd { margin: 0; overflow-wrap: anywhere; }
+    .af-barra { display: block; height: 8px; border-radius: 99px; background: var(--sup-2, #e8edf5); overflow: hidden; margin: .3rem 0 .2rem; }
+    .af-barra span { display: block; height: 100%; background: var(--primario, #1d2958); }
+    .sem { display: inline-flex; gap: .25rem; align-items: center; font-size: .78rem; font-weight: 600; padding: .1rem .5rem; border-radius: 99px; white-space: nowrap; }
+    .sem.rojo { background: #fee2e2; color: #991b1b; } .sem.ambar { background: #fef3c7; color: #92400e; } .sem.verde { background: #dcfce7; color: #166534; }
+    :host-context(.oscuro) .sem.rojo { background: #4c1d1d; color: #fecaca; }
+    :host-context(.oscuro) .sem.ambar { background: #44330f; color: #fde68a; }
+    :host-context(.oscuro) .sem.verde { background: #123d24; color: #bbf7d0; }
+    .acciones { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
+    .linea { list-style: none; margin: 0; padding: 0; }
+    .linea li { display: grid; grid-template-columns: 1.8rem minmax(0, 1fr); gap: .6rem; padding: .5rem 0; border-top: 1px solid var(--borde, #e2e7f0); }
+    .linea .ico { width: 1.8rem; height: 1.8rem; border-radius: 50%; display: grid; place-items: center; background: var(--sup-2, #eef2f8); color: var(--texto-tenue, #475569); }
+    .linea .ico.ok { background: #dcfce7; color: #166534; } .linea .ico.mal { background: #fee2e2; color: #991b1b; }
+    .linea small { color: var(--texto-tenue, #64748b); }
+    .lista-sim { list-style: none; margin: 0; padding: 0; }
+    .lista-sim li { display: flex; gap: .5rem; align-items: flex-start; justify-content: space-between; padding: .45rem 0; border-top: 1px solid var(--borde, #e2e7f0); overflow-wrap: anywhere; }
+    .lista-sim li > div { min-width: 0; }
+    .prorroga { border: 1px solid #fcd34d; background: #fffbeb; border-radius: 8px; padding: .6rem .8rem; margin-bottom: .8rem; }
+    :host-context(.oscuro) .prorroga { background: #2b2410; border-color: #a16207; }
+    .rango { display: flex; gap: .8rem; align-items: center; } .rango input { flex: 1; } .rango output { font-weight: 650; min-width: 3.2rem; text-align: right; }
+  `,
+  template: `
+    @if (f(); as a) {
+      <div class="pagina-cab">
+        <div><div class="ceja"><a routerLink="/acuerdos">Control de acuerdos</a> · {{ a.organo }}</div>
+          <h1>{{ a.titulo }}</h1>
+          <p><span class="af-num">{{ a.numero }}</span> · {{ nombreEstado(a.estado) }}
+            @if (a.semaforo; as s) { · <span [class]="'sem ' + s"><app-icono [nombre]="sem(s).icono" [tam]="12" />{{ a.atrasado ? a.diasAtraso + ' días hábiles de atraso' : sem(s).texto }}</span> }
+            @if (a.cumplidoATiempo === false) { · <span class="sem rojo">Cumplido fuera de plazo</span> }
+            @if (a.origen === 'Ia') { · <span class="pastilla" title="Extraído de un acta con IA y revisado por la Secretaría"><app-icono nombre="sparkles" [tam]="12" /> Desde acta</span> }</p></div>
+      </div>
+
+      <div class="acciones">
+        @if (a.puede.acusar) { <button class="btn" type="button" (click)="acusar()"><app-icono nombre="check" [tam]="16" />Acusar recibo</button> }
+        @if (a.puede.avanzar) {
+          <button class="btn" type="button" (click)="abrir('avance')"><app-icono nombre="trending-up" [tam]="16" />Registrar avance</button>
+        }
+        @if (a.puede.validar) { <button class="btn" type="button" (click)="abrir('validar')"><app-icono nombre="badge-check" [tam]="16" />Validar cumplimiento</button> }
+        @if (a.puede.comunicar) { <button class="btn" type="button" (click)="abrir('comunicar')"><app-icono nombre="send" [tam]="16" />Comunicar</button> }
+        @if (a.puede.prorroga) { <button class="btn sec" type="button" (click)="abrir('prorroga')"><app-icono nombre="calendar-clock" [tam]="16" />Pedir prórroga</button> }
+        @if (a.puede.recordar) { <button class="btn sec" type="button" (click)="abrir('recordar')"><app-icono nombre="bell-ring" [tam]="16" />Recordatorio</button> }
+        @if (a.puede.asignar) { <button class="btn sec" type="button" (click)="abrir('asignar')"><app-icono nombre="user-plus" [tam]="16" />Asignar</button> }
+        @if (a.puede.vincular) { <button class="btn sec" type="button" (click)="abrir('vincular')"><app-icono nombre="paperclip" [tam]="16" />Vincular documento</button> }
+      </div>
+
+      @for (p of pendientes(); track p.id) {
+        <div class="prorroga" role="status">
+          <b>Prórroga solicitada</b> por {{ p.persona }}: del {{ p.fechaActual ? (p.fechaActual | fecha: false) : '—' }} al {{ p.fechaPropuesta | fecha: false }}.
+          <br />Motivo: {{ p.motivo }}
+          @if (a.puede.resolverProrroga) {
+            <div class="fila-btn" style="margin-top:.5rem">
+              <button class="btn chico" type="button" (click)="resolver(p.id, true)">Aprobar</button>
+              <button class="btn sec chico" type="button" (click)="prorrogaId.set(p.id); abrir('resolver')">Rechazar</button>
+            </div>
+          }
+        </div>
+      }
+
+      <div class="af-cuerpo">
+        <div>
+          <section class="tarjeta">
+            <div class="tarjeta-cab"><h2>Acuerdo</h2></div>
+            <div class="af-texto">{{ a.texto }}</div>
+            @if (a.considerandos) { <details><summary>Considerandos</summary><div class="af-texto">{{ a.considerandos }}</div></details> }
+            @if (a.estado !== 'Archivado') {
+              <span class="tenue">Avance: <b>{{ a.avance }} %</b></span>
+              <div class="af-barra" role="progressbar" [attr.aria-valuenow]="a.avance" aria-valuemin="0" aria-valuemax="100" aria-label="Avance"><span [style.width.%]="a.avance"></span></div>
+            }
+          </section>
+          <section class="tarjeta" style="margin-top:1rem">
+            <div class="tarjeta-cab"><h2>Historial</h2></div>
+            <ol class="linea">
+              @for (e of eventos(); track $index) {
+                <li><span class="ico" [class.ok]="e.tono === 'ok'" [class.mal]="e.tono === 'mal'"><app-icono [nombre]="e.icono" [tam]="14" /></span>
+                  <div><b>{{ e.titulo }}</b><small> · {{ e.fecha | fecha }}</small>@if (e.detalle) { <br /><span>{{ e.detalle }}</span> }</div></li>
+              }
+            </ol>
+          </section>
+        </div>
+        <div>
+          <section class="tarjeta">
+            <dl class="datos">
+              <dt>Órgano</dt><dd>{{ a.organo }}</dd>
+              <dt>Sesión</dt><dd>{{ a.sesion }} ({{ a.sesionTipo === 'Ordinaria' ? 'ordinaria' : 'extraordinaria' }}) · {{ a.fechaSesion | fecha: false }}</dd>
+              <dt>Artículo</dt><dd>{{ a.articulo }}</dd>
+              <dt>Tipo</dt><dd>{{ nombreTipo(a.tipo) }}</dd>
+              <dt>Tema</dt><dd>{{ a.tema ?? '—' }}</dd>
+              <dt>Votación</dt><dd>{{ a.votosFavor ?? '—' }} a favor · {{ a.votosContra ?? '—' }} en contra{{ a.votantesContra ? ' (' + a.votantesContra + ')' : '' }}</dd>
+              <dt>Firmeza</dt><dd>{{ a.firme ? 'En firme' + (a.firmeEn ? ' desde el ' : '') : 'Pendiente (acta sin aprobar)' }}@if (a.firme && a.firmeEn) { {{ a.firmeEn | fecha: false }} }</dd>
+              @if (a.excepcionFirmeza) { <dt>Excepción</dt><dd>{{ a.excepcionFirmeza }}</dd> }
+              <dt>Vence</dt><dd>{{ a.venceEn ? (a.venceEn | fecha: false) : (a.plazoTipo === 'SinPlazo' ? 'Sin plazo' : a.plazoDias + ' días hábiles al comunicarse') }}
+                @if (a.venceOriginal && a.venceOriginal !== a.venceEn) { <br /><small class="tenue">Original: {{ a.venceOriginal | fecha: false }}</small> }</dd>
+              <dt>Acceso</dt><dd>{{ a.nivelAcceso === 'CON' ? 'Confidencial' : a.nivelAcceso === 'RES' ? 'Restringido' : a.nivelAcceso === 'PUB' ? 'Público' : 'Interno' }}</dd>
+              @if (a.expedienteId) { <dt>Expediente</dt><dd><a [routerLink]="['/expedientes', a.expedienteId]">{{ a.expediente }}</a></dd> }
+              <dt>Recordatorios</dt><dd>{{ a.recordatorios }}</dd>
+            </dl>
+          </section>
+          <section class="tarjeta" style="margin-top:1rem">
+            <div class="tarjeta-cab"><h2>Responsables</h2></div>
+            <ul class="lista-sim">
+              @for (r of a.asignaciones; track r.id) {
+                <li><div><b>{{ r.nombre }}</b>{{ r.principal ? '' : ' (corresponsable)' }}<br />
+                  <small class="tenue">{{ r.unidad ?? 'Sin unidad' }} · {{ r.acuseEn ? 'acusó el ' : r.notificadoEn ? 'sin acuse' : 'sin comunicar' }}@if (r.acuseEn) { {{ r.acuseEn | fecha: false }} }</small></div>
+                  @if (a.puede.asignar && (a.asignaciones.length > 1 || !a.comunicadoEn)) {
+                    <button class="btn fantasma chico" type="button" (click)="quitar(r.id)" [attr.aria-label]="'Quitar a ' + r.nombre"><app-icono nombre="x" [tam]="14" /></button>
+                  }</li>
+              } @empty { <li class="tenue">Sin responsable.</li> }
+            </ul>
+          </section>
+          <section class="tarjeta" style="margin-top:1rem">
+            <div class="tarjeta-cab"><h2>Documentos</h2></div>
+            <ul class="lista-sim">
+              @if (a.actaDocumentoId) { <li><div><small class="tenue">Acta de la sesión</small><br /><a [routerLink]="['/documentos', a.actaDocumentoId]">Ver acta</a></div></li> }
+              @for (v of a.vinculos; track v.id) {
+                <li><div><small class="tenue">{{ relacion(v.relacion) }}</small><br />
+                  @if (v.puedeVer) { <a [routerLink]="['/documentos', v.documentoId]">{{ v.codigo }} · {{ v.titulo }}</a> } @else { {{ v.codigo }} <small class="tenue">(sin acceso)</small> }</div>
+                  @if (a.puede.editar || a.puede.asignar) { @if (v.relacion !== 'Oficio') {
+                    <button class="btn fantasma chico" type="button" (click)="desvincular(v.id)" aria-label="Quitar vínculo"><app-icono nombre="x" [tam]="14" /></button> } }</li>
+              } @empty { @if (!a.actaDocumentoId) { <li class="tenue">Sin documentos vinculados.</li> } }
+            </ul>
+          </section>
+        </div>
+      </div>
+
+      <dialog #dlg aria-labelledby="tit-dlg" style="width:min(38rem, 96vw)">
+        <form (submit)="$event.preventDefault(); enviar()" novalidate>
+          <div class="dlg-cab"><div><h2 id="tit-dlg">{{ tituloDialogo() }}</h2></div>
+            <button class="cerrar" type="button" (click)="cerrar()" aria-label="Cerrar"><app-icono nombre="x" /></button></div>
+          <div class="dlg-cuerpo">
+            @switch (modo()) {
+              @case ('avance') {
+                <fieldset class="campo opciones-si-no"><legend>¿Qué registra?</legend>
+                  <label><input type="radio" name="fin" [checked]="!finalizar()" (change)="finalizar.set(false)" />Un avance</label>
+                  <label><input type="radio" name="fin" [checked]="finalizar()" (change)="finalizar.set(true)" />Finalizado: pasa a validación de la Secretaría</label></fieldset>
+                @if (!finalizar()) {
+                  <label class="campo"><span>Porcentaje de avance</span>
+                    <span class="rango"><input type="range" name="pct" min="0" max="95" step="5" [ngModel]="porcentaje()" (ngModelChange)="porcentaje.set(+$event)" />
+                      <output>{{ porcentaje() }} %</output></span>
+                    @if (err()['porcentaje']; as e) { <small class="error-campo">{{ e }}</small> }</label>
+                }
+                <label class="campo"><span>{{ finalizar() ? 'Respuesta' : 'Comentario' }}</span>
+                  <textarea name="com" rows="4" maxlength="2000" [ngModel]="texto()" (ngModelChange)="texto.set($event)"></textarea>
+                  @if (err()['comentario']; as e) { <small class="error-campo">{{ e }}</small> }</label>
+                <div class="campo"><span>Evidencia (opcional)</span>
+                  <app-selector name="doc" [fuente]="documentos" placeholder="Busque un documento registrado" [ngModel]="documento()" (ngModelChange)="documento.set($event)" />
+                  @if (err()['documentoId']; as e) { <small class="error-campo">{{ e }}</small> } @else { <small class="ayuda">Regístrelo primero en Documentos y búsquelo aquí por código o título.</small> }</div>
+              }
+              @case ('validar') {
+                <fieldset class="campo opciones-si-no"><legend>Resultado</legend>
+                  <label><input type="radio" name="ok" [checked]="aprobar()" (change)="aprobar.set(true)" />Cumplido</label>
+                  <label><input type="radio" name="ok" [checked]="!aprobar()" (change)="aprobar.set(false)" />Devolver con observaciones</label></fieldset>
+                <label class="campo"><span>{{ aprobar() ? 'Observación (opcional)' : 'Motivo de la devolución' }}</span>
+                  <textarea name="mot" rows="3" maxlength="1000" [ngModel]="texto()" (ngModelChange)="texto.set($event)"></textarea>
+                  @if (err()['motivo']; as e) { <small class="error-campo">{{ e }}</small> }</label>
+              }
+              @case ('prorroga') {
+                <label class="campo"><span>Nueva fecha</span><input type="date" name="fecha" [ngModel]="fecha()" (ngModelChange)="fecha.set($event)" />
+                  @if (err()['fecha']; as e) { <small class="error-campo">{{ e }}</small> }</label>
+                <label class="campo"><span>Motivo</span><textarea name="mot" rows="3" maxlength="1000" [ngModel]="texto()" (ngModelChange)="texto.set($event)"></textarea>
+                  @if (err()['motivo']; as e) { <small class="error-campo">{{ e }}</small> }</label>
+              }
+              @case ('resolver') {
+                <label class="campo"><span>Motivo del rechazo</span><textarea name="mot" rows="3" maxlength="1000" [ngModel]="texto()" (ngModelChange)="texto.set($event)"></textarea>
+                  @if (err()['motivo']; as e) { <small class="error-campo">{{ e }}</small> }</label>
+              }
+              @case ('comunicar') {
+                <p>Se avisa en la bandeja y por correo a cada responsable, empieza a correr el plazo y se emite el oficio de comunicación en el expediente del acuerdo.</p>
+                @if (!a.firme) {
+                  <div class="aviso-banda" role="note"><app-icono nombre="triangle-alert" /><div>El acuerdo no está en firme. Solo se comunica antes con una justificación, que queda en la bitácora.</div></div>
+                  <label class="campo"><span>Justificación</span><textarea name="exc" rows="3" maxlength="1000" [ngModel]="texto()" (ngModelChange)="texto.set($event)"></textarea></label>
+                }
+              }
+              @case ('asignar') {
+                <div class="campo"><span>Persona</span>
+                  <app-selector name="per" [fuente]="personas" placeholder="Busque a la persona" [ngModel]="persona()" (ngModelChange)="persona.set($event)" />
+                  @if (err()['usuarioId']; as e) { <small class="error-campo">{{ e }}</small> }</div>
+                <label class="casilla"><input type="checkbox" name="prin" [ngModel]="principal()" (ngModelChange)="principal.set($event)" />Responsable principal</label>
+              }
+              @case ('vincular') {
+                <div class="campo"><span>Documento</span>
+                  <app-selector name="doc" [fuente]="documentos" placeholder="Busque por código o título" [ngModel]="documento()" (ngModelChange)="documento.set($event)" />
+                  @if (err()['documentoId']; as e) { <small class="error-campo">{{ e }}</small> }</div>
+                @if (a.puede.asignar) {
+                  <label class="campo"><span>Relación</span><select name="rel" [ngModel]="relacionSel()" (ngModelChange)="relacionSel.set($event)">
+                    <option value="Soporte">Soporte</option><option value="Acta">Acta</option><option value="Evidencia">Evidencia</option></select></label>
+                }
+              }
+              @case ('recordar') {
+                <label class="campo"><span>Mensaje (opcional)</span><textarea name="msg" rows="4" maxlength="2000" [ngModel]="texto()" (ngModelChange)="texto.set($event)"
+                  placeholder="Si lo deja en blanco, se envía un texto con el número y el vencimiento."></textarea></label>
+                <label class="casilla"><input type="checkbox" name="copia" [ngModel]="copia()" (ngModelChange)="copia.set($event)" />Con copia a la jefatura de la unidad responsable</label>
+              }
+            }
+          </div>
+          <div class="dlg-pie"><button class="btn sec" type="button" (click)="cerrar()">Cancelar</button>
+            <button class="btn" type="submit" [disabled]="enviando()">{{ boton() }}</button></div>
+        </form>
+      </dialog>
+    } @else if (error()) {
+      <div class="aviso-banda error" role="alert"><app-icono nombre="circle-alert" /><div>{{ error() }} <a routerLink="/acuerdos">Volver</a></div></div>
+    } @else { <p class="tenue">Cargando…</p> }
+  `,
+})
+export class AcuerdoFicha {
+  readonly id = input.required<string>();
+  private readonly http = inject(HttpClient);
+  private readonly avisos = inject(NotificacionesService);
+  private readonly dlg = viewChild<ElementRef<HTMLDialogElement>>('dlg');
+
+  protected readonly personas = fuentePersonas(this.http);
+  protected readonly documentos = fuenteDocumentos(this.http);
+  protected readonly f = signal<Ficha | null>(null);
+  protected readonly error = signal('');
+  protected readonly modo = signal<Modo>('avance');
+  protected readonly err = signal<Record<string, string>>({});
+  protected readonly enviando = signal(false);
+  protected readonly texto = signal('');
+  protected readonly porcentaje = signal(0);
+  protected readonly finalizar = signal(false);
+  protected readonly documento = signal<string | null>(null);
+  protected readonly aprobar = signal(true);
+  protected readonly fecha = signal('');
+  protected readonly persona = signal<string | null>(null);
+  protected readonly principal = signal(false);
+  protected readonly relacionSel = signal('Soporte');
+  protected readonly copia = signal(false);
+  protected readonly prorrogaId = signal('');
+
+  protected readonly pendientes = computed(() => (this.f()?.prorrogas ?? []).filter((p) => p.estado === 'Pendiente'));
+  protected readonly eventos = computed<Evento[]>(() => {
+    const a = this.f();
+    if (!a) return [];
+    const l: Evento[] = [{ fecha: a.creadoEn, icono: a.origen === 'Ia' ? 'sparkles' : 'pen-line', titulo: a.origen === 'Ia' ? 'Registrado desde el acta (revisado por la Secretaría)' : 'Registrado' }];
+    if (a.firmeEn) l.push({ fecha: a.firmeEn, icono: 'stamp', titulo: 'Quedó en firme' });
+    if (a.comunicadoEn) l.push({ fecha: a.comunicadoEn, icono: 'send', titulo: 'Comunicado', detalle: a.venceEn ? `Vence el ${a.venceEn.split('-').reverse().join('/')}` : null });
+    for (const r of a.asignaciones) if (r.acuseEn) l.push({ fecha: r.acuseEn, icono: 'check', titulo: `${r.nombre} acusó recibo` });
+    for (const v of a.avances) l.push({ fecha: v.creadoEn, icono: v.tipo === 'Finalizacion' ? 'circle-check' : 'trending-up', titulo: v.tipo === 'Finalizacion' ? `${v.persona} lo dio por finalizado` : `${v.persona} registró ${v.porcentaje} %`, detalle: v.comentario });
+    for (const p of a.prorrogas) {
+      l.push({ fecha: p.creadoEn, icono: 'calendar-clock', titulo: `${p.persona} pidió prórroga al ${p.fechaPropuesta.split('-').reverse().join('/')}`, detalle: p.motivo });
+      if (p.resueltoEn) l.push({ fecha: p.resueltoEn, icono: p.estado === 'Aprobada' ? 'circle-check' : 'circle-x', titulo: `Prórroga ${p.estado === 'Aprobada' ? 'aprobada' : 'rechazada'}`, detalle: p.motivoResolucion, tono: p.estado === 'Aprobada' ? 'ok' : 'mal' });
+    }
+    for (const v of a.validaciones) l.push({ fecha: v.creadoEn, icono: v.resultado === 'Aprobado' ? 'badge-check' : 'rotate-ccw', titulo: v.resultado === 'Aprobado' ? `${v.persona} validó el cumplimiento` : `${v.persona} lo devolvió`, detalle: v.motivo, tono: v.resultado === 'Aprobado' ? 'ok' : 'mal' });
+    for (const r of a.historialRecordatorios) l.push({ fecha: r.creadoEn, icono: r.tipo === 'Escalamiento' ? 'triangle-alert' : 'bell', titulo: r.tipo === 'Manual' ? `Recordatorio a ${r.destinatario}${r.copiaJefatura ? ' (con copia a la jefatura)' : ''}` : r.tipo === 'Escalamiento' ? `Escalado a ${r.destinatario}` : `Aviso automático a ${r.destinatario}`, detalle: r.mensaje });
+    return l.sort((x, y) => y.fecha.localeCompare(x.fecha));
+  });
+
+  constructor() { queueMicrotask(() => void this.cargar()); }
+
+  protected nombreEstado = (e: EstadoAcuerdo) => NOMBRE_ESTADO[e] ?? e;
+  protected nombreTipo = (t: TipoAcuerdo) => NOMBRE_TIPO[t] ?? t;
+  protected sem = (s: Exclude<Semaforo, null>) => SEMAFORO[s];
+  protected relacion = (r: string) => RELACION[r] ?? r;
+
+  protected tituloDialogo(): string {
+    return { avance: 'Registrar avance', validar: 'Validar cumplimiento', prorroga: 'Pedir prórroga', comunicar: 'Comunicar el acuerdo', asignar: 'Asignar responsable',
+      vincular: 'Vincular documento', recordar: 'Enviar recordatorio', resolver: 'Rechazar prórroga' }[this.modo()];
+  }
+
+  protected boton(): string {
+    return { avance: 'Guardar', validar: 'Confirmar', prorroga: 'Solicitar', comunicar: 'Comunicar', asignar: 'Asignar', vincular: 'Vincular', recordar: 'Enviar', resolver: 'Rechazar' }[this.modo()];
+  }
+
+  private async cargar(): Promise<void> {
+    try { this.f.set(await firstValueFrom(this.http.get<Ficha>(`/api/acuerdos/${this.id()}`))); this.error.set(''); }
+    catch (e) { this.error.set(mensajeError(e)); }
+  }
+
+  protected abrir(m: Modo): void {
+    this.modo.set(m); this.err.set({}); this.texto.set(''); this.documento.set(null); this.persona.set(null); this.principal.set(false); this.copia.set(false);
+    this.finalizar.set(false); this.aprobar.set(true); this.fecha.set(''); this.relacionSel.set(this.f()?.puede.asignar ? 'Soporte' : 'Evidencia');
+    this.porcentaje.set(Math.min(95, this.f()?.avance ?? 0));
+    this.dlg()?.nativeElement.showModal();
+  }
+
+  protected cerrar(): void { this.dlg()?.nativeElement.close(); }
+
+  protected async enviar(): Promise<void> {
+    const id = this.id();
+    const t = this.texto().trim() || null;
+    const llamadas: Record<Modo, () => Promise<unknown>> = {
+      avance: () => firstValueFrom(this.http.post(`/api/acuerdos/${id}/avances`, { porcentaje: this.finalizar() ? 100 : this.porcentaje(), comentario: t, documentoId: this.documento(), finalizar: this.finalizar() })),
+      validar: () => firstValueFrom(this.http.post(`/api/acuerdos/${id}/validacion`, { aprobado: this.aprobar(), motivo: t })),
+      prorroga: () => firstValueFrom(this.http.post(`/api/acuerdos/${id}/prorrogas`, { fecha: this.fecha() || null, motivo: t ?? '' })),
+      resolver: () => firstValueFrom(this.http.post(`/api/acuerdos/${id}/prorrogas/${this.prorrogaId()}/resolver`, { aprobada: false, motivo: t })),
+      comunicar: () => firstValueFrom(this.http.post(`/api/acuerdos/${id}/comunicar`, { excepcion: t })),
+      asignar: () => firstValueFrom(this.http.post(`/api/acuerdos/${id}/asignaciones`, { usuarioId: this.persona(), principal: this.principal() })),
+      vincular: () => firstValueFrom(this.http.post(`/api/acuerdos/${id}/vinculos`, { documentoId: this.documento(), relacion: this.relacionSel() })),
+      recordar: () => firstValueFrom(this.http.post<{ enviados: number }>('/api/acuerdos/recordatorios', { acuerdos: [id], mensaje: t, copiaJefatura: this.copia() })),
+    };
+    this.enviando.set(true);
+    this.err.set({});
+    try {
+      const r = await llamadas[this.modo()]();
+      if (this.modo() === 'recordar' && (r as { enviados: number }).enviados === 0) { this.avisos.aviso('No se envió: el acuerdo no está en curso o no tiene responsable.'); return; }
+      this.avisos.ok('Listo.');
+      this.cerrar();
+      await this.cargar();
+    } catch (e) {
+      const c = erroresCampo(e);
+      if (Object.keys(c).length) this.err.set(c); else this.avisos.error(mensajeError(e));
+    } finally { this.enviando.set(false); }
+  }
+
+  protected async acusar(): Promise<void> {
+    try { await firstValueFrom(this.http.post(`/api/acuerdos/${this.id()}/acuse`, {})); await this.cargar(); }
+    catch (e) { this.avisos.error(mensajeError(e)); }
+  }
+
+  protected async resolver(pid: string, aprobada: boolean): Promise<void> {
+    try { await firstValueFrom(this.http.post(`/api/acuerdos/${this.id()}/prorrogas/${pid}/resolver`, { aprobada, motivo: null })); this.avisos.ok('Prórroga aprobada.'); await this.cargar(); }
+    catch (e) { this.avisos.error(mensajeError(e)); }
+  }
+
+  protected async quitar(aid: string): Promise<void> {
+    try { await firstValueFrom(this.http.delete(`/api/acuerdos/${this.id()}/asignaciones/${aid}`)); await this.cargar(); }
+    catch (e) { this.avisos.error(mensajeError(e)); }
+  }
+
+  protected async desvincular(vid: string): Promise<void> {
+    try { await firstValueFrom(this.http.delete(`/api/acuerdos/${this.id()}/vinculos/${vid}`)); await this.cargar(); }
+    catch (e) { this.avisos.error(mensajeError(e)); }
+  }
+}

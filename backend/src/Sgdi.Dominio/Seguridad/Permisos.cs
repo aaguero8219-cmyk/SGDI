@@ -53,6 +53,10 @@ public static class Permisos
     public const string ComiteSecretaria = "comite.secretaria";
     public const string SolicitudesGestionar = "solicitudes.gestionar";
     public const string SolicitudesAtender = "solicitudes.atender";
+    public const string AcuerdosVer = "acuerdos.ver";
+    public const string AcuerdosRegistrar = "acuerdos.registrar";
+    public const string AcuerdosAdministrar = "acuerdos.administrar";
+    public const string AcuerdosAuditar = "acuerdos.auditar";
     public const string VersionPublica = "documentos.version_publica";
     public const string PreservacionGestionar = "preservacion.gestionar";
     public const string DescripcionGestionar = "descripcion.gestionar";
@@ -112,6 +116,10 @@ public static class Permisos
         new(FlujosGestionar, "Producción documental", "Diseñar flujos de trabajo", "Crear y modificar los flujos de revisión, aprobación y visto bueno, y cancelar flujos en curso."),
         new(DescripcionGestionar, "Archivo", "Describir el archivo", "Redactar las descripciones ISAD(G) del fondo, las series y los expedientes y los registros de autoridad ISAAR(CPF), exportarlos en EAD y EAC-CPF y publicarlos en el portal de consulta."),
         new(PreservacionGestionar, "Archivo", "Gestionar la preservación digital", "Verificar la integridad, revisar los formatos y su plan de migración, armar paquetes de preservación y registrar las entregas al Archivo Nacional."),
+        new(AcuerdosVer, "Acuerdos", "Ver acuerdos", "Consultar los acuerdos de los órganos de los que forma parte, los que tiene asignados y los de las unidades que dirige; registrar avances en los suyos."),
+        new(AcuerdosRegistrar, "Acuerdos", "Secretaría de órganos colegiados", "Registrar e importar acuerdos, controlar su firmeza, asignarlos, comunicarlos, validar cierres, aprobar prórrogas y enviar recordatorios, en los órganos donde es Secretaría.", true),
+        new(AcuerdosAdministrar, "Acuerdos", "Administrar el control de acuerdos", "Órganos colegiados, sus miembros y roles, temas y reglas del módulo; ve todos los acuerdos.", true),
+        new(AcuerdosAuditar, "Acuerdos", "Auditar acuerdos", "Consulta total en solo lectura de los acuerdos, su bitácora y sus indicadores, también los confidenciales."),
         new(ReportesVer, "Reportes", "Ver reportes", "Consultar indicadores agregados y exportarlos (la exportación queda registrada)."),
     ];
 }

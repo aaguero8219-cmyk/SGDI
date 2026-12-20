@@ -12,6 +12,7 @@ import { SuplenciasService, diaCorto } from '@core/suplencias.service';
 import { FechaPipe, Paginador, Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { Nivel } from '@shared/nivel';
+import { AcuerdosBandeja } from '@features/acuerdos/acuerdos-bandeja';
 
 type Filtro = 'pendientes' | 'atendidas' | 'devueltas' | 'todas';
 
@@ -19,7 +20,7 @@ interface RespuestaTipo { id: string; uso: string; titulo: string; texto: string
 
 @Component({
   selector: 'app-bandeja',
-  imports: [FormsModule, RouterLink, Icono, Paginador, Vacio, FechaPipe, Nivel],
+  imports: [FormsModule, RouterLink, Icono, Paginador, Vacio, FechaPipe, Nivel, AcuerdosBandeja],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
@@ -40,6 +41,7 @@ interface RespuestaTipo { id: string; uso: string; titulo: string; texto: string
         <div class="tarjeta kpi compacto" [class.aviso]="r.porVencer > 0"><span class="etq"><app-icono nombre="calendar-clock" />Por vencer</span><span class="val">{{ r.porVencer }}</span><small>en los próximos 2 días</small></div>
       </section>
     }
+    <app-acuerdos-bandeja />
     <section class="tarjeta">
       <div class="tarjeta-cab">
         <div class="pestanas" role="group" aria-label="Filtrar la bandeja">

@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
 using QuestPDF.Infrastructure;
+using Sgdi.Dominio.Acuerdos;
 using Sgdi.Dominio.Archivo;
 using Sgdi.Dominio.Comun;
 using Sgdi.Dominio.Documentos;
@@ -60,7 +61,8 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
         new("lucia.mora", "Lucía Mora Castro", "auditor", "Auditor", "AUD", "Auditora interna",
             "Consulta, exporta y verifica la integridad de la bitácora, la configuración y los reportes, sin modificar nada."),
         new("daniel.quiros", "Daniel Quirós Arias", "gestor_documental", "Gestor documental", "ARC", "Gestor documental",
-            "Administra expedientes y documentos, recepción, accesos, digitalización y versiones públicas."),
+            "Administra expedientes y documentos, recepción, accesos, digitalización y versiones públicas; además lleva la secretaría de la Junta Directiva (control de acuerdos).",
+            ["secretaria_organo"]),
         new("mariela.jimenez", "Mariela Jiménez Brenes", "jefatura", "Jefatura", "FIN", "Jefa de Finanzas",
             "Revisa y firma los documentos de su unidad, ve toda su información en el explorador de la unidad, atiende su bandeja y consulta reportes."),
         new("silvia.navarro", "Silvia Navarro Rojas", "administrativo_unidad", "Administrativo de unidad", "FIN", "Asistente administrativa de Finanzas",
@@ -154,6 +156,7 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
         await DescripcionAsync(ct);
         await FlujosAsync(ct);
         await NotificacionesAsync(ct);
+        await AcuerdosAsync(ct);
         VistasExplorador();
 
         // Los documentos de la historia se crean sin indicar si son correspondencia (al guardar quedan en «no»):
@@ -1962,6 +1965,82 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
                 UsuarioId = U(usuario), Tipo = tipo, Titulo = titulo, Mensaje = mensaje, Enlace = enlace, Leida = leida, LeidaEn = leida ? fecha.AddHours(1) : null,
             }, fecha));
         }
+        await db.SaveChangesAsync(ct);
+    }
+
+    // ───────────── Control de acuerdos ─────────────
+
+    /// <summary>Junta Directiva con su Secretaría, tres sesiones y acuerdos en cada estado del ciclo (vencido, por vencer, en validación, cumplido…).</summary>
+    private async Task AcuerdosAsync(CancellationToken ct)
+    {
+        var temas = new Dictionary<string, TemaAcuerdo>();
+        foreach (var t in new[] { "Finanzas y presupuesto", "Infraestructura", "Talento humano", "Tecnología", "Gestión documental", "Servicio al cliente" })
+            db.TemasAcuerdo.Add(temas[t] = new TemaAcuerdo { Nombre = t });
+        var jd = new OrganoColegiado
+        {
+            Codigo = "JD", Nombre = "Junta Directiva", Descripcion = "Órgano superior de dirección. Sesiona los martes.", UnidadSecretariaId = _un["GG"].Id,
+            PlazoDiasDefecto = 10, DiasEscalamiento = 3,
+        };
+        var cg = new OrganoColegiado { Codigo = "CG", Nombre = "Comité Gerencial", Descripcion = "Coordinación de las jefaturas.", UnidadSecretariaId = _un["GG"].Id, PlazoDiasDefecto = 15, DiasEscalamiento = 0 };
+        db.OrganosColegiados.AddRange(jd, cg);
+        foreach (var (u, rol) in new[] { ("daniel.quiros", RolOrgano.Secretaria), ("gabriela.urena", RolOrgano.Presidencia), ("ricardo.alfaro", RolOrgano.Miembro),
+                     ("mariela.jimenez", RolOrgano.Miembro), ("esteban.murillo", RolOrgano.Miembro), ("lucia.mora", RolOrgano.Auditoria) })
+            db.MiembrosOrgano.Add(new MiembroOrgano { OrganoId = jd.Id, UsuarioId = U(u), Rol = rol });
+        db.MiembrosOrgano.Add(new MiembroOrgano { OrganoId = cg.Id, UsuarioId = U("daniel.quiros"), Rol = RolOrgano.Secretaria });
+        db.MiembrosOrgano.Add(new MiembroOrgano { OrganoId = cg.Id, UsuarioId = U("gabriela.urena"), Rol = RolOrgano.Presidencia });
+        var anio = _hoy.Year;
+        var s40 = new SesionOrgano { OrganoId = jd.Id, Numero = $"40-{anio}", Tipo = TipoSesionOrgano.Ordinaria, Fecha = _hoy.AddDays(-42), ActaAprobada = true, ActaAprobadaEn = Hace(35) };
+        var s41 = new SesionOrgano { OrganoId = jd.Id, Numero = $"41-{anio}", Tipo = TipoSesionOrgano.Ordinaria, Fecha = _hoy.AddDays(-28), ActaAprobada = true, ActaAprobadaEn = Hace(21) };
+        var s42 = new SesionOrgano { OrganoId = jd.Id, Numero = $"42-{anio}", Tipo = TipoSesionOrgano.Extraordinaria, Fecha = _hoy.AddDays(-3) };
+        s40.AprobadaEnSesionId = s41.Id;
+        db.SesionesOrgano.AddRange(s40, s41, s42);
+
+        Acuerdo A(SesionOrgano s, string art, string titulo, string texto, TipoAcuerdo tipo, string tema, EstadoAcuerdo estado, string? responsable, int? comunicadoHace,
+            int? venceEn, int avance = 0, string nivel = NivelesAcceso.Interno, AprobacionAcuerdo ap = AprobacionAcuerdo.Ordinaria, int recordatorios = 0)
+        {
+            var firme = estado != EstadoAcuerdo.PendienteFirmeza;
+            var a = new Acuerdo
+            {
+                Numero = $"JD-{art}-{s.Numero.Split('-')[0]}-{s.Fecha.Year}", OrganoId = jd.Id, SesionId = s.Id, Articulo = art, Titulo = titulo, Texto = texto, Tipo = tipo,
+                TemaId = temas[tema].Id, VotosFavor = 5, VotosContra = 0, Aprobacion = ap, Firme = firme, FirmeEn = firme ? Hace(comunicadoHace ?? 20) : null, Estado = estado,
+                Avance = avance, PlazoTipo = venceEn is null ? PlazoAcuerdo.SinPlazo : PlazoAcuerdo.DiasHabiles, PlazoDias = venceEn is null ? null : 10,
+                VenceEn = venceEn is { } v ? _hoy.AddDays(v) : null, VenceOriginal = venceEn is { } v2 ? _hoy.AddDays(v2) : null,
+                ComunicadoEn = comunicadoHace is { } c ? Hace(c) : null, NivelAcceso = nivel, Recordatorios = recordatorios, CreadoPorId = U("daniel.quiros"),
+            };
+            db.Acuerdos.Add(a);
+            if (responsable is not null)
+                db.AsignacionesAcuerdo.Add(new AsignacionAcuerdo
+                {
+                    AcuerdoId = a.Id, UsuarioId = U(responsable), UnidadId = _u[responsable].UnidadId, Principal = true,
+                    NotificadoEn = a.ComunicadoEn, AcuseEn = comunicadoHace is { } c2 && c2 > 2 ? Hace(c2 - 1) : null,
+                });
+            return a;
+        }
+
+        var vencido = A(s40, "5", "Plan de reducción de cuentas por cobrar", "Se acuerda instruir a Finanzas para que presente un plan de reducción de las cuentas por cobrar mayores a 90 días, con metas trimestrales.",
+            TipoAcuerdo.Ejecucion, "Finanzas y presupuesto", EstadoAcuerdo.EnProceso, "jose.chaves", 34, -6, 40, recordatorios: 1);
+        db.AvancesAcuerdo.Add(new AvanceAcuerdo { AcuerdoId = vencido.Id, UsuarioId = U("jose.chaves"), Porcentaje = 40, Comentario = "Se depuró la cartera y se clasificaron los saldos por antigüedad.", Tipo = TipoAvance.Avance });
+        db.RecordatoriosAcuerdo.Add(new RecordatorioAcuerdo { AcuerdoId = vencido.Id, EnviadoPorId = U("daniel.quiros"), DestinatarioId = U("jose.chaves"), Mensaje = "Le recordamos que el plan vence esta semana.", Tipo = TipoRecordatorio.Manual });
+        A(s40, "7", "Reparación del techo de la bodega central", "Se acuerda autorizar a Operaciones la contratación de la reparación del techo de la bodega central antes de la temporada lluviosa.",
+            TipoAcuerdo.Ejecucion, "Infraestructura", EstadoAcuerdo.EnProceso, "esteban.murillo", 34, -2, 70);
+        var validar = A(s41, "3", "Política de teletrabajo actualizada", "Se acuerda encargar a Talento Humano la actualización de la política de teletrabajo conforme a la reforma legal vigente.",
+            TipoAcuerdo.Ejecucion, "Talento humano", EstadoAcuerdo.EnValidacion, "andrea.salas", 20, 4, 100);
+        db.AvancesAcuerdo.Add(new AvanceAcuerdo { AcuerdoId = validar.Id, UsuarioId = U("andrea.salas"), Porcentaje = 100, Comentario = "Se adjunta la política actualizada y revisada por Legal.", Tipo = TipoAvance.Finalizacion });
+        A(s41, "4", "Migración del correo institucional", "Se acuerda que Tecnologías de Información migre el correo institucional a la nube con doble factor obligatorio.",
+            TipoAcuerdo.Ejecucion, "Tecnología", EstadoAcuerdo.EnProceso, "ana.rojas", 20, 3, 60);
+        A(s41, "6", "Transferencia anual al archivo central", "Se acuerda que cada unidad transfiera al archivo central los expedientes cerrados según el calendario de transferencias.",
+            TipoAcuerdo.SeguimientoPeriodico, "Gestión documental", EstadoAcuerdo.PorIniciar, "sofia.campos", 20, 12);
+        var cumplido = A(s40, "2", "Informe de satisfacción del cliente", "Se acuerda solicitar a Servicio al Cliente el informe de satisfacción del segundo semestre.",
+            TipoAcuerdo.Ejecucion, "Servicio al cliente", EstadoAcuerdo.Cumplido, "paola.herrera", 34, -10, 100);
+        cumplido.CumplidoEn = Hace(17);
+        db.ValidacionesAcuerdo.Add(new ValidacionAcuerdo { AcuerdoId = cumplido.Id, Resultado = ResultadoValidacion.Aprobado, UsuarioId = U("daniel.quiros") });
+        A(s40, "1", "Lectura de correspondencia", "Se toma nota de la correspondencia recibida en la semana.", TipoAcuerdo.Informativo, "Gestión documental", EstadoAcuerdo.Archivado, null, null, null);
+        A(s41, "8", "Investigación preliminar de un reclamo", "Se acuerda trasladar a Asesoría Legal el reclamo administrativo presentado por un proveedor, para su análisis confidencial.",
+            TipoAcuerdo.Ejecucion, "Finanzas y presupuesto", EstadoAcuerdo.EnProceso, "ricardo.alfaro", 20, 8, 20, NivelesAcceso.Confidencial);
+        A(s42, "2", "Presupuesto extraordinario 1-" + anio, "Se acuerda que Finanzas prepare el presupuesto extraordinario para atender el aumento del tipo de cambio.",
+            TipoAcuerdo.Ejecucion, "Finanzas y presupuesto", EstadoAcuerdo.PendienteFirmeza, "mariela.jimenez", null, null);
+        A(s42, "3", "Compra de equipo de digitalización", "Se acuerda autorizar la compra de dos escáneres de alto volumen para el archivo central. Acuerdo definitivamente aprobado.",
+            TipoAcuerdo.Ejecucion, "Gestión documental", EstadoAcuerdo.PorIniciar, "daniel.quiros", 2, 8, ap: AprobacionAcuerdo.Definitiva);
         await db.SaveChangesAsync(ct);
     }
 }

@@ -80,6 +80,7 @@ public static class RolesSistema
     public const string AdministrativoUnidad = "administrativo_unidad";
     public const string Colaborador = "colaborador";
     public const string Consulta = "consulta";
+    public const string SecretariaOrgano = "secretaria_organo";
 
     /// <summary>Horas máximas de una asignación de acceso de emergencia.</summary>
     public const int HorasEmergencia = 72;
@@ -101,7 +102,7 @@ public static class RolesSistema
             "Configura el sistema: parámetros, catálogos, menú, plantillas, flujos, integraciones y migración. No gestiona cuentas, no ve contenido restringido ni aprueba disposiciones.",
             [Permisos.ParametrosVer, Permisos.ParametrosGestionar, Permisos.CatalogosGestionar, Permisos.MenuGestionar, Permisos.PlantillasGestionar,
              Permisos.FlujosGestionar, Permisos.IntegracionesGestionar, Permisos.MigracionEjecutar, Permisos.AlmacenamientoVer, Permisos.BusquedaAdministrar,
-             Permisos.FirmaDigitalAdministrar, Permisos.UsuariosVer, Permisos.RolesVer, Permisos.ReportesVer, Permisos.BitacoraVer]),
+             Permisos.FirmaDigitalAdministrar, Permisos.UsuariosVer, Permisos.RolesVer, Permisos.ReportesVer, Permisos.BitacoraVer, Permisos.AcuerdosAdministrar]),
         new(AccesoEmergencia, "Acceso de emergencia", Categorias.Gobierno,
             "Todos los permisos, para contingencias. Solo se asigna temporalmente (máximo 72 horas), con justificación y la autorización de otra persona; cada uso queda en la bitácora.",
             ["*"]),
@@ -112,12 +113,12 @@ public static class RolesSistema
         new(Auditor, "Auditor", Categorias.Control,
             "Fiscaliza sin modificar nada: consulta, exporta y verifica la integridad de la bitácora, revisa accesos, configuración y conflictos de funciones.",
             [Permisos.BitacoraVer, Permisos.BitacoraExportar, Permisos.BitacoraVerificar, Permisos.UsuariosVer, Permisos.RolesVer, Permisos.ParametrosVer,
-             Permisos.AlmacenamientoVer, Permisos.ReportesVer]),
+             Permisos.AlmacenamientoVer, Permisos.ReportesVer, Permisos.AcuerdosVer, Permisos.AcuerdosAuditar]),
         new(GestorDocumental, "Gestor documental", Categorias.Archivo,
             "Administra la gestión documental de la organización: expedientes, documentos, recepción y distribución, accesos, versiones públicas y la búsqueda.",
             [Permisos.DocumentosVer, Permisos.DocumentosCrear, Permisos.DocumentosDescargar, Permisos.DocumentosAnular, Permisos.DocumentosConfidenciales,
              Permisos.ExpedientesVer, Permisos.ExpedientesGestionar, Permisos.RecepcionGestionar, Permisos.AccesosGestionarTodos, Permisos.BusquedaAdministrar,
-             Permisos.PrestamosSolicitar, Permisos.DigitalizacionGestionar, Permisos.VersionPublica, Permisos.ReportesVer]),
+             Permisos.PrestamosSolicitar, Permisos.DigitalizacionGestionar, Permisos.VersionPublica, Permisos.ReportesVer, Permisos.AcuerdosVer]),
         new(Archivista, "Archivista", Categorias.Archivo,
             "Cuadro de clasificación, estructura, tablas de plazos, disposición, préstamos, archivo físico, descripción, preservación, control de calidad de la digitalización y secretaría del comité.",
             [Permisos.DocumentosVer, Permisos.DocumentosCrear, Permisos.DocumentosDescargar, Permisos.ExpedientesVer, Permisos.ExpedientesGestionar,
@@ -138,18 +139,22 @@ public static class RolesSistema
             "Revisa y firma los documentos de su unidad, ve toda su información (explorador de la unidad), atiende las solicitudes asignadas y consulta reportes.",
             [Permisos.DocumentosVer, Permisos.DocumentosCrear, Permisos.DocumentosDescargar, Permisos.ExpedientesVer, Permisos.ExpedientesGestionar,
              Permisos.PrestamosSolicitar, Permisos.DocumentosRevisar, Permisos.DocumentosFirmar, Permisos.ReportesVer, Permisos.SolicitudesAtender,
-             Permisos.DocumentosUnidad]),
+             Permisos.DocumentosUnidad, Permisos.AcuerdosVer]),
         new(AdministrativoUnidad, "Administrativo de unidad", Categorias.Negocio,
             "Apoya la gestión de su unidad: consulta y organiza toda la información de la unidad (en cualquier nivel de acceso) desde el explorador, registra documentos y solicita préstamos. No revisa ni firma.",
             [Permisos.DocumentosVer, Permisos.DocumentosCrear, Permisos.DocumentosDescargar, Permisos.ExpedientesVer, Permisos.ExpedientesGestionar,
-             Permisos.PrestamosSolicitar, Permisos.SolicitudesAtender, Permisos.DocumentosUnidad]),
+             Permisos.PrestamosSolicitar, Permisos.SolicitudesAtender, Permisos.DocumentosUnidad, Permisos.AcuerdosVer]),
         new(Colaborador, "Colaborador", Categorias.Negocio,
             "Redacta, registra y consulta los documentos de su unidad y solicita préstamos.",
             [Permisos.DocumentosVer, Permisos.DocumentosCrear, Permisos.DocumentosDescargar, Permisos.ExpedientesVer, Permisos.ExpedientesGestionar,
-             Permisos.PrestamosSolicitar, Permisos.SolicitudesAtender]),
+             Permisos.PrestamosSolicitar, Permisos.SolicitudesAtender, Permisos.AcuerdosVer]),
         new(Consulta, "Consulta", Categorias.Negocio,
             "Solo lectura: consulta documentos y expedientes a los que tiene acceso y solicita préstamos.",
-            [Permisos.DocumentosVer, Permisos.ExpedientesVer, Permisos.PrestamosSolicitar]),
+            [Permisos.DocumentosVer, Permisos.ExpedientesVer, Permisos.PrestamosSolicitar, Permisos.AcuerdosVer]),
+        new(SecretariaOrgano, "Secretaría de órganos colegiados", Categorias.Negocio,
+            "Lleva los acuerdos del Concejo, la Junta Directiva o las comisiones donde es Secretaría: los registra o los importa del acta, controla su firmeza, los comunica, da seguimiento y valida su cumplimiento.",
+            [Permisos.DocumentosVer, Permisos.DocumentosCrear, Permisos.DocumentosDescargar, Permisos.ExpedientesVer, Permisos.ExpedientesGestionar,
+             Permisos.DocumentosFirmar, Permisos.AcuerdosVer, Permisos.AcuerdosRegistrar, Permisos.ReportesVer]),
     ];
 
     /// <summary>Permisos efectivos de una definición («*» = todos).</summary>

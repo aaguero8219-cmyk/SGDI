@@ -21,7 +21,7 @@ export const ESTADO_NIVEL: Record<NivelIndicador, { texto: string; icono: string
 };
 
 const ICONO_GRUPO: Record<string, string> = {
-  'Retención documental': 'hourglass', 'Retenciones legales': 'gavel', Firmas: 'signature', 'Préstamos': 'book-open', 'Clasificación': 'folder-tree', 'Accesos externos': 'door-open',
+  'Retención documental': 'hourglass', 'Retenciones legales': 'gavel', Firmas: 'signature', 'Préstamos': 'book-open', 'Clasificación': 'folder-tree', 'Accesos externos': 'door-open', 'Acuerdos de órganos colegiados': 'landmark',
 };
 
 /**
