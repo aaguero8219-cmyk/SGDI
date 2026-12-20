@@ -48,6 +48,70 @@ public static class HojaExcel
         return filas;
     }
 
+    /// <summary>
+    /// Lee la primera hoja de un .xlsx como filas de texto. Toma el valor guardado de cada celda (no evalúa fórmulas); los
+    /// números salen en formato invariante, así que una fecha de Excel llega como su número de serie (ver <see cref="FechaDe"/>).
+    /// </summary>
+    public static List<List<string>> LeerXlsx(Stream xlsx, int maxFilas = 5000)
+    {
+        using var doc = SpreadsheetDocument.Open(xlsx, false);
+        var libro = doc.WorkbookPart ?? throw new InvalidDataException("El archivo no tiene hojas.");
+        var hoja = libro.Workbook.Sheets?.Elements<Sheet>().FirstOrDefault() ?? throw new InvalidDataException("El archivo no tiene hojas.");
+        var parte = (WorksheetPart)libro.GetPartById(hoja.Id!.Value!);
+        var compartidas = libro.SharedStringTablePart?.SharedStringTable.Elements<SharedStringItem>().Select(i => i.InnerText).ToList() ?? [];
+        var filas = new List<List<string>>();
+        foreach (var fila in parte.Worksheet.Descendants<Row>())
+        {
+            if (filas.Count >= maxFilas) break;
+            var celdas = new List<string>();
+            foreach (var c in fila.Elements<Cell>())
+            {
+                var col = c.CellReference?.Value is { } r ? IndiceColumna(r) : celdas.Count;
+                while (celdas.Count < col) celdas.Add("");
+                celdas.Add(ValorCelda(c, compartidas));
+            }
+            // Las filas vacías de en medio se conservan (la numeración de filas debe coincidir con la que ve la persona).
+            var indice = (int)(fila.RowIndex?.Value ?? (uint)(filas.Count + 1)) - 1;
+            while (filas.Count < indice) filas.Add([]);
+            filas.Add(celdas);
+        }
+        return filas;
+    }
+
+    private static string ValorCelda(Cell c, List<string> compartidas)
+    {
+        if (c.DataType?.Value == CellValues.InlineString) return c.InlineString?.InnerText ?? "";
+        var v = c.CellValue?.Text ?? "";
+        if (c.DataType?.Value == CellValues.SharedString) return int.TryParse(v, out var i) && i >= 0 && i < compartidas.Count ? compartidas[i] : "";
+        if (c.DataType?.Value == CellValues.Boolean) return v == "1" ? "VERDADERO" : "FALSO";
+        return v;
+    }
+
+    /// <summary>Índice (desde 0) de la columna de una referencia como «AB12».</summary>
+    public static int IndiceColumna(string referencia)
+    {
+        var n = 0;
+        foreach (var ch in referencia)
+        {
+            if (!char.IsLetter(ch)) break;
+            n = n * 26 + (char.ToUpperInvariant(ch) - 'A' + 1);
+        }
+        return Math.Max(0, n - 1);
+    }
+
+    private static readonly string[] FormatosFechaCelda = ["d/M/yyyy", "dd/MM/yyyy", "d-M-yyyy", "dd-MM-yyyy", "yyyy-MM-dd", "d/M/yy", "yyyy-MM-ddTHH:mm:ss", "d/M/yyyy H:mm:ss"];
+
+    /// <summary>Fecha de una celda: número de serie de Excel, «dd/mm/aaaa», «d-m-aaaa» o «aaaa-mm-dd». Null si no se reconoce.</summary>
+    public static DateOnly? FechaDe(string? valor)
+    {
+        if (string.IsNullOrWhiteSpace(valor)) return null;
+        var v = valor.Trim();
+        if (double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var serie) && serie is > 20_000 and < 80_000)
+            return DateOnly.FromDateTime(DateTime.FromOADate(Math.Floor(serie)));
+        return DateOnly.TryParseExact(v, FormatosFechaCelda, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d
+            : DateTime.TryParseExact(v, FormatosFechaCelda, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt) ? DateOnly.FromDateTime(dt) : null;
+    }
+
     private static char Separador(string texto)
     {
         int pc = 0, co = 0;

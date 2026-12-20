@@ -16,6 +16,7 @@ export interface FilaAcuerdo {
 export interface Organo {
   id: string; codigo: string; nombre: string; descripcion: string | null; unidadSecretariaId: string | null; unidadSecretaria: string | null;
   plazoDiasDefecto: number; diasEscalamiento: number; serie: string | null; activo: boolean; miembros: number; soyMiembro: boolean; soySecretaria: boolean;
+  firmezaAlFirmarActa: boolean; publicarEnPortal: boolean;
 }
 
 export interface Sesion {

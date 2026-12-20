@@ -18,7 +18,7 @@ const ROLES: { v: Miembro['rol']; t: string }[] = [
   { v: 'Secretaria', t: 'Secretaría' }, { v: 'Presidencia', t: 'Presidencia' }, { v: 'Miembro', t: 'Miembro' }, { v: 'Auditoria', t: 'Auditoría (solo lectura)' },
 ];
 
-type Dialogo = 'organo' | 'miembro' | 'sesion' | 'acta' | 'tema';
+type Dialogo = 'organo' | 'miembro' | 'sesion' | 'acta' | 'asociar' | 'tema';
 
 /** Órganos colegiados, sus miembros y roles, sus sesiones (con la aprobación del acta, que da firmeza) y el catálogo de temas. */
 @Component({
@@ -62,7 +62,9 @@ type Dialogo = 'organo' | 'miembro' | 'sesion' | 'acta' | 'tema';
           <section class="tarjeta">
             <div class="tarjeta-cab"><div><h2>{{ o.nombre }}</h2>
               <p>Código {{ o.codigo }} · plazo por defecto {{ o.plazoDiasDefecto }} días hábiles · {{ o.diasEscalamiento ? 'escala a la jefatura a los ' + o.diasEscalamiento + ' días de atraso' : 'sin escalamiento' }}
-                {{ o.unidadSecretaria ? ' · secretaría en ' + o.unidadSecretaria : '' }}</p></div>
+                {{ o.unidadSecretaria ? ' · secretaría en ' + o.unidadSecretaria : '' }}
+                @if (o.firmezaAlFirmarActa) { · el acta se aprueba al firmarla la Presidencia y la Secretaría }
+                @if (o.publicarEnPortal) { · publica sus acuerdos públicos en el portal }</p></div>
               @if (admin) { <button class="btn sec chico" type="button" (click)="abrirOrgano(o)"><app-icono nombre="pencil" [tam]="14" />Editar</button> }</div>
           </section>
 
@@ -79,7 +81,10 @@ type Dialogo = 'organo' | 'miembro' | 'sesion' | 'acta' | 'tema';
                     <td>@if (s.actaAprobada) { Aprobada{{ s.aprobadaEn ? ' en la sesión ' + s.aprobadaEn : '' }} } @else { Sin aprobar }
                       @if (s.actaDocumentoId) { · <a [routerLink]="['/documentos', s.actaDocumentoId]">ver</a> }</td>
                     <td>@if (!s.actaAprobada && (o.soySecretaria || admin)) {
-                      <button class="btn sec chico" type="button" (click)="abrirActa(s)"><app-icono nombre="stamp" [tam]="14" />Aprobar acta</button> }</td></tr>
+                      <div class="fila-btn">
+                        @if (o.firmezaAlFirmarActa) {
+                          <button class="btn sec chico" type="button" (click)="abrirAsociar(s)"><app-icono nombre="paperclip" [tam]="14" />{{ s.actaDocumentoId ? 'Cambiar acta' : 'Asociar acta' }}</button> }
+                        <button class="btn sec chico" type="button" (click)="abrirActa(s)"><app-icono nombre="stamp" [tam]="14" />Aprobar acta</button></div> }</td></tr>
                 } @empty { <tr><td colspan="5" class="tenue">Sin sesiones.</td></tr> }
               </tbody>
             </table></div>
@@ -120,6 +125,8 @@ type Dialogo = 'organo' | 'miembro' | 'sesion' | 'acta' | 'tema';
                 <label class="campo"><span>Plazo por defecto (días hábiles)</span><input type="number" min="1" max="365" name="plazo" [ngModel]="oPlazo()" (ngModelChange)="oPlazo.set($event)" /></label>
                 <label class="campo"><span>Escalar tras (días de atraso, 0 = no)</span><input type="number" min="0" max="90" name="esc" [ngModel]="oEscala()" (ngModelChange)="oEscala.set($event)" /></label>
               </div>
+              <label class="casilla"><input type="checkbox" name="fir" [ngModel]="oFirmeza()" (ngModelChange)="oFirmeza.set($event)" />El acta queda aprobada al firmarla digitalmente la Presidencia y la Secretaría</label>
+              <label class="casilla"><input type="checkbox" name="pub" [ngModel]="oPortal()" (ngModelChange)="oPortal.set($event)" />Publicar en el portal de transparencia sus acuerdos de acceso público</label>
               <label class="casilla"><input type="checkbox" name="act" [ngModel]="oActivo()" (ngModelChange)="oActivo.set($event)" />Activo</label>
             }
             @case ('miembro') {
@@ -147,6 +154,12 @@ type Dialogo = 'organo' | 'miembro' | 'sesion' | 'acta' | 'tema';
                 @if (err()['aprobadaEnSesionId']; as e) { <small class="error-campo">{{ e }}</small> }</label>
               <div class="campo"><span>Acta aprobada (opcional)</span><app-selector name="acta" [fuente]="documentos" placeholder="Documento del acta" [ngModel]="documento()" (ngModelChange)="documento.set($event)" /></div>
             }
+            @case ('asociar') {
+              <p>Asocie el documento del acta de la sesión <b>{{ sesionActa()?.numero }}</b>. Cuando lo firmen digitalmente la Presidencia y la Secretaría del órgano,
+                el acta queda aprobada sola: sus acuerdos pasan a en firme y los que tienen responsable se comunican.</p>
+              <div class="campo"><span>Documento del acta</span><app-selector name="acta" [fuente]="documentos" placeholder="Busque el acta por código o título" [ngModel]="documento()" (ngModelChange)="documento.set($event)" />
+                @if (err()['actaDocumentoId']; as e) { <small class="error-campo">{{ e }}</small> }</div>
+            }
             @case ('tema') {
               <label class="campo"><span>Nombre</span><input name="tema" maxlength="100" [ngModel]="tNombre()" (ngModelChange)="tNombre.set($event)" />
                 @if (err()['nombre']; as e) { <small class="error-campo">{{ e }}</small> }</label>
@@ -154,7 +167,7 @@ type Dialogo = 'organo' | 'miembro' | 'sesion' | 'acta' | 'tema';
           }
         </div>
         <div class="dlg-pie"><button class="btn sec" type="button" (click)="cerrar()">Cancelar</button>
-          <button class="btn" type="submit" [disabled]="enviando()">{{ dialogo() === 'acta' ? 'Aprobar acta' : 'Guardar' }}</button></div>
+          <button class="btn" type="submit" [disabled]="enviando()">{{ dialogo() === 'acta' ? 'Aprobar acta' : dialogo() === 'asociar' ? 'Asociar' : 'Guardar' }}</button></div>
       </form>
     </dialog>
   `,
@@ -166,7 +179,7 @@ export class Organos {
   protected readonly admin = inject(SesionService).tiene('acuerdos.administrar');
 
   protected readonly roles = ROLES;
-  protected readonly titulos: Record<Dialogo, string> = { organo: 'Órgano colegiado', miembro: 'Agregar miembro', sesion: 'Nueva sesión', acta: 'Aprobar acta', tema: 'Nuevo tema' };
+  protected readonly titulos: Record<Dialogo, string> = { organo: 'Órgano colegiado', miembro: 'Agregar miembro', sesion: 'Nueva sesión', acta: 'Aprobar acta', asociar: 'Asociar el acta', tema: 'Nuevo tema' };
   protected readonly personas = fuentePersonas(this.http);
   protected readonly documentos = fuenteDocumentos(this.http);
   protected readonly organos = signal<Organo[]>([]);
@@ -182,7 +195,7 @@ export class Organos {
   protected readonly editando = signal<string | null>(null);
   protected readonly oCodigo = signal(''); protected readonly oNombre = signal(''); protected readonly oDescripcion = signal('');
   protected readonly oUnidad = signal(''); protected readonly oSerie = signal(''); protected readonly oPlazo = signal(10); protected readonly oEscala = signal(5);
-  protected readonly oActivo = signal(true);
+  protected readonly oActivo = signal(true); protected readonly oFirmeza = signal(false); protected readonly oPortal = signal(false);
   protected readonly persona = signal<string | null>(null); protected readonly rolSel = signal<Miembro['rol']>('Miembro');
   protected readonly sNumero = signal(''); protected readonly sTipo = signal('Ordinaria'); protected readonly sFecha = signal(new Date().toISOString().slice(0, 10));
   protected readonly documento = signal<string | null>(null);
@@ -227,10 +240,13 @@ export class Organos {
     this.editando.set(o?.id ?? null);
     this.oCodigo.set(o?.codigo ?? ''); this.oNombre.set(o?.nombre ?? ''); this.oDescripcion.set(o?.descripcion ?? ''); this.oUnidad.set(o?.unidadSecretariaId ?? '');
     this.oSerie.set(o?.serie ?? ''); this.oPlazo.set(o?.plazoDiasDefecto ?? 10); this.oEscala.set(o?.diasEscalamiento ?? 5); this.oActivo.set(o?.activo ?? true);
+    this.oFirmeza.set(o?.firmezaAlFirmarActa ?? false); this.oPortal.set(o?.publicarEnPortal ?? false);
     this.abrir('organo');
   }
 
   protected abrirActa(s: Sesion): void { this.sesionActa.set(s); this.aprobadaEn.set(''); this.abrir('acta'); }
+
+  protected abrirAsociar(s: Sesion): void { this.sesionActa.set(s); this.abrir('asociar'); this.documento.set(s.actaDocumentoId); }
 
   protected cerrar(): void { this.dlg()?.nativeElement.close(); }
 
@@ -242,7 +258,8 @@ export class Organos {
       switch (this.dialogo()) {
         case 'organo': {
           const cuerpo = { codigo: this.oCodigo().trim(), nombre: this.oNombre().trim(), descripcion: this.oDescripcion().trim() || null, unidadSecretariaId: this.oUnidad() || null,
-            plazoDiasDefecto: +this.oPlazo(), diasEscalamiento: +this.oEscala(), serie: this.oSerie().trim() || null, activo: this.oActivo() };
+            plazoDiasDefecto: +this.oPlazo(), diasEscalamiento: +this.oEscala(), serie: this.oSerie().trim() || null, activo: this.oActivo(),
+            firmezaAlFirmarActa: this.oFirmeza(), publicarEnPortal: this.oPortal() };
           if (this.editando()) await firstValueFrom(this.http.put(`/api/acuerdos/organos/${this.editando()}`, cuerpo));
           else await firstValueFrom(this.http.post('/api/acuerdos/organos', cuerpo));
           break;
@@ -255,9 +272,16 @@ export class Organos {
           this.avisos.ok(`Acta aprobada: ${r.firmes} acuerdo(s) en firme, ${r.comunicados} comunicado(s).`);
           break;
         }
+        case 'asociar': {
+          if (!this.documento()) { this.err.set({ actaDocumentoId: 'Elija el documento del acta.' }); return; }
+          const r = await firstValueFrom(this.http.put<{ aprobada: boolean }>(`/api/acuerdos/sesiones/${this.sesionActa()!.id}/acta`, { actaDocumentoId: this.documento() }));
+          if (r.aprobada) this.avisos.ok('El acta ya estaba firmada por la Presidencia y la Secretaría: quedó aprobada y sus acuerdos en firme.');
+          else this.avisos.ok('Acta asociada. Quedará aprobada cuando la firmen la Presidencia y la Secretaría.');
+          break;
+        }
         case 'tema': await firstValueFrom(this.http.post('/api/acuerdos/temas', { nombre: this.tNombre().trim(), activo: true })); break;
       }
-      if (this.dialogo() !== 'acta') this.avisos.ok('Guardado.');
+      if (this.dialogo() !== 'acta' && this.dialogo() !== 'asociar') this.avisos.ok('Guardado.');
       this.cerrar();
       await this.cargar();
     } catch (e) {

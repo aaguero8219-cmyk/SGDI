@@ -16,7 +16,7 @@ interface Ficha {
   votosFavor: number | null; votosContra: number | null; votantesContra: string | null; aprobacion: string; firme: boolean; firmeEn: string | null;
   excepcionFirmeza: string | null; estado: EstadoAcuerdo; avance: number; plazoTipo: string; plazoDias: number | null; venceEn: string | null; venceOriginal: string | null;
   comunicadoEn: string | null; cumplidoEn: string | null; nivelAcceso: string; expedienteId: string | null; expediente: string | null; oficioDocumentoId: string | null;
-  recordatorios: number; origen: 'Manual' | 'Ia'; creadoEn: string; atrasado: boolean; diasAtraso: number; semaforo: Semaforo; cumplidoATiempo: boolean | null;
+  recordatorios: number; origen: 'Manual' | 'Ia' | 'Matriz'; creadoEn: string; suspendidoEn: string | null; motivoSuspension: string | null; atrasado: boolean; diasAtraso: number; semaforo: Semaforo; cumplidoATiempo: boolean | null;
   asignaciones: { id: string; usuarioId: string; nombre: string; unidad: string | null; principal: boolean; notificadoEn: string | null; acuseEn: string | null }[];
   vinculos: { id: string; documentoId: string; relacion: string; codigo: string; titulo: string | null; puedeVer: boolean; creadoEn: string }[];
   avances: { id: string; porcentaje: number; comentario: string | null; documentoId: string | null; tipo: 'Avance' | 'Finalizacion'; creadoEn: string; persona: string }[];
@@ -24,10 +24,11 @@ interface Ficha {
     motivoResolucion: string | null; creadoEn: string; persona: string }[];
   validaciones: { id: string; resultado: 'Aprobado' | 'Devuelto'; motivo: string | null; creadoEn: string; persona: string }[];
   historialRecordatorios: { id: string; tipo: string; mensaje: string | null; copiaJefatura: boolean; creadoEn: string; destinatario: string }[];
-  puede: { editar: boolean; asignar: boolean; comunicar: boolean; avanzar: boolean; acusar: boolean; validar: boolean; prorroga: boolean; resolverProrroga: boolean; recordar: boolean; vincular: boolean };
+  suspensiones: { id: number; accion: string; descripcion: string | null; fecha: string; persona: string | null }[];
+  puede: { editar: boolean; asignar: boolean; comunicar: boolean; avanzar: boolean; acusar: boolean; validar: boolean; prorroga: boolean; resolverProrroga: boolean; recordar: boolean; vincular: boolean; suspender: boolean; reactivar: boolean };
 }
 
-type Modo = 'avance' | 'validar' | 'prorroga' | 'comunicar' | 'asignar' | 'vincular' | 'recordar' | 'resolver';
+type Modo = 'avance' | 'validar' | 'prorroga' | 'comunicar' | 'asignar' | 'vincular' | 'recordar' | 'resolver' | 'suspender' | 'reactivar';
 
 interface Evento { fecha: string; icono: string; titulo: string; detalle?: string | null; tono?: 'ok' | 'mal' | null }
 
@@ -74,7 +75,8 @@ const RELACION: Record<string, string> = { Soporte: 'Soporte', Acta: 'Acta', Ofi
           <p><span class="af-num">{{ a.numero }}</span> · {{ nombreEstado(a.estado) }}
             @if (a.semaforo; as s) { · <span [class]="'sem ' + s"><app-icono [nombre]="sem(s).icono" [tam]="12" />{{ a.atrasado ? a.diasAtraso + ' días hábiles de atraso' : sem(s).texto }}</span> }
             @if (a.cumplidoATiempo === false) { · <span class="sem rojo">Cumplido fuera de plazo</span> }
-            @if (a.origen === 'Ia') { · <span class="pastilla" title="Extraído de un acta con IA y revisado por la Secretaría"><app-icono nombre="sparkles" [tam]="12" /> Desde acta</span> }</p></div>
+            @if (a.origen === 'Ia') { · <span class="pastilla" title="Extraído de un acta con IA y revisado por la Secretaría"><app-icono nombre="sparkles" [tam]="12" /> Desde acta</span> }
+            @if (a.origen === 'Matriz') { · <span class="pastilla" title="Migrado desde la matriz de seguimiento en Excel"><app-icono nombre="table" [tam]="12" /> Desde la matriz</span> }</p></div>
       </div>
 
       <div class="acciones">
@@ -88,7 +90,16 @@ const RELACION: Record<string, string> = { Soporte: 'Soporte', Acta: 'Acta', Ofi
         @if (a.puede.recordar) { <button class="btn sec" type="button" (click)="abrir('recordar')"><app-icono nombre="bell-ring" [tam]="16" />Recordatorio</button> }
         @if (a.puede.asignar) { <button class="btn sec" type="button" (click)="abrir('asignar')"><app-icono nombre="user-plus" [tam]="16" />Asignar</button> }
         @if (a.puede.vincular) { <button class="btn sec" type="button" (click)="abrir('vincular')"><app-icono nombre="paperclip" [tam]="16" />Vincular documento</button> }
+        @if (a.puede.reactivar) { <button class="btn" type="button" (click)="abrir('reactivar')"><app-icono nombre="play" [tam]="16" />Reactivar</button> }
+        @if (a.puede.suspender) { <button class="btn fantasma" type="button" (click)="abrir('suspender')"><app-icono nombre="pause" [tam]="16" />Suspender</button> }
       </div>
+
+      @if (a.estado === 'Suspendido') {
+        <div class="prorroga" role="status">
+          <b>Acuerdo suspendido{{ a.suspendidoEn ? ' desde el ' + (a.suspendidoEn | fecha: false) : '' }}.</b> El plazo está congelado: al reactivarlo corre con los días hábiles que le quedaban.
+          @if (a.motivoSuspension) { <br />Motivo: {{ a.motivoSuspension }} }
+        </div>
+      }
 
       @for (p of pendientes(); track p.id) {
         <div class="prorroga" role="status">
@@ -135,7 +146,7 @@ const RELACION: Record<string, string> = { Soporte: 'Soporte', Acta: 'Acta', Ofi
               <dt>Votación</dt><dd>{{ a.votosFavor ?? '—' }} a favor · {{ a.votosContra ?? '—' }} en contra{{ a.votantesContra ? ' (' + a.votantesContra + ')' : '' }}</dd>
               <dt>Firmeza</dt><dd>{{ a.firme ? 'En firme' + (a.firmeEn ? ' desde el ' : '') : 'Pendiente (acta sin aprobar)' }}@if (a.firme && a.firmeEn) { {{ a.firmeEn | fecha: false }} }</dd>
               @if (a.excepcionFirmeza) { <dt>Excepción</dt><dd>{{ a.excepcionFirmeza }}</dd> }
-              <dt>Vence</dt><dd>{{ a.venceEn ? (a.venceEn | fecha: false) : (a.plazoTipo === 'SinPlazo' ? 'Sin plazo' : a.plazoDias + ' días hábiles al comunicarse') }}
+              <dt>Vence</dt><dd>{{ a.estado === 'Suspendido' && a.venceEn ? 'Plazo congelado' : a.venceEn ? (a.venceEn | fecha: false) : (a.plazoTipo === 'SinPlazo' ? 'Sin plazo' : a.plazoDias + ' días hábiles al comunicarse') }}
                 @if (a.venceOriginal && a.venceOriginal !== a.venceEn) { <br /><small class="tenue">Original: {{ a.venceOriginal | fecha: false }}</small> }</dd>
               <dt>Acceso</dt><dd>{{ a.nivelAcceso === 'CON' ? 'Confidencial' : a.nivelAcceso === 'RES' ? 'Restringido' : a.nivelAcceso === 'PUB' ? 'Público' : 'Interno' }}</dd>
               @if (a.expedienteId) { <dt>Expediente</dt><dd><a [routerLink]="['/expedientes', a.expedienteId]">{{ a.expediente }}</a></dd> }
@@ -205,6 +216,16 @@ const RELACION: Record<string, string> = { Soporte: 'Soporte', Acta: 'Acta', Ofi
                   @if (err()['fecha']; as e) { <small class="error-campo">{{ e }}</small> }</label>
                 <label class="campo"><span>Motivo</span><textarea name="mot" rows="3" maxlength="1000" [ngModel]="texto()" (ngModelChange)="texto.set($event)"></textarea>
                   @if (err()['motivo']; as e) { <small class="error-campo">{{ e }}</small> }</label>
+              }
+              @case ('suspender') {
+                <p>El acuerdo deja de correr: no genera avisos ni cuenta como vencido. Los responsables reciben un aviso.</p>
+                <label class="campo"><span>Motivo y acuerdo del órgano que ordena la suspensión</span>
+                  <textarea name="mot" rows="3" maxlength="1000" placeholder="Ej.: suspendido por el acuerdo JD-2-42-2026 mientras se resuelve el recurso" [ngModel]="texto()" (ngModelChange)="texto.set($event)"></textarea>
+                  @if (err()['motivo']; as e) { <small class="error-campo">{{ e }}</small> }</label>
+              }
+              @case ('reactivar') {
+                <p>El acuerdo vuelve a su estado anterior y el plazo corre desde hoy con los días hábiles que le quedaban al suspenderse.</p>
+                <label class="campo"><span>Nota (opcional)</span><textarea name="mot" rows="2" maxlength="1000" [ngModel]="texto()" (ngModelChange)="texto.set($event)"></textarea></label>
               }
               @case ('resolver') {
                 <label class="campo"><span>Motivo del rechazo</span><textarea name="mot" rows="3" maxlength="1000" [ngModel]="texto()" (ngModelChange)="texto.set($event)"></textarea>
@@ -287,6 +308,8 @@ export class AcuerdoFicha {
       if (p.resueltoEn) l.push({ fecha: p.resueltoEn, icono: p.estado === 'Aprobada' ? 'circle-check' : 'circle-x', titulo: `Prórroga ${p.estado === 'Aprobada' ? 'aprobada' : 'rechazada'}`, detalle: p.motivoResolucion, tono: p.estado === 'Aprobada' ? 'ok' : 'mal' });
     }
     for (const v of a.validaciones) l.push({ fecha: v.creadoEn, icono: v.resultado === 'Aprobado' ? 'badge-check' : 'rotate-ccw', titulo: v.resultado === 'Aprobado' ? `${v.persona} validó el cumplimiento` : `${v.persona} lo devolvió`, detalle: v.motivo, tono: v.resultado === 'Aprobado' ? 'ok' : 'mal' });
+    for (const x of a.suspensiones) l.push({ fecha: x.fecha, icono: x.accion === 'acuerdo.suspendido' ? 'pause' : 'play',
+      titulo: `${x.accion === 'acuerdo.suspendido' ? 'Suspendido' : 'Reactivado'}${x.persona ? ' por ' + x.persona : ''}`, detalle: x.descripcion, tono: x.accion === 'acuerdo.suspendido' ? 'mal' : 'ok' });
     for (const r of a.historialRecordatorios) l.push({ fecha: r.creadoEn, icono: r.tipo === 'Escalamiento' ? 'triangle-alert' : 'bell', titulo: r.tipo === 'Manual' ? `Recordatorio a ${r.destinatario}${r.copiaJefatura ? ' (con copia a la jefatura)' : ''}` : r.tipo === 'Escalamiento' ? `Escalado a ${r.destinatario}` : `Aviso automático a ${r.destinatario}`, detalle: r.mensaje });
     return l.sort((x, y) => y.fecha.localeCompare(x.fecha));
   });
@@ -300,11 +323,11 @@ export class AcuerdoFicha {
 
   protected tituloDialogo(): string {
     return { avance: 'Registrar avance', validar: 'Validar cumplimiento', prorroga: 'Pedir prórroga', comunicar: 'Comunicar el acuerdo', asignar: 'Asignar responsable',
-      vincular: 'Vincular documento', recordar: 'Enviar recordatorio', resolver: 'Rechazar prórroga' }[this.modo()];
+      vincular: 'Vincular documento', recordar: 'Enviar recordatorio', resolver: 'Rechazar prórroga', suspender: 'Suspender el acuerdo', reactivar: 'Reactivar el acuerdo' }[this.modo()];
   }
 
   protected boton(): string {
-    return { avance: 'Guardar', validar: 'Confirmar', prorroga: 'Solicitar', comunicar: 'Comunicar', asignar: 'Asignar', vincular: 'Vincular', recordar: 'Enviar', resolver: 'Rechazar' }[this.modo()];
+    return { avance: 'Guardar', validar: 'Confirmar', prorroga: 'Solicitar', comunicar: 'Comunicar', asignar: 'Asignar', vincular: 'Vincular', recordar: 'Enviar', resolver: 'Rechazar', suspender: 'Suspender', reactivar: 'Reactivar' }[this.modo()];
   }
 
   private async cargar(): Promise<void> {
@@ -333,6 +356,8 @@ export class AcuerdoFicha {
       asignar: () => firstValueFrom(this.http.post(`/api/acuerdos/${id}/asignaciones`, { usuarioId: this.persona(), principal: this.principal() })),
       vincular: () => firstValueFrom(this.http.post(`/api/acuerdos/${id}/vinculos`, { documentoId: this.documento(), relacion: this.relacionSel() })),
       recordar: () => firstValueFrom(this.http.post<{ enviados: number }>('/api/acuerdos/recordatorios', { acuerdos: [id], mensaje: t, copiaJefatura: this.copia() })),
+      suspender: () => firstValueFrom(this.http.post(`/api/acuerdos/${id}/suspension`, { motivo: t ?? '' })),
+      reactivar: () => firstValueFrom(this.http.post(`/api/acuerdos/${id}/reactivacion`, { nota: t })),
     };
     this.enviando.set(true);
     this.err.set({});

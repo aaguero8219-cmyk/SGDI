@@ -1,3 +1,4 @@
+import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, ViewEncapsulation, inject, input, signal } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { CiudadanoService } from '@core/ciudadano';
@@ -29,6 +30,7 @@ import { Icono } from '@shared/icono';
         </button>
         <nav id="pt-nav" class="pt-nav" aria-label="Portal">
           <a routerLink="/portal" routerLinkActive="activo" [routerLinkActiveOptions]="{ exact: true }" (click)="menu.set(false)">Inicio</a>
+          @if (hayAcuerdos()) { <a routerLink="/portal/acuerdos" routerLinkActive="activo" (click)="menu.set(false)">Acuerdos</a> }
           <a routerLink="/consulta" routerLinkActive="activo" (click)="menu.set(false)">Archivo histórico</a>
           <a routerLink="/verificar" routerLinkActive="activo" (click)="menu.set(false)">Verificar documento</a>
           @if (ciudadano.sesion(); as s) {
@@ -56,6 +58,7 @@ import { Icono } from '@shared/icono';
           <span class="pt-pie-tit">Servicios</span>
           <a routerLink="/portal/solicitudes/nueva">Solicitar información</a>
           <a [routerLink]="ciudadano.activa() ? '/portal/solicitudes' : '/portal/ingresar'">Mis solicitudes</a>
+          @if (hayAcuerdos()) { <a routerLink="/portal/acuerdos">Acuerdos de los órganos colegiados</a> }
           <a routerLink="/consulta">Archivo histórico</a>
           <a routerLink="/verificar">Verificar un documento firmado</a>
           @if (config.citas()) { <a routerLink="/portal/cita">Cita para la ventanilla</a> }
@@ -79,9 +82,15 @@ export class PortalMarco {
   /** true: el contenido ocupa todo el ancho (la portada con su franja). */
   readonly completo = input(false);
   protected readonly menu = signal(false);
+  /** Hay al menos un órgano colegiado que publica sus acuerdos en el portal. */
+  protected readonly hayAcuerdos = signal(false);
+  private readonly http = inject(HttpClient);
   protected readonly anio = new Date().getFullYear();
 
-  constructor() { this.ciudadano.refrescar(); }
+  constructor() {
+    this.ciudadano.refrescar();
+    this.http.get<unknown[]>('/api/publico/acuerdos/organos').subscribe({ next: (l) => this.hayAcuerdos.set(l.length > 0), error: () => this.hayAcuerdos.set(false) });
+  }
 
   protected iniciales(n: string): string {
     return n.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join('');

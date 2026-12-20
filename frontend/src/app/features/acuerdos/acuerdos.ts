@@ -71,6 +71,7 @@ const COLUMNAS: { estado: EstadoAcuerdo; titulo: string }[] = [
         <p>Seguimiento de los acuerdos de la Junta Directiva, el Concejo y las comisiones: quién los atiende, cuándo vencen y si se cumplieron.</p></div>
       <div class="fila-btn">
         @if (puede().registrar) {
+          <a class="btn sec" routerLink="/acuerdos/matriz"><app-icono nombre="table" [tam]="16" />Importar matriz</a>
           <a class="btn sec" routerLink="/acuerdos/importar"><app-icono nombre="sparkles" [tam]="16" />Importar acta</a>
           <a class="btn" routerLink="/acuerdos/nuevo"><app-icono nombre="plus" [tam]="16" />Registrar acuerdo</a>
         }
@@ -124,7 +125,7 @@ const COLUMNAS: { estado: EstadoAcuerdo; titulo: string }[] = [
         </div>
         @if (otros().length) {
           <section class="tarjeta" style="margin-top:1rem">
-            <div class="tarjeta-cab"><div><h2>Antes de comunicarse</h2><p>Pendientes de firmeza o en firme sin comunicar todavía. Los informativos y traslados se archivan.</p></div></div>
+            <div class="tarjeta-cab"><div><h2>Fuera del tablero</h2><p>Pendientes de firmeza, en firme sin comunicar todavía y suspendidos. Los informativos y traslados se archivan.</p></div></div>
             <div class="tabla-envoltura"><table class="tabla">
               <thead><tr><th>Número</th><th>Título</th><th>Estado</th><th>Responsable</th></tr></thead>
               <tbody>@for (a of otros(); track a.id) {
@@ -266,7 +267,7 @@ export class Acuerdos {
   protected readonly copia = signal(false);
   protected readonly enviando = signal(false);
 
-  protected readonly otros = computed(() => this.filas().filter((a) => a.estado === 'PendienteFirmeza' || a.estado === 'EnFirme'));
+  protected readonly otros = computed(() => this.filas().filter((a) => a.estado === 'PendienteFirmeza' || a.estado === 'EnFirme' || a.estado === 'Suspendido'));
   protected readonly vencidosVisibles = computed(() => this.filas().filter((a) => a.atrasado));
 
   constructor() {

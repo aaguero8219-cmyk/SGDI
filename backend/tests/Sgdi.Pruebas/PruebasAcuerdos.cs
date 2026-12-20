@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Sgdi.Api.Funciones.Acuerdos;
+using Sgdi.Api.Web;
 using Sgdi.Dominio.Acuerdos;
 using Sgdi.Dominio.Archivo;
 using Sgdi.Dominio.Documentos;
@@ -254,5 +255,165 @@ public sealed class PruebasAcuerdos
     {
         Assert.DoesNotContain("Secreto", ServicioAcuerdos.TituloSeguro(new Acuerdo { Numero = "x", Articulo = "1", Titulo = "Secreto", Texto = "x", NivelAcceso = NivelesAcceso.Confidencial }));
         Assert.Contains("Plan", ServicioAcuerdos.TituloSeguro(new Acuerdo { Numero = "x", Articulo = "1", Titulo = "Plan", Texto = "x", NivelAcceso = NivelesAcceso.Interno }));
+    }
+
+    // ── Release 2: suspensión, firmeza por firma del acta, matriz de Excel y portal ──
+
+    [Fact]
+    public void Solo_se_suspende_lo_que_no_termino()
+    {
+        Assert.Null(ReglasAcuerdo.ErrorSuspender(EstadoAcuerdo.EnProceso));
+        Assert.Null(ReglasAcuerdo.ErrorSuspender(EstadoAcuerdo.PendienteFirmeza));
+        Assert.NotNull(ReglasAcuerdo.ErrorSuspender(EstadoAcuerdo.Cumplido));
+        Assert.NotNull(ReglasAcuerdo.ErrorSuspender(EstadoAcuerdo.Archivado));
+        Assert.NotNull(ReglasAcuerdo.ErrorSuspender(EstadoAcuerdo.Suspendido));
+        Assert.NotNull(ReglasAcuerdo.ErrorSuspender(EstadoAcuerdo.Borrador));
+    }
+
+    [Fact]
+    public void La_suspension_congela_los_dias_habiles_que_quedaban()
+    {
+        // Miércoles 23/12/2026, vence el martes 29: quedan 3 hábiles (24, 28 y 29; el 25 es feriado).
+        var dias = ReglasAcuerdo.DiasAlSuspender(new DateOnly(2026, 12, 29), new DateOnly(2026, 12, 23), Feriados);
+        Assert.Equal(3, dias);
+        // Se reactiva el lunes 4/1/2027: vence 3 hábiles después, el jueves 7.
+        Assert.Equal(new DateOnly(2027, 1, 7), ReglasAcuerdo.VenceAlReactivar(dias, new DateOnly(2027, 1, 4), Feriados));
+        // Si ya estaba vencido, se reactiva con vencimiento hoy; sin plazo, sigue sin plazo.
+        Assert.Equal(0, ReglasAcuerdo.DiasAlSuspender(new DateOnly(2026, 12, 20), new DateOnly(2026, 12, 23), Feriados));
+        Assert.Equal(new DateOnly(2027, 1, 4), ReglasAcuerdo.VenceAlReactivar(0, new DateOnly(2027, 1, 4), Feriados));
+        Assert.Null(ReglasAcuerdo.VenceAlReactivar(null, new DateOnly(2027, 1, 4), Feriados));
+    }
+
+    [Fact]
+    public void El_acta_se_aprueba_cuando_firman_la_presidencia_y_la_secretaria()
+    {
+        Guid pres = Guid.NewGuid(), sec = Guid.NewGuid();
+        Assert.False(ReglasAcuerdo.ActaFirmadaPorTodos([pres, sec], [pres]));
+        Assert.True(ReglasAcuerdo.ActaFirmadaPorTodos([pres, sec], [sec, pres, Guid.NewGuid()]));
+        // Un órgano sin Presidencia ni Secretaría registradas no aprueba actas por firma.
+        Assert.False(ReglasAcuerdo.ActaFirmadaPorTodos([], [pres]));
+    }
+
+    [Theory]
+    [InlineData("N.º de sesión", MatrizAcuerdosApi.Columna.Sesion)]
+    [InlineData("Fecha de sesión", MatrizAcuerdosApi.Columna.Fecha)]
+    [InlineData("Fecha límite", MatrizAcuerdosApi.Columna.Vence)]
+    [InlineData("Plazo", MatrizAcuerdosApi.Columna.Vence)]
+    [InlineData("Fecha de cumplimiento", MatrizAcuerdosApi.Columna.Cumplido)]
+    [InlineData("Art.", MatrizAcuerdosApi.Columna.Articulo)]
+    [InlineData("Asunto", MatrizAcuerdosApi.Columna.Titulo)]
+    [InlineData("Texto del acuerdo", MatrizAcuerdosApi.Columna.Texto)]
+    [InlineData("Unidad responsable", MatrizAcuerdosApi.Columna.Unidad)]
+    [InlineData("Funcionario encargado", MatrizAcuerdosApi.Columna.Responsable)]
+    [InlineData("% Avance", MatrizAcuerdosApi.Columna.Avance)]
+    [InlineData("Nivel de acceso", MatrizAcuerdosApi.Columna.Nivel)]
+    public void La_matriz_reconoce_los_encabezados_habituales(string encabezado, MatrizAcuerdosApi.Columna esperada)
+        => Assert.Equal(esperada, MatrizAcuerdosApi.Reconocer(encabezado));
+
+    [Theory]
+    [InlineData("40", 40)]
+    [InlineData("40 %", 40)]
+    [InlineData("0.4", 40)]
+    [InlineData("0,35", 35)]
+    [InlineData("72", 70)]
+    [InlineData("130", 100)]
+    [InlineData("", 0)]
+    [InlineData("mucho", 0)]
+    public void El_avance_de_la_matriz_va_en_pasos_de_5(string texto, int esperado) => Assert.Equal(esperado, MatrizAcuerdosApi.AvanceDe(texto));
+
+    [Fact]
+    public void La_matriz_se_interpreta_fila_por_fila()
+    {
+        var jose = Guid.NewGuid();
+        var ctx = new MatrizAcuerdosApi.ContextoMatriz("CM", [new(jose, "José Chaves Ulate", "jose.chaves", "jose@empresa.test", null)], [],
+            new HashSet<string>(["CM-1-11-2026"], StringComparer.OrdinalIgnoreCase));
+        IReadOnlyList<IReadOnlyList<string>> hoja =
+        [
+            ["Matriz de seguimiento de acuerdos 2026"],
+            ["N.º de sesión", "Fecha de sesión", "Art.", "Asunto", "Texto del acuerdo", "Tipo", "Responsable", "Fecha límite", "Estado", "% Avance", "Fecha de cumplimiento", "Observaciones"],
+            ["12-2026", "10/03/2026", "4", "Plan de cobro", "Se acuerda instruir a Finanzas.", "Ejecución", "José Chaves Ulate", "46126", "En proceso", "0.4", "", "x"],
+            ["12-2026", "10/03/2026", "5", "", "Se da por recibido el informe.", "Informativo", "", "", "", "", "", ""],
+            [],
+            ["12-2026", "10/03/2026", "4", "Repetido", "Otra vez el 4.", "", "", "", "", "", "", ""],
+            ["13-2026", "", "6", "Sin fecha", "Texto.", "", "Nadie Existe", "", "Cumplido", "", "2026-03-20", ""],
+            ["13-2026", "2026-03-24", "7", "Por usuario", "Texto.", "", "jose.chaves", "", "Pendiente", "", "", ""],
+            ["11-2026", "2026-02-10", "1", "Ya migrado", "Texto.", "", "", "", "Ejecutado", "", "", ""],
+        ];
+        var r = MatrizAcuerdosApi.Analizar(hoja, ctx);
+        Assert.Null(r.Error);
+        Assert.Contains("Observaciones", r.Ignoradas);
+        Assert.Equal(6, r.Filas.Count);
+
+        var plan = r.Filas[0];
+        Assert.Equal("CM-4-12-2026", plan.Numero);
+        Assert.Empty(plan.Errores);
+        Assert.Equal((jose, 40, EstadoAcuerdo.EnProceso), (plan.Datos.ResponsableId!.Value, plan.Datos.Avance, plan.Datos.Estado));
+        Assert.Equal((new DateOnly(2026, 3, 10), new DateOnly(2026, 4, 14)), (plan.Datos.Fecha!.Value, plan.Datos.Vence!.Value));
+        Assert.Equal(3, plan.Datos.Fila);
+
+        Assert.Equal(EstadoAcuerdo.Archivado, r.Filas[1].Datos.Estado);
+        Assert.Equal("Se da por recibido el informe.", r.Filas[1].Datos.Titulo);
+        Assert.Contains(r.Filas[2].Errores, e => e.Contains("se repite"));
+        Assert.Contains(r.Filas[3].Errores, e => e.Contains("Falta la fecha"));
+        Assert.Contains(r.Filas[3].Avisos, a => a.Contains("Nadie Existe"));
+        Assert.Equal((jose, EstadoAcuerdo.PorIniciar), (r.Filas[4].Datos.ResponsableId!.Value, r.Filas[4].Datos.Estado));
+        Assert.Contains(r.Filas[5].Errores, e => e.Contains("ya está registrado"));
+    }
+
+    [Fact]
+    public void El_responsable_se_reconoce_por_nombre_parcial_si_no_hay_duda()
+    {
+        List<MatrizAcuerdosApi.PersonaMatriz> personas =
+        [
+            new(Guid.NewGuid(), "Andrea Salas Vargas", "andrea.salas", "a@e.test", null),
+            new(Guid.NewGuid(), "Ana Rojas Méndez", "ana.rojas", "ar@e.test", null),
+            new(Guid.NewGuid(), "Ana Rojas Quesada", "ana.rojasq", "aq@e.test", null),
+        ];
+        Assert.Equal("Andrea Salas Vargas", MatrizAcuerdosApi.BuscarPersona("andrea salas", personas)?.Nombre);
+        Assert.Equal("Ana Rojas Méndez", MatrizAcuerdosApi.BuscarPersona("ANA ROJAS MENDEZ", personas)?.Nombre);
+        Assert.Null(MatrizAcuerdosApi.BuscarPersona("Ana Rojas", personas));
+        Assert.Null(MatrizAcuerdosApi.BuscarPersona("Andrea", personas));
+        Assert.Equal("Ana Rojas Quesada", MatrizAcuerdosApi.BuscarPersona("ana.rojasq", personas)?.Nombre);
+    }
+
+    [Fact]
+    public void Una_hoja_sin_encabezados_reconocibles_se_rechaza()
+    {
+        var ctx = new MatrizAcuerdosApi.ContextoMatriz("CM", [], [], new HashSet<string>());
+        Assert.NotNull(MatrizAcuerdosApi.Analizar([["Nombre", "Teléfono"], ["Ana", "2222"]], ctx).Error);
+        Assert.Contains("Artículo", MatrizAcuerdosApi.Analizar([["Sesión", "Título", "Texto"], ["1", "a", "b"]], ctx).Error);
+    }
+
+    [Fact]
+    public void El_lector_de_xlsx_lee_lo_que_escribe_la_exportacion()
+    {
+        var bytes = HojaExcel.Crear([["Sesión", "Fecha", "Avance"], ["12-2026", "2026-03-10", "40"], ["Ñandú «á»", "", "x"]]);
+        var hoja = HojaExcel.LeerXlsx(new MemoryStream(bytes));
+        Assert.Equal("Sesión", hoja[0][0]);
+        Assert.Equal(new DateOnly(2026, 3, 10), HojaExcel.FechaDe(hoja[1][1]));
+        Assert.Equal("40", hoja[1][2]);
+        Assert.Equal("Ñandú «á»", hoja[2][0]);
+        Assert.Equal(new DateOnly(2026, 4, 14), HojaExcel.FechaDe("46126"));
+        Assert.Null(HojaExcel.FechaDe("pronto"));
+        Assert.Equal(27, HojaExcel.IndiceColumna("AB12"));
+    }
+
+    [Fact]
+    public void El_portal_muestra_el_estado_en_palabras_de_la_ciudadania()
+    {
+        Assert.Equal("Vencido", PortalAcuerdosApi.EstadoPublico(EstadoAcuerdo.EnProceso, TipoAcuerdo.Ejecucion, atrasado: true));
+        Assert.Equal("En ejecución", PortalAcuerdosApi.EstadoPublico(EstadoAcuerdo.PorIniciar, TipoAcuerdo.Ejecucion, atrasado: false));
+        Assert.Equal("Trasladado a comisión", PortalAcuerdosApi.EstadoPublico(EstadoAcuerdo.Archivado, TipoAcuerdo.TrasladoComision, false));
+        Assert.Equal("Suspendido", PortalAcuerdosApi.EstadoPublico(EstadoAcuerdo.Suspendido, TipoAcuerdo.Ejecucion, true));
+        Assert.DoesNotContain(EstadoAcuerdo.PendienteFirmeza, PortalAcuerdosApi.Publicables);
+        Assert.DoesNotContain(EstadoAcuerdo.Borrador, PortalAcuerdosApi.Publicables);
+    }
+
+    [Fact]
+    public void La_puntualidad_no_cuenta_los_cumplidos_sin_fecha()
+    {
+        var vence = new DateOnly(2026, 1, 20);
+        var i = IndicadoresAcuerdosApi.Calcular([Fila(EstadoAcuerdo.Cumplido, cumplido: new DateTimeOffset(2026, 1, 10, 0, 0, 0, TimeSpan.Zero), vence: vence), Fila(EstadoAcuerdo.Cumplido)]);
+        Assert.Equal((2, 1, 0, 100.0), (i.Cumplidos, i.ATiempo, i.FueraDePlazo, i.PorcentajeATiempo));
     }
 }

@@ -18,7 +18,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261218111032_ControlAcuerdos";
+    public override string LastMigrationId => "20261220032650_AcuerdosRelease2";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -96,6 +96,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("cumplido_en");
 
+                b.Property<int?>("DiasRestantesAlSuspender")
+                    .HasColumnType("integer")
+                    .HasColumnName("dias_restantes_al_suspender");
+
                 b.Property<DateTimeOffset?>("EscaladoEn")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("escalado_en");
@@ -105,6 +109,11 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(18)
                     .HasColumnType("character varying(18)")
                     .HasColumnName("estado");
+
+                b.Property<string>("EstadoAntesDeSuspender")
+                    .HasMaxLength(18)
+                    .HasColumnType("character varying(18)")
+                    .HasColumnName("estado_antes_de_suspender");
 
                 b.Property<string>("ExcepcionFirmeza")
                     .HasMaxLength(1000)
@@ -134,6 +143,11 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset?>("ModificadoEn")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("modificado_en");
+
+                b.Property<string>("MotivoSuspension")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("motivo_suspension");
 
                 b.Property<string>("NivelAcceso")
                     .IsRequired()
@@ -178,6 +192,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("SesionId")
                     .HasColumnType("uuid")
                     .HasColumnName("sesion_id");
+
+                b.Property<DateTimeOffset?>("SuspendidoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("suspendido_en");
 
                 b.Property<Guid?>("TemaId")
                     .HasColumnType("uuid")
@@ -619,6 +637,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer")
                     .HasColumnName("dias_escalamiento");
 
+                b.Property<bool>("FirmezaAlFirmarActa")
+                    .HasColumnType("boolean")
+                    .HasColumnName("firmeza_al_firmar_acta");
+
                 b.Property<DateTimeOffset?>("ModificadoEn")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("modificado_en");
@@ -632,6 +654,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("PlazoDiasDefecto")
                     .HasColumnType("integer")
                     .HasColumnName("plazo_dias_defecto");
+
+                b.Property<bool>("PublicarEnPortal")
+                    .HasColumnType("boolean")
+                    .HasColumnName("publicar_en_portal");
 
                 b.Property<string>("Serie")
                     .HasMaxLength(60)

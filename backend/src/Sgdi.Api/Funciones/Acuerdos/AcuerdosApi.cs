@@ -30,8 +30,12 @@ public static class AcuerdosApi
     public sealed record SolicitudVinculo([Required] Guid DocumentoId, RelacionVinculo Relacion);
     public sealed record SolicitudComunicar([MaxLength(1000)] string? Excepcion);
     public sealed record SolicitudAvance([Range(0, 100)] int Porcentaje, [MaxLength(2000)] string? Comentario, Guid? DocumentoId, bool Finalizar);
+    public sealed record SolicitudSuspension([MaxLength(1000)] string? Motivo);
+
+    public sealed record SolicitudReactivacion([MaxLength(1000)] string? Nota);
+
     public sealed record SolicitudValidacion(bool Aprobado, [MaxLength(1000)] string? Motivo);
-    public sealed record SolicitudProrroga(DateOnly Fecha, [Required, MaxLength(1000)] string Motivo);
+    public sealed record SolicitudProrroga(DateOnly Fecha, [MaxLength(1000)] string? Motivo);
     public sealed record SolicitudResolverProrroga(bool Aprobada, [MaxLength(1000)] string? Motivo);
     public sealed record SolicitudRecordatorio([Required, MinLength(1), MaxLength(200)] List<Guid> Acuerdos, [MaxLength(2000)] string? Mensaje, bool CopiaJefatura);
 
@@ -49,6 +53,8 @@ public static class AcuerdosApi
         g.MapPost("/acuerdos/{id:guid}/comunicar", Comunicar).RequiereAlgunPermiso(Permisos.AcuerdosRegistrar, Permisos.AcuerdosAdministrar);
         g.MapPost("/acuerdos/{id:guid}/acuse", Acuse).RequierePermiso(Permisos.AcuerdosVer);
         g.MapPost("/acuerdos/{id:guid}/avances", Avance).RequierePermiso(Permisos.AcuerdosVer);
+        g.MapPost("/acuerdos/{id:guid}/suspension", Suspender).RequiereAlgunPermiso(Permisos.AcuerdosRegistrar, Permisos.AcuerdosAdministrar);
+        g.MapPost("/acuerdos/{id:guid}/reactivacion", Reactivar).RequiereAlgunPermiso(Permisos.AcuerdosRegistrar, Permisos.AcuerdosAdministrar);
         g.MapPost("/acuerdos/{id:guid}/validacion", Validar).RequiereAlgunPermiso(Permisos.AcuerdosRegistrar, Permisos.AcuerdosAdministrar);
         g.MapPost("/acuerdos/{id:guid}/prorrogas", PedirProrroga).RequierePermiso(Permisos.AcuerdosVer);
         g.MapPost("/acuerdos/{id:guid}/prorrogas/{pid:guid}/resolver", ResolverProrroga).RequiereAlgunPermiso(Permisos.AcuerdosRegistrar, Permisos.AcuerdosAdministrar);
@@ -181,6 +187,12 @@ public static class AcuerdosApi
                                   select new { x.Id, x.Resultado, x.Motivo, x.CreadoEn, persona = u.NombreCompleto }).ToListAsync(ct);
         var recordatorios = await (from x in db.RecordatoriosAcuerdo.AsNoTracking() join u in nombres on x.DestinatarioId equals u.Id where x.AcuerdoId == id orderby x.CreadoEn
                                    select new { x.Id, x.Tipo, x.Mensaje, x.CopiaJefatura, x.CreadoEn, destinatario = u.NombreCompleto }).ToListAsync(ct);
+        var entidad = id.ToString();
+        var suspensiones = await db.Bitacora.AsNoTracking()
+            .Where(b => b.EntidadTipo == "Acuerdo" && b.EntidadId == entidad && (b.Accion == "acuerdo.suspendido" || b.Accion == "acuerdo.reactivado"))
+            .OrderBy(b => b.Fecha)
+            .Select(b => new { b.Id, b.Accion, b.Descripcion, b.Fecha, persona = db.Usuarios.Where(u => u.Id == b.UsuarioId).Select(u => u.NombreCompleto).FirstOrDefault() ?? b.Usuario })
+            .ToListAsync(ct);
         var hoy = await servicio.HoyAsync(ct);
         var feriados = await servicio.FeriadosAsync(ct);
         var secretaria = amb.EsSecretaria(a.OrganoId);
@@ -194,11 +206,11 @@ public static class AcuerdosApi
             a.VotosFavor, a.VotosContra, a.VotantesContra, a.Aprobacion, a.Firme, a.FirmeEn, a.ExcepcionFirmeza, a.Estado, a.Avance, a.PlazoTipo, a.PlazoDias, a.FechaFija,
             a.VenceEn, a.VenceOriginal, a.ComunicadoEn, a.CumplidoEn, a.NivelAcceso, a.ExpedienteId,
             expediente = await db.Expedientes.Where(e => e.Id == a.ExpedienteId).Select(e => e.Codigo).FirstOrDefaultAsync(ct),
-            a.OficioDocumentoId, a.Recordatorios, a.Origen, a.CreadoEn,
+            a.OficioDocumentoId, a.Recordatorios, a.Origen, a.CreadoEn, a.SuspendidoEn, a.MotivoSuspension,
             atrasado = ReglasAcuerdo.Atrasado(a.Estado, a.VenceEn, hoy), diasAtraso = ReglasAcuerdo.DiasAtraso(a.Estado, a.VenceEn, hoy, feriados),
             semaforo = ReglasAcuerdo.Semaforo(a.Estado, a.VenceEn, hoy, feriados),
             cumplidoATiempo = a.Estado == EstadoAcuerdo.Cumplido ? ReglasAcuerdo.CumplidoATiempo(a.CumplidoEn, a.VenceOriginal) : (bool?)null,
-            asignaciones, vinculos, avances, prorrogas, validaciones, historialRecordatorios = recordatorios,
+            asignaciones, vinculos, avances, prorrogas, validaciones, historialRecordatorios = recordatorios, suspensiones,
             puede = new
             {
                 editar = secretaria && a.Estado is EstadoAcuerdo.PendienteFirmeza or EstadoAcuerdo.EnFirme,
@@ -211,6 +223,8 @@ public static class AcuerdosApi
                 resolverProrroga = secretaria,
                 recordar = activo && (secretaria || amb.Superior && asignaciones.Any(x => x.UnidadId == amb.UnidadId)),
                 vincular = (asignado || secretaria) && a.Estado != EstadoAcuerdo.Cumplido,
+                suspender = secretaria && ReglasAcuerdo.ErrorSuspender(a.Estado) is null,
+                reactivar = secretaria && a.Estado == EstadoAcuerdo.Suspendido,
             },
         });
     }
@@ -383,6 +397,25 @@ public static class AcuerdosApi
         return Results.Ok(new { a.Estado });
     }
 
+    private static async Task<IResult> Suspender(Guid id, SolicitudSuspension s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora,
+        ServicioAcuerdos servicio, CancellationToken ct)
+    {
+        var (a, amb, error) = await CargarAsync(id, http, db, acceso, bitacora, ct, seguimiento: true);
+        if (a is null) return error!;
+        if (!amb.EsSecretaria(a.OrganoId)) return Respuestas.Error("Solo la Secretaría del órgano suspende acuerdos.", 403);
+        if (string.IsNullOrWhiteSpace(s.Motivo)) return Respuestas.Validacion("motivo", "Indique el motivo y el acuerdo del órgano que ordena la suspensión.");
+        return await servicio.SuspenderAsync(a, s.Motivo!, amb.UsuarioId, ct) is { } e ? Respuestas.Error(e, 409) : Results.Ok(new { a.Estado });
+    }
+
+    private static async Task<IResult> Reactivar(Guid id, SolicitudReactivacion s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora,
+        ServicioAcuerdos servicio, CancellationToken ct)
+    {
+        var (a, amb, error) = await CargarAsync(id, http, db, acceso, bitacora, ct, seguimiento: true);
+        if (a is null) return error!;
+        if (!amb.EsSecretaria(a.OrganoId)) return Respuestas.Error("Solo la Secretaría del órgano reactiva acuerdos.", 403);
+        return await servicio.ReactivarAsync(a, s.Nota, amb.UsuarioId, ct) is { } e ? Respuestas.Error(e, 409) : Results.Ok(new { a.Estado, a.VenceEn });
+    }
+
     private static async Task<IResult> PedirProrroga(Guid id, SolicitudProrroga s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora,
         ServicioNotificaciones avisos, ServicioAcuerdos servicio, CancellationToken ct)
     {
@@ -391,12 +424,13 @@ public static class AcuerdosApi
         if (!await db.AsignacionesAcuerdo.AnyAsync(x => x.AcuerdoId == id && x.Activa && x.UsuarioId == amb.UsuarioId, ct))
             return Respuestas.Error("Solo los responsables piden prórroga.", 403);
         if (!ReglasAcuerdo.Activos.Contains(a.Estado) || a.VenceEn is null) return Respuestas.Error("El acuerdo no admite prórroga en su estado actual.", 409);
+        if (string.IsNullOrWhiteSpace(s.Motivo)) return Respuestas.Validacion("motivo", "Indique por qué necesita más plazo.");
         if (s.Fecha <= a.VenceEn || s.Fecha <= await servicio.HoyAsync(ct)) return Respuestas.Validacion("fecha", "La nueva fecha debe ser posterior al vencimiento actual y a hoy.");
         if (await db.ProrrogasAcuerdo.AnyAsync(p => p.AcuerdoId == id && p.Estado == EstadoProrroga.Pendiente, ct)) return Respuestas.Error("Ya hay una prórroga pendiente.", 409);
-        db.ProrrogasAcuerdo.Add(new ProrrogaAcuerdo { AcuerdoId = id, SolicitanteId = amb.UsuarioId, FechaActual = a.VenceEn, FechaPropuesta = s.Fecha, Motivo = s.Motivo.Trim() });
+        db.ProrrogasAcuerdo.Add(new ProrrogaAcuerdo { AcuerdoId = id, SolicitanteId = amb.UsuarioId, FechaActual = a.VenceEn, FechaPropuesta = s.Fecha, Motivo = s.Motivo!.Trim() });
         await db.SaveChangesAsync(ct);
         await avisos.AUsuariosAsync(await AmbitoAcuerdos.SecretariaDeAsync(db, a.OrganoId, ct), new Aviso("acuerdo.prorroga", $"Prórroga solicitada: {a.Numero}",
-            $"Se pide pasar del {a.VenceEn:dd/MM/yyyy} al {s.Fecha:dd/MM/yyyy}. Motivo: {s.Motivo.Trim()}", $"/acuerdos/{a.Id}"), amb.UsuarioId, ct);
+            $"Se pide pasar del {a.VenceEn:dd/MM/yyyy} al {s.Fecha:dd/MM/yyyy}. Motivo: {s.Motivo!.Trim()}", $"/acuerdos/{a.Id}"), amb.UsuarioId, ct);
         return Results.NoContent();
     }
 

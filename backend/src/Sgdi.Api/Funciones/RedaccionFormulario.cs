@@ -263,9 +263,15 @@ public static partial class RedaccionFormulario
         return Respuestas.Error($"Este documento se firma en orden: antes debe firmarlo {nombre}. Le llegará un aviso cuando sea su turno.", 409);
     }
 
-    /// <summary>Al completarse una firma digital: si el documento salió de un borrador con envío pendiente, se envía.</summary>
+    /// <summary>Al completarse una firma digital: aprueba el acta de un órgano si corresponde y, si el documento salió de un borrador con envío pendiente, lo envía.</summary>
     public static async Task TrasFirmaAsync(Guid documentoId, IServiceProvider sp, CancellationToken ct)
     {
+        // Si es el acta de una sesión de un órgano colegiado, puede dar firmeza a sus acuerdos.
+        try { await sp.GetRequiredService<Acuerdos.ServicioAcuerdos>().ActaFirmadaAsync(documentoId, ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            sp.GetRequiredService<ILoggerFactory>().CreateLogger("Sgdi.Acuerdos").LogError(ex, "No se pudo revisar el acta {Documento} después de la firma.", documentoId);
+        }
         try
         {
             var db = sp.GetRequiredService<SgdiDbContext>();

@@ -33,7 +33,9 @@ public static class IndicadoresAcuerdosApi
     {
         var conTareas = filas.Where(f => ReglasAcuerdo.GeneraTareas(f.Tipo) && f.Estado != EstadoAcuerdo.Archivado).ToList();
         var cumplidas = conTareas.Where(f => f.Estado == EstadoAcuerdo.Cumplido).ToList();
-        var aTiempo = cumplidas.Count(f => ReglasAcuerdo.CumplidoATiempo(f.CumplidoEn, f.VenceOriginal));
+        // La puntualidad se mide sobre los cumplidos con fecha (los migrados de la matriz pueden no tenerla).
+        var conFecha = cumplidas.Where(f => f.CumplidoEn is not null).ToList();
+        var aTiempo = conFecha.Count(f => ReglasAcuerdo.CumplidoATiempo(f.CumplidoEn, f.VenceOriginal));
         var dias = cumplidas.Where(f => f.ComunicadoEn is not null && f.CumplidoEn is not null)
             .Select(f => (f.CumplidoEn!.Value - f.ComunicadoEn!.Value).TotalDays).ToList();
         Grupo G(string nombre, IEnumerable<AcuerdosApi.Fila> x)
@@ -43,10 +45,10 @@ public static class IndicadoresAcuerdosApi
                 l.Count(f => f.Estado == EstadoAcuerdo.Cumplido && ReglasAcuerdo.CumplidoATiempo(f.CumplidoEn, f.VenceOriginal)),
                 l.Count(f => ReglasAcuerdo.Activos.Contains(f.Estado) || f.Estado == EstadoAcuerdo.EnValidacion), l.Count(f => f.Atrasado), l.Count(f => f.Semaforo == "ambar"));
         }
-        return new Indicadores(filas.Count, conTareas.Count, cumplidas.Count, aTiempo, cumplidas.Count - aTiempo,
+        return new Indicadores(filas.Count, conTareas.Count, cumplidas.Count, aTiempo, conFecha.Count - aTiempo,
             conTareas.Count(f => ReglasAcuerdo.Activos.Contains(f.Estado) || f.Estado == EstadoAcuerdo.EnValidacion), conTareas.Count(f => f.Atrasado), conTareas.Count(f => f.Semaforo == "ambar"),
             conTareas.Count(f => f.Estado == EstadoAcuerdo.EnValidacion), filas.Count(f => f.Estado == EstadoAcuerdo.PendienteFirmeza),
-            Porcentaje(cumplidas.Count, conTareas.Count(f => f.ComunicadoEn is not null)), Porcentaje(aTiempo, cumplidas.Count),
+            Porcentaje(cumplidas.Count, conTareas.Count(f => f.ComunicadoEn is not null)), Porcentaje(aTiempo, conFecha.Count),
             dias.Count == 0 ? null : Math.Round(dias.Average(), 1),
             conTareas.GroupBy(f => f.Organo).Select(g => G(g.Key, g)).OrderByDescending(g => g.Vencidos).ThenBy(g => g.Nombre).ToList(),
             conTareas.Where(f => f.ComunicadoEn is not null).GroupBy(f => f.Unidad ?? "Sin unidad").Select(g => G(g.Key, g)).OrderByDescending(g => g.Vencidos).ThenBy(g => g.Nombre).ToList(),

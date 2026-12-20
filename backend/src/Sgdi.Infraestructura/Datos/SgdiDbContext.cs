@@ -1530,6 +1530,8 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(18);
             e.Property(x => x.PlazoTipo).HasConversion<string>().HasMaxLength(12);
             e.Property(x => x.Origen).HasConversion<string>().HasMaxLength(8);
+            e.Property(x => x.MotivoSuspension).HasMaxLength(1000);
+            e.Property(x => x.EstadoAntesDeSuspender).HasConversion<string>().HasMaxLength(18);
             e.HasIndex(x => new { x.OrganoId, x.Estado });
             e.HasIndex(x => x.SesionId);
             e.HasIndex(x => x.VenceEn);

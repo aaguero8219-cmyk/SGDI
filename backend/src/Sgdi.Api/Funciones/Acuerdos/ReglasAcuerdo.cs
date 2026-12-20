@@ -85,6 +85,30 @@ internal static partial class ReglasAcuerdo
     public static bool CumplidoATiempo(DateTimeOffset? cumplido, DateOnly? vence)
         => cumplido is { } c && (vence is not { } v || DateOnly.FromDateTime(c.UtcDateTime) <= v);
 
+    /// <summary>Se suspende lo que todavía no termina: ni cumplido, ni archivado, ni borrador, ni ya suspendido.</summary>
+    public static string? ErrorSuspender(EstadoAcuerdo e) => e switch
+    {
+        EstadoAcuerdo.Suspendido => "El acuerdo ya está suspendido.",
+        EstadoAcuerdo.Cumplido or EstadoAcuerdo.Archivado => "Un acuerdo cumplido o archivado no se suspende.",
+        EstadoAcuerdo.Borrador => "Un borrador no se suspende: descártelo o regístrelo.",
+        _ => null,
+    };
+
+    /// <summary>Días hábiles que quedaban al suspender (0 si ya estaba vencido; null si no tiene plazo).</summary>
+    public static int? DiasAlSuspender(DateOnly? vence, DateOnly hoy, IReadOnlyCollection<Feriado> feriados)
+        => vence is { } v ? Math.Max(0, CalendarioHabil.Restantes(hoy, v, feriados)) : null;
+
+    /// <summary>
+    /// Nuevo vencimiento al reactivar: los días hábiles que quedaban, contados desde hoy. Si ya estaba vencido
+    /// al suspenderse, vence hoy mismo (el órgano puede conceder después una prórroga).
+    /// </summary>
+    public static DateOnly? VenceAlReactivar(int? diasRestantes, DateOnly hoy, IReadOnlyCollection<Feriado> feriados)
+        => diasRestantes is { } d ? d <= 0 ? hoy : CalendarioHabil.Sumar(hoy, d, feriados) : null;
+
+    /// <summary>El acta se da por aprobada al firmarla todos los que deben: la Presidencia y la Secretaría del órgano.</summary>
+    public static bool ActaFirmadaPorTodos(IReadOnlyCollection<Guid> deben, IReadOnlyCollection<Guid> firmaron)
+        => deben.Count > 0 && deben.All(firmaron.Contains);
+
     /// <summary>Número único ÓRGANO-ARTÍCULO-SESIÓN-AÑO. La sesión «12-2026» se toma como 12; el año sale de la fecha de la sesión.</summary>
     public static string Numero(string organo, string articulo, string sesion, DateOnly fecha)
     {

@@ -15,7 +15,8 @@ public static class OrganosApi
 {
     public sealed record SolicitudOrgano(
         [Required, MaxLength(12)] string Codigo, [Required, MaxLength(200)] string Nombre, [MaxLength(1000)] string? Descripcion,
-        Guid? UnidadSecretariaId, [Range(1, 365)] int PlazoDiasDefecto, [Range(0, 90)] int DiasEscalamiento, [MaxLength(60)] string? Serie, bool Activo = true);
+        Guid? UnidadSecretariaId, [Range(1, 365)] int PlazoDiasDefecto, [Range(0, 90)] int DiasEscalamiento, [MaxLength(60)] string? Serie, bool Activo = true,
+        bool FirmezaAlFirmarActa = false, bool PublicarEnPortal = false);
 
     public sealed record SolicitudMiembro([Required] Guid UsuarioId, RolOrgano Rol);
 
@@ -23,6 +24,8 @@ public static class OrganosApi
 
     /// <summary>El acta de la sesión se aprobó en la sesión <see cref="AprobadaEnSesionId"/>: sus acuerdos ordinarios quedan en firme.</summary>
     public sealed record SolicitudAprobarActa(Guid? AprobadaEnSesionId, Guid? ActaDocumentoId);
+
+    public sealed record SolicitudActa([Required] Guid ActaDocumentoId);
 
     public sealed record SolicitudTema([Required, MaxLength(100)] string Nombre, bool Activo = true);
 
@@ -37,6 +40,7 @@ public static class OrganosApi
         g.MapDelete("/organos/{id:guid}/miembros/{usuarioId:guid}", QuitarMiembro).RequierePermiso(Permisos.AcuerdosAdministrar);
         g.MapGet("/organos/{id:guid}/sesiones", Sesiones).RequierePermiso(Permisos.AcuerdosVer);
         g.MapPost("/organos/{id:guid}/sesiones", CrearSesion).RequiereAlgunPermiso(Permisos.AcuerdosRegistrar, Permisos.AcuerdosAdministrar);
+        g.MapPut("/sesiones/{sid:guid}/acta", AsociarActa).RequiereAlgunPermiso(Permisos.AcuerdosRegistrar, Permisos.AcuerdosAdministrar);
         g.MapPost("/sesiones/{sid:guid}/aprobar-acta", AprobarActa).RequiereAlgunPermiso(Permisos.AcuerdosRegistrar, Permisos.AcuerdosAdministrar);
         g.MapGet("/temas", Temas).RequierePermiso(Permisos.AcuerdosVer);
         g.MapPost("/temas", CrearTema).RequierePermiso(Permisos.AcuerdosAdministrar);
@@ -52,7 +56,7 @@ public static class OrganosApi
         return Results.Ok(lista.Select(o => new
         {
             o.Id, o.Codigo, o.Nombre, o.Descripcion, o.UnidadSecretariaId, unidadSecretaria = o.UnidadSecretariaId is { } u ? unidades.GetValueOrDefault(u) : null,
-            o.PlazoDiasDefecto, o.DiasEscalamiento, o.Serie, o.Activo, miembros = cuentas.GetValueOrDefault(o.Id),
+            o.PlazoDiasDefecto, o.DiasEscalamiento, o.Serie, o.Activo, o.FirmezaAlFirmarActa, o.PublicarEnPortal, miembros = cuentas.GetValueOrDefault(o.Id),
             soyMiembro = amb.OrganosMiembro.Contains(o.Id), soySecretaria = amb.EsSecretaria(o.Id),
         }));
     }
@@ -73,6 +77,7 @@ public static class OrganosApi
         {
             Codigo = s.Codigo.Trim().ToUpperInvariant(), Nombre = s.Nombre.Trim(), Descripcion = s.Descripcion?.Trim(), UnidadSecretariaId = s.UnidadSecretariaId,
             PlazoDiasDefecto = s.PlazoDiasDefecto, DiasEscalamiento = s.DiasEscalamiento, Serie = string.IsNullOrWhiteSpace(s.Serie) ? null : s.Serie.Trim(), Activo = s.Activo,
+            FirmezaAlFirmarActa = s.FirmezaAlFirmarActa, PublicarEnPortal = s.PublicarEnPortal,
         };
         db.OrganosColegiados.Add(o);
         await db.SaveChangesAsync(ct);
@@ -89,6 +94,7 @@ public static class OrganosApi
             return Respuestas.Validacion("codigo", "El órgano ya tiene acuerdos numerados con su código: no se puede cambiar.");
         o.Codigo = codigo; o.Nombre = s.Nombre.Trim(); o.Descripcion = s.Descripcion?.Trim(); o.UnidadSecretariaId = s.UnidadSecretariaId;
         o.PlazoDiasDefecto = s.PlazoDiasDefecto; o.DiasEscalamiento = s.DiasEscalamiento; o.Serie = string.IsNullOrWhiteSpace(s.Serie) ? null : s.Serie.Trim(); o.Activo = s.Activo;
+        o.FirmezaAlFirmarActa = s.FirmezaAlFirmarActa; o.PublicarEnPortal = s.PublicarEnPortal;
         await db.SaveChangesAsync(ct);
         return Results.NoContent();
     }
@@ -150,7 +156,7 @@ public static class OrganosApi
 
     /// <summary>Al aprobarse el acta, los acuerdos ordinarios de la sesión quedan en firme; los que ya tienen responsable se comunican.</summary>
     private static async Task<IResult> AprobarActa(Guid sid, SolicitudAprobarActa s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso,
-        ServicioAcuerdos servicio, IRegistroBitacora bitacora, TimeProvider reloj, CancellationToken ct)
+        ServicioAcuerdos servicio, CancellationToken ct)
     {
         var sesion = await db.SesionesOrgano.FirstOrDefaultAsync(x => x.Id == sid, ct);
         if (sesion is null) return Respuestas.NoEncontrado("La sesión");
@@ -168,26 +174,27 @@ public static class OrganosApi
             if (await VerificarDocumentoAsync(db, acceso, amb.UsuarioId, d, ct) is { } err) return err;
             sesion.ActaDocumentoId = d;
         }
-        var ahora = reloj.GetUtcNow();
-        sesion.ActaAprobada = true; sesion.ActaAprobadaEn = ahora; sesion.AprobadaEnSesionId = s.AprobadaEnSesionId;
-        var pendientes = await db.Acuerdos.Where(a => a.SesionId == sid && a.Estado == EstadoAcuerdo.PendienteFirmeza).ToListAsync(ct);
-        foreach (var a in pendientes)
-        {
-            a.Firme = true; a.FirmeEn = ahora;
-            a.Estado = ReglasAcuerdo.EstadoAlQuedarFirme(a.Tipo);
-        }
-        // Los comunicados con excepción de firmeza también quedan en firme, sin cambiar su estado.
-        foreach (var a in await db.Acuerdos.Where(a => a.SesionId == sid && !a.Firme && a.Estado != EstadoAcuerdo.PendienteFirmeza).ToListAsync(ct))
-        {
-            a.Firme = true; a.FirmeEn = ahora;
-        }
+        var (firmes, comunicados) = await servicio.AprobarActaAsync(sesion, s.AprobadaEnSesionId, amb.UsuarioId, "por la Secretaría", ct);
+        return Results.Ok(new { firmes, comunicados });
+    }
+
+    /// <summary>
+    /// Asocia el documento del acta a la sesión sin aprobarla. Si el órgano da firmeza al firmar el acta y ya la firmaron
+    /// la Presidencia y la Secretaría, queda aprobada en el acto.
+    /// </summary>
+    private static async Task<IResult> AsociarActa(Guid sid, SolicitudActa s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso,
+        ServicioAcuerdos servicio, CancellationToken ct)
+    {
+        var sesion = await db.SesionesOrgano.FirstOrDefaultAsync(x => x.Id == sid, ct);
+        if (sesion is null) return Respuestas.NoEncontrado("La sesión");
+        var amb = await AmbitoAcuerdos.DeAsync(db, acceso, http.User.IdObligatorio(), ct);
+        if (!amb.EsSecretaria(sesion.OrganoId)) return Respuestas.Error("Solo la Secretaría del órgano asocia el acta.", 403);
+        if (sesion.ActaAprobada) return Respuestas.Error("El acta de esta sesión ya está aprobada.", 409);
+        if (await VerificarDocumentoAsync(db, acceso, amb.UsuarioId, s.ActaDocumentoId, ct) is { } err) return err;
+        sesion.ActaDocumentoId = s.ActaDocumentoId;
         await db.SaveChangesAsync(ct);
-        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "acuerdo.acta_aprobada", Severidad: SeveridadEvento.Media,
-            Descripcion: $"Se aprobó el acta de la sesión {sesion.Numero}: {pendientes.Count} acuerdos quedaron en firme.", EntidadTipo: "SesionOrgano", EntidadId: sid.ToString()), ct);
-        var comunicados = 0;
-        foreach (var a in pendientes.Where(a => a.Estado == EstadoAcuerdo.EnFirme))
-            if (await servicio.ComunicarAsync(a.Id, amb.UsuarioId, null, ct) is null) comunicados++;
-        return Results.Ok(new { firmes = pendientes.Count, comunicados });
+        var aprobada = await servicio.ActaFirmadaAsync(s.ActaDocumentoId, ct) > 0;
+        return Results.Ok(new { aprobada });
     }
 
     /// <summary>El documento existe y la persona puede verlo.</summary>

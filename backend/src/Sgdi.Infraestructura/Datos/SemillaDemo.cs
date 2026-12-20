@@ -1979,9 +1979,10 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
         var jd = new OrganoColegiado
         {
             Codigo = "JD", Nombre = "Junta Directiva", Descripcion = "Órgano superior de dirección. Sesiona los martes.", UnidadSecretariaId = _un["GG"].Id,
-            PlazoDiasDefecto = 10, DiasEscalamiento = 3,
+            PlazoDiasDefecto = 10, DiasEscalamiento = 3, PublicarEnPortal = true,
         };
-        var cg = new OrganoColegiado { Codigo = "CG", Nombre = "Comité Gerencial", Descripcion = "Coordinación de las jefaturas.", UnidadSecretariaId = _un["GG"].Id, PlazoDiasDefecto = 15, DiasEscalamiento = 0 };
+        var cg = new OrganoColegiado { Codigo = "CG", Nombre = "Comité Gerencial", Descripcion = "Coordinación de las jefaturas.", UnidadSecretariaId = _un["GG"].Id, PlazoDiasDefecto = 15, DiasEscalamiento = 0,
+            FirmezaAlFirmarActa = true };
         db.OrganosColegiados.AddRange(jd, cg);
         foreach (var (u, rol) in new[] { ("daniel.quiros", RolOrgano.Secretaria), ("gabriela.urena", RolOrgano.Presidencia), ("ricardo.alfaro", RolOrgano.Miembro),
                      ("mariela.jimenez", RolOrgano.Miembro), ("esteban.murillo", RolOrgano.Miembro), ("lucia.mora", RolOrgano.Auditoria) })
@@ -2022,25 +2023,32 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
         db.AvancesAcuerdo.Add(new AvanceAcuerdo { AcuerdoId = vencido.Id, UsuarioId = U("jose.chaves"), Porcentaje = 40, Comentario = "Se depuró la cartera y se clasificaron los saldos por antigüedad.", Tipo = TipoAvance.Avance });
         db.RecordatoriosAcuerdo.Add(new RecordatorioAcuerdo { AcuerdoId = vencido.Id, EnviadoPorId = U("daniel.quiros"), DestinatarioId = U("jose.chaves"), Mensaje = "Le recordamos que el plan vence esta semana.", Tipo = TipoRecordatorio.Manual });
         A(s40, "7", "Reparación del techo de la bodega central", "Se acuerda autorizar a Operaciones la contratación de la reparación del techo de la bodega central antes de la temporada lluviosa.",
-            TipoAcuerdo.Ejecucion, "Infraestructura", EstadoAcuerdo.EnProceso, "esteban.murillo", 34, -2, 70);
+            TipoAcuerdo.Ejecucion, "Infraestructura", EstadoAcuerdo.EnProceso, "esteban.murillo", 34, -2, 70, NivelesAcceso.Publico);
         var validar = A(s41, "3", "Política de teletrabajo actualizada", "Se acuerda encargar a Talento Humano la actualización de la política de teletrabajo conforme a la reforma legal vigente.",
             TipoAcuerdo.Ejecucion, "Talento humano", EstadoAcuerdo.EnValidacion, "andrea.salas", 20, 4, 100);
         db.AvancesAcuerdo.Add(new AvanceAcuerdo { AcuerdoId = validar.Id, UsuarioId = U("andrea.salas"), Porcentaje = 100, Comentario = "Se adjunta la política actualizada y revisada por Legal.", Tipo = TipoAvance.Finalizacion });
         A(s41, "4", "Migración del correo institucional", "Se acuerda que Tecnologías de Información migre el correo institucional a la nube con doble factor obligatorio.",
             TipoAcuerdo.Ejecucion, "Tecnología", EstadoAcuerdo.EnProceso, "ana.rojas", 20, 3, 60);
         A(s41, "6", "Transferencia anual al archivo central", "Se acuerda que cada unidad transfiera al archivo central los expedientes cerrados según el calendario de transferencias.",
-            TipoAcuerdo.SeguimientoPeriodico, "Gestión documental", EstadoAcuerdo.PorIniciar, "sofia.campos", 20, 12);
+            TipoAcuerdo.SeguimientoPeriodico, "Gestión documental", EstadoAcuerdo.PorIniciar, "sofia.campos", 20, 12, nivel: NivelesAcceso.Publico);
         var cumplido = A(s40, "2", "Informe de satisfacción del cliente", "Se acuerda solicitar a Servicio al Cliente el informe de satisfacción del segundo semestre.",
-            TipoAcuerdo.Ejecucion, "Servicio al cliente", EstadoAcuerdo.Cumplido, "paola.herrera", 34, -10, 100);
+            TipoAcuerdo.Ejecucion, "Servicio al cliente", EstadoAcuerdo.Cumplido, "paola.herrera", 34, -10, 100, NivelesAcceso.Publico);
         cumplido.CumplidoEn = Hace(17);
         db.ValidacionesAcuerdo.Add(new ValidacionAcuerdo { AcuerdoId = cumplido.Id, Resultado = ResultadoValidacion.Aprobado, UsuarioId = U("daniel.quiros") });
-        A(s40, "1", "Lectura de correspondencia", "Se toma nota de la correspondencia recibida en la semana.", TipoAcuerdo.Informativo, "Gestión documental", EstadoAcuerdo.Archivado, null, null, null);
+        A(s40, "1", "Lectura de correspondencia", "Se toma nota de la correspondencia recibida en la semana.", TipoAcuerdo.Informativo, "Gestión documental", EstadoAcuerdo.Archivado, null, null, null,
+            nivel: NivelesAcceso.Publico);
+        var suspendido = A(s41, "9", "Venta del lote de la sede norte", "Se acuerda autorizar a la Gerencia General el inicio del proceso de venta del lote de la sede norte, previo avalúo.",
+            TipoAcuerdo.Ejecucion, "Finanzas y presupuesto", EstadoAcuerdo.Suspendido, "mariela.jimenez", 20, 9, 10, NivelesAcceso.Publico);
+        suspendido.SuspendidoEn = Hace(2);
+        suspendido.MotivoSuspension = "Suspendido por la Junta Directiva mientras se resuelve el recurso de revisión presentado contra el avalúo.";
+        suspendido.EstadoAntesDeSuspender = EstadoAcuerdo.EnProceso;
+        suspendido.DiasRestantesAlSuspender = 7;
         A(s41, "8", "Investigación preliminar de un reclamo", "Se acuerda trasladar a Asesoría Legal el reclamo administrativo presentado por un proveedor, para su análisis confidencial.",
             TipoAcuerdo.Ejecucion, "Finanzas y presupuesto", EstadoAcuerdo.EnProceso, "ricardo.alfaro", 20, 8, 20, NivelesAcceso.Confidencial);
         A(s42, "2", "Presupuesto extraordinario 1-" + anio, "Se acuerda que Finanzas prepare el presupuesto extraordinario para atender el aumento del tipo de cambio.",
             TipoAcuerdo.Ejecucion, "Finanzas y presupuesto", EstadoAcuerdo.PendienteFirmeza, "mariela.jimenez", null, null);
         A(s42, "3", "Compra de equipo de digitalización", "Se acuerda autorizar la compra de dos escáneres de alto volumen para el archivo central. Acuerdo definitivamente aprobado.",
-            TipoAcuerdo.Ejecucion, "Gestión documental", EstadoAcuerdo.PorIniciar, "daniel.quiros", 2, 8, ap: AprobacionAcuerdo.Definitiva);
+            TipoAcuerdo.Ejecucion, "Gestión documental", EstadoAcuerdo.PorIniciar, "daniel.quiros", 2, 8, nivel: NivelesAcceso.Publico, ap: AprobacionAcuerdo.Definitiva);
         await db.SaveChangesAsync(ct);
     }
 }

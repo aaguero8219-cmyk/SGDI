@@ -34,7 +34,7 @@ public enum TipoRecordatorio { Manual, Automatico, Escalamiento }
 
 public enum EstadoImportacion { Procesando, EnRevision, Aceptada, Descartada, Error }
 
-public enum OrigenAcuerdo { Manual, Ia }
+public enum OrigenAcuerdo { Manual, Ia, Matriz }
 
 /// <summary>Concejo, Junta Directiva, comisión o comité cuyos acuerdos se controlan.</summary>
 public sealed class OrganoColegiado : Entidad, IAuditable, IConFechas
@@ -50,6 +50,10 @@ public sealed class OrganoColegiado : Entidad, IAuditable, IConFechas
     public int DiasEscalamiento { get; set; } = 5;
     /// <summary>Serie del cuadro de clasificación para el expediente de seguimiento de cada acuerdo de ejecución.</summary>
     public string? Serie { get; set; }
+    /// <summary>El acta queda aprobada sola cuando la firman digitalmente la Presidencia y la Secretaría del órgano.</summary>
+    public bool FirmezaAlFirmarActa { get; set; }
+    /// <summary>Sus acuerdos públicos y en firme se publican en el portal de transparencia.</summary>
+    public bool PublicarEnPortal { get; set; }
     public bool Activo { get; set; } = true;
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }
@@ -128,6 +132,11 @@ public sealed class Acuerdo : Entidad, IAuditable, IConFechas
     public DateTimeOffset? EscaladoEn { get; set; }
     public OrigenAcuerdo Origen { get; set; }
     public Guid? ImportacionId { get; set; }
+    /// <summary>Suspensión ordenada por el órgano: el plazo se congela con los días hábiles que quedaban.</summary>
+    public DateTimeOffset? SuspendidoEn { get; set; }
+    public string? MotivoSuspension { get; set; }
+    public EstadoAcuerdo? EstadoAntesDeSuspender { get; set; }
+    public int? DiasRestantesAlSuspender { get; set; }
     public Guid CreadoPorId { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }

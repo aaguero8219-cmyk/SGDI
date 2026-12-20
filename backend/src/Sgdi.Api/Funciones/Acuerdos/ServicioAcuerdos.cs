@@ -122,6 +122,103 @@ public sealed class ServicioAcuerdos(SgdiDbContext db, ServicioNotificaciones av
         return null;
     }
 
+    /// <summary>
+    /// Aprueba el acta de la sesión: sus acuerdos pendientes quedan en firme y los que tienen responsable se comunican.
+    /// La usan la Secretaría (a mano) y la firma digital del acta, cuando el órgano lo tiene activado.
+    /// </summary>
+    public async Task<(int Firmes, int Comunicados)> AprobarActaAsync(SesionOrgano sesion, Guid? aprobadaEnSesionId, Guid actor, string como, CancellationToken ct)
+    {
+        var ahora = reloj.GetUtcNow();
+        sesion.ActaAprobada = true; sesion.ActaAprobadaEn = ahora; sesion.AprobadaEnSesionId = aprobadaEnSesionId;
+        var pendientes = await db.Acuerdos.Where(a => a.SesionId == sesion.Id && a.Estado == EstadoAcuerdo.PendienteFirmeza).ToListAsync(ct);
+        foreach (var a in pendientes)
+        {
+            a.Firme = true; a.FirmeEn = ahora;
+            a.Estado = ReglasAcuerdo.EstadoAlQuedarFirme(a.Tipo);
+        }
+        // Los comunicados con excepción de firmeza (y los suspendidos) también quedan en firme, sin cambiar su estado.
+        foreach (var a in await db.Acuerdos.Where(a => a.SesionId == sesion.Id && !a.Firme && a.Estado != EstadoAcuerdo.PendienteFirmeza).ToListAsync(ct))
+        {
+            a.Firme = true; a.FirmeEn = ahora;
+        }
+        await db.SaveChangesAsync(ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "acuerdo.acta_aprobada", Severidad: SeveridadEvento.Media,
+            Descripcion: $"Se aprobó el acta de la sesión {sesion.Numero} {como}: {pendientes.Count} acuerdos quedaron en firme.", EntidadTipo: "SesionOrgano", EntidadId: sesion.Id.ToString()), ct);
+        var comunicados = 0;
+        foreach (var a in pendientes.Where(a => a.Estado == EstadoAcuerdo.EnFirme))
+            if (await ComunicarAsync(a.Id, actor, null, ct) is null) comunicados++;
+        return (pendientes.Count, comunicados);
+    }
+
+    /// <summary>
+    /// Tras una firma digital: si el documento es el acta de una sesión sin aprobar de un órgano con «firmeza al firmar el acta»,
+    /// y ya la firmaron la Presidencia y la Secretaría, el acta queda aprobada. Devuelve cuántas actas se aprobaron.
+    /// </summary>
+    public async Task<int> ActaFirmadaAsync(Guid documentoId, CancellationToken ct)
+    {
+        var sesiones = await (from x in db.SesionesOrgano
+                              join o in db.OrganosColegiados on x.OrganoId equals o.Id
+                              where x.ActaDocumentoId == documentoId && !x.ActaAprobada && o.FirmezaAlFirmarActa
+                              select x).ToListAsync(ct);
+        var aprobadas = 0;
+        foreach (var sesion in sesiones)
+        {
+            var firmantes = await db.MiembrosOrgano.AsNoTracking()
+                .Where(m => m.OrganoId == sesion.OrganoId && m.Activo && (m.Rol == RolOrgano.Presidencia || m.Rol == RolOrgano.Secretaria))
+                .Select(m => new { m.UsuarioId, m.Rol }).ToListAsync(ct);
+            var deben = firmantes.Select(f => f.UsuarioId).Distinct().ToList();
+            var firmaron = await RedaccionFormulario.FirmaronDigitalAsync(db, documentoId, deben, ct);
+            if (!ReglasAcuerdo.ActaFirmadaPorTodos(deben, firmaron)) continue;
+            var actor = firmantes.FirstOrDefault(f => f.Rol == RolOrgano.Secretaria)?.UsuarioId ?? deben[0];
+            await AprobarActaAsync(sesion, null, actor, "al quedar firmada digitalmente por la Presidencia y la Secretaría", ct);
+            aprobadas++;
+        }
+        return aprobadas;
+    }
+
+    /// <summary>Suspende el acuerdo por orden del órgano: congela el plazo con los días hábiles que quedaban.</summary>
+    public async Task<string?> SuspenderAsync(Acuerdo a, string motivo, Guid usuarioId, CancellationToken ct)
+    {
+        if (ReglasAcuerdo.ErrorSuspender(a.Estado) is { } error) return error;
+        var hoy = await HoyAsync(ct);
+        a.EstadoAntesDeSuspender = a.Estado;
+        a.DiasRestantesAlSuspender = ReglasAcuerdo.DiasAlSuspender(a.VenceEn, hoy, await FeriadosAsync(ct));
+        a.SuspendidoEn = reloj.GetUtcNow();
+        a.MotivoSuspension = motivo.Trim();
+        a.Estado = EstadoAcuerdo.Suspendido;
+        await db.SaveChangesAsync(ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "acuerdo.suspendido", Severidad: SeveridadEvento.Media,
+            Descripcion: $"Se suspendió el acuerdo {a.Numero}. Motivo: {a.MotivoSuspension}", EntidadTipo: "Acuerdo", EntidadId: a.Id.ToString()), ct);
+        await AvisarResponsablesAsync(a, new Aviso("acuerdo.suspendido", $"Acuerdo {a.Numero} suspendido",
+            $"El plazo queda congelado hasta que se reactive. Motivo: {a.MotivoSuspension}", $"/acuerdos/{a.Id}"), usuarioId, ct);
+        return null;
+    }
+
+    /// <summary>Reactiva un acuerdo suspendido: vuelve a su estado y el plazo corre con los días que le quedaban.</summary>
+    public async Task<string?> ReactivarAsync(Acuerdo a, string? nota, Guid usuarioId, CancellationToken ct)
+    {
+        if (a.Estado != EstadoAcuerdo.Suspendido) return "El acuerdo no está suspendido.";
+        var hoy = await HoyAsync(ct);
+        a.Estado = a.EstadoAntesDeSuspender ?? (a.ComunicadoEn is null ? EstadoAcuerdo.EnFirme : EstadoAcuerdo.PorIniciar);
+        if (a.VenceEn is not null) a.VenceEn = ReglasAcuerdo.VenceAlReactivar(a.DiasRestantesAlSuspender, hoy, await FeriadosAsync(ct));
+        // Los avisos automáticos se recalculan con el vencimiento nuevo.
+        a.UltimoAvisoAutomatico = null;
+        a.EstadoAntesDeSuspender = null; a.DiasRestantesAlSuspender = null; a.SuspendidoEn = null; a.MotivoSuspension = null;
+        await db.SaveChangesAsync(ct);
+        var detalle = a.VenceEn is { } v ? $" Nuevo vencimiento: {v:dd/MM/yyyy}." : "";
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "acuerdo.reactivado", Severidad: SeveridadEvento.Media,
+            Descripcion: $"Se reactivó el acuerdo {a.Numero}.{detalle}{(string.IsNullOrWhiteSpace(nota) ? "" : $" {nota.Trim()}")}", EntidadTipo: "Acuerdo", EntidadId: a.Id.ToString()), ct);
+        await AvisarResponsablesAsync(a, new Aviso("acuerdo.reactivado", $"Acuerdo {a.Numero} reactivado", $"El acuerdo vuelve a estar en curso.{detalle}", $"/acuerdos/{a.Id}",
+            ForzarCorreo: true), usuarioId, ct);
+        return null;
+    }
+
+    private async Task AvisarResponsablesAsync(Acuerdo a, Aviso aviso, Guid usuarioId, CancellationToken ct)
+    {
+        var responsables = await db.AsignacionesAcuerdo.AsNoTracking().Where(x => x.AcuerdoId == a.Id && x.Activa && x.NotificadoEn != null).Select(x => x.UsuarioId).ToListAsync(ct);
+        if (responsables.Count > 0) await avisos.AUsuariosAsync(responsables, aviso, usuarioId, ct);
+    }
+
     /// <summary>Título para avisos: los confidenciales y restringidos no lo muestran fuera del sistema.</summary>
     internal static string TituloSeguro(Acuerdo a)
         => a.NivelAcceso is NivelesAcceso.Confidencial or NivelesAcceso.Restringido ? "Acuerdo de acceso restringido: ábralo en el sistema." : $"{a.Titulo}.";
@@ -250,6 +347,12 @@ public sealed class ServicioAcuerdos(SgdiDbContext db, ServicioNotificaciones av
         var hoy = await HoyAsync(ct);
         var feriados = await FeriadosAsync(ct);
         var ahora = reloj.GetUtcNow();
+        // Actas firmadas por una vía que no avisa al terminar (firma externa, sobres): se revisan aquí.
+        var actas = await (from x in db.SesionesOrgano
+                           join o in db.OrganosColegiados on x.OrganoId equals o.Id
+                           where !x.ActaAprobada && x.ActaDocumentoId != null && o.FirmezaAlFirmarActa
+                           select x.ActaDocumentoId!.Value).Distinct().ToListAsync(ct);
+        foreach (var doc in actas) await ActaFirmadaAsync(doc, ct);
         var activos = await db.Acuerdos.Where(a => ReglasAcuerdo.Activos.Contains(a.Estado) && a.VenceEn != null).ToListAsync(ct);
         if (activos.Count == 0 && hoy.DayOfWeek != DayOfWeek.Monday) return 0;
         var ids = activos.Select(a => a.Id).ToList();
