@@ -348,6 +348,8 @@ IndicadoresAcuerdosApi.Mapear(app);
 ActasIaApi.Mapear(app);
 MatrizAcuerdosApi.Mapear(app);
 PortalAcuerdosApi.Mapear(app);
+ModificacionesAcuerdoApi.Mapear(app);
+AuditoriaAcuerdosApi.Mapear(app);
 SalasDatosApi.Mapear(app);
 PaqueteLegalApi.Mapear(app);
 CumplimientoApi.Mapear(app);

@@ -213,7 +213,19 @@ public sealed class ServicioAcuerdos(SgdiDbContext db, ServicioNotificaciones av
         return null;
     }
 
-    private async Task AvisarResponsablesAsync(Acuerdo a, Aviso aviso, Guid usuarioId, CancellationToken ct)
+    /// <summary>Deja el acuerdo sin efecto (revocado, derogado o anulado por un recurso): se archiva y se avisa a los responsables.</summary>
+    public async Task ArchivarSinEfectoAsync(Acuerdo a, string motivo, Guid usuarioId, CancellationToken ct)
+    {
+        a.Estado = EstadoAcuerdo.Archivado;
+        a.EstadoAntesDeSuspender = null; a.DiasRestantesAlSuspender = null; a.SuspendidoEn = null; a.MotivoSuspension = null;
+        await db.SaveChangesAsync(ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "acuerdo.sin_efecto", Severidad: SeveridadEvento.Media,
+            Descripcion: $"El acuerdo {a.Numero} quedó sin efecto y se archivó. {motivo}", EntidadTipo: "Acuerdo", EntidadId: a.Id.ToString()), ct);
+        await AvisarResponsablesAsync(a, new Aviso("acuerdo.sin_efecto", $"Acuerdo {a.Numero} sin efecto",
+            $"El acuerdo ya no se ejecuta: se archivó. {motivo}", $"/acuerdos/{a.Id}", ForzarCorreo: true), usuarioId, ct);
+    }
+
+    internal async Task AvisarResponsablesAsync(Acuerdo a, Aviso aviso, Guid usuarioId, CancellationToken ct)
     {
         var responsables = await db.AsignacionesAcuerdo.AsNoTracking().Where(x => x.AcuerdoId == a.Id && x.Activa && x.NotificadoEn != null).Select(x => x.UsuarioId).ToListAsync(ct);
         if (responsables.Count > 0) await avisos.AUsuariosAsync(responsables, aviso, usuarioId, ct);

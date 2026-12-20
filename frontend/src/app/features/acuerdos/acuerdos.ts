@@ -16,7 +16,7 @@ interface Grupo { nombre: string; total: number; cumplidos: number; aTiempo: num
 interface Indicadores {
   total: number; conTareas: number; cumplidos: number; aTiempo: number; fueraDePlazo: number; enCurso: number; vencidos: number; porVencer: number; enValidacion: number;
   pendientesFirmeza: number; porcentajeCumplimiento: number; porcentajeATiempo: number; diasPromedioCumplimiento: number | null;
-  porOrgano: Grupo[]; porUnidad: Grupo[]; porTema: Grupo[];
+  porOrgano: Grupo[]; porUnidad: Grupo[]; porTema: Grupo[]; puedeAuditar: boolean;
 }
 
 /** Columnas del tablero: «Vencido» no es columna, es una marca roja sobre la tarjeta. Las tarjetas no se arrastran. */
@@ -107,6 +107,10 @@ const COLUMNAS: { estado: EstadoAcuerdo; titulo: string }[] = [
           <div class="fila-btn">
             <button class="btn sec" type="button" (click)="informe('pdf')"><app-icono nombre="file-down" [tam]="16" />PDF</button>
             <button class="btn sec" type="button" (click)="informe('xlsx')"><app-icono nombre="table" [tam]="16" />Excel</button>
+            @if (ind()?.puedeAuditar) {
+              <button class="btn sec" type="button" (click)="auditoria()" title="Acuerdos del periodo con cada paso de su seguimiento y su bitácora completa">
+                <app-icono nombre="shield-check" [tam]="16" />Para auditoría</button>
+            }
           </div>
         }
       </div>
@@ -325,6 +329,13 @@ export class Acuerdos {
     try {
       const b = await firstValueFrom(this.http.get('/api/acuerdos/informe', { params: this.paramsIndicadores().set('formato', formato), responseType: 'blob' }));
       descargar(b, formato === 'pdf' ? 'informe-acuerdos.pdf' : 'acuerdos.xlsx');
+    } catch (e) { this.avisos.error(mensajeError(e)); }
+  }
+
+  protected async auditoria(): Promise<void> {
+    try {
+      const b = await firstValueFrom(this.http.get('/api/acuerdos/auditoria', { params: this.paramsIndicadores(), responseType: 'blob' }));
+      descargar(b, 'auditoria-acuerdos.xlsx');
     } catch (e) { this.avisos.error(mensajeError(e)); }
   }
 

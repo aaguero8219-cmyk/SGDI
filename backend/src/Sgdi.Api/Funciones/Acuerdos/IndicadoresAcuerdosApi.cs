@@ -20,7 +20,7 @@ public static class IndicadoresAcuerdosApi
 
     public sealed record Indicadores(int Total, int ConTareas, int Cumplidos, int ATiempo, int FueraDePlazo, int EnCurso, int Vencidos, int PorVencer, int EnValidacion,
         int PendientesFirmeza, double PorcentajeCumplimiento, double PorcentajeATiempo, double? DiasPromedioCumplimiento,
-        IReadOnlyList<Grupo> PorOrgano, IReadOnlyList<Grupo> PorUnidad, IReadOnlyList<Grupo> PorTema);
+        IReadOnlyList<Grupo> PorOrgano, IReadOnlyList<Grupo> PorUnidad, IReadOnlyList<Grupo> PorTema, bool PuedeAuditar = false);
 
     public static void Mapear(IEndpointRouteBuilder app)
     {
@@ -57,7 +57,7 @@ public static class IndicadoresAcuerdosApi
 
     private static double Porcentaje(int parte, int total) => total == 0 ? 0 : Math.Round(100.0 * parte / total, 1);
 
-    private static async Task<(List<AcuerdosApi.Fila> Filas, Indicadores Indicadores)> DatosAsync(Guid? organo, DateOnly? desde, DateOnly? hasta, HttpContext http, SgdiDbContext db,
+    private static async Task<(List<AcuerdosApi.Fila> Filas, Indicadores Indicadores, bool Auditor)> DatosAsync(Guid? organo, DateOnly? desde, DateOnly? hasta, HttpContext http, SgdiDbContext db,
         ControlAccesoDocumentos acceso, ServicioAcuerdos servicio, CancellationToken ct)
     {
         var amb = await AmbitoAcuerdos.DeAsync(db, acceso, http.User.IdObligatorio(), ct);
@@ -66,17 +66,21 @@ public static class IndicadoresAcuerdosApi
         if (desde is { } d) q = q.Where(a => db.SesionesOrgano.Any(s => s.Id == a.SesionId && s.Fecha >= d));
         if (hasta is { } h) q = q.Where(a => db.SesionesOrgano.Any(s => s.Id == a.SesionId && s.Fecha <= h));
         var filas = await AcuerdosApi.FilasAsync(q, db, await servicio.HoyAsync(ct), await servicio.FeriadosAsync(ct), ct);
-        return (filas, Calcular(filas));
+        return (filas, Calcular(filas), amb.Total);
     }
 
     private static async Task<IResult> Tablero(Guid? organo, DateOnly? desde, DateOnly? hasta, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso,
         ServicioAcuerdos servicio, CancellationToken ct)
-        => Results.Ok((await DatosAsync(organo, desde, hasta, http, db, acceso, servicio, ct)).Indicadores);
+    {
+        var (_, ind, auditor) = await DatosAsync(organo, desde, hasta, http, db, acceso, servicio, ct);
+        // Auditoría interna y la administración del módulo descargan además el libro con la bitácora completa.
+        return Results.Ok(ind with { PuedeAuditar = auditor });
+    }
 
     private static async Task<IResult> Informe(Guid? organo, DateOnly? desde, DateOnly? hasta, string? formato, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso,
         ServicioAcuerdos servicio, IServicioParametros parametros, CancellationToken ct)
     {
-        var (filas, ind) = await DatosAsync(organo, desde, hasta, http, db, acceso, servicio, ct);
+        var (filas, ind, _) = await DatosAsync(organo, desde, hasta, http, db, acceso, servicio, ct);
         if (string.Equals(formato, "xlsx", StringComparison.OrdinalIgnoreCase))
         {
             var datos = new List<IReadOnlyList<string>> { Encabezados };

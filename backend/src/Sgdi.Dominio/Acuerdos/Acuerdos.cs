@@ -36,6 +36,16 @@ public enum EstadoImportacion { Procesando, EnRevision, Aceptada, Descartada, Er
 
 public enum OrigenAcuerdo { Manual, Ia, Matriz }
 
+/// <summary>Recursos contra un acuerdo. El veto se registra igual: es la oposición de la Alcaldía en los concejos municipales.</summary>
+public enum TipoRecurso { Revocatoria, Apelacion, Revision, ExtraordinarioRevision, Veto }
+
+public enum ResultadoRecurso { Rechazado, AcogidoParcialmente, Acogido }
+
+/// <summary>Cómo un acuerdo posterior afecta a otro anterior. Revocar o derogar deja al anterior sin efecto (se archiva).</summary>
+public enum TipoRelacionAcuerdo { Modifica, Aclara, Revoca, Deroga }
+
+public enum EstadoTraslado { Pendiente, Aprobado, Rechazado }
+
 /// <summary>Concejo, Junta Directiva, comisión o comité cuyos acuerdos se controlan.</summary>
 public sealed class OrganoColegiado : Entidad, IAuditable, IConFechas
 {
@@ -137,6 +147,8 @@ public sealed class Acuerdo : Entidad, IAuditable, IConFechas
     public string? MotivoSuspension { get; set; }
     public EstadoAcuerdo? EstadoAntesDeSuspender { get; set; }
     public int? DiasRestantesAlSuspender { get; set; }
+    /// <summary>Versión vigente del texto: sube con cada corrección de un error material.</summary>
+    public int Version { get; set; } = 1;
     public Guid CreadoPorId { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }
@@ -246,6 +258,70 @@ public sealed class BorradorAcuerdo : Entidad, IAuditable, IConFechas
     public string? Cita { get; set; }
     public bool Incluir { get; set; } = true;
     public Guid? AcuerdoId { get; set; }
+    public DateTimeOffset CreadoEn { get; set; }
+    public DateTimeOffset? ModificadoEn { get; set; }
+}
+
+/// <summary>Recurso interpuesto contra un acuerdo. Si suspende la ejecución, el acuerdo queda suspendido hasta que se resuelva.</summary>
+public sealed class RecursoAcuerdo : Entidad, IAuditable, IConFechas
+{
+    public Guid AcuerdoId { get; set; }
+    public TipoRecurso Tipo { get; set; }
+    public DateOnly Fecha { get; set; }
+    public required string Recurrente { get; set; }
+    public string? Detalle { get; set; }
+    public Guid? DocumentoId { get; set; }
+    public bool SuspendeEjecucion { get; set; }
+    /// <summary>El recurso fue el que suspendió el acuerdo (al resolverse puede reactivarlo).</summary>
+    public bool SuspendioAcuerdo { get; set; }
+    public ResultadoRecurso? Resultado { get; set; }
+    public string? Resolucion { get; set; }
+    public Guid? ResolucionDocumentoId { get; set; }
+    public DateTimeOffset? ResueltoEn { get; set; }
+    public Guid? ResueltoPorId { get; set; }
+    public Guid RegistradoPorId { get; set; }
+    public DateTimeOffset CreadoEn { get; set; }
+    public DateTimeOffset? ModificadoEn { get; set; }
+}
+
+/// <summary>Un acuerdo (el posterior) que modifica, aclara, revoca o deroga otro anterior.</summary>
+public sealed class RelacionAcuerdo : Entidad, IAuditable, IConCreacion
+{
+    public Guid AcuerdoId { get; set; }
+    public Guid AnteriorId { get; set; }
+    public TipoRelacionAcuerdo Tipo { get; set; }
+    public string? Nota { get; set; }
+    public Guid CreadoPorId { get; set; }
+    public DateTimeOffset CreadoEn { get; set; }
+}
+
+/// <summary>Texto que tuvo un acuerdo antes de corregir un error material. La versión vigente sigue en el acuerdo.</summary>
+public sealed class VersionAcuerdo : Entidad, IAuditable, IConCreacion
+{
+    public Guid AcuerdoId { get; set; }
+    public int Version { get; set; }
+    public required string Titulo { get; set; }
+    public required string Texto { get; set; }
+    public string? Considerandos { get; set; }
+    /// <summary>Por qué se corrigió (la justificación de pasar de esta versión a la siguiente).</summary>
+    public required string Justificacion { get; set; }
+    public Guid CorregidoPorId { get; set; }
+    public DateTimeOffset CreadoEn { get; set; }
+}
+
+/// <summary>Traslado de un acuerdo a otra persona o unidad. Dentro de la misma unidad se aplica solo; fuera, lo aprueba la Secretaría.</summary>
+public sealed class TrasladoAcuerdo : Entidad, IAuditable, IConFechas
+{
+    public Guid AcuerdoId { get; set; }
+    public Guid SolicitanteId { get; set; }
+    public Guid DestinoId { get; set; }
+    public Guid? UnidadOrigenId { get; set; }
+    public Guid? UnidadDestinoId { get; set; }
+    public required string Motivo { get; set; }
+    public EstadoTraslado Estado { get; set; } = EstadoTraslado.Pendiente;
+    public Guid? ResueltoPorId { get; set; }
+    public DateTimeOffset? ResueltoEn { get; set; }
+    public string? MotivoResolucion { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }
 }

@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, input, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -25,10 +25,31 @@ interface Ficha {
   validaciones: { id: string; resultado: 'Aprobado' | 'Devuelto'; motivo: string | null; creadoEn: string; persona: string }[];
   historialRecordatorios: { id: string; tipo: string; mensaje: string | null; copiaJefatura: boolean; creadoEn: string; destinatario: string }[];
   suspensiones: { id: number; accion: string; descripcion: string | null; fecha: string; persona: string | null }[];
-  puede: { editar: boolean; asignar: boolean; comunicar: boolean; avanzar: boolean; acusar: boolean; validar: boolean; prorroga: boolean; resolverProrroga: boolean; recordar: boolean; vincular: boolean; suspender: boolean; reactivar: boolean };
+  version: number;
+  recursos: { id: string; tipo: TipoRecurso; fecha: string; recurrente: string; detalle: string | null; documentoId: string | null; suspendeEjecucion: boolean;
+    resultado: 'Rechazado' | 'AcogidoParcialmente' | 'Acogido' | null; resolucion: string | null; resolucionDocumentoId: string | null; resueltoEn: string | null; creadoEn: string; persona: string | null }[];
+  relaciones: { id: string; tipo: TipoRelacion; nota: string | null; creadoEn: string; otroId: string; numero: string; titulo: string | null; estado: EstadoAcuerdo; sentido: 'afecta' | 'afectadoPor' }[];
+  versiones: { id: string; version: number; titulo: string; texto: string; considerandos: string | null; justificacion: string; creadoEn: string; persona: string }[];
+  traslados: { id: string; estado: 'Pendiente' | 'Aprobado' | 'Rechazado'; motivo: string; motivoResolucion: string | null; creadoEn: string; resueltoEn: string | null;
+    solicitante: string; destino: string; unidadDestino: string | null; directo: boolean }[];
+  puede: { editar: boolean; asignar: boolean; comunicar: boolean; avanzar: boolean; acusar: boolean; validar: boolean; prorroga: boolean; resolverProrroga: boolean; recordar: boolean;
+    vincular: boolean; suspender: boolean; reactivar: boolean; recurso: boolean; resolverRecurso: boolean; relacionar: boolean; corregir: boolean; trasladar: boolean; resolverTraslado: boolean };
 }
 
-type Modo = 'avance' | 'validar' | 'prorroga' | 'comunicar' | 'asignar' | 'vincular' | 'recordar' | 'resolver' | 'suspender' | 'reactivar';
+type Modo = 'avance' | 'validar' | 'prorroga' | 'comunicar' | 'asignar' | 'vincular' | 'recordar' | 'resolver' | 'suspender' | 'reactivar'
+  | 'recurso' | 'resolverRecurso' | 'relacionar' | 'corregir' | 'trasladar' | 'rechazarTraslado';
+
+type TipoRecurso = 'Revocatoria' | 'Apelacion' | 'Revision' | 'ExtraordinarioRevision' | 'Veto';
+type TipoRelacion = 'Modifica' | 'Aclara' | 'Revoca' | 'Deroga';
+
+const RECURSO: Record<TipoRecurso, string> = {
+  Revocatoria: 'Recurso de revocatoria', Apelacion: 'Recurso de apelación', Revision: 'Recurso de revisión', ExtraordinarioRevision: 'Recurso extraordinario de revisión', Veto: 'Veto',
+};
+const RESULTADO: Record<string, string> = { Rechazado: 'rechazado', AcogidoParcialmente: 'acogido parcialmente', Acogido: 'acogido' };
+/** Cómo se lee la relación desde cada lado: «Modifica a JD-…» / «Modificado por JD-…». */
+const RELACION_ACUERDO: Record<TipoRelacion, [string, string]> = {
+  Modifica: ['Modifica', 'Modificado por'], Aclara: ['Aclara', 'Aclarado por'], Revoca: ['Revoca', 'Revocado por'], Deroga: ['Deroga', 'Derogado por'],
+};
 
 interface Evento { fecha: string; icono: string; titulo: string; detalle?: string | null; tono?: 'ok' | 'mal' | null }
 
@@ -91,13 +112,40 @@ const RELACION: Record<string, string> = { Soporte: 'Soporte', Acta: 'Acta', Ofi
         @if (a.puede.asignar) { <button class="btn sec" type="button" (click)="abrir('asignar')"><app-icono nombre="user-plus" [tam]="16" />Asignar</button> }
         @if (a.puede.vincular) { <button class="btn sec" type="button" (click)="abrir('vincular')"><app-icono nombre="paperclip" [tam]="16" />Vincular documento</button> }
         @if (a.puede.reactivar) { <button class="btn" type="button" (click)="abrir('reactivar')"><app-icono nombre="play" [tam]="16" />Reactivar</button> }
+        @if (a.puede.trasladar) { <button class="btn sec" type="button" (click)="abrir('trasladar')"><app-icono nombre="arrow-right-left" [tam]="16" />Trasladar</button> }
         @if (a.puede.suspender) { <button class="btn fantasma" type="button" (click)="abrir('suspender')"><app-icono nombre="pause" [tam]="16" />Suspender</button> }
+        @if (a.puede.recurso) { <button class="btn fantasma" type="button" (click)="abrir('recurso')"><app-icono nombre="gavel" [tam]="16" />Registrar recurso</button> }
+        @if (a.puede.relacionar) { <button class="btn fantasma" type="button" (click)="abrir('relacionar')"><app-icono nombre="link" [tam]="16" />Relacionar acuerdo</button> }
+        @if (a.puede.corregir) { <button class="btn fantasma" type="button" (click)="abrir('corregir')"><app-icono nombre="pencil" [tam]="16" />Corregir error material</button> }
       </div>
 
       @if (a.estado === 'Suspendido') {
         <div class="prorroga" role="status">
           <b>Acuerdo suspendido{{ a.suspendidoEn ? ' desde el ' + (a.suspendidoEn | fecha: false) : '' }}.</b> El plazo está congelado: al reactivarlo corre con los días hábiles que le quedaban.
           @if (a.motivoSuspension) { <br />Motivo: {{ a.motivoSuspension }} }
+        </div>
+      }
+
+      @for (r of recursosPendientes(); track r.id) {
+        <div class="prorroga" role="status">
+          <b>{{ recurso(r.tipo) }} en trámite</b>, interpuesto por {{ r.recurrente }} el {{ r.fecha | fecha: false }}{{ r.suspendeEjecucion ? ', con efecto suspensivo' : '' }}.
+          @if (r.detalle) { <br />{{ r.detalle }} }
+          @if (a.puede.resolverRecurso) {
+            <div class="fila-btn" style="margin-top:.5rem"><button class="btn chico" type="button" (click)="recursoId.set(r.id); abrir('resolverRecurso')">Registrar la resolución</button></div>
+          }
+        </div>
+      }
+
+      @for (t of trasladosPendientes(); track t.id) {
+        <div class="prorroga" role="status">
+          <b>Traslado solicitado</b> por {{ t.solicitante }} a {{ t.destino }}{{ t.unidadDestino ? ' (' + t.unidadDestino + ')' : '' }}.
+          <br />Motivo: {{ t.motivo }}
+          @if (a.puede.resolverTraslado) {
+            <div class="fila-btn" style="margin-top:.5rem">
+              <button class="btn chico" type="button" (click)="resolverTraslado(t.id, true)">Aprobar</button>
+              <button class="btn sec chico" type="button" (click)="trasladoId.set(t.id); abrir('rechazarTraslado')">Rechazar</button>
+            </div>
+          } @else { <br /><small class="tenue">Espera la decisión de la Secretaría del órgano.</small> }
         </div>
       }
 
@@ -117,8 +165,17 @@ const RELACION: Record<string, string> = { Soporte: 'Soporte', Acta: 'Acta', Ofi
       <div class="af-cuerpo">
         <div>
           <section class="tarjeta">
-            <div class="tarjeta-cab"><h2>Acuerdo</h2></div>
+            <div class="tarjeta-cab"><h2>Acuerdo</h2>@if (a.version > 1) { <span class="pastilla" title="Se corrigió un error material del texto">Versión {{ a.version }}</span> }</div>
             <div class="af-texto">{{ a.texto }}</div>
+            @if (a.versiones.length) {
+              <details style="margin-bottom:.8rem"><summary>Versiones anteriores ({{ a.versiones.length }})</summary>
+                @for (v of a.versiones; track v.id) {
+                  <div style="margin-top:.6rem"><small class="tenue">Versión {{ v.version }} · corregida por {{ v.persona }} el {{ v.creadoEn | fecha: false }}</small>
+                    <div class="af-texto" style="margin:.3rem 0">{{ v.texto }}</div>
+                    <small>Justificación: {{ v.justificacion }}</small></div>
+                }
+              </details>
+            }
             @if (a.considerandos) { <details><summary>Considerandos</summary><div class="af-texto">{{ a.considerandos }}</div></details> }
             @if (a.estado !== 'Archivado') {
               <span class="tenue">Avance: <b>{{ a.avance }} %</b></span>
@@ -165,6 +222,34 @@ const RELACION: Record<string, string> = { Soporte: 'Soporte', Acta: 'Acta', Ofi
               } @empty { <li class="tenue">Sin responsable.</li> }
             </ul>
           </section>
+          @if (a.relaciones.length) {
+            <section class="tarjeta" style="margin-top:1rem">
+              <div class="tarjeta-cab"><h2>Otros acuerdos</h2></div>
+              <ul class="lista-sim">
+                @for (r of a.relaciones; track r.id) {
+                  <li><div><small class="tenue">{{ relacionAcuerdo(r) }}</small><br />
+                    <a [routerLink]="['/acuerdos', r.otroId]">{{ r.numero }}</a>{{ r.titulo ? ' · ' + r.titulo : '' }}
+                    @if (r.nota) { <br /><small>{{ r.nota }}</small> }</div>
+                    @if (a.puede.relacionar && (r.tipo === 'Modifica' || r.tipo === 'Aclara')) {
+                      <button class="btn fantasma chico" type="button" (click)="quitarRelacion(r.id)" aria-label="Quitar relación"><app-icono nombre="x" [tam]="14" /></button>
+                    }</li>
+                }
+              </ul>
+            </section>
+          }
+          @if (a.recursos.length) {
+            <section class="tarjeta" style="margin-top:1rem">
+              <div class="tarjeta-cab"><h2>Recursos</h2></div>
+              <ul class="lista-sim">
+                @for (r of a.recursos; track r.id) {
+                  <li><div><b>{{ recurso(r.tipo) }}</b><br />
+                    <small class="tenue">{{ r.recurrente }} · {{ r.fecha | fecha: false }}{{ r.suspendeEjecucion ? ' · suspensivo' : '' }}</small><br />
+                    @if (r.resultado) { <span>Resuelto: {{ resultado(r.resultado) }}{{ r.resueltoEn ? ' el ' : '' }}@if (r.resueltoEn) { {{ r.resueltoEn | fecha: false }} }</span> }
+                    @else { <span class="tenue">En trámite</span> }</div></li>
+                }
+              </ul>
+            </section>
+          }
           <section class="tarjeta" style="margin-top:1rem">
             <div class="tarjeta-cab"><h2>Documentos</h2></div>
             <ul class="lista-sim">
@@ -253,6 +338,71 @@ const RELACION: Record<string, string> = { Soporte: 'Soporte', Acta: 'Acta', Ofi
                     <option value="Soporte">Soporte</option><option value="Acta">Acta</option><option value="Evidencia">Evidencia</option></select></label>
                 }
               }
+              @case ('recurso') {
+                <div class="rejilla-campos">
+                  <label class="campo"><span>Tipo</span><select name="trec" [ngModel]="tipoRecurso()" (ngModelChange)="tipoRecurso.set($event)">
+                    @for (t of tiposRecurso; track t) { <option [value]="t">{{ recurso(t) }}</option> }</select></label>
+                  <label class="campo"><span>Fecha de presentación</span><input type="date" name="frec" [ngModel]="fecha()" (ngModelChange)="fecha.set($event)" />
+                    @if (err()['fecha']; as e) { <small class="error-campo">{{ e }}</small> }</label>
+                </div>
+                <label class="campo"><span>Quién lo interpone</span><input name="recu" maxlength="200" [ngModel]="recurrente()" (ngModelChange)="recurrente.set($event)" />
+                  @if (err()['recurrente']; as e) { <small class="error-campo">{{ e }}</small> }</label>
+                <label class="campo"><span>Qué alega (opcional)</span><textarea name="det" rows="3" maxlength="2000" [ngModel]="texto()" (ngModelChange)="texto.set($event)"></textarea></label>
+                <div class="campo"><span>Escrito del recurso (opcional)</span>
+                  <app-selector name="doc" [fuente]="documentos" placeholder="Busque el documento registrado" [ngModel]="documento()" (ngModelChange)="documento.set($event)" />
+                  @if (err()['documentoId']; as e) { <small class="error-campo">{{ e }}</small> }</div>
+                <label class="casilla"><input type="checkbox" name="susp" [ngModel]="suspende()" (ngModelChange)="suspende.set($event)" />Suspende la ejecución del acuerdo mientras se resuelve</label>
+                @if (suspende()) { <small class="ayuda">El plazo queda congelado y se avisa a los responsables. Al resolverse, se reactiva solo si nada más lo mantiene suspendido.</small> }
+              }
+              @case ('resolverRecurso') {
+                <fieldset class="campo opciones-si-no"><legend>Resultado</legend>
+                  <label><input type="radio" name="res" [checked]="resultadoSel() === 'Rechazado'" (change)="resultadoSel.set('Rechazado'); archivar.set(false)" />Rechazado</label>
+                  <label><input type="radio" name="res" [checked]="resultadoSel() === 'AcogidoParcialmente'" (change)="resultadoSel.set('AcogidoParcialmente')" />Acogido parcialmente</label>
+                  <label><input type="radio" name="res" [checked]="resultadoSel() === 'Acogido'" (change)="resultadoSel.set('Acogido')" />Acogido</label></fieldset>
+                <label class="campo"><span>Lo que resolvió el órgano</span><textarea name="reso" rows="3" maxlength="2000" placeholder="Ej.: acuerdo JD-3-43-2026, que rechaza el recurso y mantiene el avalúo" [ngModel]="texto()" (ngModelChange)="texto.set($event)"></textarea>
+                  @if (err()['resolucion']; as e) { <small class="error-campo">{{ e }}</small> }</label>
+                <div class="campo"><span>Documento de la resolución (opcional)</span>
+                  <app-selector name="doc" [fuente]="documentos" placeholder="Busque el documento registrado" [ngModel]="documento()" (ngModelChange)="documento.set($event)" /></div>
+                @if (resultadoSel() !== 'Rechazado') {
+                  <label class="casilla"><input type="checkbox" name="arch" [ngModel]="archivar()" (ngModelChange)="archivar.set($event)" />Deja el acuerdo sin efecto: se archiva y se avisa a los responsables</label>
+                  @if (err()['archivarAcuerdo']; as e) { <small class="error-campo">{{ e }}</small> }
+                }
+              }
+              @case ('relacionar') {
+                <p>Registre que este acuerdo ({{ a.numero }}) cambia un acuerdo anterior. El otro acuerdo mostrará la relación en su ficha.</p>
+                <div class="rejilla-campos">
+                  <label class="campo"><span>Este acuerdo…</span><select name="trel" [ngModel]="tipoRel()" (ngModelChange)="tipoRel.set($event)">
+                    <option value="Modifica">Modifica</option><option value="Aclara">Aclara</option><option value="Revoca">Revoca</option><option value="Deroga">Deroga</option></select></label>
+                  <label class="campo"><span>…el acuerdo número</span><input name="num" maxlength="40" placeholder="JD-5-40-2026" [ngModel]="numeroRel()" (ngModelChange)="numeroRel.set($event)" />
+                    @if (err()['numero']; as e) { <small class="error-campo">{{ e }}</small> }</label>
+                </div>
+                @if (tipoRel() === 'Revoca' || tipoRel() === 'Deroga') {
+                  <div class="aviso-banda" role="note"><app-icono nombre="triangle-alert" /><div>El acuerdo anterior queda sin efecto: si seguía en curso, se archiva y se avisa a sus responsables. No se puede deshacer.</div></div>
+                }
+                <label class="campo"><span>Nota (opcional)</span><textarea name="nota" rows="2" maxlength="500" [ngModel]="texto()" (ngModelChange)="texto.set($event)"></textarea></label>
+              }
+              @case ('corregir') {
+                <p>Para errores materiales (de transcripción, cálculo o nombre) en un acuerdo ya comunicado. La versión actual se conserva y sigue consultable.</p>
+                <label class="campo"><span>Título</span><input name="tit" maxlength="200" [ngModel]="tituloCorr()" (ngModelChange)="tituloCorr.set($event)" />
+                  @if (err()['titulo']; as e) { <small class="error-campo">{{ e }}</small> }</label>
+                <label class="campo"><span>Texto del acuerdo</span><textarea name="txt" rows="6" maxlength="20000" [ngModel]="textoCorr()" (ngModelChange)="textoCorr.set($event)"></textarea>
+                  @if (err()['texto']; as e) { <small class="error-campo">{{ e }}</small> }</label>
+                <label class="campo"><span>Considerandos</span><textarea name="cons" rows="3" maxlength="20000" [ngModel]="consCorr()" (ngModelChange)="consCorr.set($event)"></textarea></label>
+                <label class="campo"><span>Justificación</span><textarea name="jus" rows="2" maxlength="1000" placeholder="Cuál es el error, qué dice el acta y quién lo advirtió" [ngModel]="texto()" (ngModelChange)="texto.set($event)"></textarea>
+                  @if (err()['justificacion']; as e) { <small class="error-campo">{{ e }}</small> }</label>
+              }
+              @case ('trasladar') {
+                <p>Si la persona es de su misma unidad, el traslado se aplica de una vez. Si es de otra unidad, lo aprueba la Secretaría del órgano.</p>
+                <div class="campo"><span>Trasladar a</span>
+                  <app-selector name="per" [fuente]="personas" placeholder="Busque a la persona" [ngModel]="persona()" (ngModelChange)="persona.set($event)" />
+                  @if (err()['destinoId']; as e) { <small class="error-campo">{{ e }}</small> }</div>
+                <label class="campo"><span>Motivo</span><textarea name="mot" rows="3" maxlength="1000" placeholder="Por qué el acuerdo le corresponde a esa persona" [ngModel]="texto()" (ngModelChange)="texto.set($event)"></textarea>
+                  @if (err()['motivo']; as e) { <small class="error-campo">{{ e }}</small> }</label>
+              }
+              @case ('rechazarTraslado') {
+                <label class="campo"><span>Motivo del rechazo</span><textarea name="mot" rows="3" maxlength="1000" [ngModel]="texto()" (ngModelChange)="texto.set($event)"></textarea>
+                  @if (err()['motivo']; as e) { <small class="error-campo">{{ e }}</small> }</label>
+              }
               @case ('recordar') {
                 <label class="campo"><span>Mensaje (opcional)</span><textarea name="msg" rows="4" maxlength="2000" [ngModel]="texto()" (ngModelChange)="texto.set($event)"
                   placeholder="Si lo deja en blanco, se envía un texto con el número y el vencimiento."></textarea></label>
@@ -293,8 +443,23 @@ export class AcuerdoFicha {
   protected readonly relacionSel = signal('Soporte');
   protected readonly copia = signal(false);
   protected readonly prorrogaId = signal('');
+  protected readonly recursoId = signal('');
+  protected readonly trasladoId = signal('');
+  protected readonly tiposRecurso = Object.keys(RECURSO) as TipoRecurso[];
+  protected readonly tipoRecurso = signal<TipoRecurso>('Revision');
+  protected readonly recurrente = signal('');
+  protected readonly suspende = signal(false);
+  protected readonly resultadoSel = signal<'Rechazado' | 'AcogidoParcialmente' | 'Acogido'>('Rechazado');
+  protected readonly archivar = signal(false);
+  protected readonly tipoRel = signal<TipoRelacion>('Modifica');
+  protected readonly numeroRel = signal('');
+  protected readonly tituloCorr = signal('');
+  protected readonly textoCorr = signal('');
+  protected readonly consCorr = signal('');
 
   protected readonly pendientes = computed(() => (this.f()?.prorrogas ?? []).filter((p) => p.estado === 'Pendiente'));
+  protected readonly recursosPendientes = computed(() => (this.f()?.recursos ?? []).filter((r) => !r.resultado));
+  protected readonly trasladosPendientes = computed(() => (this.f()?.traslados ?? []).filter((t) => t.estado === 'Pendiente'));
   protected readonly eventos = computed<Evento[]>(() => {
     const a = this.f();
     if (!a) return [];
@@ -311,23 +476,45 @@ export class AcuerdoFicha {
     for (const x of a.suspensiones) l.push({ fecha: x.fecha, icono: x.accion === 'acuerdo.suspendido' ? 'pause' : 'play',
       titulo: `${x.accion === 'acuerdo.suspendido' ? 'Suspendido' : 'Reactivado'}${x.persona ? ' por ' + x.persona : ''}`, detalle: x.descripcion, tono: x.accion === 'acuerdo.suspendido' ? 'mal' : 'ok' });
     for (const r of a.historialRecordatorios) l.push({ fecha: r.creadoEn, icono: r.tipo === 'Escalamiento' ? 'triangle-alert' : 'bell', titulo: r.tipo === 'Manual' ? `Recordatorio a ${r.destinatario}${r.copiaJefatura ? ' (con copia a la jefatura)' : ''}` : r.tipo === 'Escalamiento' ? `Escalado a ${r.destinatario}` : `Aviso automático a ${r.destinatario}`, detalle: r.mensaje });
+    for (const r of a.recursos) {
+      l.push({ fecha: r.creadoEn, icono: 'gavel', titulo: `${RECURSO[r.tipo]} de ${r.recurrente}${r.persona ? ' (registró ' + r.persona + ')' : ''}`, detalle: r.detalle, tono: r.suspendeEjecucion ? 'mal' : null });
+      if (r.resueltoEn && r.resultado) l.push({ fecha: r.resueltoEn, icono: 'gavel', titulo: `${RECURSO[r.tipo]} ${RESULTADO[r.resultado]}`, detalle: r.resolucion, tono: r.resultado === 'Rechazado' ? 'ok' : 'mal' });
+    }
+    for (const v of a.versiones) l.push({ fecha: v.creadoEn, icono: 'pencil', titulo: `${v.persona} corrigió un error material (versión ${v.version} → ${v.version + 1})`, detalle: v.justificacion });
+    for (const t of a.traslados) {
+      l.push({ fecha: t.creadoEn, icono: 'arrow-right-left', titulo: `${t.solicitante} ${t.directo ? 'trasladó' : 'pidió trasladar'} el acuerdo a ${t.destino}`, detalle: t.motivo });
+      if (!t.directo && t.resueltoEn) l.push({ fecha: t.resueltoEn, icono: t.estado === 'Aprobado' ? 'circle-check' : 'circle-x', titulo: `Traslado ${t.estado === 'Aprobado' ? 'aprobado' : 'rechazado'}`, detalle: t.motivoResolucion, tono: t.estado === 'Aprobado' ? 'ok' : 'mal' });
+    }
+    for (const r of a.relaciones) l.push({ fecha: r.creadoEn, icono: 'link', titulo: this.relacionAcuerdo(r) + ' ' + r.numero, detalle: r.nota, tono: (r.tipo === 'Revoca' || r.tipo === 'Deroga') && r.sentido === 'afectadoPor' ? 'mal' : null });
     return l.sort((x, y) => y.fecha.localeCompare(x.fecha));
   });
 
-  constructor() { queueMicrotask(() => void this.cargar()); }
+  constructor() {
+    // Recarga al pasar de un acuerdo a otro (los enlaces entre acuerdos reutilizan este componente).
+    effect(() => {
+      this.id();
+      untracked(() => { this.f.set(null); void this.cargar(); });
+    });
+  }
 
   protected nombreEstado = (e: EstadoAcuerdo) => NOMBRE_ESTADO[e] ?? e;
   protected nombreTipo = (t: TipoAcuerdo) => NOMBRE_TIPO[t] ?? t;
   protected sem = (s: Exclude<Semaforo, null>) => SEMAFORO[s];
   protected relacion = (r: string) => RELACION[r] ?? r;
+  protected recurso = (t: TipoRecurso) => RECURSO[t] ?? t;
+  protected resultado = (r: string) => RESULTADO[r] ?? r;
+  protected relacionAcuerdo = (r: { tipo: TipoRelacion; sentido: 'afecta' | 'afectadoPor' }) => RELACION_ACUERDO[r.tipo][r.sentido === 'afecta' ? 0 : 1];
 
   protected tituloDialogo(): string {
     return { avance: 'Registrar avance', validar: 'Validar cumplimiento', prorroga: 'Pedir prórroga', comunicar: 'Comunicar el acuerdo', asignar: 'Asignar responsable',
-      vincular: 'Vincular documento', recordar: 'Enviar recordatorio', resolver: 'Rechazar prórroga', suspender: 'Suspender el acuerdo', reactivar: 'Reactivar el acuerdo' }[this.modo()];
+      vincular: 'Vincular documento', recordar: 'Enviar recordatorio', resolver: 'Rechazar prórroga', suspender: 'Suspender el acuerdo', reactivar: 'Reactivar el acuerdo',
+      recurso: 'Registrar recurso', resolverRecurso: 'Resolución del recurso', relacionar: 'Relacionar con otro acuerdo', corregir: 'Corregir error material',
+      trasladar: 'Trasladar el acuerdo', rechazarTraslado: 'Rechazar traslado' }[this.modo()];
   }
 
   protected boton(): string {
-    return { avance: 'Guardar', validar: 'Confirmar', prorroga: 'Solicitar', comunicar: 'Comunicar', asignar: 'Asignar', vincular: 'Vincular', recordar: 'Enviar', resolver: 'Rechazar', suspender: 'Suspender', reactivar: 'Reactivar' }[this.modo()];
+    return { avance: 'Guardar', validar: 'Confirmar', prorroga: 'Solicitar', comunicar: 'Comunicar', asignar: 'Asignar', vincular: 'Vincular', recordar: 'Enviar', resolver: 'Rechazar', suspender: 'Suspender', reactivar: 'Reactivar',
+      recurso: 'Registrar', resolverRecurso: 'Guardar resolución', relacionar: 'Relacionar', corregir: 'Guardar corrección', trasladar: 'Trasladar', rechazarTraslado: 'Rechazar' }[this.modo()];
   }
 
   private async cargar(): Promise<void> {
@@ -339,6 +526,9 @@ export class AcuerdoFicha {
     this.modo.set(m); this.err.set({}); this.texto.set(''); this.documento.set(null); this.persona.set(null); this.principal.set(false); this.copia.set(false);
     this.finalizar.set(false); this.aprobar.set(true); this.fecha.set(''); this.relacionSel.set(this.f()?.puede.asignar ? 'Soporte' : 'Evidencia');
     this.porcentaje.set(Math.min(95, this.f()?.avance ?? 0));
+    this.tipoRecurso.set('Revision'); this.recurrente.set(''); this.suspende.set(false); this.resultadoSel.set('Rechazado'); this.archivar.set(false);
+    this.tipoRel.set('Modifica'); this.numeroRel.set('');
+    this.tituloCorr.set(this.f()?.titulo ?? ''); this.textoCorr.set(this.f()?.texto ?? ''); this.consCorr.set(this.f()?.considerandos ?? '');
     this.dlg()?.nativeElement.showModal();
   }
 
@@ -358,13 +548,23 @@ export class AcuerdoFicha {
       recordar: () => firstValueFrom(this.http.post<{ enviados: number }>('/api/acuerdos/recordatorios', { acuerdos: [id], mensaje: t, copiaJefatura: this.copia() })),
       suspender: () => firstValueFrom(this.http.post(`/api/acuerdos/${id}/suspension`, { motivo: t ?? '' })),
       reactivar: () => firstValueFrom(this.http.post(`/api/acuerdos/${id}/reactivacion`, { nota: t })),
+      recurso: () => firstValueFrom(this.http.post(`/api/acuerdos/${id}/recursos`, { tipo: this.tipoRecurso(), fecha: this.fecha() || null, recurrente: this.recurrente().trim(),
+        detalle: t, documentoId: this.documento(), suspendeEjecucion: this.suspende() })),
+      resolverRecurso: () => firstValueFrom(this.http.post(`/api/acuerdos/${id}/recursos/${this.recursoId()}/resolucion`, { resultado: this.resultadoSel(), resolucion: t,
+        documentoId: this.documento(), archivarAcuerdo: this.resultadoSel() !== 'Rechazado' && this.archivar() })),
+      relacionar: () => firstValueFrom(this.http.post(`/api/acuerdos/${id}/relaciones`, { numero: this.numeroRel().trim(), tipo: this.tipoRel(), nota: t })),
+      corregir: () => firstValueFrom(this.http.post(`/api/acuerdos/${id}/correccion`, { titulo: this.tituloCorr(), texto: this.textoCorr(), considerandos: this.consCorr() || null, justificacion: t })),
+      trasladar: () => firstValueFrom(this.http.post<{ aplicado: boolean }>(`/api/acuerdos/${id}/traslados`, { destinoId: this.persona(), motivo: t })),
+      rechazarTraslado: () => firstValueFrom(this.http.post(`/api/acuerdos/${id}/traslados/${this.trasladoId()}/resolucion`, { aprobado: false, motivo: t })),
     };
     this.enviando.set(true);
     this.err.set({});
     try {
       const r = await llamadas[this.modo()]();
       if (this.modo() === 'recordar' && (r as { enviados: number }).enviados === 0) { this.avisos.aviso('No se envió: el acuerdo no está en curso o no tiene responsable.'); return; }
-      this.avisos.ok('Listo.');
+      if (this.modo() === 'trasladar') this.avisos.ok((r as { aplicado: boolean }).aplicado ? 'Acuerdo trasladado.' : 'Traslado enviado a la Secretaría para su aprobación.');
+      else if (this.modo() === 'relacionar' && (r as { archivado: boolean }).archivado) this.avisos.ok(`Relación registrada: el acuerdo ${(r as { anterior: string }).anterior} quedó sin efecto y se archivó.`);
+      else this.avisos.ok('Listo.');
       this.cerrar();
       await this.cargar();
     } catch (e) {
@@ -380,6 +580,16 @@ export class AcuerdoFicha {
 
   protected async resolver(pid: string, aprobada: boolean): Promise<void> {
     try { await firstValueFrom(this.http.post(`/api/acuerdos/${this.id()}/prorrogas/${pid}/resolver`, { aprobada, motivo: null })); this.avisos.ok('Prórroga aprobada.'); await this.cargar(); }
+    catch (e) { this.avisos.error(mensajeError(e)); }
+  }
+
+  protected async resolverTraslado(tid: string, aprobado: boolean): Promise<void> {
+    try { await firstValueFrom(this.http.post(`/api/acuerdos/${this.id()}/traslados/${tid}/resolucion`, { aprobado, motivo: null })); this.avisos.ok('Traslado aprobado.'); await this.cargar(); }
+    catch (e) { this.avisos.error(mensajeError(e)); }
+  }
+
+  protected async quitarRelacion(rid: string): Promise<void> {
+    try { await firstValueFrom(this.http.delete(`/api/acuerdos/${this.id()}/relaciones/${rid}`)); await this.cargar(); }
     catch (e) { this.avisos.error(mensajeError(e)); }
   }
 

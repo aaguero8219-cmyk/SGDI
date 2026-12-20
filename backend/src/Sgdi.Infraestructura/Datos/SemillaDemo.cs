@@ -2027,8 +2027,16 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
         var validar = A(s41, "3", "Política de teletrabajo actualizada", "Se acuerda encargar a Talento Humano la actualización de la política de teletrabajo conforme a la reforma legal vigente.",
             TipoAcuerdo.Ejecucion, "Talento humano", EstadoAcuerdo.EnValidacion, "andrea.salas", 20, 4, 100);
         db.AvancesAcuerdo.Add(new AvanceAcuerdo { AcuerdoId = validar.Id, UsuarioId = U("andrea.salas"), Porcentaje = 100, Comentario = "Se adjunta la política actualizada y revisada por Legal.", Tipo = TipoAvance.Finalizacion });
-        A(s41, "4", "Migración del correo institucional", "Se acuerda que Tecnologías de Información migre el correo institucional a la nube con doble factor obligatorio.",
+        var correo = A(s41, "4", "Migración del correo institucional", "Se acuerda que Tecnologías de Información migre el correo institucional a la nube con doble factor obligatorio.",
             TipoAcuerdo.Ejecucion, "Tecnología", EstadoAcuerdo.EnProceso, "ana.rojas", 20, 3, 60);
+        // Error material corregido: la transcripción decía «opcional» y el acta aprobada dice «obligatorio».
+        correo.Version = 2;
+        db.VersionesAcuerdo.Add(new VersionAcuerdo
+        {
+            AcuerdoId = correo.Id, Version = 1, Titulo = correo.Titulo,
+            Texto = "Se acuerda que Tecnologías de Información migre el correo institucional a la nube con doble factor opcional.",
+            Justificacion = "El acta aprobada dice «doble factor obligatorio»; al transcribir se escribió «opcional». Lo advirtió la Presidencia.", CorregidoPorId = U("daniel.quiros"),
+        });
         A(s41, "6", "Transferencia anual al archivo central", "Se acuerda que cada unidad transfiera al archivo central los expedientes cerrados según el calendario de transferencias.",
             TipoAcuerdo.SeguimientoPeriodico, "Gestión documental", EstadoAcuerdo.PorIniciar, "sofia.campos", 20, 12, nivel: NivelesAcceso.Publico);
         var cumplido = A(s40, "2", "Informe de satisfacción del cliente", "Se acuerda solicitar a Servicio al Cliente el informe de satisfacción del segundo semestre.",
@@ -2043,6 +2051,11 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
         suspendido.MotivoSuspension = "Suspendido por la Junta Directiva mientras se resuelve el recurso de revisión presentado contra el avalúo.";
         suspendido.EstadoAntesDeSuspender = EstadoAcuerdo.EnProceso;
         suspendido.DiasRestantesAlSuspender = 7;
+        db.RecursosAcuerdo.Add(new RecursoAcuerdo
+        {
+            AcuerdoId = suspendido.Id, Tipo = TipoRecurso.Revision, Fecha = _hoy.AddDays(-2), Recurrente = "Ricardo Alfaro Céspedes (directivo)",
+            Detalle = "Objeta el avalúo por no considerar la plusvalía de la zona.", SuspendeEjecucion = true, SuspendioAcuerdo = true, RegistradoPorId = U("daniel.quiros"),
+        });
         A(s41, "8", "Investigación preliminar de un reclamo", "Se acuerda trasladar a Asesoría Legal el reclamo administrativo presentado por un proveedor, para su análisis confidencial.",
             TipoAcuerdo.Ejecucion, "Finanzas y presupuesto", EstadoAcuerdo.EnProceso, "ricardo.alfaro", 20, 8, 20, NivelesAcceso.Confidencial);
         A(s42, "2", "Presupuesto extraordinario 1-" + anio, "Se acuerda que Finanzas prepare el presupuesto extraordinario para atender el aumento del tipo de cambio.",

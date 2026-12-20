@@ -416,4 +416,95 @@ public sealed class PruebasAcuerdos
         var i = IndicadoresAcuerdosApi.Calcular([Fila(EstadoAcuerdo.Cumplido, cumplido: new DateTimeOffset(2026, 1, 10, 0, 0, 0, TimeSpan.Zero), vence: vence), Fila(EstadoAcuerdo.Cumplido)]);
         Assert.Equal((2, 1, 0, 100.0), (i.Cumplidos, i.ATiempo, i.FueraDePlazo, i.PorcentajeATiempo));
     }
+
+    [Theory]
+    // Acogido y se pide archivar: el acuerdo queda sin efecto.
+    [InlineData(ResultadoRecurso.Acogido, true, true, true, false, EstadoAcuerdo.Suspendido, EfectoResolucion.Archivar)]
+    [InlineData(ResultadoRecurso.AcogidoParcialmente, true, false, false, false, EstadoAcuerdo.EnProceso, EfectoResolucion.Archivar)]
+    // Rechazado: si lo suspendió un recurso y no queda otro pendiente, se reactiva.
+    [InlineData(ResultadoRecurso.Rechazado, false, true, true, false, EstadoAcuerdo.Suspendido, EfectoResolucion.Reactivar)]
+    [InlineData(ResultadoRecurso.Acogido, false, true, true, false, EstadoAcuerdo.Suspendido, EfectoResolucion.Reactivar)]
+    // Otro recurso suspensivo sigue pendiente: sigue suspendido.
+    [InlineData(ResultadoRecurso.Rechazado, false, true, true, true, EstadoAcuerdo.Suspendido, EfectoResolucion.Ninguno)]
+    // Suspendido a mano (no por un recurso), o recurso sin efecto suspensivo: no se toca.
+    [InlineData(ResultadoRecurso.Rechazado, false, true, false, false, EstadoAcuerdo.Suspendido, EfectoResolucion.Ninguno)]
+    [InlineData(ResultadoRecurso.Rechazado, false, false, true, false, EstadoAcuerdo.Suspendido, EfectoResolucion.Ninguno)]
+    // Un cumplido no se archiva por un recurso posterior.
+    [InlineData(ResultadoRecurso.Acogido, true, false, false, false, EstadoAcuerdo.Cumplido, EfectoResolucion.Ninguno)]
+    public void La_resolucion_de_un_recurso_reactiva_o_archiva_segun_corresponda(ResultadoRecurso r, bool archivar, bool suspensivo, bool porRecurso, bool otros,
+        EstadoAcuerdo estado, EfectoResolucion esperado)
+        => Assert.Equal(esperado, ReglasAcuerdo.EfectoDeResolucion(r, archivar, suspensivo, porRecurso, otros, estado));
+
+    [Fact]
+    public void Un_recurso_rechazado_no_archiva_y_un_borrador_no_admite_recursos()
+    {
+        Assert.NotNull(ReglasAcuerdo.ErrorArchivarPorRecurso(ResultadoRecurso.Rechazado, true));
+        Assert.Null(ReglasAcuerdo.ErrorArchivarPorRecurso(ResultadoRecurso.Rechazado, false));
+        Assert.Null(ReglasAcuerdo.ErrorArchivarPorRecurso(ResultadoRecurso.Acogido, true));
+        Assert.NotNull(ReglasAcuerdo.ErrorRecurso(EstadoAcuerdo.Borrador));
+        Assert.Null(ReglasAcuerdo.ErrorRecurso(EstadoAcuerdo.Cumplido));
+        Assert.Equal("extraordinario de revisión", ReglasAcuerdo.NombreRecurso(TipoRecurso.ExtraordinarioRevision));
+    }
+
+    [Fact]
+    public void Revocar_o_derogar_archiva_el_anterior_y_exige_estar_en_firme()
+    {
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        Assert.NotNull(ReglasAcuerdo.ErrorRelacion(TipoRelacionAcuerdo.Modifica, a, a, EstadoAcuerdo.EnFirme, true));
+        Assert.NotNull(ReglasAcuerdo.ErrorRelacion(TipoRelacionAcuerdo.Modifica, a, b, EstadoAcuerdo.Borrador, false));
+        Assert.NotNull(ReglasAcuerdo.ErrorRelacion(TipoRelacionAcuerdo.Revoca, a, b, EstadoAcuerdo.PendienteFirmeza, false));
+        Assert.Null(ReglasAcuerdo.ErrorRelacion(TipoRelacionAcuerdo.Aclara, a, b, EstadoAcuerdo.PendienteFirmeza, false));
+        Assert.Null(ReglasAcuerdo.ErrorRelacion(TipoRelacionAcuerdo.Deroga, a, b, EstadoAcuerdo.Archivado, true));
+
+        Assert.Equal(EstadoAcuerdo.Archivado, ReglasAcuerdo.EstadoTrasRelacion(TipoRelacionAcuerdo.Revoca, EstadoAcuerdo.EnProceso));
+        Assert.Equal(EstadoAcuerdo.Archivado, ReglasAcuerdo.EstadoTrasRelacion(TipoRelacionAcuerdo.Deroga, EstadoAcuerdo.Suspendido));
+        Assert.Null(ReglasAcuerdo.EstadoTrasRelacion(TipoRelacionAcuerdo.Revoca, EstadoAcuerdo.Cumplido));
+        Assert.Null(ReglasAcuerdo.EstadoTrasRelacion(TipoRelacionAcuerdo.Modifica, EstadoAcuerdo.EnProceso));
+    }
+
+    [Fact]
+    public void La_correccion_es_para_acuerdos_ya_comunicados_y_el_traslado_directo_solo_en_la_misma_unidad()
+    {
+        Assert.NotNull(ReglasAcuerdo.ErrorCorreccion(EstadoAcuerdo.Borrador));
+        Assert.NotNull(ReglasAcuerdo.ErrorCorreccion(EstadoAcuerdo.EnFirme));
+        Assert.Null(ReglasAcuerdo.ErrorCorreccion(EstadoAcuerdo.EnProceso));
+        Assert.Null(ReglasAcuerdo.ErrorCorreccion(EstadoAcuerdo.Cumplido));
+
+        var u = Guid.NewGuid();
+        Assert.True(ReglasAcuerdo.TrasladoDirecto(u, u));
+        Assert.False(ReglasAcuerdo.TrasladoDirecto(u, Guid.NewGuid()));
+        Assert.False(ReglasAcuerdo.TrasladoDirecto(null, null));
+    }
+
+    [Fact]
+    public void La_hoja_de_seguimiento_ordena_por_acuerdo_y_fecha_en_hora_local()
+    {
+        var cr = TimeZoneInfo.CreateCustomTimeZone("CR", TimeSpan.FromHours(-6), "CR", "CR");
+        var t = new DateTimeOffset(2026, 12, 18, 15, 30, 0, TimeSpan.Zero);
+        var hoja = AuditoriaAcuerdosApi.HojaSeguimiento(
+        [
+            new("JD-2-40-2026", t.AddDays(1), "Ana", "Avance", "50 %"),
+            new("JD-1-40-2026", t.AddDays(2), null, "Recordatorio", null),
+            new("JD-2-40-2026", t, "Ana", "Avance", "10 %"),
+        ], cr);
+        Assert.Equal(4, hoja.Count);
+        Assert.Equal("Número", hoja[0][0]);
+        Assert.Equal(["JD-1-40-2026", "JD-2-40-2026", "JD-2-40-2026"], hoja.Skip(1).Select(f => f[0]));
+        Assert.Equal("2026-12-18 09:30:00", hoja[2][1]);
+        Assert.Equal("10 %", hoja[2][4]);
+        Assert.Equal("", hoja[1][2]);
+    }
+
+    [Fact]
+    public void El_libro_de_auditoria_lleva_varias_hojas()
+    {
+        IReadOnlyList<IReadOnlyList<string>> uno = [["Número"], ["JD-1-40-2026"]];
+        IReadOnlyList<IReadOnlyList<string>> dos = [["Número", "Fecha"], ["JD-1-40-2026", "2026-12-18"]];
+        var bytes = HojaExcel.CrearLibro([("Acuerdos", uno), ("Bitácora", dos)]);
+        using var doc = DocumentFormat.OpenXml.Packaging.SpreadsheetDocument.Open(new MemoryStream(bytes), false);
+        var hojas = doc.WorkbookPart!.Workbook.Sheets!.Elements<DocumentFormat.OpenXml.Spreadsheet.Sheet>().Select(h => h.Name!.Value).ToList();
+        Assert.Equal(["Acuerdos", "Bitácora"], hojas);
+        Assert.Equal("JD-1-40-2026", HojaExcel.LeerXlsx(new MemoryStream(bytes))[1][0]);
+    }
 }

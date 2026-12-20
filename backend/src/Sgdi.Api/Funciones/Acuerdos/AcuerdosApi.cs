@@ -146,7 +146,7 @@ public static class AcuerdosApi
     }
 
     /// <summary>Carga el acuerdo si la persona lo ve; si no, responde como no encontrado (y lo registra).</summary>
-    private static async Task<(Acuerdo? Acuerdo, AmbitoAcuerdos Ambito, IResult? Error)> CargarAsync(Guid id, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso,
+    internal static async Task<(Acuerdo? Acuerdo, AmbitoAcuerdos Ambito, IResult? Error)> CargarAsync(Guid id, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso,
         IRegistroBitacora bitacora, CancellationToken ct, bool seguimiento = false)
     {
         var amb = await AmbitoAcuerdos.DeAsync(db, acceso, http.User.IdObligatorio(), ct);
@@ -193,6 +193,32 @@ public static class AcuerdosApi
             .OrderBy(b => b.Fecha)
             .Select(b => new { b.Id, b.Accion, b.Descripcion, b.Fecha, persona = db.Usuarios.Where(u => u.Id == b.UsuarioId).Select(u => u.NombreCompleto).FirstOrDefault() ?? b.Usuario })
             .ToListAsync(ct);
+        var recursos = await db.RecursosAcuerdo.AsNoTracking().Where(x => x.AcuerdoId == id).OrderBy(x => x.Fecha).ThenBy(x => x.CreadoEn)
+            .Select(x => new
+            {
+                x.Id, x.Tipo, x.Fecha, x.Recurrente, x.Detalle, x.DocumentoId, x.SuspendeEjecucion, x.Resultado, x.Resolucion, x.ResolucionDocumentoId, x.ResueltoEn, x.CreadoEn,
+                persona = db.Usuarios.Where(u => u.Id == x.RegistradoPorId).Select(u => u.NombreCompleto).FirstOrDefault(),
+            }).ToListAsync(ct);
+        var visiblesAcuerdos = amb.Filtrar(db.Acuerdos.AsNoTracking(), db).Select(x => x.Id);
+        var afecta = await (from x in db.RelacionesAcuerdo.AsNoTracking() join o in db.Acuerdos.AsNoTracking() on x.AnteriorId equals o.Id where x.AcuerdoId == id
+                            select new { x.Id, x.Tipo, x.Nota, x.CreadoEn, otroId = o.Id, numero = o.Numero, titulo = visiblesAcuerdos.Contains(o.Id) ? o.Titulo : null, o.Estado, sentido = "afecta" })
+            .ToListAsync(ct);
+        var afectadoPor = await (from x in db.RelacionesAcuerdo.AsNoTracking() join o in db.Acuerdos.AsNoTracking() on x.AcuerdoId equals o.Id where x.AnteriorId == id
+                                 select new { x.Id, x.Tipo, x.Nota, x.CreadoEn, otroId = o.Id, numero = o.Numero, titulo = visiblesAcuerdos.Contains(o.Id) ? o.Titulo : null, o.Estado, sentido = "afectadoPor" })
+            .ToListAsync(ct);
+        var versiones = await (from x in db.VersionesAcuerdo.AsNoTracking() join u in nombres on x.CorregidoPorId equals u.Id where x.AcuerdoId == id orderby x.Version
+                               select new { x.Id, x.Version, x.Titulo, x.Texto, x.Considerandos, x.Justificacion, x.CreadoEn, persona = u.NombreCompleto }).ToListAsync(ct);
+        var traslados = await (from x in db.TrasladosAcuerdo.AsNoTracking()
+                               join u in nombres on x.SolicitanteId equals u.Id
+                               join d in nombres on x.DestinoId equals d.Id
+                               where x.AcuerdoId == id
+                               orderby x.CreadoEn
+                               select new
+                               {
+                                   x.Id, x.Estado, x.Motivo, x.MotivoResolucion, x.CreadoEn, x.ResueltoEn, solicitante = u.NombreCompleto, destino = d.NombreCompleto,
+                                   unidadDestino = db.Unidades.Where(n => n.Id == x.UnidadDestinoId).Select(n => n.Nombre).FirstOrDefault(),
+                                   directo = x.UnidadOrigenId != null && x.UnidadOrigenId == x.UnidadDestinoId,
+                               }).ToListAsync(ct);
         var hoy = await servicio.HoyAsync(ct);
         var feriados = await servicio.FeriadosAsync(ct);
         var secretaria = amb.EsSecretaria(a.OrganoId);
@@ -211,6 +237,7 @@ public static class AcuerdosApi
             semaforo = ReglasAcuerdo.Semaforo(a.Estado, a.VenceEn, hoy, feriados),
             cumplidoATiempo = a.Estado == EstadoAcuerdo.Cumplido ? ReglasAcuerdo.CumplidoATiempo(a.CumplidoEn, a.VenceOriginal) : (bool?)null,
             asignaciones, vinculos, avances, prorrogas, validaciones, historialRecordatorios = recordatorios, suspensiones,
+            a.Version, recursos, relaciones = afecta.Concat(afectadoPor).OrderBy(x => x.CreadoEn).ToList(), versiones, traslados,
             puede = new
             {
                 editar = secretaria && a.Estado is EstadoAcuerdo.PendienteFirmeza or EstadoAcuerdo.EnFirme,
@@ -225,6 +252,12 @@ public static class AcuerdosApi
                 vincular = (asignado || secretaria) && a.Estado != EstadoAcuerdo.Cumplido,
                 suspender = secretaria && ReglasAcuerdo.ErrorSuspender(a.Estado) is null,
                 reactivar = secretaria && a.Estado == EstadoAcuerdo.Suspendido,
+                recurso = secretaria && ReglasAcuerdo.ErrorRecurso(a.Estado) is null,
+                resolverRecurso = secretaria,
+                relacionar = secretaria && a.Estado != EstadoAcuerdo.Borrador,
+                corregir = secretaria && ReglasAcuerdo.ErrorCorreccion(a.Estado) is null,
+                trasladar = asignado && activo && !traslados.Any(t => t.Estado == EstadoTraslado.Pendiente),
+                resolverTraslado = secretaria,
             },
         });
     }

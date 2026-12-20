@@ -18,7 +18,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220032650_AcuerdosRelease2";
+    public override string LastMigrationId => "20261220035850_AcuerdosModificaciones";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -231,6 +231,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateOnly?>("VenceOriginal")
                     .HasColumnType("date")
                     .HasColumnName("vence_original");
+
+                b.Property<int>("Version")
+                    .HasColumnType("integer")
+                    .HasColumnName("version");
 
                 b.Property<string>("VotantesContra")
                     .HasMaxLength(500)
@@ -789,6 +793,146 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("recordatorios_acuerdo");
             });
 
+        modelBuilder.Entity("Sgdi.Dominio.Acuerdos.RecursoAcuerdo", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid>("AcuerdoId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("acuerdo_id");
+
+                b.Property<DateTimeOffset>("CreadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("creado_en");
+
+                b.Property<string>("Detalle")
+                    .HasMaxLength(2000)
+                    .HasColumnType("character varying(2000)")
+                    .HasColumnName("detalle");
+
+                b.Property<Guid?>("DocumentoId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("documento_id");
+
+                b.Property<DateOnly>("Fecha")
+                    .HasColumnType("date")
+                    .HasColumnName("fecha");
+
+                b.Property<DateTimeOffset?>("ModificadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("modificado_en");
+
+                b.Property<string>("Recurrente")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("recurrente");
+
+                b.Property<Guid>("RegistradoPorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("registrado_por_id");
+
+                b.Property<string>("Resolucion")
+                    .HasMaxLength(2000)
+                    .HasColumnType("character varying(2000)")
+                    .HasColumnName("resolucion");
+
+                b.Property<Guid?>("ResolucionDocumentoId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("resolucion_documento_id");
+
+                b.Property<DateTimeOffset?>("ResueltoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("resuelto_en");
+
+                b.Property<Guid?>("ResueltoPorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("resuelto_por_id");
+
+                b.Property<string>("Resultado")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("resultado");
+
+                b.Property<bool>("SuspendeEjecucion")
+                    .HasColumnType("boolean")
+                    .HasColumnName("suspende_ejecucion");
+
+                b.Property<bool>("SuspendioAcuerdo")
+                    .HasColumnType("boolean")
+                    .HasColumnName("suspendio_acuerdo");
+
+                b.Property<string>("Tipo")
+                    .IsRequired()
+                    .HasMaxLength(24)
+                    .HasColumnType("character varying(24)")
+                    .HasColumnName("tipo");
+
+                b.HasKey("Id")
+                    .HasName("pk_recursos_acuerdo");
+
+                b.HasIndex("AcuerdoId")
+                    .HasDatabaseName("ix_recursos_acuerdo_acuerdo_id");
+
+                b.HasIndex("DocumentoId")
+                    .HasDatabaseName("ix_recursos_acuerdo_documento_id");
+
+                b.HasIndex("ResolucionDocumentoId")
+                    .HasDatabaseName("ix_recursos_acuerdo_resolucion_documento_id");
+
+                b.ToTable("recursos_acuerdo");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Acuerdos.RelacionAcuerdo", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid>("AcuerdoId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("acuerdo_id");
+
+                b.Property<Guid>("AnteriorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("anterior_id");
+
+                b.Property<DateTimeOffset>("CreadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("creado_en");
+
+                b.Property<Guid>("CreadoPorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("creado_por_id");
+
+                b.Property<string>("Nota")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("nota");
+
+                b.Property<string>("Tipo")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("tipo");
+
+                b.HasKey("Id")
+                    .HasName("pk_relaciones_acuerdo");
+
+                b.HasIndex("AnteriorId")
+                    .HasDatabaseName("ix_relaciones_acuerdo_anterior_id");
+
+                b.HasIndex("AcuerdoId", "AnteriorId")
+                    .IsUnique()
+                    .HasDatabaseName("ix_relaciones_acuerdo_acuerdo_id_anterior_id");
+
+                b.ToTable("relaciones_acuerdo");
+            });
+
         modelBuilder.Entity("Sgdi.Dominio.Acuerdos.SesionOrgano", b =>
             {
                 b.Property<Guid>("Id")
@@ -888,6 +1032,78 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("temas_acuerdo");
             });
 
+        modelBuilder.Entity("Sgdi.Dominio.Acuerdos.TrasladoAcuerdo", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid>("AcuerdoId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("acuerdo_id");
+
+                b.Property<DateTimeOffset>("CreadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("creado_en");
+
+                b.Property<Guid>("DestinoId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("destino_id");
+
+                b.Property<string>("Estado")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("estado");
+
+                b.Property<DateTimeOffset?>("ModificadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("modificado_en");
+
+                b.Property<string>("Motivo")
+                    .IsRequired()
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("motivo");
+
+                b.Property<string>("MotivoResolucion")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("motivo_resolucion");
+
+                b.Property<DateTimeOffset?>("ResueltoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("resuelto_en");
+
+                b.Property<Guid?>("ResueltoPorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("resuelto_por_id");
+
+                b.Property<Guid>("SolicitanteId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("solicitante_id");
+
+                b.Property<Guid?>("UnidadDestinoId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("unidad_destino_id");
+
+                b.Property<Guid?>("UnidadOrigenId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("unidad_origen_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_traslados_acuerdo");
+
+                b.HasIndex("AcuerdoId")
+                    .HasDatabaseName("ix_traslados_acuerdo_acuerdo_id");
+
+                b.HasIndex("DestinoId")
+                    .HasDatabaseName("ix_traslados_acuerdo_destino_id");
+
+                b.ToTable("traslados_acuerdo");
+            });
+
         modelBuilder.Entity("Sgdi.Dominio.Acuerdos.ValidacionAcuerdo", b =>
             {
                 b.Property<Guid>("Id")
@@ -925,6 +1141,62 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasDatabaseName("ix_validaciones_acuerdo_acuerdo_id");
 
                 b.ToTable("validaciones_acuerdo");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Acuerdos.VersionAcuerdo", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid>("AcuerdoId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("acuerdo_id");
+
+                b.Property<string>("Considerandos")
+                    .HasMaxLength(20000)
+                    .HasColumnType("character varying(20000)")
+                    .HasColumnName("considerandos");
+
+                b.Property<Guid>("CorregidoPorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("corregido_por_id");
+
+                b.Property<DateTimeOffset>("CreadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("creado_en");
+
+                b.Property<string>("Justificacion")
+                    .IsRequired()
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("justificacion");
+
+                b.Property<string>("Texto")
+                    .IsRequired()
+                    .HasMaxLength(20000)
+                    .HasColumnType("character varying(20000)")
+                    .HasColumnName("texto");
+
+                b.Property<string>("Titulo")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("titulo");
+
+                b.Property<int>("Version")
+                    .HasColumnType("integer")
+                    .HasColumnName("version");
+
+                b.HasKey("Id")
+                    .HasName("pk_versiones_acuerdo");
+
+                b.HasIndex("AcuerdoId", "Version")
+                    .IsUnique()
+                    .HasDatabaseName("ix_versiones_acuerdo_acuerdo_id_version");
+
+                b.ToTable("versiones_acuerdo");
             });
 
         modelBuilder.Entity("Sgdi.Dominio.Acuerdos.VinculoAcuerdo", b =>
@@ -9027,6 +9299,45 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasConstraintName("fk_recordatorios_acuerdo_acuerdos_acuerdo_id");
             });
 
+        modelBuilder.Entity("Sgdi.Dominio.Acuerdos.RecursoAcuerdo", b =>
+            {
+                b.HasOne("Sgdi.Dominio.Acuerdos.Acuerdo", null)
+                    .WithMany()
+                    .HasForeignKey("AcuerdoId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_recursos_acuerdo_acuerdos_acuerdo_id");
+
+                b.HasOne("Sgdi.Dominio.Documentos.Documento", null)
+                    .WithMany()
+                    .HasForeignKey("DocumentoId")
+                    .OnDelete(DeleteBehavior.SetNull)
+                    .HasConstraintName("fk_recursos_acuerdo_documentos_documento_id");
+
+                b.HasOne("Sgdi.Dominio.Documentos.Documento", null)
+                    .WithMany()
+                    .HasForeignKey("ResolucionDocumentoId")
+                    .OnDelete(DeleteBehavior.SetNull)
+                    .HasConstraintName("fk_recursos_acuerdo_documentos_resolucion_documento_id");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Acuerdos.RelacionAcuerdo", b =>
+            {
+                b.HasOne("Sgdi.Dominio.Acuerdos.Acuerdo", null)
+                    .WithMany()
+                    .HasForeignKey("AcuerdoId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_relaciones_acuerdo_acuerdos_acuerdo_id");
+
+                b.HasOne("Sgdi.Dominio.Acuerdos.Acuerdo", null)
+                    .WithMany()
+                    .HasForeignKey("AnteriorId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_relaciones_acuerdo_acuerdos_anterior_id");
+            });
+
         modelBuilder.Entity("Sgdi.Dominio.Acuerdos.SesionOrgano", b =>
             {
                 b.HasOne("Sgdi.Dominio.Documentos.Documento", null)
@@ -9043,6 +9354,23 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasConstraintName("fk_sesiones_organo_organos_colegiados_organo_id");
             });
 
+        modelBuilder.Entity("Sgdi.Dominio.Acuerdos.TrasladoAcuerdo", b =>
+            {
+                b.HasOne("Sgdi.Dominio.Acuerdos.Acuerdo", null)
+                    .WithMany()
+                    .HasForeignKey("AcuerdoId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_traslados_acuerdo_acuerdos_acuerdo_id");
+
+                b.HasOne("Sgdi.Dominio.Seguridad.Usuario", null)
+                    .WithMany()
+                    .HasForeignKey("DestinoId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_traslados_acuerdo_usuarios_destino_id");
+            });
+
         modelBuilder.Entity("Sgdi.Dominio.Acuerdos.ValidacionAcuerdo", b =>
             {
                 b.HasOne("Sgdi.Dominio.Acuerdos.Acuerdo", null)
@@ -9051,6 +9379,16 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired()
                     .HasConstraintName("fk_validaciones_acuerdo_acuerdos_acuerdo_id");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Acuerdos.VersionAcuerdo", b =>
+            {
+                b.HasOne("Sgdi.Dominio.Acuerdos.Acuerdo", null)
+                    .WithMany()
+                    .HasForeignKey("AcuerdoId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_versiones_acuerdo_acuerdos_acuerdo_id");
             });
 
         modelBuilder.Entity("Sgdi.Dominio.Acuerdos.VinculoAcuerdo", b =>

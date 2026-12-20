@@ -9,6 +9,9 @@ namespace Sgdi.Api.Funciones.Acuerdos;
 /// Reglas del ciclo de vida de un acuerdo: firmeza, estados, vencimiento en días hábiles, semáforo y numeración.
 /// Viven en el servidor; la interfaz solo muestra lo que estas reglas permiten.
 /// </summary>
+/// <summary>Qué le pasa al acuerdo al resolverse un recurso.</summary>
+public enum EfectoResolucion { Ninguno, Reactivar, Archivar }
+
 internal static partial class ReglasAcuerdo
 {
     /// <summary>Días hábiles por defecto en los que el semáforo pasa a ámbar.</summary>
@@ -108,6 +111,61 @@ internal static partial class ReglasAcuerdo
     /// <summary>El acta se da por aprobada al firmarla todos los que deben: la Presidencia y la Secretaría del órgano.</summary>
     public static bool ActaFirmadaPorTodos(IReadOnlyCollection<Guid> deben, IReadOnlyCollection<Guid> firmaron)
         => deben.Count > 0 && deben.All(firmaron.Contains);
+
+    /// <summary>Un borrador todavía no es un acuerdo: no admite recursos, vínculos con otros acuerdos ni correcciones.</summary>
+    public static string? ErrorRecurso(EstadoAcuerdo e)
+        => e == EstadoAcuerdo.Borrador ? "Un borrador no admite recursos: regístrelo primero." : null;
+
+    /// <summary>Un recurso rechazado no deja sin efecto el acuerdo.</summary>
+    public static string? ErrorArchivarPorRecurso(ResultadoRecurso r, bool archivar)
+        => archivar && r == ResultadoRecurso.Rechazado ? "Un recurso rechazado no deja sin efecto el acuerdo." : null;
+
+    /// <summary>
+    /// Qué pasa con el acuerdo al resolver un recurso: se archiva si el órgano lo acoge y lo deja sin efecto; se reactiva si estaba suspendido
+    /// por un recurso con efecto suspensivo y ya no queda otro igual pendiente; en otro caso sigue como está.
+    /// </summary>
+    public static EfectoResolucion EfectoDeResolucion(ResultadoRecurso r, bool archivar, bool recursoSuspensivo, bool suspendidoPorRecurso,
+        bool otrosSuspensivosPendientes, EstadoAcuerdo estado)
+    {
+        if (archivar && r != ResultadoRecurso.Rechazado && estado is not (EstadoAcuerdo.Cumplido or EstadoAcuerdo.Archivado)) return EfectoResolucion.Archivar;
+        if (recursoSuspensivo && suspendidoPorRecurso && !otrosSuspensivosPendientes && estado == EstadoAcuerdo.Suspendido) return EfectoResolucion.Reactivar;
+        return EfectoResolucion.Ninguno;
+    }
+
+    public static bool DejaSinEfecto(TipoRelacionAcuerdo t) => t is TipoRelacionAcuerdo.Revoca or TipoRelacionAcuerdo.Deroga;
+
+    /// <summary>Por qué no se pueden relacionar dos acuerdos (null si se puede).</summary>
+    public static string? ErrorRelacion(TipoRelacionAcuerdo t, Guid acuerdoId, Guid anteriorId, EstadoAcuerdo estado, bool firme)
+    {
+        if (acuerdoId == anteriorId) return "Un acuerdo no se relaciona consigo mismo.";
+        if (estado == EstadoAcuerdo.Borrador) return "Un borrador no modifica otros acuerdos: regístrelo primero.";
+        if (DejaSinEfecto(t) && !firme) return "Para revocar o derogar otro acuerdo, este debe estar en firme.";
+        return null;
+    }
+
+    /// <summary>Revocar o derogar archiva el acuerdo anterior si todavía no había terminado; modificar o aclarar no cambia su estado.</summary>
+    public static EstadoAcuerdo? EstadoTrasRelacion(TipoRelacionAcuerdo t, EstadoAcuerdo anterior)
+        => DejaSinEfecto(t) && anterior is not (EstadoAcuerdo.Cumplido or EstadoAcuerdo.Archivado or EstadoAcuerdo.Borrador) ? EstadoAcuerdo.Archivado : null;
+
+    /// <summary>La corrección de errores materiales es para acuerdos ya comunicados; antes se edita el texto directamente.</summary>
+    public static string? ErrorCorreccion(EstadoAcuerdo e) => e switch
+    {
+        EstadoAcuerdo.Borrador => "Un borrador se edita directamente.",
+        EstadoAcuerdo.PendienteFirmeza or EstadoAcuerdo.EnFirme => "Mientras no se comunique, el texto se edita directamente con «Editar».",
+        _ => null,
+    };
+
+    /// <summary>Dentro de la misma unidad el responsable traslada solo; fuera de ella decide la Secretaría.</summary>
+    public static bool TrasladoDirecto(Guid? unidadOrigen, Guid? unidadDestino) => unidadOrigen is not null && unidadOrigen == unidadDestino;
+
+    public static string NombreRecurso(TipoRecurso t) => t switch
+    {
+        TipoRecurso.Revocatoria => "revocatoria",
+        TipoRecurso.Apelacion => "apelación",
+        TipoRecurso.Revision => "revisión",
+        TipoRecurso.ExtraordinarioRevision => "extraordinario de revisión",
+        _ => "veto",
+    };
 
     /// <summary>Número único ÓRGANO-ARTÍCULO-SESIÓN-AÑO. La sesión «12-2026» se toma como 12; el año sale de la fecha de la sesión.</summary>
     public static string Numero(string organo, string articulo, string sesion, DateOnly fecha)

@@ -143,7 +143,10 @@ public static class HojaExcel
         return (CellValues.InlineString, v, 0);
     }
 
-    public static byte[] Crear(IReadOnlyList<IReadOnlyList<string>> filas, string nombreHoja = "Datos")
+    public static byte[] Crear(IReadOnlyList<IReadOnlyList<string>> filas, string nombreHoja = "Datos") => CrearLibro([(nombreHoja, filas)]);
+
+    /// <summary>Libro con varias hojas; la primera fila de cada una es el encabezado.</summary>
+    public static byte[] CrearLibro(IReadOnlyList<(string Nombre, IReadOnlyList<IReadOnlyList<string>> Filas)> hojas)
     {
         using var ms = new MemoryStream();
         using (var doc = SpreadsheetDocument.Create(ms, SpreadsheetDocumentType.Workbook))
@@ -162,40 +165,47 @@ public static class HojaExcel
                     new CellFormat { FontId = 1, FillId = 2, ApplyFont = true, ApplyFill = true },
                     new CellFormat { NumberFormatId = 164, ApplyNumberFormat = true },
                     new CellFormat { NumberFormatId = 165, ApplyNumberFormat = true }) { Count = 4 });
-            var hojaParte = libro.AddNewPart<WorksheetPart>();
-            var columnas = filas.Count == 0 ? 0 : filas.Max(f => f.Count);
-            var anchos = new double[columnas];
-            var datos = new SheetData();
-            for (var r = 0; r < filas.Count; r++)
+            var sheets = new Sheets();
+            libro.Workbook.Append(sheets);
+            uint n = 0;
+            foreach (var (nombreHoja, filas) in hojas)
             {
-                var row = new Row { RowIndex = (uint)(r + 1) };
-                for (var c = 0; c < filas[r].Count; c++)
+                var hojaParte = libro.AddNewPart<WorksheetPart>();
+                var columnas = filas.Count == 0 ? 0 : filas.Max(f => f.Count);
+                var anchos = new double[columnas];
+                var datos = new SheetData();
+                for (var r = 0; r < filas.Count; r++)
                 {
-                    var v = Limpiar(filas[r][c]);
-                    var referencia = Columna(c) + (r + 1);
-                    anchos[c] = Math.Max(anchos[c], Math.Min(60, v.Length + 2));
-                    if (r == 0)
+                    var row = new Row { RowIndex = (uint)(r + 1) };
+                    for (var c = 0; c < filas[r].Count; c++)
                     {
-                        row.Append(new Cell { CellReference = referencia, DataType = CellValues.InlineString, StyleIndex = 1, InlineString = new InlineString(new Text(v)) });
-                        continue;
+                        var v = Limpiar(filas[r][c]);
+                        var referencia = Columna(c) + (r + 1);
+                        anchos[c] = Math.Max(anchos[c], Math.Min(60, v.Length + 2));
+                        if (r == 0)
+                        {
+                            row.Append(new Cell { CellReference = referencia, DataType = CellValues.InlineString, StyleIndex = 1, InlineString = new InlineString(new Text(v)) });
+                            continue;
+                        }
+                        if (v.Length == 0) continue;
+                        var (tipo, valor, estilo) = Celda(v);
+                        row.Append(tipo == CellValues.InlineString
+                            ? new Cell { CellReference = referencia, DataType = CellValues.InlineString, InlineString = new InlineString(new Text(valor) { Space = SpaceProcessingModeValues.Preserve }) }
+                            : new Cell { CellReference = referencia, StyleIndex = estilo == 0 ? null : estilo, CellValue = new CellValue(valor) });
                     }
-                    if (v.Length == 0) continue;
-                    var (tipo, valor, estilo) = Celda(v);
-                    row.Append(tipo == CellValues.InlineString
-                        ? new Cell { CellReference = referencia, DataType = CellValues.InlineString, InlineString = new InlineString(new Text(valor) { Space = SpaceProcessingModeValues.Preserve }) }
-                        : new Cell { CellReference = referencia, StyleIndex = estilo == 0 ? null : estilo, CellValue = new CellValue(valor) });
+                    datos.Append(row);
                 }
-                datos.Append(row);
+                var hoja = new Worksheet();
+                if (filas.Count > 1)
+                    hoja.Append(new SheetViews(new SheetView(new Pane { VerticalSplit = 1, TopLeftCell = "A2", ActivePane = PaneValues.BottomLeft, State = PaneStateValues.Frozen }) { WorkbookViewId = 0 }));
+                if (columnas > 0)
+                    hoja.Append(new Columns(anchos.Select((a, i) => new Column { Min = (uint)(i + 1), Max = (uint)(i + 1), Width = Math.Max(10, a), CustomWidth = true })));
+                hoja.Append(datos);
+                if (columnas > 0 && filas.Count > 1) hoja.Append(new AutoFilter { Reference = $"A1:{Columna(columnas - 1)}{filas.Count}" });
+                hojaParte.Worksheet = hoja;
+                n++;
+                sheets.Append(new Sheet { Id = libro.GetIdOfPart(hojaParte), SheetId = n, Name = NombreHoja(nombreHoja) });
             }
-            var hoja = new Worksheet();
-            if (filas.Count > 1)
-                hoja.Append(new SheetViews(new SheetView(new Pane { VerticalSplit = 1, TopLeftCell = "A2", ActivePane = PaneValues.BottomLeft, State = PaneStateValues.Frozen }) { WorkbookViewId = 0 }));
-            if (columnas > 0)
-                hoja.Append(new Columns(anchos.Select((a, i) => new Column { Min = (uint)(i + 1), Max = (uint)(i + 1), Width = Math.Max(10, a), CustomWidth = true })));
-            hoja.Append(datos);
-            if (columnas > 0 && filas.Count > 1) hoja.Append(new AutoFilter { Reference = $"A1:{Columna(columnas - 1)}{filas.Count}" });
-            hojaParte.Worksheet = hoja;
-            libro.Workbook.Append(new Sheets(new Sheet { Id = libro.GetIdOfPart(hojaParte), SheetId = 1, Name = NombreHoja(nombreHoja) }));
             libro.Workbook.Save();
         }
         return ms.ToArray();
