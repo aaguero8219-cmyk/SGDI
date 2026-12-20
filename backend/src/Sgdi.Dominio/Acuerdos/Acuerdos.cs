@@ -28,7 +28,7 @@ public enum EstadoAcuerdo { Borrador, PendienteFirmeza, EnFirme, PorIniciar, EnP
 
 public enum PlazoAcuerdo { DiasHabiles, FechaFija, SinPlazo }
 
-public enum RelacionVinculo { Soporte, Acta, Oficio, Evidencia, Certificacion }
+public enum RelacionVinculo { Soporte, Acta, Oficio, Evidencia }
 
 public enum TipoAvance { Avance, Finalizacion }
 
@@ -70,12 +70,6 @@ public sealed class OrganoColegiado : Entidad, IAuditable, IConFechas
     public bool FirmezaAlFirmarActa { get; set; }
     /// <summary>Sus acuerdos públicos y en firme se publican en el portal de transparencia.</summary>
     public bool PublicarEnPortal { get; set; }
-    /// <summary>Integrantes con voto según su ley de creación, para el quórum y las mayorías. 0: se cuentan los miembros activos con voto.</summary>
-    public int Integrantes { get; set; }
-    /// <summary>Cómo se redactan las intervenciones en el acta (art. 56.2 LGAP).</summary>
-    public ModalidadActa ModalidadActa { get; set; }
-    /// <summary>Además de la Presidencia y los disidentes (art. 56.3 LGAP), firma la Secretaría (lo piden muchas normas especiales).</summary>
-    public bool FirmaSecretariaEnActa { get; set; }
     public bool Activo { get; set; } = true;
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }
@@ -86,12 +80,6 @@ public sealed class MiembroOrgano : Entidad, IAuditable, IConFechas
     public Guid OrganoId { get; set; }
     public Guid UsuarioId { get; set; }
     public RolOrgano Rol { get; set; }
-    /// <summary>Cargo dentro del órgano (Presidente, Vicepresidente, Secretario, Tesorero, Vocal, Fiscal…), como se escribe en el acta.</summary>
-    public string? Cargo { get; set; }
-    /// <summary>Asiste con voz pero sin voto (fiscal, secretaría de actas, representante ejecutivo: art. 54.2 LGAP).</summary>
-    public bool SinVoto { get; set; }
-    /// <summary>Orden jerárquico en que se lista en el acta (NTN-006).</summary>
-    public int Orden { get; set; }
     public bool Activo { get; set; } = true;
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }
@@ -111,37 +99,6 @@ public sealed class SesionOrgano : Entidad, IAuditable, IConFechas
     public Guid? AprobadaEnSesionId { get; set; }
     /// <summary>Cuándo se avisó a la Secretaría de los puntos de seguimiento para el orden del día de esta sesión.</summary>
     public DateTimeOffset? OrdenDelDiaAvisadoEn { get; set; }
-
-    // ── Gestión de la sesión y su acta (las sesiones registradas antes solo llevan número, fecha y acta) ──
-
-    /// <summary>Consecutivo anual compartido por ordinarias y extraordinarias (NTN-006). 0 en las sesiones anteriores al módulo de actas.</summary>
-    public int Consecutivo { get; set; }
-    public ModalidadSesion Modalidad { get; set; }
-    public string? Lugar { get; set; }
-    public string? EnlaceVirtual { get; set; }
-    public TimeOnly? HoraConvocada { get; set; }
-    public TimeOnly? HoraInicio { get; set; }
-    public TimeOnly? HoraFin { get; set; }
-    public EstadoSesion Estado { get; set; }
-    public DateTimeOffset? ConvocadaEn { get; set; }
-    public Guid? ConvocadaPorId { get; set; }
-    /// <summary>Se sesionó en segunda convocatoria (quórum de la tercera parte: art. 53.2 LGAP).</summary>
-    public bool SegundaConvocatoria { get; set; }
-    /// <summary>Quien preside (Presidencia o quien la sustituye): firma el acta.</summary>
-    public Guid? PresidePorId { get; set; }
-    public int QuorumRequerido { get; set; }
-    public int PresentesAlIniciar { get; set; }
-    public string? MotivoCancelacion { get; set; }
-    public EstadoActa EstadoActa { get; set; }
-    public DateTimeOffset? ActaCirculadaEn { get; set; }
-    public DateOnly? ObservacionesHasta { get; set; }
-    /// <summary>Correcciones que se consignan antes de las firmas (no se borra ni se enmienda el texto: NTN-006).</summary>
-    public string? NotaCorreccion { get; set; }
-    /// <summary>Expediente de la sesión: convocatoria, soportes de cada punto y acta.</summary>
-    public Guid? ExpedienteId { get; set; }
-    public DateTimeOffset? ActaFirmadaEn { get; set; }
-    public Guid? LibroId { get; set; }
-    public int? Asiento { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }
 }
