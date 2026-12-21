@@ -102,7 +102,7 @@ public static class ActasApi
 
     // ── Carga y permisos ──
 
-    private sealed record Contexto(SesionOrgano Sesion, OrganoColegiado Organo, AmbitoAcuerdos Ambito)
+    internal sealed record Contexto(SesionOrgano Sesion, OrganoColegiado Organo, AmbitoAcuerdos Ambito)
     {
         public bool Gestiona => Ambito.EsSecretaria(Organo.Id);
         public bool Miembro => Ambito.OrganosMiembro.Contains(Organo.Id);
@@ -112,7 +112,7 @@ public static class ActasApi
     }
 
     /// <summary>Carga la sesión (con seguimiento) si la persona la ve; con <paramref name="gestionar"/>, exige ser Secretaría del órgano.</summary>
-    private static async Task<(Contexto? Ctx, IResult? Error)> CargarAsync(Guid sid, bool gestionar, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, CancellationToken ct)
+    internal static async Task<(Contexto? Ctx, IResult? Error)> CargarAsync(Guid sid, bool gestionar, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, CancellationToken ct)
     {
         var s = await db.SesionesOrgano.FirstOrDefaultAsync(x => x.Id == sid, ct);
         if (s is null) return (null, Respuestas.NoEncontrado("La sesión"));
@@ -126,7 +126,7 @@ public static class ActasApi
 
     private static IResult Conflicto(string mensaje) => Respuestas.Error(mensaje, 409);
 
-    private static async Task BitacoraAsync(IRegistroBitacora bitacora, string accion, string descripcion, SesionOrgano s, CancellationToken ct, SeveridadEvento sev = SeveridadEvento.Info)
+    internal static async Task BitacoraAsync(IRegistroBitacora bitacora, string accion, string descripcion, SesionOrgano s, CancellationToken ct, SeveridadEvento sev = SeveridadEvento.Info)
         => await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, accion, Severidad: sev, Descripcion: descripcion, EntidadTipo: "SesionOrgano", EntidadId: s.Id.ToString()), ct);
 
     private static string? Limpio(string? t) => string.IsNullOrWhiteSpace(t) ? null : t.Trim();
@@ -243,8 +243,9 @@ public static class ActasApi
                 estadoActa = ctx.EstadoActa, s.ConvocadaEn, s.SegundaConvocatoria, s.PresidePorId, s.QuorumRequerido, s.PresentesAlIniciar, s.MotivoCancelacion,
                 s.ActaCirculadaEn, s.ObservacionesHasta, s.NotaCorreccion, s.ExpedienteId, s.ActaDocumentoId, s.ActaAprobada, s.ActaAprobadaEn, aprobadaEn,
                 s.ActaFirmadaEn, tomo = libro, s.Asiento, titulo = ReglasActas.TituloActa(o.Codigo, s),
+                actaEnWord = s.ActaDocx is not null, s.ActaDocxGuardadoEn, s.ActaPublicadaEn,
             },
-            organo = new { o.Id, o.Codigo, o.Nombre, o.ModalidadActa, o.FirmaSecretariaEnActa, integrantes },
+            organo = new { o.Id, o.Codigo, o.Nombre, o.ModalidadActa, o.FirmaSecretariaEnActa, integrantes, o.PublicarEnPortal },
             quorum = new
             {
                 integrantes, requerido = s.QuorumRequerido > 0 ? s.QuorumRequerido : ReglasActas.Quorum(integrantes, s.SegundaConvocatoria), presentes,
@@ -788,8 +789,12 @@ public static class ActasApi
                     if (x.EstadoActa < EstadoActaSesion.Aprobada) x.EstadoActa = EstadoActaSesion.Aprobada;
                 }
                 await db.SaveChangesAsync(ct);
+                // Aprobada el acta, se publica en el portal (si el órgano publica); un fallo no deshace la aprobación.
+                var noPublicadas = new List<string>();
+                foreach (var x in sesiones)
+                    if (await actas.PublicarAlAprobarAsync(x, ctx.Ambito.UsuarioId, ct) is not null) noPublicadas.Add(x.Numero);
                 await BitacoraAsync(bitacora, "sesion.votacion", $"{votacion.Objeto}: aprobada.", s, ct, SeveridadEvento.Media);
-                return Results.Ok(new { votacion.Id, resultado = votacion.Resultado, firmes, comunicados });
+                return Results.Ok(new { votacion.Id, resultado = votacion.Resultado, firmes, comunicados, noPublicadas });
             }
             case TipoVotacion.OrdenDelDia:
                 votacion.Objeto = Limpio(v.Objeto) ?? "Aprobación del orden del día";
@@ -871,19 +876,22 @@ public static class ActasApi
         var s = ctx.Sesion;
         if (s.Estado is EstadoSesionOrgano.Programada or EstadoSesionOrgano.Convocada or EstadoSesionOrgano.Cancelada)
             return Conflicto("El acta se redacta una vez iniciada la sesión.");
-        var pdf = DocumentosActas.Acta(await actas.DatosAsync(s, ctx.EstadoActa < EstadoActaSesion.Aprobada, ct));
+        var (pdf, errorPdf) = await actas.PdfActaAsync(s, ctx.EstadoActa < EstadoActaSesion.Aprobada, ct);
+        if (pdf is null) return Conflicto(errorPdf!);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "acta.descarga", Descripcion: $"Descarga del {(ctx.EstadoActa < EstadoActaSesion.Aprobada ? "borrador del " : "")}acta {ctx.Organo.Codigo}-{s.Numero}.",
             EntidadTipo: "SesionOrgano", EntidadId: s.Id.ToString()), ct);
         return Results.File(pdf, "application/pdf", $"acta-{ctx.Organo.Codigo}-{s.Numero}.pdf");
     }
 
     private static async Task<IResult> Circular(Guid sid, SolicitudCircular c, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, ServicioNotificaciones avisos,
-        IRegistroBitacora bitacora, CancellationToken ct)
+        IRegistroBitacora bitacora, Infraestructura.Oficina.ServicioOficina oficina, TimeProvider reloj, CancellationToken ct)
     {
         var (ctx, error) = await CargarAsync(sid, true, http, db, acceso, ct);
         if (ctx is null) return error!;
         var s = ctx.Sesion;
         if (ctx.EstadoActa is not (EstadoActaSesion.EnRedaccion or EstadoActaSesion.EnRevision)) return Conflicto("Solo se circula el borrador de un acta en redacción.");
+        // Lo último que se escribió en el editor entra en el borrador que se circula.
+        if (await ActaWordApi.AsegurarGuardadoAsync(s, db, oficina, reloj, ct) is { } sinGuardar) return Conflicto(sinGuardar);
         s.EstadoActa = EstadoActaSesion.EnRevision; s.ActaCirculadaEn = DateTimeOffset.UtcNow; s.ObservacionesHasta = c.Hasta;
         await db.SaveChangesAsync(ct);
         var miembros = await MiembrosAvisoAsync(db, s.OrganoId, ct);
@@ -955,7 +963,8 @@ public static class ActasApi
             if (firmantesPrevios.Any(f => f.Firmo) && await db.DocumentosSesion.AnyAsync(x => x.SesionId == sid && x.DocumentoId == previo && x.Tipo == TipoDocumentoSesion.Acta, ct))
                 return Conflicto("El acta emitida ya tiene firmas: no se vuelve a emitir. Las correcciones se hacen constar en una nota en el acta siguiente.");
         }
-        var pdf = DocumentosActas.Acta(await actas.DatosAsync(s, false, ct));
+        var (pdf, errorPdf) = await actas.PdfActaAsync(s, false, ct);
+        if (pdf is null) return Conflicto(errorPdf!);
         var expediente = await actas.ExpedienteAsync(s, o, ctx.Ambito.UsuarioId, ct);
         var tipo = s.Tipo == TipoSesionOrgano.Ordinaria ? "ordinaria" : "extraordinaria";
         var doc = await actas.GuardarPdfAsync(pdf, $"Acta de la sesión {tipo} {o.Codigo}-{s.Numero}", "ACT", $"Acta de la sesión {tipo} {s.Numero} del {o.Nombre}, del {s.Fecha:dd/MM/yyyy}.",

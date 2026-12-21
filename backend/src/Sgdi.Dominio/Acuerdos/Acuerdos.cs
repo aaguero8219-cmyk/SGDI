@@ -142,6 +142,14 @@ public sealed class SesionOrgano : Entidad, IAuditable, IConFechas
     public DateTimeOffset? ActaFirmadaEn { get; set; }
     public Guid? LibroId { get; set; }
     public int? Asiento { get; set; }
+    /// <summary>Texto del acta trabajado en Word (borrador depurado por la Secretaría); sin él, el acta se arma con los datos de la sesión.</summary>
+    public Produccion.ArchivoCifrado? ActaDocx { get; set; }
+    /// <summary>Cambia cada vez que el editor entrega una versión cerrada: invalida las sesiones del editor abiertas con la anterior.</summary>
+    public int VersionActaDocx { get; set; }
+    public DateTimeOffset? ActaDocxGuardadoEn { get; set; }
+    /// <summary>PDF del acta publicado en el portal (se publica al aprobarse y se sustituye por la versión firmada).</summary>
+    public Produccion.ArchivoCifrado? ActaPublica { get; set; }
+    public DateTimeOffset? ActaPublicadaEn { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }
 }

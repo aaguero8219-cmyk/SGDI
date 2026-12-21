@@ -8,6 +8,7 @@ import { NotificacionesService } from '@core/notificaciones.service';
 import { SesionService } from '@core/sesion.service';
 import { FechaPipe } from '@shared/comunes';
 import { Icono } from '@shared/icono';
+import { EditorOficinaComponente } from '@shared/editor-oficina';
 import { Selector } from '@shared/selector';
 import {
   Asistente, EstadoAsistencia, EstadoPunto, FichaSesion, Mayoria, ModalidadSesion, NOMBRE_ASISTENCIA, NOMBRE_ESTADO_ACTA, NOMBRE_ESTADO_PUNTO, NOMBRE_ESTADO_SESION,
@@ -17,7 +18,7 @@ import {
 import { NIVELES, NOMBRE_TIPO, TIPOS, TipoAcuerdo, fuenteDocumentos, fuentePersonas } from './modelo';
 
 type Pestana = 'preparacion' | 'asistencia' | 'desarrollo' | 'acta' | 'expediente';
-type Dialogo = 'punto' | 'urgente' | 'documento' | 'convocar' | 'iniciar' | 'votar' | 'finalizar' | 'circular' | 'cancelar' | 'observacion' | 'resolver' | 'intervencion';
+type Dialogo = 'punto' | 'urgente' | 'documento' | 'convocar' | 'iniciar' | 'votar' | 'finalizar' | 'circular' | 'cancelar' | 'observacion' | 'resolver' | 'intervencion' | 'retirar';
 
 interface FilaVoto { usuarioId: string; nombre: string; sentido: Sentido; razonamiento: string }
 
@@ -49,7 +50,7 @@ function pestanaInicial(d: FichaSesion): Pestana {
  */
 @Component({
   selector: 'app-sesion-ficha',
-  imports: [FormsModule, RouterLink, Icono, FechaPipe, Selector],
+  imports: [FormsModule, RouterLink, Icono, FechaPipe, Selector, EditorOficinaComponente],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(window:beforeunload)': 'antesDeSalir($event)' },
   styles: `
@@ -93,6 +94,9 @@ function pestanaInicial(d: FichaSesion): Pestana {
     .lista-sim li { display: flex; gap: .5rem; align-items: center; justify-content: space-between; padding: .5rem 0; border-top: 1px solid var(--borde, #e2e7f0); flex-wrap: wrap; }
     .lista-sim li > div { min-width: 0; overflow-wrap: anywhere; }
     .sf-firmas li b { font-weight: 600; }
+    .sf-nota-word { display: flex; gap: .4rem; align-items: flex-start; margin: .2rem 0 .6rem; font-size: .85rem; color: var(--texto-tenue, #5b6474); }
+    .sf-nota-word app-icono { flex: none; margin-top: .15rem; color: var(--aviso, #b45309); }
+    .sf-editor { margin-top: .8rem; }
     textarea.largo { min-height: 9rem; }
     .sf-guia { display: flex; gap: .7rem; align-items: center; flex-wrap: wrap; padding: .7rem .9rem; margin-bottom: 1rem; border-radius: 10px;
       border: 1px solid #bfdbfe; background: #eff6ff; color: #1e3a8a; font-size: .9rem; }
@@ -401,6 +405,35 @@ function pestanaInicial(d: FichaSesion): Pestana {
               } @else if (d.sesion.notaCorreccion) { <p style="margin-top:.6rem"><b>Nota de corrección:</b> {{ d.sesion.notaCorreccion }}</p> }
             </section>
 
+            @if (d.sesion.actaEnWord || wordEditable()) {
+              <section class="tarjeta">
+                <div class="tarjeta-cab"><div><h2>Texto del acta en Word</h2>
+                  <p>@if (d.sesion.actaEnWord) { La Secretaría depura el acta en Word{{ d.sesion.actaDocxGuardadoEn ? '; último guardado el ' + (d.sesion.actaDocxGuardadoEn | fecha) : '' }}. De este documento salen el borrador que se circula, el acta para firma y la que se publica en el portal. }
+                    @else { El acta se arma sola con los datos de la sesión (asistencia, artículos, deliberación y votaciones).{{ wordEditable() && d.puede.gestionar && oficina() ? ' Pásela a Word para depurar la redacción mientras es borrador.' : '' }} }</p></div>
+                  <div class="fila-btn">
+                    @if (d.sesion.actaEnWord) {
+                      <button class="btn sec chico" type="button" (click)="alternarEditor()" [disabled]="enviando()">
+                        <app-icono [nombre]="editorAbierto() ? 'x' : wordEditable() && d.puede.gestionar ? 'pen-line' : 'eye'" [tam]="14" />{{ editorAbierto() ? 'Cerrar el editor' : wordEditable() && d.puede.gestionar ? 'Editar en Word' : 'Ver en Word' }}</button>
+                      <button class="btn fantasma chico" type="button" (click)="descargarWord()"><app-icono nombre="file-down" [tam]="14" />Descargar .docx</button>
+                    } @else if (wordEditable() && d.puede.gestionar && oficina()) {
+                      <button class="btn chico" type="button" (click)="pasarAWord()" [disabled]="enviando()"><app-icono nombre="pen-line" [tam]="14" />Editar en Word</button>
+                    }
+                  </div></div>
+                @if (d.sesion.actaEnWord && wordEditable() && d.puede.gestionar) {
+                  <p class="sf-nota-word"><app-icono nombre="triangle-alert" [tam]="14" />Lo que cambie después en asistencia, deliberación o votaciones ya no pasa solo al acta: escríbalo en el Word o vuelva a generarlo.</p>
+                  <div class="fila-btn">
+                    <label class="btn fantasma chico"><app-icono nombre="upload" [tam]="14" />Subir .docx
+                      <input type="file" hidden accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" (change)="subirWord($event)" /></label>
+                    <button class="btn fantasma chico" type="button" (click)="regenerarWord()" [disabled]="enviando()"><app-icono nombre="refresh-cw" [tam]="14" />Volver a generar con los datos</button>
+                    <button class="btn fantasma chico" type="button" (click)="descartarWord()" [disabled]="enviando()"><app-icono nombre="trash-2" [tam]="14" />Descartar el Word</button>
+                  </div>
+                }
+                @if (editorAbierto() && d.sesion.actaEnWord) {
+                  <app-editor-oficina class="sf-editor" [url]="urlEditor()" [recarga]="recargaEditor()" aria-label="Texto del acta" />
+                }
+              </section>
+            }
+
             <section class="tarjeta">
               <div class="tarjeta-cab"><div><h2>Observaciones de los miembros</h2><p>Se resuelven antes de aprobar el acta. Las de forma no son recurso de revisión (art. 55.3 LGAP).</p></div>
                 @if (d.puede.observar) { <button class="btn sec chico" type="button" (click)="abrir('observacion')"><app-icono nombre="message-square-quote" [tam]="14" />Hacer una observación</button> }</div>
@@ -435,6 +468,22 @@ function pestanaInicial(d: FichaSesion): Pestana {
                 </ul>
               }
             </section>
+
+            @if (d.sesion.actaAprobada) {
+              <section class="tarjeta">
+                <div class="tarjeta-cab"><div><h2>Portal de transparencia</h2>
+                  <p>@if (!d.organo.publicarEnPortal) { Este órgano no publica sus actas en el portal; se activa en Órganos colegiados. }
+                    @else if (d.sesion.actaPublicadaEn) { Publicada el {{ d.sesion.actaPublicadaEn | fecha }}{{ d.sesion.estadoActa === 'Firmada' || d.sesion.estadoActa === 'Asentada' ? ', versión firmada.' : '. Al quedar firmada se sustituye por la versión firmada.' }} }
+                    @else { El acta aprobada aún no está publicada en el portal. }</p></div>
+                  <div class="fila-btn">
+                    @if (d.sesion.actaPublicadaEn) { <a class="btn sec chico" href="/portal/acuerdos?vista=actas" target="_blank" rel="noopener"><app-icono nombre="link" [tam]="14" />Ver en el portal</a> }
+                    @if (d.puede.gestionar && d.organo.publicarEnPortal) {
+                      <button class="btn chico" [class.sec]="!!d.sesion.actaPublicadaEn" type="button" (click)="publicar()" [disabled]="enviando()"><app-icono nombre="upload" [tam]="14" />{{ d.sesion.actaPublicadaEn ? 'Volver a publicar' : 'Publicar en el portal' }}</button>
+                      @if (d.sesion.actaPublicadaEn) { <button class="btn fantasma chico" type="button" (click)="abrir('retirar')"><app-icono nombre="eye-off" [tam]="14" />Retirar del portal</button> }
+                    }
+                  </div></div>
+              </section>
+            }
           </div>
         }
 
@@ -597,6 +646,7 @@ function pestanaInicial(d: FichaSesion): Pestana {
               <label class="campo"><span>Observaciones hasta (opcional)</span><input type="date" name="hasta" [ngModel]="fechaSel()" (ngModelChange)="fechaSel.set($event)" /></label>
             }
             @case ('cancelar') { <label class="campo"><span>Motivo</span><textarea name="mot" maxlength="1000" [ngModel]="texto()" (ngModelChange)="texto.set($event)"></textarea></label> }
+            @case ('retirar') { <label class="campo"><span>Motivo (queda en la bitácora)</span><textarea name="motivo" maxlength="500" [ngModel]="texto()" (ngModelChange)="texto.set($event)" placeholder="Por ejemplo: contiene datos personales que deben suprimirse"></textarea></label> }
             @case ('observacion') { <label class="campo"><span>Observación al borrador</span><textarea name="obs" maxlength="4000" [ngModel]="texto()" (ngModelChange)="texto.set($event)" placeholder="Artículo, texto actual y texto propuesto"></textarea></label> }
             @case ('resolver') {
               <fieldset style="border:0;padding:0;margin:0 0 .6rem;display:flex;gap:1rem">
@@ -805,6 +855,7 @@ export class SesionFicha {
   });
 
   constructor() {
+    firstValueFrom(this.http.get<{ disponible: boolean }>('/api/oficina/estado')).then((r) => this.oficina.set(r.disponible), () => this.oficina.set(false));
     effect(() => {
       const id = this.id();
       const p = this.pestana();
@@ -1094,6 +1145,78 @@ export class SesionFicha {
     });
   }
 
+  // ── Acta en Word y portal ──
+
+  protected readonly editorAbierto = signal(false);
+  protected readonly recargaEditor = signal(0);
+  /** El Word del acta se edita mientras es borrador: en redacción o circulado para observaciones. */
+  protected readonly wordEditable = computed(() => {
+    const e = this.f()?.sesion.estadoActa;
+    return e === 'EnRedaccion' || e === 'EnRevision';
+  });
+  /** ¿Hay servidor de documentos? Sin él no se ofrece pasar el acta a Word. */
+  protected readonly oficina = signal(false);
+  protected readonly urlEditor = computed(() => `/api/acuerdos/sesiones/${this.id()}/acta/editor`);
+
+  protected pasarAWord(): void {
+    void this.accion(async () => {
+      await firstValueFrom(this.http.post(`${this.base}/acta/word`, {}));
+      this.recargaEditor.update((n) => n + 1);
+      this.editorAbierto.set(true);
+    }, 'El acta quedó en Word: depúrela en el editor; los cambios se guardan solos.');
+  }
+
+  /** Al cerrar el editor se pide que entregue lo último escrito, para que el PDF y la ficha lo reflejen. */
+  protected alternarEditor(): void {
+    if (!this.editorAbierto()) { this.recargaEditor.update((n) => n + 1); this.editorAbierto.set(true); return; }
+    this.editorAbierto.set(false);
+    if (this.wordEditable() && this.f()?.puede.gestionar) void this.accion(() => firstValueFrom(this.http.post(`${this.base}/acta/word/guardar`, {})));
+  }
+
+  protected async descargarWord(): Promise<void> {
+    try {
+      const b = await firstValueFrom(this.http.get(`${this.base}/acta/word`, { responseType: 'blob' }));
+      const d = this.f();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(b);
+      a.download = `acta-${d?.organo.codigo ?? ''}-${d?.sesion.numero ?? ''}.docx`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    } catch (e) { this.avisos.error(mensajeError(e)); }
+  }
+
+  protected subirWord(ev: Event): void {
+    const input = ev.target as HTMLInputElement;
+    const f = input.files?.[0];
+    input.value = '';
+    if (!f) return;
+    if (!confirm(`Se reemplaza el texto del acta con «${f.name}». ¿Continuar?`)) return;
+    const fd = new FormData();
+    fd.append('archivo', f);
+    void this.accion(async () => {
+      await firstValueFrom(this.http.put(`${this.base}/acta/word`, fd));
+      this.recargaEditor.update((n) => n + 1);
+    }, 'Word del acta cargado.');
+  }
+
+  protected regenerarWord(): void {
+    if (!confirm('Se vuelve a generar el Word con los datos actuales de la sesión y se pierde lo editado en él. ¿Continuar?')) return;
+    void this.accion(async () => {
+      await firstValueFrom(this.http.post(`${this.base}/acta/word?regenerar=true`, {}));
+      this.recargaEditor.update((n) => n + 1);
+    }, 'Word del acta generado de nuevo.');
+  }
+
+  protected descartarWord(): void {
+    if (!confirm('Se descarta el Word y el acta vuelve a armarse sola con los datos de la sesión. ¿Continuar?')) return;
+    this.editorAbierto.set(false);
+    void this.accion(() => firstValueFrom(this.http.delete(`${this.base}/acta/word`)), 'Se descartó el Word del acta.');
+  }
+
+  protected publicar(): void {
+    void this.accion(() => firstValueFrom(this.http.post(`${this.base}/acta/publicar`, {})), 'Acta publicada en el portal de transparencia.');
+  }
+
   protected asentar(): void { void this.accion(() => firstValueFrom(this.http.post(`${this.base}/acta/asentar`, {})), 'Acta asentada en el libro.'); }
 
   protected abrirResolver(id: string): void { this.obsSel.set(id); this.incorporar.set(true); this.texto.set(''); this.abrir('resolver'); }
@@ -1101,7 +1224,7 @@ export class SesionFicha {
   // ── Diálogo ──
 
   protected abrir(d: Dialogo): void {
-    if (d === 'convocar' || d === 'cancelar' || d === 'observacion') this.texto.set('');
+    if (d === 'convocar' || d === 'cancelar' || d === 'observacion' || d === 'retirar') this.texto.set('');
     if (d === 'circular') this.fechaSel.set('');
     this.errorDlg.set('');
     this.dialogo.set(d);
@@ -1122,6 +1245,7 @@ export class SesionFicha {
       case 'circular': return 'Circular el borrador del acta';
       case 'cancelar': return 'Cancelar la sesión';
       case 'observacion': return 'Observación al acta';
+      case 'retirar': return 'Retirar el acta del portal';
       case 'resolver': return 'Resolver la observación';
       case 'intervencion': return this.inId() ? 'Editar intervención' : 'Nueva intervención';
     }
@@ -1137,6 +1261,7 @@ export class SesionFicha {
       case 'circular': return 'Circular';
       case 'cancelar': return 'Cancelar la sesión';
       case 'observacion': return 'Enviar';
+      case 'retirar': return 'Retirar';
       default: return 'Guardar';
     }
   }
@@ -1218,6 +1343,10 @@ export class SesionFicha {
         return;
       case 'cancelar':
         await firstValueFrom(this.http.post(`${this.base}/cancelar`, { motivo: this.texto().trim() || null }));
+        return;
+      case 'retirar':
+        await firstValueFrom(this.http.post(`${this.base}/acta/retirar-portal`, { motivo: this.texto().trim() }));
+        this.avisos.ok('Acta retirada del portal.');
         return;
       case 'observacion':
         await firstValueFrom(this.http.post(`${this.base}/observaciones`, { texto: this.texto().trim() }));

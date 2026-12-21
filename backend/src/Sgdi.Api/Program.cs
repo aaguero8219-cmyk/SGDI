@@ -394,6 +394,7 @@ SeguimientoPeriodicoApi.Mapear(app);
 OrdenDelDiaAcuerdosApi.Mapear(app);
 ActasApi.Mapear(app);
 LibrosActasApi.Mapear(app);
+ActaWordApi.Mapear(app);
 SalasDatosApi.Mapear(app);
 PaqueteLegalApi.Mapear(app);
 CumplimientoApi.Mapear(app);

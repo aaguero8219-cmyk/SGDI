@@ -20,7 +20,7 @@ namespace Sgdi.Api.Funciones;
 /// </summary>
 public static class OficinaApi
 {
-    private const long MaximoDocx = 50L * 1024 * 1024;
+    internal const long MaximoDocx = 50L * 1024 * 1024;
 
     public static void Mapear(IEndpointRouteBuilder app)
     {
@@ -128,7 +128,7 @@ public static class OficinaApi
 
     // ---------- Editor ----------
 
-    private static JsonObject Configuracion(ServicioOficina oficina, string clave, string titulo, string urlArchivo, string urlRetorno, Guid usuario, string nombre,
+    internal static JsonObject Configuracion(ServicioOficina oficina, string clave, string titulo, string urlArchivo, string urlRetorno, Guid usuario, string nombre,
         string modo, bool editar, bool revisar, bool comentar, bool controlCambios)
     {
         var cfg = new JsonObject
@@ -223,7 +223,7 @@ public static class OficinaApi
     }
 
     /// <summary>Lee y verifica el aviso del servidor de documentos (JWT en el cuerpo o en la cabecera Authorization).</summary>
-    private static async Task<JsonObject?> AvisoAsync(HttpContext http, ServicioOficina oficina, CancellationToken ct)
+    internal static async Task<JsonObject?> AvisoAsync(HttpContext http, ServicioOficina oficina, CancellationToken ct)
     {
         JsonObject? cuerpo;
         try { cuerpo = await JsonNode.ParseAsync(http.Request.Body, cancellationToken: ct) as JsonObject; }
@@ -235,8 +235,8 @@ public static class OficinaApi
         return null;
     }
 
-    private static readonly object Listo = new { error = 0 };
-    private static readonly object Rechazado = new { error = 1 };
+    internal static readonly object Listo = new { error = 0 };
+    internal static readonly object Rechazado = new { error = 1 };
 
     /// <summary>
     /// Retorno del editor. Estados: 2 = se cerró con cambios (guardar y cambiar la clave), 6 = guardado forzado (guardar y

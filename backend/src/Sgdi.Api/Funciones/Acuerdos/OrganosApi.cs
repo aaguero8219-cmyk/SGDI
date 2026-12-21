@@ -161,7 +161,7 @@ public static class OrganosApi
 
     /// <summary>Al aprobarse el acta, los acuerdos ordinarios de la sesión quedan en firme; los que ya tienen responsable se comunican.</summary>
     private static async Task<IResult> AprobarActa(Guid sid, SolicitudAprobarActa s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso,
-        ServicioAcuerdos servicio, CancellationToken ct)
+        ServicioAcuerdos servicio, ServicioActas actas, CancellationToken ct)
     {
         var sesion = await db.SesionesOrgano.FirstOrDefaultAsync(x => x.Id == sid, ct);
         if (sesion is null) return Respuestas.NoEncontrado("La sesión");
@@ -180,7 +180,8 @@ public static class OrganosApi
             sesion.ActaDocumentoId = d;
         }
         var (firmes, comunicados) = await servicio.AprobarActaAsync(sesion, s.AprobadaEnSesionId, amb.UsuarioId, "por la Secretaría", ct);
-        return Results.Ok(new { firmes, comunicados });
+        var portal = await actas.PublicarAlAprobarAsync(sesion, amb.UsuarioId, ct);
+        return Results.Ok(new { firmes, comunicados, portal });
     }
 
     /// <summary>

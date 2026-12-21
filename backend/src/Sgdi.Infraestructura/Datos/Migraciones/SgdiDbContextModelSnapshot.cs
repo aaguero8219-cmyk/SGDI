@@ -18,7 +18,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261220183423_ActasSesiones";
+    public override string LastMigrationId => "20261221014236_ActaWordPortal";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1561,9 +1561,17 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("acta_documento_id");
 
+                b.Property<DateTimeOffset?>("ActaDocxGuardadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("acta_docx_guardado_en");
+
                 b.Property<DateTimeOffset?>("ActaFirmadaEn")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("acta_firmada_en");
+
+                b.Property<DateTimeOffset?>("ActaPublicadaEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("acta_publicada_en");
 
                 b.Property<Guid?>("AprobadaEnSesionId")
                     .HasColumnType("uuid")
@@ -1694,6 +1702,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(14)
                     .HasColumnType("character varying(14)")
                     .HasColumnName("tipo");
+
+                b.Property<int>("VersionActaDocx")
+                    .HasColumnType("integer")
+                    .HasColumnName("version_acta_docx");
 
                 b.HasKey("Id")
                     .HasName("pk_sesiones_organo");
@@ -10350,6 +10362,108 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired()
                     .HasConstraintName("fk_sesiones_organo_organos_colegiados_organo_id");
+
+                b.OwnsOne("Sgdi.Dominio.Produccion.ArchivoCifrado", "ActaDocx", b1 =>
+                    {
+                        b1.Property<Guid>("SesionOrganoId")
+                            .HasColumnType("uuid")
+                            .HasColumnName("id");
+
+                        b1.Property<string>("DekEnvuelta")
+                            .IsRequired()
+                            .HasMaxLength(200)
+                            .HasColumnType("character varying(200)")
+                            .HasColumnName("acta_docx_dek");
+
+                        b1.Property<string>("HuellaSha256")
+                            .IsRequired()
+                            .HasMaxLength(64)
+                            .HasColumnType("character varying(64)")
+                            .HasColumnName("acta_docx_sha256");
+
+                        b1.Property<string>("KekId")
+                            .IsRequired()
+                            .HasMaxLength(60)
+                            .HasColumnType("character varying(60)")
+                            .HasColumnName("acta_docx_kek");
+
+                        b1.Property<string>("Proveedor")
+                            .IsRequired()
+                            .HasMaxLength(30)
+                            .HasColumnType("character varying(30)")
+                            .HasColumnName("acta_docx_proveedor");
+
+                        b1.Property<long>("Tamano")
+                            .HasColumnType("bigint")
+                            .HasColumnName("acta_docx_tamano");
+
+                        b1.Property<string>("Ubicacion")
+                            .IsRequired()
+                            .HasMaxLength(400)
+                            .HasColumnType("character varying(400)")
+                            .HasColumnName("acta_docx_ubicacion");
+
+                        b1.HasKey("SesionOrganoId");
+
+                        b1.ToTable("sesiones_organo");
+
+                        b1.WithOwner()
+                            .HasForeignKey("SesionOrganoId")
+                            .HasConstraintName("fk_sesiones_organo_sesiones_organo_id");
+                    });
+
+                b.OwnsOne("Sgdi.Dominio.Produccion.ArchivoCifrado", "ActaPublica", b1 =>
+                    {
+                        b1.Property<Guid>("SesionOrganoId")
+                            .HasColumnType("uuid")
+                            .HasColumnName("id");
+
+                        b1.Property<string>("DekEnvuelta")
+                            .IsRequired()
+                            .HasMaxLength(200)
+                            .HasColumnType("character varying(200)")
+                            .HasColumnName("acta_publica_dek");
+
+                        b1.Property<string>("HuellaSha256")
+                            .IsRequired()
+                            .HasMaxLength(64)
+                            .HasColumnType("character varying(64)")
+                            .HasColumnName("acta_publica_sha256");
+
+                        b1.Property<string>("KekId")
+                            .IsRequired()
+                            .HasMaxLength(60)
+                            .HasColumnType("character varying(60)")
+                            .HasColumnName("acta_publica_kek");
+
+                        b1.Property<string>("Proveedor")
+                            .IsRequired()
+                            .HasMaxLength(30)
+                            .HasColumnType("character varying(30)")
+                            .HasColumnName("acta_publica_proveedor");
+
+                        b1.Property<long>("Tamano")
+                            .HasColumnType("bigint")
+                            .HasColumnName("acta_publica_tamano");
+
+                        b1.Property<string>("Ubicacion")
+                            .IsRequired()
+                            .HasMaxLength(400)
+                            .HasColumnType("character varying(400)")
+                            .HasColumnName("acta_publica_ubicacion");
+
+                        b1.HasKey("SesionOrganoId");
+
+                        b1.ToTable("sesiones_organo");
+
+                        b1.WithOwner()
+                            .HasForeignKey("SesionOrganoId")
+                            .HasConstraintName("fk_sesiones_organo_sesiones_organo_id");
+                    });
+
+                b.Navigation("ActaDocx");
+
+                b.Navigation("ActaPublica");
             });
 
         modelBuilder.Entity("Sgdi.Dominio.Acuerdos.TrasladoAcuerdo", b =>

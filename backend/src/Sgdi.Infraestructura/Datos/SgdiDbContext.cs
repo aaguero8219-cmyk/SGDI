@@ -1716,6 +1716,8 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.HasIndex(x => new { x.OrganoId, x.Fecha });
             e.HasOne<Expediente>().WithMany().HasForeignKey(x => x.ExpedienteId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne<LibroActas>().WithMany().HasForeignKey(x => x.LibroId).OnDelete(DeleteBehavior.Restrict);
+            e.OwnsOne(x => x.ActaDocx, a => Archivo(a, "acta_docx_"));
+            e.OwnsOne(x => x.ActaPublica, a => Archivo(a, "acta_publica_"));
         });
         m.Entity<PuntoSesion>(e =>
         {

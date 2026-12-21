@@ -9,6 +9,7 @@ using Sgdi.Infraestructura.Busqueda;
 using Sgdi.Infraestructura.Datos;
 using Sgdi.Infraestructura.Documentos;
 using Sgdi.Infraestructura.Firmas;
+using Sgdi.Infraestructura.Oficina;
 using Sgdi.Infraestructura.Parametrizacion;
 
 namespace Sgdi.Api.Funciones.Acuerdos;
@@ -21,7 +22,7 @@ public sealed record FirmanteEstado(Guid UsuarioId, string Nombre, string Calida
 /// firmantes, asiento en el libro legalizado y verificación de integridad.
 /// </summary>
 public sealed class ServicioActas(SgdiDbContext db, ServicioAlmacenamiento almacenamiento, ServicioFirma firmas, FirmaPades pades, ServicioConsecutivos consecutivos,
-    IServicioParametros parametros, IRegistroBitacora bitacora, TimeProvider reloj)
+    IServicioParametros parametros, IRegistroBitacora bitacora, TimeProvider reloj, ServicioOficina oficina, ILogger<ServicioActas> log)
 {
     public async Task<MarcaActa> MarcaAsync(CancellationToken ct)
         => new(await parametros.TextoAsync(ClavesParametro.NombreEmpresa, ct) ?? "", await parametros.TextoAsync(ClavesParametro.ColorPrimario, ct) ?? "#1e4fd8",
@@ -196,7 +197,88 @@ public sealed class ServicioActas(SgdiDbContext db, ServicioAlmacenamiento almac
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "acta.firmada", Severidad: SeveridadEvento.Media,
             Descripcion: $"El acta {o.Codigo}-{s.Numero} quedó firmada por {string.Join(", ", firmantes.Select(f => f.Nombre))}.", EntidadTipo: "SesionOrgano", EntidadId: s.Id.ToString()), ct);
         var asiento = await AsentarAsync(s, usuarioId, ct);
+        // En el portal, la versión aprobada se sustituye por la firmada.
+        if (s.ActaPublica is not null && await PublicarAsync(s, o, usuarioId, ct) is { } motivo)
+            log.LogWarning("No se pudo publicar la versión firmada del acta {Sesion}: {Motivo}", s.Id, motivo);
         return asiento ?? "El acta quedó firmada y asentada en el libro de actas.";
+    }
+
+    // ── Acta en Word y publicación en el portal ──
+
+    /// <summary>
+    /// PDF del acta: el Word que depuró la Secretaría (lo convierte el editor de oficina, con la marca de borrador y la nota de
+    /// corrección si las lleva) o, si no se trabajó en Word, el que se arma con los datos de la sesión.
+    /// </summary>
+    public async Task<(byte[]? Pdf, string? Error)> PdfActaAsync(SesionOrgano s, bool borrador, CancellationToken ct)
+    {
+        if (s.ActaDocx is null) return (DocumentosActas.Acta(await DatosAsync(s, borrador, ct)), null);
+        if (!oficina.Configurado) return (null, "El acta se trabaja en Word y el editor de oficina no está disponible para convertirla a PDF.");
+        var docx = await almacenamiento.LeerArchivoAsync(s.ActaDocx, ct);
+        if (borrador) docx = WordActa.ConMarcaBorrador(docx);
+        if (!string.IsNullOrWhiteSpace(s.NotaCorreccion)) docx = WordActa.ConNota(docx, s.NotaCorreccion!);
+        try { return (await OficinaApi.PdfDesdeWordAsync(docx, $"Acta {s.Numero}", oficina, ct), null); }
+        catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException && !ct.IsCancellationRequested)
+        {
+            log.LogWarning(ex, "No se pudo convertir a PDF el Word del acta {Sesion}.", s.Id);
+            return (null, "El editor de oficina no pudo convertir el acta a PDF. Inténtelo de nuevo en unos minutos.");
+        }
+    }
+
+    /// <summary>
+    /// Publica el acta aprobada en el portal de transparencia (órganos que publican en el portal): la versión firmada si ya
+    /// la hay, o la aprobada. Sustituye la publicada antes. Devuelve null si se publicó, o el motivo por el que no.
+    /// </summary>
+    public async Task<string?> PublicarAsync(SesionOrgano s, OrganoColegiado o, Guid usuarioId, CancellationToken ct)
+    {
+        if (!o.PublicarEnPortal || !o.Activo) return "El órgano no publica en el portal de transparencia: actívelo en Órganos colegiados.";
+        if (!s.ActaAprobada) return "El acta se publica una vez aprobada por el órgano.";
+        byte[]? pdf = null;
+        if (s.ActaDocumentoId is { } docId && (ReglasActas.EstadoEfectivo(s.EstadoActa, s.ActaAprobada) >= EstadoActaSesion.Firmada || s.EstadoActa == EstadoActaSesion.SinIniciar))
+        {
+            var v = await db.Versiones.AsNoTracking().Where(x => x.DocumentoId == docId && x.DestruidaEn == null).OrderByDescending(x => x.Numero).FirstOrDefaultAsync(ct);
+            if (v is not null && v.TipoContenido == "application/pdf")
+            {
+                using var ms = new MemoryStream();
+                await almacenamiento.LeerAsync(v, ms, ct);
+                pdf = ms.ToArray();
+            }
+        }
+        if (pdf is null)
+        {
+            // Registrada sin pasar por el módulo de actas (solo número, fecha y aprobación): no hay con qué armar el acta.
+            if (s.EstadoActa == EstadoActaSesion.SinIniciar) return "Esta sesión no se redactó en el sistema y no tiene el acta en PDF: asocie el documento del acta.";
+            var (generado, error) = await PdfActaAsync(s, false, ct);
+            if (error is not null) return error;
+            pdf = generado!;
+        }
+        var anterior = s.ActaPublica;
+        s.ActaPublica = await almacenamiento.GuardarArchivoAsync(pdf, NivelesAcceso.Publico, ct);
+        s.ActaPublicadaEn = reloj.GetUtcNow();
+        await db.SaveChangesAsync(ct);
+        if (anterior is not null) await almacenamiento.EliminarArchivoAsync(anterior, ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "acta.publicada", UsuarioId: usuarioId,
+            Descripcion: $"Se publicó en el portal el acta {o.Codigo}-{s.Numero}{(anterior is null ? "" : " (sustituye la publicada antes)")}.", EntidadTipo: "SesionOrgano", EntidadId: s.Id.ToString()), ct);
+        return null;
+    }
+
+    /// <summary>Al aprobarse el acta: se publica si el órgano publica en el portal. No detiene la aprobación si falla.</summary>
+    public async Task<string?> PublicarAlAprobarAsync(SesionOrgano s, Guid usuarioId, CancellationToken ct)
+    {
+        var o = await db.OrganosColegiados.AsNoTracking().FirstAsync(x => x.Id == s.OrganoId, ct);
+        if (!o.PublicarEnPortal || !o.Activo || (s.EstadoActa == EstadoActaSesion.SinIniciar && s.ActaDocumentoId is null)) return null;
+        var motivo = await PublicarAsync(s, o, usuarioId, ct);
+        if (motivo is not null) log.LogWarning("No se publicó en el portal el acta aprobada {Sesion}: {Motivo}", s.Id, motivo);
+        return motivo;
+    }
+
+    public async Task RetirarDelPortalAsync(SesionOrgano s, OrganoColegiado o, Guid usuarioId, string motivo, CancellationToken ct)
+    {
+        if (s.ActaPublica is not { } anterior) return;
+        s.ActaPublica = null; s.ActaPublicadaEn = null;
+        await db.SaveChangesAsync(ct);
+        await almacenamiento.EliminarArchivoAsync(anterior, ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "acta.retirada_portal", UsuarioId: usuarioId, Severidad: SeveridadEvento.Media,
+            Descripcion: $"Se retiró del portal el acta {o.Codigo}-{s.Numero}. Motivo: {motivo}", EntidadTipo: "SesionOrgano", EntidadId: s.Id.ToString()), ct);
     }
 
     /// <summary>

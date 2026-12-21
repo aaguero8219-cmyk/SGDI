@@ -37,6 +37,15 @@ El proyecto de ley 25.169 propone cambiar la transcripción literal por un «res
 12. **Libro**: la Auditoría abre el tomo (razón de apertura), verifica la integridad y lo cierra (índice electrónico sellado y razón de cierre). Un acta alterada impide el cierre.
 13. **Certificaciones**: desde la ficha del acuerdo, la Secretaría emite la certificación sellada con su estado de firmeza.
 
+## Acta en Word y publicación en el portal
+
+- **Depurar en Word**: mientras el acta es borrador (en redacción o circulada para observaciones), la Secretaría pulsa «Editar en Word» en la pestaña Acta. El sistema genera el .docx con el mismo texto, membrete, folio y firmas del PDF, y lo abre en el editor de oficina (ONLYOFFICE) dentro del SGDI; los cambios se guardan solos. También puede descargarlo, trabajarlo en Word de escritorio y volver a subirlo.
+- Desde ese momento el borrador que se circula, el acta que se emite para firma y la que se publica salen de ese Word (lo convierte a PDF el servidor de documentos). Lo que se cambie después en asistencia, deliberación o votaciones ya no pasa solo al acta: se escribe en el Word o se vuelve a generar con los datos («Volver a generar» descarta lo editado; «Descartar el Word» regresa al acta armada con los datos).
+- La marca «BORRADOR — SIN APROBAR» y la nota de corrección no se escriben en el Word: se agregan al convertirlo.
+- **Al aprobarse el acta ya no se edita.** Si el órgano tiene activado «Publicar en el portal», el acta aprobada se publica sola en el portal de transparencia (Acuerdos → pestaña Actas, con su PDF) y, al quedar firmada, se sustituye por la versión firmada. Se publica el acta completa.
+- La Secretaría puede volver a publicarla o retirarla del portal con un motivo, que queda en la bitácora.
+- Requiere el servidor de documentos configurado (sección `Oficina`); sin él no se ofrece pasar el acta a Word.
+
 ## Permisos
 
 | Quién | Qué hace |
@@ -52,6 +61,7 @@ El proyecto de ley 25.169 propone cambiar la transcripción literal por un «res
 - `organos_colegiados`: integrantes, redacción de las intervenciones, firma de la Secretaría. `miembros_organo`: cargo, sin voto, orden.
 - Tablas nuevas: `puntos_sesion`, `intervenciones_punto`, `asistentes_sesion`, `votaciones_sesion`, `votos_sesion`, `observaciones_acta`, `documentos_sesion`, `libros_actas`, `asientos_libro_actas`.
 - Tipos documentales nuevos: `CNV` convocatoria, `CER` certificación, `LIB` razón de libro legal.
+- Migración `ActaWordPortal`: en `sesiones_organo`, el Word del acta (`acta_docx_*`, `version_acta_docx`, `acta_docx_guardado_en`) y el PDF publicado en el portal (`acta_publica_*`, `acta_publicada_en`).
 
 ## Puesta en marcha
 

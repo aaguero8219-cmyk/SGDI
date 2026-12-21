@@ -103,13 +103,124 @@ internal static class DocumentosActas
         return $"{r} {detalle}{calidad}.";
     }
 
+    // ── Texto del acta: lo comparten el PDF y el documento de Word ──
+
+    internal enum EstiloTramo { Normal, Negrita, Seminegrita, Cursiva }
+
+    internal sealed record TramoActa(string Texto, EstiloTramo Estilo = EstiloTramo.Normal);
+
+    /// <summary>Párrafo del acta: espacio antes y sangría en puntos.</summary>
+    internal sealed record BloqueActa(IReadOnlyList<TramoActa> Tramos, float Antes = 0, float Sangria = 0, bool Centrado = false, float Tamano = 12);
+
+    private static BloqueActa P(string texto, EstiloTramo estilo = EstiloTramo.Normal, float antes = 0, float sangria = 0) => new([new(texto, estilo)], antes, sangria);
+
+    private static BloqueActa P(float antes, params TramoActa[] tramos) => new(tramos, antes);
+
+    /// <summary>
+    /// Del título al cierre de la sesión y la nota de corrección (NTN-006 5.2.4): sin membrete ni firmas. El Word del acta se genera
+    /// sin la nota: se agrega al convertirlo a PDF, porque se consigna después de aprobada, cuando el Word ya no se edita.
+    /// </summary>
+    internal static List<BloqueActa> TextoActa(DatosActa d, bool conNota = true)
+    {
+        var s = d.Sesion;
+        var r = new List<BloqueActa>();
+        var tipo = s.Tipo == TipoSesionOrgano.Ordinaria ? "ordinaria" : "extraordinaria";
+        var presentes = d.Asistentes.Where(a => a.Tipo == TipoAsistente.Miembro && a.Estado == EstadoAsistencia.Presente).ToList();
+        var conVoto = presentes.Count(a => a.ConVoto);
+        r.Add(new([new(ReglasActas.TituloActa(d.CodigoOrgano, s), EstiloTramo.Negrita)], Centrado: true, Tamano: 13));
+        var lugar = s.Modalidad == ModalidadSesion.Virtual
+            ? $"de forma virtual{(string.IsNullOrWhiteSpace(s.EnlaceVirtual) ? "" : " mediante la plataforma institucional")}"
+            : s.Modalidad == ModalidadSesion.Hibrida ? $"de forma híbrida, en {s.Lugar ?? "la sede institucional"} y por medios telemáticos"
+            : $"de forma presencial en {s.Lugar ?? "la sede institucional"}";
+        var hora = s.HoraInicio ?? s.HoraConvocada;
+        r.Add(P($"Acta de la sesión {tipo} número {ReglasActas.NumeroSesionEnLetras(s)} del {d.Organo}, celebrada {lugar}"
+            + (hora is { } h ? $", a las {ReglasActas.HoraEnLetras(h)} del {ReglasActas.FechaEnLetras(s.Fecha)}" : $", el {ReglasActas.FechaEnLetras(s.Fecha)}")
+            + (s.SegundaConvocatoria ? ", en segunda convocatoria." : ".")));
+
+        // Registro de asistencia (NTN-006 5.2.4.2).
+        void Grupo(string encabezado, IReadOnlyList<AsistenteActa> lista, Func<AsistenteActa, string> linea)
+        {
+            if (lista.Count == 0) return;
+            r.Add(P(encabezado, EstiloTramo.Negrita, antes: 4));
+            foreach (var a in lista) r.Add(P(linea(a), sangria: 14));
+        }
+        string Remoto(AsistenteActa a) => a.Modalidad == ModalidadSesion.Virtual
+            ? $", por medios telemáticos{(string.IsNullOrWhiteSpace(a.Ubicacion) ? "" : $" desde {a.Ubicacion}")}" : "";
+        string Horas(AsistenteActa a) => (a.Ingreso, a.Salida) switch
+        {
+            ({ } i, { } o) => $" (ingresa a las {i:HH\\:mm}, se retira a las {o:HH\\:mm})",
+            ({ } i, null) when hora is { } h0 && i > h0 => $" (ingresa a las {i:HH\\:mm})",
+            (null, { } o) => $" (se retira a las {o:HH\\:mm})",
+            _ => "",
+        };
+        string Persona(AsistenteActa a) => $"{a.Nombre}{(string.IsNullOrWhiteSpace(a.Cargo) ? "" : $", {a.Cargo}")}";
+        Grupo("MIEMBROS PRESENTES:", presentes, a => Persona(a) + (a.ConVoto ? "" : " (con voz, sin voto)") + Remoto(a) + Horas(a));
+        Grupo("MIEMBROS AUSENTES CON JUSTIFICACIÓN:", d.Asistentes.Where(a => a.Tipo == TipoAsistente.Miembro && a.Estado == EstadoAsistencia.AusenteJustificado).ToList(),
+            a => Persona(a) + (string.IsNullOrWhiteSpace(a.Justificacion) ? "" : $": {a.Justificacion}"));
+        Grupo("MIEMBROS AUSENTES SIN JUSTIFICACIÓN:", d.Asistentes.Where(a => a.Tipo == TipoAsistente.Miembro && a.Estado == EstadoAsistencia.AusenteSinJustificar).ToList(), Persona);
+        Grupo("INVITADOS:", d.Asistentes.Where(a => a.Tipo == TipoAsistente.Invitado && a.Estado == EstadoAsistencia.Presente).ToList(), a => Persona(a) + Remoto(a) + Horas(a));
+        Grupo("FUNCIONARIOS:", d.Asistentes.Where(a => a.Tipo == TipoAsistente.Funcionario && a.Estado == EstadoAsistencia.Presente).ToList(), a => Persona(a) + Remoto(a) + Horas(a));
+        if (s.Estado == EstadoSesionOrgano.SinQuorum)
+            r.Add(P($"Transcurrido el plazo legal, no se alcanzó el quórum de {ReglasActas.EnLetras(s.QuorumRequerido)} miembros con voto (art. 53 LGAP): " +
+                "la sesión no se celebra y se levanta esta constancia.", antes: 6));
+        else if (s.QuorumRequerido > 0)
+            r.Add(P($"Se comprueba el quórum: {ReglasActas.EnLetras(conVoto)} de los {ReglasActas.EnLetras(d.Integrantes)} integrantes con voto presentes " +
+                $"(se requieren {ReglasActas.EnLetras(s.QuorumRequerido)}{(s.SegundaConvocatoria ? ", segunda convocatoria" : "")}).", antes: 6));
+
+        // Cuerpo: capítulos en romanos y artículos (NTN-006 5.2.4.3).
+        foreach (var cap in d.Puntos.Where(x => x.Estado != EstadoPunto.Retirado).GroupBy(x => x.Capitulo).OrderBy(g => g.Key))
+        {
+            r.Add(P($"CAPÍTULO {ReglasActas.Romano(cap.Key)}. {Capitulo(cap.Key, cap)}", EstiloTramo.Negrita, antes: 10));
+            foreach (var pt in cap)
+            {
+                var encabezado = new List<TramoActa> { new($"ARTÍCULO {pt.Numero.ToUpper(ReglasActas.Cr)}. ", EstiloTramo.Negrita), new(pt.Titulo, EstiloTramo.Negrita) };
+                if (pt.Urgente) encabezado.Add(new(" (asunto incluido por urgencia, art. 54.4 LGAP)", EstiloTramo.Cursiva));
+                r.Add(new(encabezado, 6));
+                if (!string.IsNullOrWhiteSpace(pt.Expositor)) r.Add(P($"Presenta: {pt.Expositor}."));
+                if (!string.IsNullOrWhiteSpace(pt.Descripcion)) r.Add(P(pt.Descripcion!));
+                if (pt.Estado == EstadoPunto.Pospuesto) r.Add(P("Se pospone el conocimiento de este asunto para una próxima sesión.", EstiloTramo.Cursiva));
+                if (!string.IsNullOrWhiteSpace(pt.Deliberacion)) r.Add(P(pt.Deliberacion!));
+                foreach (var i in pt.Intervenciones) r.Add(P(0, new($"{i.Orador}: ", EstiloTramo.Seminegrita), new(i.Texto)));
+                foreach (var v in pt.Votaciones)
+                {
+                    if (v.Tipo == TipoVotacion.Acuerdo && v.Resultado == ResultadoVotacion.Aprobada)
+                    {
+                        if (!string.IsNullOrWhiteSpace(v.Considerandos))
+                        {
+                            r.Add(P("CONSIDERANDO:", EstiloTramo.Negrita, antes: 4));
+                            r.Add(P(v.Considerandos!));
+                            r.Add(P("POR TANTO, SE ACUERDA:", EstiloTramo.Negrita));
+                        }
+                        r.Add(P(4, new($"ACUERDO {v.NumeroEnActa}. ", EstiloTramo.Negrita), new(v.Texto ?? v.Objeto)));
+                    }
+                    else if (v.Tipo == TipoVotacion.Acuerdo)
+                        r.Add(P($"Se somete a votación la propuesta «{v.Objeto}»{(string.IsNullOrWhiteSpace(v.Texto) ? "" : $": {v.Texto}")}", antes: 4));
+                    else
+                        r.Add(P($"Se somete a votación: {v.Objeto}.", antes: 4));
+                    r.Add(P(0, new("Votación: ", EstiloTramo.Seminegrita), new(TextoVotacion(v))));
+                    foreach (var x in v.Votos.Where(x => x.Sentido == SentidoVotoSesion.Inhibido))
+                        r.Add(P($"Se inhibe de votar {x.Nombre}: {x.Razonamiento}."));
+                    foreach (var x in v.Votos.Where(x => x.Sentido == SentidoVotoSesion.EnContra && !string.IsNullOrWhiteSpace(x.Razonamiento)))
+                        r.Add(P(0, new($"Voto salvado de {x.Nombre} (art. 57 LGAP): ", EstiloTramo.Seminegrita), new(x.Razonamiento!)));
+                    foreach (var x in v.Votos.Where(x => x.Sentido == SentidoVotoSesion.AFavor && !string.IsNullOrWhiteSpace(x.Razonamiento)))
+                        r.Add(P(0, new($"Voto razonado de {x.Nombre}: ", EstiloTramo.Seminegrita), new(x.Razonamiento!)));
+                    if (v.Firme && v.Resultado == ResultadoVotacion.Aprobada) r.Add(P("ACUERDO FIRME.", EstiloTramo.Negrita));
+                }
+            }
+        }
+
+        if (s.Estado != EstadoSesionOrgano.SinQuorum)
+            r.Add(P(s.HoraFin is { } horaFin
+                ? $"Sin más asuntos que tratar, se levanta la sesión a las {ReglasActas.HoraEnLetras(horaFin)}."
+                : "Sin más asuntos que tratar, se levanta la sesión.", antes: 10));
+        if (conNota && !string.IsNullOrWhiteSpace(s.NotaCorreccion))
+            r.Add(P(6, new("Nota de corrección: ", EstiloTramo.Negrita), new(s.NotaCorreccion!)));
+        return r;
+    }
+
     public static byte[] Acta(DatosActa d)
     {
         var s = d.Sesion;
-        var tipo = s.Tipo == TipoSesionOrgano.Ordinaria ? "ordinaria" : "extraordinaria";
-        var titulo = ReglasActas.TituloActa(d.CodigoOrgano, s);
-        var presentes = d.Asistentes.Where(a => a.Tipo == TipoAsistente.Miembro && a.Estado == EstadoAsistencia.Presente).ToList();
-        var conVoto = presentes.Count(a => a.ConVoto);
         return Document.Create(doc => doc.Page(p =>
         {
             p.Size(PageSizes.Letter);
@@ -121,106 +232,24 @@ internal static class DocumentosActas
             p.Content().Column(c =>
             {
                 c.Spacing(6);
-                c.Item().AlignCenter().Text(titulo).Bold().FontSize(13);
-                var lugar = s.Modalidad == ModalidadSesion.Virtual
-                    ? $"de forma virtual{(string.IsNullOrWhiteSpace(s.EnlaceVirtual) ? "" : " mediante la plataforma institucional")}"
-                    : s.Modalidad == ModalidadSesion.Hibrida ? $"de forma híbrida, en {s.Lugar ?? "la sede institucional"} y por medios telemáticos"
-                    : $"de forma presencial en {s.Lugar ?? "la sede institucional"}";
-                var hora = s.HoraInicio ?? s.HoraConvocada;
-                c.Item().Text(t =>
+                foreach (var b in TextoActa(d))
                 {
-                    t.Span($"Acta de la sesión {tipo} número {ReglasActas.NumeroSesionEnLetras(s)} del {d.Organo}, celebrada {lugar}");
-                    t.Span(hora is { } h ? $", a las {ReglasActas.HoraEnLetras(h)} del {ReglasActas.FechaEnLetras(s.Fecha)}" : $", el {ReglasActas.FechaEnLetras(s.Fecha)}");
-                    t.Span(s.SegundaConvocatoria ? ", en segunda convocatoria." : ".");
-                });
-
-                // Registro de asistencia (NTN-006 5.2.4.2).
-                void Grupo(string encabezado, IReadOnlyList<AsistenteActa> lista, Func<AsistenteActa, string> linea)
-                {
-                    if (lista.Count == 0) return;
-                    c.Item().PaddingTop(4).Text(encabezado).Bold();
-                    foreach (var a in lista) c.Item().PaddingLeft(14).Text(linea(a));
-                }
-                string Remoto(AsistenteActa a) => a.Modalidad == ModalidadSesion.Virtual
-                    ? $", por medios telemáticos{(string.IsNullOrWhiteSpace(a.Ubicacion) ? "" : $" desde {a.Ubicacion}")}" : "";
-                string Horas(AsistenteActa a) => (a.Ingreso, a.Salida) switch
-                {
-                    ({ } i, { } o) => $" (ingresa a las {i:HH\\:mm}, se retira a las {o:HH\\:mm})",
-                    ({ } i, null) when hora is { } h0 && i > h0 => $" (ingresa a las {i:HH\\:mm})",
-                    (null, { } o) => $" (se retira a las {o:HH\\:mm})",
-                    _ => "",
-                };
-                string Persona(AsistenteActa a) => $"{a.Nombre}{(string.IsNullOrWhiteSpace(a.Cargo) ? "" : $", {a.Cargo}")}";
-                Grupo("MIEMBROS PRESENTES:", presentes, a => Persona(a) + (a.ConVoto ? "" : " (con voz, sin voto)") + Remoto(a) + Horas(a));
-                Grupo("MIEMBROS AUSENTES CON JUSTIFICACIÓN:", d.Asistentes.Where(a => a.Tipo == TipoAsistente.Miembro && a.Estado == EstadoAsistencia.AusenteJustificado).ToList(),
-                    a => Persona(a) + (string.IsNullOrWhiteSpace(a.Justificacion) ? "" : $": {a.Justificacion}"));
-                Grupo("MIEMBROS AUSENTES SIN JUSTIFICACIÓN:", d.Asistentes.Where(a => a.Tipo == TipoAsistente.Miembro && a.Estado == EstadoAsistencia.AusenteSinJustificar).ToList(), Persona);
-                Grupo("INVITADOS:", d.Asistentes.Where(a => a.Tipo == TipoAsistente.Invitado && a.Estado == EstadoAsistencia.Presente).ToList(), a => Persona(a) + Remoto(a) + Horas(a));
-                Grupo("FUNCIONARIOS:", d.Asistentes.Where(a => a.Tipo == TipoAsistente.Funcionario && a.Estado == EstadoAsistencia.Presente).ToList(), a => Persona(a) + Remoto(a) + Horas(a));
-                if (s.Estado == EstadoSesionOrgano.SinQuorum)
-                    c.Item().PaddingTop(6).Text($"Transcurrido el plazo legal, no se alcanzó el quórum de {ReglasActas.EnLetras(s.QuorumRequerido)} miembros con voto (art. 53 LGAP): " +
-                        "la sesión no se celebra y se levanta esta constancia.");
-                else if (s.QuorumRequerido > 0)
-                    c.Item().PaddingTop(6).Text($"Se comprueba el quórum: {ReglasActas.EnLetras(conVoto)} de los {ReglasActas.EnLetras(d.Integrantes)} integrantes con voto presentes " +
-                        $"(se requieren {ReglasActas.EnLetras(s.QuorumRequerido)}{(s.SegundaConvocatoria ? ", segunda convocatoria" : "")}).");
-
-                // Cuerpo: capítulos en romanos y artículos (NTN-006 5.2.4.3).
-                foreach (var cap in d.Puntos.Where(x => x.Estado != EstadoPunto.Retirado).GroupBy(x => x.Capitulo).OrderBy(g => g.Key))
-                {
-                    c.Item().PaddingTop(10).Text($"CAPÍTULO {ReglasActas.Romano(cap.Key)}. {Capitulo(cap.Key, cap)}").Bold();
-                    foreach (var pt in cap)
+                    var item = c.Item();
+                    if (b.Antes > 0) item = item.PaddingTop(b.Antes);
+                    if (b.Sangria > 0) item = item.PaddingLeft(b.Sangria);
+                    if (b.Centrado) item = item.AlignCenter();
+                    item.Text(t =>
                     {
-                        c.Item().PaddingTop(6).Text(t =>
+                        foreach (var x in b.Tramos)
                         {
-                            t.Span($"ARTÍCULO {pt.Numero.ToUpper(ReglasActas.Cr)}. ").Bold();
-                            t.Span(pt.Titulo).Bold();
-                            if (pt.Urgente) t.Span(" (asunto incluido por urgencia, art. 54.4 LGAP)").Italic();
-                        });
-                        if (!string.IsNullOrWhiteSpace(pt.Expositor)) c.Item().Text($"Presenta: {pt.Expositor}.");
-                        if (!string.IsNullOrWhiteSpace(pt.Descripcion)) c.Item().Text(pt.Descripcion!);
-                        if (pt.Estado == EstadoPunto.Pospuesto) c.Item().Text("Se pospone el conocimiento de este asunto para una próxima sesión.").Italic();
-                        if (!string.IsNullOrWhiteSpace(pt.Deliberacion)) c.Item().Text(pt.Deliberacion!);
-                        foreach (var i in pt.Intervenciones)
-                            c.Item().Text(t => { t.Span($"{i.Orador}: ").SemiBold(); t.Span(i.Texto); });
-                        foreach (var v in pt.Votaciones)
-                        {
-                            if (v.Tipo == TipoVotacion.Acuerdo && v.Resultado == ResultadoVotacion.Aprobada)
-                            {
-                                if (!string.IsNullOrWhiteSpace(v.Considerandos))
-                                {
-                                    c.Item().PaddingTop(4).Text("CONSIDERANDO:").Bold();
-                                    c.Item().Text(v.Considerandos!);
-                                    c.Item().Text("POR TANTO, SE ACUERDA:").Bold();
-                                }
-                                c.Item().PaddingTop(4).Text(t =>
-                                {
-                                    t.Span($"ACUERDO {v.NumeroEnActa}. ").Bold();
-                                    t.Span(v.Texto ?? v.Objeto);
-                                });
-                            }
-                            else if (v.Tipo == TipoVotacion.Acuerdo)
-                                c.Item().PaddingTop(4).Text($"Se somete a votación la propuesta «{v.Objeto}»{(string.IsNullOrWhiteSpace(v.Texto) ? "" : $": {v.Texto}")}");
-                            else
-                                c.Item().PaddingTop(4).Text($"Se somete a votación: {v.Objeto}.");
-                            c.Item().Text(t => { t.Span("Votación: ").SemiBold(); t.Span(TextoVotacion(v)); });
-                            foreach (var x in v.Votos.Where(x => x.Sentido == SentidoVotoSesion.Inhibido))
-                                c.Item().Text($"Se inhibe de votar {x.Nombre}: {x.Razonamiento}.");
-                            foreach (var x in v.Votos.Where(x => x.Sentido == SentidoVotoSesion.EnContra && !string.IsNullOrWhiteSpace(x.Razonamiento)))
-                                c.Item().Text(t => { t.Span($"Voto salvado de {x.Nombre} (art. 57 LGAP): ").SemiBold(); t.Span(x.Razonamiento!); });
-                            foreach (var x in v.Votos.Where(x => x.Sentido == SentidoVotoSesion.AFavor && !string.IsNullOrWhiteSpace(x.Razonamiento)))
-                                c.Item().Text(t => { t.Span($"Voto razonado de {x.Nombre}: ").SemiBold(); t.Span(x.Razonamiento!); });
-                            if (v.Firme && v.Resultado == ResultadoVotacion.Aprobada) c.Item().Text("ACUERDO FIRME.").Bold();
+                            var sp = t.Span(x.Texto);
+                            if (b.Tamano != 12) sp.FontSize(b.Tamano);
+                            if (x.Estilo == EstiloTramo.Negrita) sp.Bold();
+                            else if (x.Estilo == EstiloTramo.Seminegrita) sp.SemiBold();
+                            else if (x.Estilo == EstiloTramo.Cursiva) sp.Italic();
                         }
-                    }
+                    });
                 }
-
-                var fin = s.HoraFin;
-                if (s.Estado != EstadoSesionOrgano.SinQuorum)
-                    c.Item().PaddingTop(10).Text(fin is { } horaFin
-                        ? $"Sin más asuntos que tratar, se levanta la sesión a las {ReglasActas.HoraEnLetras(horaFin)}."
-                        : "Sin más asuntos que tratar, se levanta la sesión.");
-                if (!string.IsNullOrWhiteSpace(s.NotaCorreccion))
-                    c.Item().PaddingTop(6).Text(t => { t.Span("Nota de corrección: ").Bold(); t.Span(s.NotaCorreccion!); });
 
                 // Firmas: Presidencia y disidentes (art. 56.3 LGAP); la Secretaría si el órgano lo exige.
                 c.Item().PaddingTop(30).Column(fx =>

@@ -47,8 +47,9 @@ export interface FichaSesion {
     segundaConvocatoria: boolean; presidePorId: string | null; quorumRequerido: number; presentesAlIniciar: number; motivoCancelacion: string | null;
     actaCirculadaEn: string | null; observacionesHasta: string | null; notaCorreccion: string | null; expedienteId: string | null; actaDocumentoId: string | null;
     actaAprobada: boolean; actaAprobadaEn: string | null; aprobadaEn: string | null; actaFirmadaEn: string | null; tomo: number | null; asiento: number | null; titulo: string;
+    actaEnWord: boolean; actaDocxGuardadoEn: string | null; actaPublicadaEn: string | null;
   };
-  organo: { id: string; codigo: string; nombre: string; modalidadActa: ModalidadActa; firmaSecretariaEnActa: boolean; integrantes: number };
+  organo: { id: string; codigo: string; nombre: string; modalidadActa: ModalidadActa; firmaSecretariaEnActa: boolean; integrantes: number; publicarEnPortal: boolean };
   quorum: { integrantes: number; requerido: number; presentes: number; hay: boolean; dosTercios: number; segunda: number };
   miembros: { usuarioId: string; nombre: string; rol: string; cargo: string | null; conVoto: boolean }[];
   puntos: Punto[];

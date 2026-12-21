@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Sgdi.Dominio.Acuerdos;
 using Sgdi.Dominio.Documentos;
+using Sgdi.Infraestructura.Almacenamiento;
 using Sgdi.Infraestructura.Datos;
 
 namespace Sgdi.Api.Funciones.Acuerdos;
@@ -28,6 +29,43 @@ public static class PortalAcuerdosApi
         var g = app.MapGroup("/api/publico/acuerdos").WithTags("Portal de consulta").AllowAnonymous();
         g.MapGet("/organos", Organos);
         g.MapGet("", Listar);
+        g.MapGet("/actas", Actas);
+        g.MapGet("/actas/{id:guid}/pdf", ActaPdf);
+    }
+
+    public sealed record ActaPublica(Guid Id, string Organo, string CodigoOrgano, string Sesion, TipoSesionOrgano Tipo, DateOnly Fecha, DateTimeOffset Publicada, bool Firmada);
+
+    /// <summary>Actas aprobadas que la Secretaría publicó (o se publicaron solas al aprobarse) en órganos que publican en el portal.</summary>
+    private static IQueryable<SesionOrgano> ActasPublicadas(SgdiDbContext db)
+        => from s in db.SesionesOrgano.AsNoTracking()
+           join o in db.OrganosColegiados.AsNoTracking() on s.OrganoId equals o.Id
+           where o.PublicarEnPortal && o.Activo && s.ActaAprobada && s.ActaPublicadaEn != null && s.ActaPublica != null
+           select s;
+
+    private static async Task<IResult> Actas(Guid? organo, int? anio, SgdiDbContext db, CancellationToken ct)
+    {
+        var q = ActasPublicadas(db);
+        if (organo is { } oid) q = q.Where(s => s.OrganoId == oid);
+        if (anio is { } y) q = q.Where(s => s.Fecha.Year == y);
+        var filas = await (from s in q
+                           join o in db.OrganosColegiados on s.OrganoId equals o.Id
+                           orderby s.Fecha descending, s.Consecutivo descending
+                           select new ActaPublica(s.Id, o.Nombre, o.Codigo, s.Numero, s.Tipo, s.Fecha, s.ActaPublicadaEn!.Value,
+                               s.EstadoActa == EstadoActaSesion.Firmada || s.EstadoActa == EstadoActaSesion.Asentada))
+            .Take(500).ToListAsync(ct);
+        var anios = await ActasPublicadas(db).Select(s => s.Fecha.Year).Distinct().OrderByDescending(x => x).ToListAsync(ct);
+        return Results.Ok(new { filas, anios });
+    }
+
+    private static async Task<IResult> ActaPdf(Guid id, HttpContext http, SgdiDbContext db, ServicioAlmacenamiento almacenamiento, CancellationToken ct)
+    {
+        var x = await (from s in ActasPublicadas(db)
+                       join o in db.OrganosColegiados on s.OrganoId equals o.Id
+                       where s.Id == id
+                       select new { s.ActaPublica, o.Codigo, s.Numero }).FirstOrDefaultAsync(ct);
+        if (x?.ActaPublica is null) return Results.NotFound();
+        http.Response.Headers.CacheControl = "public, max-age=300";
+        return Results.File(await almacenamiento.LeerArchivoAsync(x.ActaPublica, ct), "application/pdf", $"acta-{x.Codigo}-{x.Numero}.pdf");
     }
 
     /// <summary>Estados que se publican: en firme en adelante (nunca borradores ni pendientes de firmeza).</summary>
