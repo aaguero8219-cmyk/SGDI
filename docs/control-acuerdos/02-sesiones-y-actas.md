@@ -39,13 +39,14 @@ El proyecto de ley 25.169 propone cambiar la transcripción literal por un «res
 
 ## Transcripción de la grabación
 
-- En la pestaña **Desarrollo**, la Secretaría usa «Subir grabación» (MP3, WAV, M4A, MP4, OGG, WebM, FLAC…, hasta 500 MB). La grabación queda cifrada en el expediente de la sesión (tipo documental `GRA`) y, si la transcripción está configurada, se transcribe sola en segundo plano; también se puede transcribir una grabación ya vinculada.
+- Es parte de la **redacción**, después de levantar la sesión: en la pestaña **Acta** (mientras el acta no está aprobada), la Secretaría usa «Subir grabación» (MP3, WAV, M4A, MP4, OGG, WebM, FLAC…, hasta 500 MB). La grabación queda cifrada en el expediente de la sesión (tipo documental `GRA`) y, si la transcripción está configurada, se transcribe sola en segundo plano; también se puede transcribir una grabación ya vinculada.
 - El servicio se elige en **Integraciones › Transcripción de audio**:
   - **Azure AI Speech** (recomendado): transcripción rápida con separación de voces, idioma `es-CR`, hasta 5 horas y 500 MB. Usa como vocabulario los nombres de los asistentes, el órgano, los expositores y los títulos de los puntos, más el «Vocabulario propio» (siglas, cantones).
   - **Azure OpenAI**: despliegue `gpt-4o-transcribe-diarize` (separa voces) o `gpt-4o-transcribe`/`whisper`; archivos de hasta 25 MB.
   - **Servidor propio** compatible con la API de OpenAI (faster-whisper, whisper.cpp): el audio no sale de la institución. Es la única opción para grabaciones confidenciales o restringidas.
 - Al terminar se avisa a quien la pidió. Si hay **IA configurada** (Azure OpenAI), propone quién es cada voz (entre los asistentes presentes) y en qué artículo empieza cada tema; si no, se asigna a mano.
 - **Revisión**: la Secretaría asigna cada voz a un asistente u otra persona, cambia el artículo de un turno (y de los siguientes que estaban en el mismo), corrige el texto y pulsa «Agregar al acta». Cada turno se agrega como intervención con orador y minuto de la grabación. Los turnos sin artículo no se agregan.
+- Orden recomendado: transcribir y revisar → depurar en Word → circular el borrador → aprobación en la siguiente sesión. Si el acta ya está en Word, lo agregado no pasa solo al Word; si el borrador ya se circuló, cambia lo que revisan los miembros (la pantalla lo advierte).
 - Nada entra al acta sin esa revisión (art. 56.2 LGAP). La grabación queda en el expediente para cotejar.
 
 ## Acta en Word y publicación en el portal

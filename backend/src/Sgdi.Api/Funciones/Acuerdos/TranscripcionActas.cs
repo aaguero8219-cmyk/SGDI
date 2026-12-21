@@ -509,7 +509,7 @@ public sealed class ProcesadorTranscripciones(IServiceScopeFactory fabrica, Time
             await avisos.AUsuariosAsync([t.SolicitadoPorId], new Aviso("acta.transcripcion",
                 ok ? $"Transcripción lista: sesión {codigo}-{s.Numero}" : $"No se pudo transcribir la sesión {codigo}-{s.Numero}",
                 ok ? "Revise las voces y los artículos y agregue las intervenciones al acta." : t.Error,
-                $"/acuerdos/sesiones/{s.Id}?pestana=desarrollo"), null, ct);
+                $"/acuerdos/sesiones/{s.Id}?pestana=acta"), null, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

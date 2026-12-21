@@ -45,13 +45,21 @@ const ESTADO: Record<Estado, [string, string]> = {
     <section class="tarjeta" style="margin-bottom:1rem">
       <div class="tarjeta-cab">
         <div><h2><app-icono nombre="captions" [tam]="18" /> Transcripción de la grabación</h2>
-          <p>Suba el audio de la sesión: se transcribe separando las voces y se propone quién habló y en qué artículo. Usted revisa y corrige antes de agregarlo al acta.</p></div>
+          <p>Para redactar el acta después de la sesión: suba el audio, se transcribe separando las voces y se propone quién habló y en qué artículo.
+            Usted revisa y corrige antes de agregarlo como intervenciones; luego depura la redacción, circula el borrador y el órgano lo aprueba en la siguiente sesión.</p></div>
         @if (r()?.redactable) {
           <label class="btn sec chico" [class.deshabilitado]="subiendo()"><app-icono nombre="upload" [tam]="14" />{{ subiendo() ? 'Subiendo… ' + progreso() + ' %' : 'Subir grabación' }}
             <input type="file" hidden [attr.accept]="aceptar()" [disabled]="subiendo()" (change)="subir($event)" /></label>
         }
       </div>
 
+      @if (actaEnWord()) {
+        <div class="aviso-banda aviso" style="margin-bottom:.6rem"><app-icono nombre="triangle-alert" /><div>El acta ya está en Word: las intervenciones que agregue desde la
+          transcripción quedan en los artículos pero no pasan solas al Word. Conviene transcribir antes de pasar a Word, o usar «Volver a generar» (se pierde lo editado en Word).</div></div>
+      } @else if (circulada()) {
+        <div class="aviso-banda aviso" style="margin-bottom:.6rem"><app-icono nombre="triangle-alert" /><div>El borrador ya se circuló a los miembros: lo que agregue cambia el
+          texto que están revisando. Avíseles o vuelva a circularlo.</div></div>
+      }
       @if (r(); as x) {
         @if (!x.configurado) {
           <div class="aviso-banda info"><app-icono nombre="info" /><div>La transcripción automática no está configurada. Quien administra el sistema la activa en
@@ -200,6 +208,10 @@ export class TranscripcionSesion {
   readonly sesionId = input.required<string>();
   readonly puntos = input.required<Punto[]>();
   readonly asistentes = input.required<Asistente[]>();
+  /** El acta ya se depura en Word: lo agregado no pasa solo al documento. */
+  readonly actaEnWord = input(false);
+  /** El borrador ya se circuló a los miembros para observaciones. */
+  readonly circulada = input(false);
   /** Se agregaron intervenciones: la ficha se recarga. */
   readonly incorporado = output<void>();
 
@@ -372,7 +384,7 @@ export class TranscripcionSesion {
     const turnos = this.turnos().filter((t) => t.puntoId).map((t) => ({ indice: t.indice, puntoId: t.puntoId, texto: t.texto, hablante: t.hablante }));
     void this.hacer(async () => {
       const r = await firstValueFrom(this.http.post<{ agregadas: number }>(`${this.base}/transcripciones/${id}/incorporar`, { hablantes, turnos }));
-      this.avisos.ok(`Se agregaron ${r.agregadas} intervenciones al acta. Revíselas en cada artículo.`);
+      this.avisos.ok(`Se agregaron ${r.agregadas} intervenciones al acta. Revíselas en la pestaña Desarrollo, en cada artículo.`);
       this.cerrar();
       await this.cargar();
       this.incorporado.emit();

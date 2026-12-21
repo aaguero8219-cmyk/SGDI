@@ -318,9 +318,6 @@ function pestanaInicial(d: FichaSesion): Pestana {
             <p class="tenue" style="margin:0 0 .8rem">{{ d.organo.modalidadActa === 'TranscripcionLiteral'
               ? 'Las intervenciones se transcriben de forma literal (art. 56.2 LGAP); marque el minuto de la grabación para cotejarlas.'
               : 'Las intervenciones se consignan en un resumen fiel, cotejable con la grabación.' }}</p>
-            @if (d.puede.gestionar) {
-              <app-transcripcion-sesion [sesionId]="d.sesion.id" [puntos]="d.puntos" [asistentes]="d.asistentes" (incorporado)="recargar()" />
-            }
             @for (g of capitulos(); track g.capitulo) {
               <div class="sf-cap">Capítulo {{ g.romano }}</div>
               @for (p of g.puntos; track p.id) {
@@ -408,6 +405,11 @@ function pestanaInicial(d: FichaSesion): Pestana {
                 <div class="fila-btn" style="margin-top:.4rem"><button class="btn sec chico" type="button" (click)="guardarNota()"><app-icono nombre="save" [tam]="14" />Guardar nota</button></div>
               } @else if (d.sesion.notaCorreccion) { <p style="margin-top:.6rem"><b>Nota de corrección:</b> {{ d.sesion.notaCorreccion }}</p> }
             </section>
+
+            @if (d.puede.gestionar && d.sesion.estado === 'Finalizada' && !d.sesion.actaAprobada) {
+              <app-transcripcion-sesion [sesionId]="d.sesion.id" [puntos]="d.puntos" [asistentes]="d.asistentes" [actaEnWord]="d.sesion.actaEnWord"
+                [circulada]="!!d.sesion.actaCirculadaEn" (incorporado)="recargar()" />
+            }
 
             @if (d.sesion.actaEnWord || wordEditable()) {
               <section class="tarjeta">
@@ -800,7 +802,7 @@ export class SesionFicha {
         accion: 'finalizar', boton: 'Levantar la sesión', icono: 'pause' };
     }
     switch (s.estadoActa) {
-      case 'EnRedaccion': return { texto: 'Revise el borrador del acta y circúlelo a los miembros para que envíen sus observaciones.', accion: 'circular', boton: 'Circular borrador', icono: 'send' };
+      case 'EnRedaccion': return { texto: 'Redacte el acta (puede transcribir la grabación aquí abajo), revise el borrador y circúlelo a los miembros para que envíen sus observaciones.', accion: 'circular', boton: 'Circular borrador', icono: 'send' };
       case 'EnRevision':
         if (this.pendientesObs()) return { texto: `Hay ${this.pendientesObs()} observación(es) de los miembros por resolver.`, accion: 'acta', boton: 'Ver observaciones', icono: 'message-square-quote' };
         return { texto: 'El acta se aprueba en la siguiente sesión ordinaria, en el capítulo II.' };
