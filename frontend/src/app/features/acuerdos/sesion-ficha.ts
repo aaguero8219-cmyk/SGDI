@@ -16,6 +16,7 @@ import {
   aHora, ahora, hora, pasoActual,
 } from './actas-modelo';
 import { NIVELES, NOMBRE_TIPO, TIPOS, TipoAcuerdo, fuenteDocumentos, fuentePersonas } from './modelo';
+import { TranscripcionSesion } from './transcripcion-sesion';
 
 type Pestana = 'preparacion' | 'asistencia' | 'desarrollo' | 'acta' | 'expediente';
 type Dialogo = 'punto' | 'urgente' | 'documento' | 'convocar' | 'iniciar' | 'votar' | 'finalizar' | 'circular' | 'cancelar' | 'observacion' | 'resolver' | 'intervencion' | 'retirar';
@@ -50,7 +51,7 @@ function pestanaInicial(d: FichaSesion): Pestana {
  */
 @Component({
   selector: 'app-sesion-ficha',
-  imports: [FormsModule, RouterLink, Icono, FechaPipe, Selector, EditorOficinaComponente],
+  imports: [FormsModule, RouterLink, Icono, FechaPipe, Selector, EditorOficinaComponente, TranscripcionSesion],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { '(window:beforeunload)': 'antesDeSalir($event)' },
   styles: `
@@ -317,6 +318,9 @@ function pestanaInicial(d: FichaSesion): Pestana {
             <p class="tenue" style="margin:0 0 .8rem">{{ d.organo.modalidadActa === 'TranscripcionLiteral'
               ? 'Las intervenciones se transcriben de forma literal (art. 56.2 LGAP); marque el minuto de la grabación para cotejarlas.'
               : 'Las intervenciones se consignan en un resumen fiel, cotejable con la grabación.' }}</p>
+            @if (d.puede.gestionar) {
+              <app-transcripcion-sesion [sesionId]="d.sesion.id" [puntos]="d.puntos" [asistentes]="d.asistentes" (incorporado)="recargar()" />
+            }
             @for (g of capitulos(); track g.capitulo) {
               <div class="sf-cap">Capítulo {{ g.romano }}</div>
               @for (p of g.puntos; track p.id) {
@@ -865,6 +869,8 @@ export class SesionFicha {
       });
     });
   }
+
+  protected recargar(): void { void this.cargar(); }
 
   private async cargar(id = this.id()): Promise<void> {
     try {

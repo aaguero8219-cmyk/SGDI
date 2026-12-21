@@ -101,6 +101,27 @@ public sealed class ServicioActas(SgdiDbContext db, ServicioAlmacenamiento almac
         return doc;
     }
 
+    /// <summary>Guarda la grabación de una sesión (audio o video) como documento del sistema: cifrada y con el antivirus de siempre.</summary>
+    public async Task<Documento> GuardarGrabacionAsync(Stream audio, string archivo, string tipoContenido, string titulo, string asunto, DateOnly fecha,
+        Guid? expedienteId, Guid? unidadId, Guid usuarioId, CancellationToken ct)
+    {
+        var g = await almacenamiento.GuardarAsync(audio, NivelesAcceso.Interno, ct);
+        var doc = new Documento
+        {
+            Codigo = await consecutivos.SiguienteAsync("documento", ct), Titulo = titulo, TipoDocumental = "GRA", NivelAcceso = NivelesAcceso.Interno, Soporte = "ELE",
+            ExpedienteId = expedienteId, UnidadId = unidadId, CreadoPor = usuarioId, FechaDocumento = fecha, Asunto = asunto,
+        };
+        db.Documentos.Add(doc);
+        db.Versiones.Add(new VersionDocumento
+        {
+            DocumentoId = doc.Id, Numero = 1, NombreArchivo = archivo, TipoContenido = tipoContenido, Tamano = g.Cifrado.Tamano,
+            HuellaSha256 = g.Cifrado.HuellaSha256, Proveedor = g.Proveedor, Ubicacion = g.Ubicacion, DekEnvuelta = g.Cifrado.DekEnvuelta, KekId = g.Cifrado.KekId,
+            CreadoPor = usuarioId,
+        });
+        await db.SaveChangesAsync(ct);
+        return doc;
+    }
+
     /// <summary>Código de verificación para un documento sellado (null si el sello no está configurado).</summary>
     public async Task<string?> CodigoVerificacionAsync(CancellationToken ct) => firmas.Configurado ? await firmas.NuevoCodigoAsync(ct) : null;
 

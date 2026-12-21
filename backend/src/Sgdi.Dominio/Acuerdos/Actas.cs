@@ -226,3 +226,38 @@ public sealed class AsientoLibro : Entidad, IConCreacion
     public Guid AsentadoPorId { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
 }
+
+/// <summary>Pendiente → procesando → lista (para revisar) → incorporada al acta. «Error» se puede reintentar.</summary>
+public enum EstadoTranscripcion { Pendiente, Procesando, Lista, Error, Incorporada }
+
+/// <summary>
+/// Azure AI Speech (transcripción rápida, separa voces, hasta 5 horas), Azure OpenAI (gpt-4o-transcribe y la variante que
+/// separa voces, archivos de hasta 25 MB) o un servidor propio compatible con la API de OpenAI (Whisper, el audio no sale).
+/// </summary>
+public enum ProveedorTranscripcion { AzureSpeech, AzureOpenAI, ServidorPropio }
+
+/// <summary>
+/// Transcripción automática de la grabación de una sesión. La máquina propone (texto, quién habla, en qué artículo) y la
+/// Secretaría revisa antes de que algo entre al acta: el art. 56.2 LGAP exige transcripción literal y la grabación queda
+/// en el expediente para cotejar.
+/// </summary>
+public sealed class TranscripcionSesion : Entidad, IAuditable, IConFechas
+{
+    public Guid SesionId { get; set; }
+    /// <summary>Documento de la grabación (en el expediente de la sesión).</summary>
+    public Guid DocumentoId { get; set; }
+    public ProveedorTranscripcion Proveedor { get; set; }
+    public EstadoTranscripcion Estado { get; set; }
+    public string? Error { get; set; }
+    public int Intentos { get; set; }
+    public int? DuracionSegundos { get; set; }
+    /// <summary>Segmentos reconocidos (JSON: inicio y duración en milisegundos, hablante y texto).</summary>
+    public string? Segmentos { get; set; }
+    /// <summary>Propuesta de la IA (JSON: asistente de cada hablante y artículo de cada turno). La Secretaría la corrige.</summary>
+    public string? Propuesta { get; set; }
+    public Guid SolicitadoPorId { get; set; }
+    public DateTimeOffset? IniciadoEn { get; set; }
+    public DateTimeOffset? TerminadoEn { get; set; }
+    public DateTimeOffset CreadoEn { get; set; }
+    public DateTimeOffset? ModificadoEn { get; set; }
+}

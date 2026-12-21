@@ -37,6 +37,17 @@ El proyecto de ley 25.169 propone cambiar la transcripción literal por un «res
 12. **Libro**: la Auditoría abre el tomo (razón de apertura), verifica la integridad y lo cierra (índice electrónico sellado y razón de cierre). Un acta alterada impide el cierre.
 13. **Certificaciones**: desde la ficha del acuerdo, la Secretaría emite la certificación sellada con su estado de firmeza.
 
+## Transcripción de la grabación
+
+- En la pestaña **Desarrollo**, la Secretaría usa «Subir grabación» (MP3, WAV, M4A, MP4, OGG, WebM, FLAC…, hasta 500 MB). La grabación queda cifrada en el expediente de la sesión (tipo documental `GRA`) y, si la transcripción está configurada, se transcribe sola en segundo plano; también se puede transcribir una grabación ya vinculada.
+- El servicio se elige en **Integraciones › Transcripción de audio**:
+  - **Azure AI Speech** (recomendado): transcripción rápida con separación de voces, idioma `es-CR`, hasta 5 horas y 500 MB. Usa como vocabulario los nombres de los asistentes, el órgano, los expositores y los títulos de los puntos, más el «Vocabulario propio» (siglas, cantones).
+  - **Azure OpenAI**: despliegue `gpt-4o-transcribe-diarize` (separa voces) o `gpt-4o-transcribe`/`whisper`; archivos de hasta 25 MB.
+  - **Servidor propio** compatible con la API de OpenAI (faster-whisper, whisper.cpp): el audio no sale de la institución. Es la única opción para grabaciones confidenciales o restringidas.
+- Al terminar se avisa a quien la pidió. Si hay **IA configurada** (Azure OpenAI), propone quién es cada voz (entre los asistentes presentes) y en qué artículo empieza cada tema; si no, se asigna a mano.
+- **Revisión**: la Secretaría asigna cada voz a un asistente u otra persona, cambia el artículo de un turno (y de los siguientes que estaban en el mismo), corrige el texto y pulsa «Agregar al acta». Cada turno se agrega como intervención con orador y minuto de la grabación. Los turnos sin artículo no se agregan.
+- Nada entra al acta sin esa revisión (art. 56.2 LGAP). La grabación queda en el expediente para cotejar.
+
 ## Acta en Word y publicación en el portal
 
 - **Depurar en Word**: mientras el acta es borrador (en redacción o circulada para observaciones), la Secretaría pulsa «Editar en Word» en la pestaña Acta. El sistema genera el .docx con el mismo texto, membrete, folio y firmas del PDF, y lo abre en el editor de oficina (ONLYOFFICE) dentro del SGDI; los cambios se guardan solos. También puede descargarlo, trabajarlo en Word de escritorio y volver a subirlo.
@@ -61,6 +72,7 @@ El proyecto de ley 25.169 propone cambiar la transcripción literal por un «res
 - `organos_colegiados`: integrantes, redacción de las intervenciones, firma de la Secretaría. `miembros_organo`: cargo, sin voto, orden.
 - Tablas nuevas: `puntos_sesion`, `intervenciones_punto`, `asistentes_sesion`, `votaciones_sesion`, `votos_sesion`, `observaciones_acta`, `documentos_sesion`, `libros_actas`, `asientos_libro_actas`.
 - Tipos documentales nuevos: `CNV` convocatoria, `CER` certificación, `LIB` razón de libro legal.
+- Migración `TranscripcionSesiones`: tabla `transcripciones_sesion` (grabación, servicio, estado, segmentos reconocidos y propuesta de la IA).
 - Migración `ActaWordPortal`: en `sesiones_organo`, el Word del acta (`acta_docx_*`, `version_acta_docx`, `acta_docx_guardado_en`) y el PDF publicado en el portal (`acta_publica_*`, `acta_publicada_en`).
 
 ## Puesta en marcha

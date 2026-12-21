@@ -23,6 +23,7 @@ const TITULOS: Record<string, [string, string, string]> = {
   'Almacenamiento:SharePoint': ['SharePoint Online', 'Biblioteca de SharePoint por Microsoft Graph (permiso Sites.Selected).', 'building-2'],
   'Office:Microsoft365': ['Edición en línea (Microsoft 365)', 'Word, Excel y PowerPoint para la web: la copia de trabajo vive en una biblioteca de SharePoint mientras se edita.', 'pen-line'],
   'Ia:AzureOpenAI': ['Inteligencia artificial (Azure OpenAI)', 'Resúmenes, sugerencias de clasificación y búsqueda por significado. Solo se envían documentos públicos o de uso interno.', 'compass'],
+  Transcripcion: ['Transcripción de audio', 'Transcribe la grabación de las sesiones para redactar el acta: Azure AI Speech, Azure OpenAI o un servidor propio con Whisper. La Secretaría revisa todo antes de incorporarlo.', 'captions'],
   FirmaDigital: ['Servicio de firma digital', 'Servicio interno que arma y valida las firmas PAdES.', 'shield-check'],
   Rubrica: ['RÚBRICA (firma digital)', 'Ingreso y firma de documentos con la tarjeta de firma digital en RÚBRICA. El dominio es parametrizable (por omisión firma.crinnovasoft.com).', 'fingerprint'],
 };

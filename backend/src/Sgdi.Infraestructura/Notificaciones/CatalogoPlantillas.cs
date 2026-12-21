@@ -118,6 +118,8 @@ public static partial class CatalogoPlantillas
             "Su observación al acta JD-43-2026", "Se incorporó al borrador del acta."),
         Texto("acta.firma", "Acta para firma", "A quienes deben firmar el acta aprobada (Presidencia, votos en contra y, si aplica, la Secretaría).",
             "Acta JD-43-2026 para su firma digital", "El acta fue aprobada y emitida. Fírmela digitalmente desde el documento."),
+        Texto("acta.transcripcion", "Transcripción de la grabación", "A quien pidió transcribir la grabación de una sesión, cuando termina o si falla.",
+            "Transcripción lista: sesión JD-43-2026", "Revise las voces y los artículos y agregue las intervenciones al acta."),
         Texto("acuerdo.asignado", "Acuerdo asignado", "Al responsable, cuando se le comunica un acuerdo del órgano colegiado.",
             "Acuerdo CM-45-12-2026 asignado", "Reparar el puente sobre el río Seco. Vence el 10/12/2026. Indique el avance desde Mis acuerdos."),
         Texto("acuerdo.recordatorio", "Recordatorio de acuerdo", "Al responsable, cuando la Secretaría le envía un recordatorio.",

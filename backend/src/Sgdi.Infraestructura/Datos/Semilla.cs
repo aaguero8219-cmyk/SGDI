@@ -374,6 +374,7 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
             ("tipo_documental", "CNV", "Convocatoria", null),
             ("tipo_documental", "CER", "Certificación", null),
             ("tipo_documental", "LIB", "Razón de libro legal", null),
+            ("tipo_documental", "GRA", "Grabación de sesión", null),
         ];
         var existentes = await db.Catalogos.Select(c => c.Catalogo + "/" + c.Codigo).ToListAsync(ct);
         var orden = 0;

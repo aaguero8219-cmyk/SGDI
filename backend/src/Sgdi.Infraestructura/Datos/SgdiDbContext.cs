@@ -59,6 +59,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<VotoSesion> VotosSesion => Set<VotoSesion>();
     public DbSet<ObservacionActa> ObservacionesActa => Set<ObservacionActa>();
     public DbSet<DocumentoSesion> DocumentosSesion => Set<DocumentoSesion>();
+    public DbSet<TranscripcionSesion> TranscripcionesSesion => Set<TranscripcionSesion>();
     public DbSet<LibroActas> LibrosActas => Set<LibroActas>();
     public DbSet<AsientoLibro> AsientosLibro => Set<AsientoLibro>();
     public DbSet<Parametro> Parametros => Set<Parametro>();
@@ -1777,6 +1778,15 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.Sentido).HasConversion<string>().HasMaxLength(10);
             e.HasIndex(x => new { x.VotacionId, x.UsuarioId }).IsUnique();
             e.HasOne<VotacionSesion>().WithMany().HasForeignKey(x => x.VotacionId).OnDelete(DeleteBehavior.Cascade);
+        });
+        m.Entity<TranscripcionSesion>(e =>
+        {
+            e.ToTable("transcripciones_sesion");
+            e.Property(x => x.Proveedor).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(12);
+            e.Property(x => x.Error).HasMaxLength(1000);
+            e.HasIndex(x => x.SesionId);
+            e.HasIndex(x => x.Estado);
         });
         m.Entity<ObservacionActa>(e =>
         {

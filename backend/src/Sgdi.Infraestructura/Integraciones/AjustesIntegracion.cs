@@ -31,6 +31,7 @@ public static partial class CatalogoAjustes
     public const string GrupoAgente = "Agente";
     public const string GrupoIa = "Ia:AzureOpenAI";
     public const string GrupoOffice = "Office:Microsoft365";
+    public const string GrupoTranscripcion = "Transcripcion";
     public const string PrefijoOidc = "Autenticacion:Oidc:Proveedores";
 
     public static readonly IReadOnlyList<DefinicionAjuste> Fijos =
@@ -96,6 +97,15 @@ public static partial class CatalogoAjustes
         new(GrupoIa, "ModeloIncrustaciones", "Despliegue de incrustaciones", TipoAjuste.Texto, "Por ejemplo text-embedding-3-small. Vacío = sin búsqueda por significado."),
         new(GrupoIa, "VersionApi", "Versión de la API", TipoAjuste.Texto, PorDefecto: "2024-10-21"),
         new(GrupoIa, "Dimensiones", "Dimensiones de las incrustaciones", TipoAjuste.Entero, "Menos dimensiones ocupan menos espacio; cambiarlo vuelve a indexar.", PorDefecto: "256"),
+
+        new(GrupoTranscripcion, "Proveedor", "Servicio", TipoAjuste.Lista, "AzureSpeech: Azure AI Speech (recomendado: separa voces, hasta 5 horas y 500 MB). AzureOpenAI: gpt-4o-transcribe-diarize (hasta 25 MB). ServidorPropio: Whisper en un servidor de la institución compatible con la API de OpenAI.", Opciones: "AzureSpeech|AzureOpenAI|ServidorPropio", PorDefecto: "AzureSpeech"),
+        new(GrupoTranscripcion, "Endpoint", "Dirección del servicio", TipoAjuste.Texto, "Speech: https://<recurso>.cognitiveservices.azure.com o solo la región (eastus2). Azure OpenAI: https://<recurso>.openai.azure.com. Servidor propio: http(s)://servidor:puerto.", Destino: true),
+        new(GrupoTranscripcion, "Clave", "Clave", TipoAjuste.Secreto, "Vacío = identidad administrada o Entra ID del servidor (en Speech requiere la dirección con el subdominio del recurso)."),
+        new(GrupoTranscripcion, "Modelo", "Modelo o despliegue", TipoAjuste.Texto, "Azure OpenAI: nombre del despliegue (por ejemplo gpt-4o-transcribe-diarize). Servidor propio: el modelo (por ejemplo large-v3). En Speech no se usa."),
+        new(GrupoTranscripcion, "Idioma", "Idioma", TipoAjuste.Texto, "Código de idioma de las sesiones.", PorDefecto: "es-CR"),
+        new(GrupoTranscripcion, "MaximoHablantes", "Máximo de voces distintas", TipoAjuste.Entero, "Entre 2 y 35. Conviene el número de integrantes más los invitados habituales.", PorDefecto: "12"),
+        new(GrupoTranscripcion, "Frases", "Vocabulario propio", TipoAjuste.Texto, "Siglas, cantones y términos que se repiten, separados por punto y coma. Los nombres de los asistentes y los títulos de los puntos se agregan solos."),
+        new(GrupoTranscripcion, "VersionApi", "Versión de la API (Azure OpenAI)", TipoAjuste.Texto, PorDefecto: "2025-03-01-preview"),
 
         new(GrupoAgente, "Version", "Versión vigente del agente de firma", TipoAjuste.Texto, "Por ejemplo 1.1.0. Los agentes anteriores ofrecen actualizarse."),
         new(GrupoAgente, "Url", "Ruta del instalador en este servidor", TipoAjuste.Texto, "Ruta relativa (por ejemplo /descargas/SgdiFirmador-1.1.0.msi): el agente solo descarga del mismo servidor."),

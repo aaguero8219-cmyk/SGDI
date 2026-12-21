@@ -18,7 +18,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261221014236_ActaWordPortal";
+    public override string LastMigrationId => "20261221022823_TranscripcionSesiones";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1762,6 +1762,86 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasDatabaseName("ix_temas_acuerdo_nombre");
 
                 b.ToTable("temas_acuerdo");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Acuerdos.TranscripcionSesion", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("CreadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("creado_en");
+
+                b.Property<Guid>("DocumentoId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("documento_id");
+
+                b.Property<int?>("DuracionSegundos")
+                    .HasColumnType("integer")
+                    .HasColumnName("duracion_segundos");
+
+                b.Property<string>("Error")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("error");
+
+                b.Property<string>("Estado")
+                    .IsRequired()
+                    .HasMaxLength(12)
+                    .HasColumnType("character varying(12)")
+                    .HasColumnName("estado");
+
+                b.Property<DateTimeOffset?>("IniciadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("iniciado_en");
+
+                b.Property<int>("Intentos")
+                    .HasColumnType("integer")
+                    .HasColumnName("intentos");
+
+                b.Property<DateTimeOffset?>("ModificadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("modificado_en");
+
+                b.Property<string>("Propuesta")
+                    .HasColumnType("text")
+                    .HasColumnName("propuesta");
+
+                b.Property<string>("Proveedor")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("proveedor");
+
+                b.Property<string>("Segmentos")
+                    .HasColumnType("text")
+                    .HasColumnName("segmentos");
+
+                b.Property<Guid>("SesionId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("sesion_id");
+
+                b.Property<Guid>("SolicitadoPorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("solicitado_por_id");
+
+                b.Property<DateTimeOffset?>("TerminadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("terminado_en");
+
+                b.HasKey("Id")
+                    .HasName("pk_transcripciones_sesion");
+
+                b.HasIndex("Estado")
+                    .HasDatabaseName("ix_transcripciones_sesion_estado");
+
+                b.HasIndex("SesionId")
+                    .HasDatabaseName("ix_transcripciones_sesion_sesion_id");
+
+                b.ToTable("transcripciones_sesion");
             });
 
         modelBuilder.Entity("Sgdi.Dominio.Acuerdos.TrasladoAcuerdo", b =>

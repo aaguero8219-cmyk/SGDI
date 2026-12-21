@@ -116,6 +116,8 @@ public static class DependencyInjection
 
         // Inteligencia artificial (Azure OpenAI): cliente e indexador de incrustaciones (solo público y uso interno).
         s.AddHttpClient<Ia.ClienteIa>(c => c.Timeout = TimeSpan.FromSeconds(90));
+        // Una sesión de cuatro horas tarda varios minutos en transcribirse: se espera hasta dos horas.
+        s.AddHttpClient<Ia.ClienteTranscripcion>(c => c.Timeout = TimeSpan.FromHours(2));
         s.AddSingleton<Ia.IndiceVectorial>();
         s.AddSingleton<Ia.IndexadorSemantico>();
         if (config.GetValue("Ia:Indexar", true)) s.AddHostedService(sp => sp.GetRequiredService<Ia.IndexadorSemantico>());
