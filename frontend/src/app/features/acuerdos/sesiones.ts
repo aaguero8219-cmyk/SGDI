@@ -10,6 +10,7 @@ import { Icono } from '@shared/icono';
 import { EstadoActa, EstadoSesion, FilaSesion, ModalidadSesion, NOMBRE_ESTADO_ACTA, NOMBRE_ESTADO_SESION, NOMBRE_MODALIDAD, TipoSesion, aHora, hora } from './actas-modelo';
 
 interface OrganoSel { id: string; codigo: string; nombre: string; gestiona: boolean }
+type Kpi = 'proximas' | 'redaccion' | 'firma' | 'observaciones';
 
 /** Sesiones de los órganos colegiados: programación, estado de la sesión y de su acta. */
 @Component({
@@ -30,7 +31,12 @@ interface OrganoSel { id: string; codigo: string; nombre: string; gestiona: bool
     :host-context(.oscuro) .est.aviso { background: #44330f; color: #fde68a; }
     :host-context(.oscuro) .est.mal { background: #4c1d1d; color: #fecaca; }
     .ss-kpi { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr)); gap: .8rem; margin-bottom: 1rem; }
-    .ss-kpi .tarjeta { padding: .75rem 1rem; }
+    .ss-kpi .tarjeta { padding: .75rem 1rem; text-align: left; font: inherit; color: inherit; cursor: pointer; border: 1px solid var(--borde-suave, #e2e7f0); }
+    .ss-kpi .tarjeta:hover { border-color: var(--azul, #1d4ed8); }
+    .ss-kpi .tarjeta[aria-pressed="true"] { border-color: var(--azul, #1d4ed8); box-shadow: inset 0 0 0 1px var(--azul, #1d4ed8); }
+    .ss-filtro-activo { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin: -.4rem 0 .8rem; font-size: .85rem; }
+    tbody tr.clic { cursor: pointer; }
+    tbody tr.clic:hover td { background: var(--niebla, #f6f8fb); }
     .ss-kpi b { display: block; font-size: 1.5rem; font-variant-numeric: tabular-nums; }
     .ss-kpi small { color: var(--texto-tenue, #64748b); }
     td.n { text-align: right; font-variant-numeric: tabular-nums; }
@@ -45,11 +51,11 @@ interface OrganoSel { id: string; codigo: string; nombre: string; gestiona: bool
       </div>
     </div>
 
-    <div class="ss-kpi">
-      <div class="tarjeta"><b>{{ cuenta('proximas') }}</b><small>Próximas (programadas o convocadas)</small></div>
-      <div class="tarjeta"><b>{{ cuenta('redaccion') }}</b><small>Actas en redacción o revisión</small></div>
-      <div class="tarjeta"><b>{{ cuenta('firma') }}</b><small>Actas aprobadas pendientes de firma</small></div>
-      <div class="tarjeta"><b>{{ cuenta('observaciones') }}</b><small>Observaciones sin resolver</small></div>
+    <div class="ss-kpi" role="group" aria-label="Filtros rápidos">
+      @for (k of kpis; track k.v) {
+        <button type="button" class="tarjeta" [attr.aria-pressed]="vista() === k.v" (click)="vista.set(vista() === k.v ? '' : k.v)"
+          [title]="vista() === k.v ? 'Quitar el filtro' : 'Ver solo estas sesiones'"><b>{{ cuenta(k.v) }}</b><small>{{ k.t }}</small></button>
+      }
     </div>
 
     <div class="ss-filtros">
@@ -60,13 +66,17 @@ interface OrganoSel { id: string; codigo: string; nombre: string; gestiona: bool
       <label class="campo"><span>Estado</span><select [ngModel]="estado()" (ngModelChange)="estado.set($event)">
         <option value="">Todos</option>@for (e of estados; track e) { <option [value]="e">{{ nombreEstado[e] }}</option> }</select></label>
     </div>
+    @if (vista(); as v) {
+      <div class="ss-filtro-activo" role="status"><span>Mostrando: <b>{{ textoKpi(v) }}</b></span>
+        <button class="btn fantasma chico" type="button" (click)="vista.set('')"><app-icono nombre="x" [tam]="14" />Quitar filtro</button></div>
+    }
 
     <section class="tarjeta">
       <div class="tabla-envoltura"><table class="tabla">
-        <thead><tr><th>Sesión</th><th>Órgano</th><th>Fecha</th><th>Modalidad</th><th>Sesión</th><th>Acta</th><th class="n">Puntos</th><th class="n">Acuerdos</th></tr></thead>
+        <thead><tr><th>Sesión</th><th>Órgano</th><th>Fecha</th><th>Modalidad</th><th>Estado</th><th>Acta</th><th class="n">Puntos</th><th class="n">Acuerdos</th></tr></thead>
         <tbody>
           @for (s of filtradas(); track s.id) {
-            <tr>
+            <tr class="clic" (click)="abrirFila($event, s.id)">
               <td><a [routerLink]="['/acuerdos/sesiones', s.id]">{{ s.codigoOrgano }}-{{ s.numero }}</a><br /><small class="tenue">{{ s.tipo === 'Ordinaria' ? 'Ordinaria' : 'Extraordinaria' }}</small></td>
               <td>{{ s.organo }}</td>
               <td>{{ s.fecha | fecha: false }}@if (s.hora) { <small class="tenue"> · {{ h(s.hora) }}</small> }</td>
@@ -142,7 +152,16 @@ export class Sesiones {
   protected readonly estado = signal('');
   protected readonly cargando = signal(false);
   protected readonly gestionables = computed(() => this.organos().filter((o) => o.gestiona));
-  protected readonly filtradas = computed(() => (this.estado() ? this.sesiones().filter((s) => s.estado === this.estado()) : this.sesiones()));
+  protected readonly kpis: { v: Kpi; t: string }[] = [
+    { v: 'proximas', t: 'Próximas (programadas o convocadas)' }, { v: 'redaccion', t: 'Actas en redacción o revisión' },
+    { v: 'firma', t: 'Actas aprobadas pendientes de firma' }, { v: 'observaciones', t: 'Con observaciones sin resolver' },
+  ];
+  /** Filtro rápido de las tarjetas de resumen. */
+  protected readonly vista = signal<Kpi | ''>('');
+  protected readonly filtradas = computed(() => {
+    const v = this.vista();
+    return this.sesiones().filter((s) => (!this.estado() || s.estado === this.estado()) && (!v || Sesiones.enKpi(s, v)));
+  });
 
   protected readonly pOrgano = signal(''); protected readonly pTipo = signal<TipoSesion>('Ordinaria'); protected readonly pFecha = signal(new Date().toISOString().slice(0, 10));
   protected readonly pHora = signal('14:00'); protected readonly pModalidad = signal<ModalidadSesion>('Presencial'); protected readonly pLugar = signal('');
@@ -162,14 +181,26 @@ export class Sesiones {
     } catch (e) { this.avisos.error(mensajeError(e)); } finally { this.cargando.set(false); }
   }
 
-  protected cuenta(que: 'proximas' | 'redaccion' | 'firma' | 'observaciones'): number {
-    const s = this.sesiones();
+  private static enKpi(x: FilaSesion, que: Kpi): boolean {
     switch (que) {
-      case 'proximas': return s.filter((x) => x.estado === 'Programada' || x.estado === 'Convocada').length;
-      case 'redaccion': return s.filter((x) => x.estadoActa === 'EnRedaccion' || x.estadoActa === 'EnRevision').length;
-      case 'firma': return s.filter((x) => x.estadoActa === 'Aprobada' && x.estado !== 'Cancelada').length;
-      default: return s.reduce((n, x) => n + x.observacionesPendientes, 0);
+      case 'proximas': return x.estado === 'Programada' || x.estado === 'Convocada';
+      case 'redaccion': return x.estadoActa === 'EnRedaccion' || x.estadoActa === 'EnRevision';
+      case 'firma': return x.estadoActa === 'Aprobada' && x.estado !== 'Cancelada';
+      default: return x.observacionesPendientes > 0;
     }
+  }
+
+  protected cuenta(que: Kpi): number {
+    const s = this.sesiones();
+    return que === 'observaciones' ? s.reduce((n, x) => n + x.observacionesPendientes, 0) : s.filter((x) => Sesiones.enKpi(x, que)).length;
+  }
+
+  protected textoKpi(v: Kpi): string { return this.kpis.find((k) => k.v === v)?.t ?? ''; }
+
+  /** Toda la fila abre la sesión (el enlace del código sigue para teclado y lectores de pantalla). */
+  protected abrirFila(ev: MouseEvent, id: string): void {
+    if ((ev.target as HTMLElement).closest('a, button')) return;
+    void this.router.navigate(['/acuerdos/sesiones', id]);
   }
 
   protected claseSesion(e: EstadoSesion): string {

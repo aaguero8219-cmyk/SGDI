@@ -529,6 +529,7 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         ("tablero", "Tablero de gestión", GruposMenu.Consulta, "/tablero", "gauge", Permisos.ReportesVer, false),
         ("reportes", "Reportes e indicadores", GruposMenu.Consulta, "/reportes", "chart-column", Permisos.ReportesVer, false),
         ("acuerdos", "Control de acuerdos", GruposMenu.Trabajo, "/acuerdos", "gavel", Permisos.AcuerdosVer, false),
+        ("sesiones_actas", "Sesiones y actas", GruposMenu.Trabajo, "/acuerdos/sesiones", "scroll-text", Permisos.AcuerdosVer, false),
         ("cumplimiento", "Tablero de cumplimiento", GruposMenu.Consulta, "/cumplimiento", "shield-alert", Permisos.ReportesVer, false),
         ("clasificacion", "Cuadro de clasificación", GruposMenu.Archivo, "/clasificacion", "network", Permisos.ExpedientesVer, false),
         ("modelos_expediente", "Expedientes modelo", GruposMenu.Archivo, "/modelos-expediente", "folder-check", Permisos.ClasificacionGestionar, false),

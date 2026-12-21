@@ -5,6 +5,7 @@ import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { mensajeError } from '@core/interceptor';
 import { NotificacionesService } from '@core/notificaciones.service';
+import { SesionService } from '@core/sesion.service';
 import { FechaPipe } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { Selector } from '@shared/selector';
@@ -20,6 +21,28 @@ type Dialogo = 'punto' | 'urgente' | 'documento' | 'convocar' | 'iniciar' | 'vot
 
 interface FilaVoto { usuarioId: string; nombre: string; sentido: Sentido; razonamiento: string }
 
+type AccionGuia = 'capitulos' | 'punto' | 'convocar' | 'asistencia' | 'iniciar' | 'desarrollo' | 'finalizar' | 'circular' | 'acta' | 'observar' | 'emitir'
+  | 'revisar' | 'asentar' | 'firmar';
+interface Guia { texto: string; accion?: AccionGuia; boton?: string; icono?: string; hecho?: boolean }
+
+/** Fecha local de hoy, «aaaa-mm-dd». */
+function hoyIso(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** «2026-12-22» → «22/12/2026». */
+const fechaCorta = (f: string): string => f.split('-').reverse().join('/');
+
+/** Pestaña que conviene abrir según el momento de la sesión. */
+function pestanaInicial(d: FichaSesion): Pestana {
+  const s = d.sesion;
+  if (s.estado === 'EnCurso') return 'desarrollo';
+  if (s.estado === 'Programada' || s.estado === 'Convocada') return 'preparacion';
+  if (s.estado === 'Cancelada') return 'preparacion';
+  return 'acta';
+}
+
 /**
  * Ficha de una sesión: preparación (datos, orden del día y convocatoria), asistencia y quórum, desarrollo (deliberación,
  * intervenciones y votaciones que generan los acuerdos), acta (borrador, observaciones, aprobación, firmas y asiento) y expediente.
@@ -28,6 +51,7 @@ interface FilaVoto { usuarioId: string; nombre: string; sentido: Sentido; razona
   selector: 'app-sesion-ficha',
   imports: [FormsModule, RouterLink, Icono, FechaPipe, Selector],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '(window:beforeunload)': 'antesDeSalir($event)' },
   styles: `
     .sf-pasos { list-style: none; margin: 0 0 1rem; padding: 0; display: flex; flex-wrap: wrap; gap: .35rem; }
     .sf-pasos li { display: inline-flex; align-items: center; gap: .3rem; font-size: .74rem; font-weight: 600; padding: .25rem .6rem; border-radius: 99px;
@@ -70,6 +94,14 @@ interface FilaVoto { usuarioId: string; nombre: string; sentido: Sentido; razona
     .lista-sim li > div { min-width: 0; overflow-wrap: anywhere; }
     .sf-firmas li b { font-weight: 600; }
     textarea.largo { min-height: 9rem; }
+    .sf-guia { display: flex; gap: .7rem; align-items: center; flex-wrap: wrap; padding: .7rem .9rem; margin-bottom: 1rem; border-radius: 10px;
+      border: 1px solid #bfdbfe; background: #eff6ff; color: #1e3a8a; font-size: .9rem; }
+    .sf-guia > div { flex: 1 1 16rem; min-width: 0; }
+    :host-context(.oscuro) .sf-guia { background: #1e2a4a; border-color: #2c3f6b; color: #dbeafe; }
+    .sf-sucio { display: inline-block; width: .5rem; height: .5rem; border-radius: 50%; background: #d97706; margin-left: .2rem; }
+    .sf-asis select { min-width: 8.5rem; }
+    .sf-asis td:first-child { min-width: 9rem; }
+    .sf-asis td:nth-child(2) { min-width: 8rem; }
   `,
   template: `
     @if (f(); as d) {
@@ -91,8 +123,9 @@ interface FilaVoto { usuarioId: string; nombre: string; sentido: Sentido; razona
             @switch (d.sesion.estado) {
               @case ('Programada') {
                 <button class="btn sec" type="button" (click)="abrir('cancelar')"><app-icono nombre="circle-x" [tam]="16" />Cancelar</button>
-                <button class="btn sec" type="button" (click)="abrir('convocar')"><app-icono nombre="send" [tam]="16" />Convocar</button>
-                <button class="btn" type="button" (click)="abrirIniciar()"><app-icono nombre="play" [tam]="16" />Iniciar sesión</button>
+                <!-- Antes del día de la sesión lo que sigue es convocar; ese día, iniciarla. -->
+                <button class="btn" [class.sec]="esElDia()" type="button" (click)="abrir('convocar')"><app-icono nombre="send" [tam]="16" />Convocar</button>
+                <button class="btn" [class.sec]="!esElDia()" type="button" (click)="abrirIniciar()"><app-icono nombre="play" [tam]="16" />Iniciar sesión</button>
               }
               @case ('Convocada') {
                 <button class="btn sec" type="button" (click)="abrir('cancelar')"><app-icono nombre="circle-x" [tam]="16" />Cancelar</button>
@@ -102,7 +135,7 @@ interface FilaVoto { usuarioId: string; nombre: string; sentido: Sentido; razona
               @case ('EnCurso') { <button class="btn" type="button" (click)="horaSel.set(ahoraHm()); abrir('finalizar')"><app-icono nombre="pause" [tam]="16" />Levantar la sesión</button> }
             }
             @if (d.sesion.estadoActa === 'EnRedaccion') { <button class="btn" type="button" (click)="abrir('circular')"><app-icono nombre="send" [tam]="16" />Circular borrador</button> }
-            @if (d.sesion.estadoActa === 'Aprobada' && !d.sesion.actaDocumentoId) { <button class="btn" type="button" (click)="emitir()"><app-icono nombre="signature" [tam]="16" />Emitir para firma</button> }
+            @if (d.sesion.estadoActa === 'Aprobada' && !d.sesion.actaDocumentoId && d.sesion.consecutivo > 0) { <button class="btn" type="button" (click)="emitir()"><app-icono nombre="signature" [tam]="16" />Emitir para firma</button> }
             @if (d.sesion.estadoActa === 'Firmada') { <button class="btn" type="button" (click)="asentar()"><app-icono nombre="book-text" [tam]="16" />Asentar en el libro</button> }
           }
           @if (d.sesion.actaDocumentoId && d.sesion.estadoActa === 'Aprobada') {
@@ -121,15 +154,27 @@ interface FilaVoto { usuarioId: string; nombre: string; sentido: Sentido; razona
       @if (d.sesion.estado === 'Cancelada') {
         <div class="aviso-banda error" role="status" style="margin-bottom:1rem"><app-icono nombre="circle-x" /><div><b>Sesión cancelada.</b> {{ d.sesion.motivoCancelacion }}</div></div>
       }
+      @if (guia(); as g) {
+        <div class="sf-guia" role="status">
+          <app-icono [nombre]="g.hecho ? 'circle-check' : 'compass'" />
+          <div><b>{{ g.hecho ? 'Listo:' : 'Siguiente paso:' }}</b> {{ g.texto }}</div>
+          @if (g.accion; as a) {
+            @if (a === 'firmar') { <a class="btn chico" [routerLink]="['/documentos', d.sesion.actaDocumentoId]"><app-icono nombre="signature" [tam]="14" />Firmar el acta</a> }
+            @else { <button class="btn chico" type="button" (click)="seguirGuia(a)" [disabled]="enviando()"><app-icono [nombre]="g.icono ?? 'arrow-right'" [tam]="14" />{{ g.boton }}</button> }
+          }
+        </div>
+      }
       @if (d.aviso) { <div class="aviso-banda ok" role="status" style="margin-bottom:1rem"><app-icono nombre="circle-check" /><div>{{ d.aviso }}</div></div> }
-      @for (a of d.advertencias; track a) {
+      @for (a of advertencias(); track a) {
         <div class="aviso-banda aviso" role="status" style="margin-bottom:.6rem"><app-icono nombre="triangle-alert" /><div>{{ a }}</div></div>
       }
 
       <div class="pestanas" role="tablist" aria-label="Secciones de la sesión" style="margin:.6rem 0 1rem">
         @for (p of pestanas; track p.v) {
           <button type="button" role="tab" [attr.aria-selected]="pestanaSel() === p.v" (click)="pestanaSel.set(p.v)"><app-icono [nombre]="p.i" [tam]="14" />{{ p.t }}
-            @if (p.v === 'acta' && pendientesObs()) { <span class="n">{{ pendientesObs() }}</span> }</button>
+            @if (p.v === 'acta' && pendientesObs()) { <span class="n">{{ pendientesObs() }}</span> }
+            @if ((p.v === 'asistencia' && asisSucia()) || (p.v === 'preparacion' && datosSucios()) || (p.v === 'desarrollo' && deliberacionSucia())) {
+              <span class="sf-sucio" title="Cambios sin guardar" aria-label="cambios sin guardar"></span> }</button>
         }
       </div>
 
@@ -138,22 +183,25 @@ interface FilaVoto { usuarioId: string; nombre: string; sentido: Sentido; razona
           <div class="sf-bloques">
             <section class="tarjeta">
               <div class="tarjeta-cab"><div><h2>Datos de la sesión</h2><p>Número {{ d.sesion.numero }} · {{ nombreEstado[d.sesion.estado] }}{{ d.sesion.convocadaEn ? ' · convocada el ' + (d.sesion.convocadaEn | fecha) : '' }}</p></div>
-                @if (d.puede.redactar && d.sesion.estado !== 'Finalizada' && d.sesion.estado !== 'SinQuorum') {
-                  <button class="btn sec chico" type="button" (click)="guardarDatos()" [disabled]="enviando()"><app-icono nombre="save" [tam]="14" />Guardar datos</button> }</div>
+                @if (datosAbiertos()) {
+                  <div class="fila-btn">
+                    @if (datosSucios()) { <span class="chip-est aviso">Cambios sin guardar</span> }
+                    <button class="btn chico" [class.sec]="!datosSucios()" type="button" (click)="guardarDatos()" [disabled]="enviando() || !datosSucios()"><app-icono nombre="save" [tam]="14" />Guardar datos</button>
+                  </div> }</div>
               <div class="rejilla r-3">
                 <label class="campo"><span>Número</span><input [disabled]="!editableDatos()" maxlength="20" [ngModel]="dNumero()" (ngModelChange)="dNumero.set($event)" /></label>
                 <label class="campo"><span>Tipo</span><select [disabled]="!editableDatos()" [ngModel]="dTipo()" (ngModelChange)="dTipo.set($event)">
                   <option value="Ordinaria">Ordinaria</option><option value="Extraordinaria">Extraordinaria</option></select></label>
                 <label class="campo"><span>Fecha</span><input type="date" [disabled]="!editableDatos()" [ngModel]="dFecha()" (ngModelChange)="dFecha.set($event)" /></label>
-                <label class="campo"><span>Hora convocada</span><input type="time" [disabled]="!d.puede.redactar" [ngModel]="dHora()" (ngModelChange)="dHora.set($event)" /></label>
-                <label class="campo"><span>Modalidad</span><select [disabled]="!d.puede.redactar" [ngModel]="dModalidad()" (ngModelChange)="dModalidad.set($event)">
+                <label class="campo"><span>Hora convocada</span><input type="time" [disabled]="!datosAbiertos()" [ngModel]="dHora()" (ngModelChange)="dHora.set($event)" /></label>
+                <label class="campo"><span>Modalidad</span><select [disabled]="!datosAbiertos()" [ngModel]="dModalidad()" (ngModelChange)="dModalidad.set($event)">
                   <option value="Presencial">Presencial</option><option value="Virtual">Virtual</option><option value="Hibrida">Híbrida</option></select></label>
-                <label class="campo"><span>Preside</span><select [disabled]="!d.puede.redactar" [ngModel]="dPreside()" (ngModelChange)="dPreside.set($event)">
+                <label class="campo"><span>Preside</span><select [disabled]="!datosAbiertos()" [ngModel]="dPreside()" (ngModelChange)="dPreside.set($event)">
                   <option value="">Presidencia del órgano</option>@for (m of d.miembros; track m.usuarioId) { <option [value]="m.usuarioId">{{ m.nombre }}{{ m.cargo ? ' · ' + m.cargo : '' }}</option> }</select></label>
               </div>
               <div class="rejilla r-2" style="margin-top:.6rem">
-                <label class="campo"><span>Lugar</span><input [disabled]="!d.puede.redactar" maxlength="300" [ngModel]="dLugar()" (ngModelChange)="dLugar.set($event)" /></label>
-                <label class="campo"><span>Enlace de la plataforma</span><input [disabled]="!d.puede.redactar" maxlength="500" [ngModel]="dEnlace()" (ngModelChange)="dEnlace.set($event)" placeholder="https://…" /></label>
+                <label class="campo"><span>Lugar</span><input [disabled]="!datosAbiertos()" maxlength="300" [ngModel]="dLugar()" (ngModelChange)="dLugar.set($event)" /></label>
+                <label class="campo"><span>Enlace de la plataforma</span><input [disabled]="!datosAbiertos()" maxlength="500" [ngModel]="dEnlace()" (ngModelChange)="dEnlace.set($event)" placeholder="https://…" /></label>
               </div>
             </section>
 
@@ -223,11 +271,12 @@ interface FilaVoto { usuarioId: string; nombre: string; sentido: Sentido; razona
                     <button class="btn sec chico" type="button" (click)="todosPresentes()"><app-icono nombre="user-check" [tam]="14" />Todos presentes</button>
                     <button class="btn sec chico" type="button" (click)="agregarAsistente('Invitado')"><app-icono nombre="user-plus" [tam]="14" />Invitado</button>
                     <button class="btn sec chico" type="button" (click)="agregarAsistente('Funcionario')"><app-icono nombre="user-plus" [tam]="14" />Funcionario</button>
-                    <button class="btn chico" type="button" (click)="guardarAsistencia()" [disabled]="enviando()"><app-icono nombre="save" [tam]="14" />Guardar</button>
+                    @if (asisSucia()) { <span class="chip-est aviso">Cambios sin guardar</span> }
+                    <button class="btn chico" type="button" (click)="guardarAsistencia()" [disabled]="enviando() || !asisSucia()"><app-icono nombre="save" [tam]="14" />Guardar</button>
                   </div>
                 }</div>
               <div class="tabla-envoltura"><table class="tabla sf-asis">
-                <thead><tr><th>Persona</th><th>Cargo</th><th>Asistencia</th><th>Modalidad</th><th>Ubicación</th><th>Ingreso</th><th>Salida</th><th>Voto</th><th></th></tr></thead>
+                <thead><tr><th>Persona</th><th>Cargo</th><th>Asistencia</th><th>Modalidad</th>@if (hayVirtual()) { <th>Ubicación</th> }<th>Ingreso</th><th>Salida</th><th>Voto</th><th></th></tr></thead>
                 <tbody>
                   @for (a of asistencia(); track $index; let i = $index) {
                     <tr>
@@ -240,8 +289,10 @@ interface FilaVoto { usuarioId: string; nombre: string; sentido: Sentido; razona
                         @if (a.estado === 'AusenteJustificado') { <input style="margin-top:.3rem" [disabled]="!d.puede.redactar" placeholder="Justificación" [ngModel]="a.justificacion" (ngModelChange)="cambiarAsis(i, 'justificacion', $event)" aria-label="Justificación" /> }</td>
                       <td><select [disabled]="!d.puede.redactar || a.estado !== 'Presente'" [ngModel]="a.modalidad" (ngModelChange)="cambiarAsis(i, 'modalidad', $event)" aria-label="Modalidad">
                           <option value="Presencial">Presencial</option><option value="Virtual">Virtual</option></select></td>
-                      <td>@if (a.modalidad === 'Virtual' && a.estado === 'Presente') {
-                          <input [disabled]="!d.puede.redactar" placeholder="Cantón, provincia" [ngModel]="a.ubicacion" (ngModelChange)="cambiarAsis(i, 'ubicacion', $event)" aria-label="Ubicación" /> }</td>
+                      @if (hayVirtual()) {
+                        <td>@if (a.modalidad === 'Virtual' && a.estado === 'Presente') {
+                            <input [disabled]="!d.puede.redactar" placeholder="Cantón, provincia" [ngModel]="a.ubicacion" (ngModelChange)="cambiarAsis(i, 'ubicacion', $event)" aria-label="Ubicación" /> }</td>
+                      }
                       <td><input type="time" [disabled]="!d.puede.redactar || a.estado !== 'Presente'" [ngModel]="h(a.horaIngreso)" (ngModelChange)="cambiarAsis(i, 'horaIngreso', $event)" aria-label="Hora de ingreso" /></td>
                       <td><input type="time" [disabled]="!d.puede.redactar || a.estado !== 'Presente'" [ngModel]="h(a.horaSalida)" (ngModelChange)="cambiarAsis(i, 'horaSalida', $event)" aria-label="Hora de salida" /></td>
                       <td class="c">@if (a.tipo === 'Miembro') { <input type="checkbox" style="width:auto;min-height:0" [disabled]="!d.puede.redactar" [ngModel]="a.conVoto" (ngModelChange)="cambiarAsis(i, 'conVoto', $event)" aria-label="Con voto" /> }</td>
@@ -286,7 +337,8 @@ interface FilaVoto { usuarioId: string; nombre: string; sentido: Sentido; razona
                     @if (p.descripcion) { <p class="tenue" style="white-space:pre-line;margin:.4rem 0 0;font-size:.85rem">{{ p.descripcion }}</p> }
                     <label class="campo" style="margin-top:.6rem"><span>Deliberación</span>
                       <textarea [disabled]="!d.puede.redactar" [ngModel]="deliberacion()[p.id] ?? p.deliberacion ?? ''" (ngModelChange)="cambiarDeliberacion(p.id, $event)"
-                        placeholder="Exposición y discusión del asunto"></textarea></label>
+                        (blur)="guardarDeliberacionAlSalir(p)" placeholder="Exposición y discusión del asunto"></textarea>
+                      @if (d.puede.redactar) { <small class="ayuda">Se guarda sola al salir del campo.</small> }</label>
                     @if (d.puede.redactar) {
                       <div class="fila-btn" style="margin-top:.4rem">
                         @if (deliberacion()[p.id] !== undefined) { <button class="btn sec chico" type="button" (click)="guardarDeliberacion(p)"><app-icono nombre="save" [tam]="14" />Guardar deliberación</button> }
@@ -418,9 +470,10 @@ interface FilaVoto { usuarioId: string; nombre: string; sentido: Sentido; razona
             @case ('punto') {
               <label class="campo"><span>Título</span><input name="tit" maxlength="300" [ngModel]="ptTitulo()" (ngModelChange)="ptTitulo.set($event)" /></label>
               <div class="rejilla r-3">
-                <label class="campo"><span>Tipo</span><select name="tipo" [ngModel]="ptTipo()" (ngModelChange)="ptTipo.set($event)">
+                <label class="campo"><span>Tipo</span><select name="tipo" [ngModel]="ptTipo()" (ngModelChange)="cambiarTipoPunto($event)">
                   @for (t of tiposPunto; track t) { <option [value]="t">{{ nombreTipoPunto[t] }}</option> }</select></label>
-                <label class="campo"><span>Capítulo</span><input type="number" min="1" max="50" name="cap" [ngModel]="ptCapitulo()" (ngModelChange)="ptCapitulo.set($event)" /></label>
+                <label class="campo"><span>Capítulo</span><input type="number" min="1" max="50" name="cap" [ngModel]="ptCapitulo()" (ngModelChange)="ptCapitulo.set($event)" />
+                  <small class="ayuda">I: orden del día · II: actas · III en adelante: temas.</small></label>
                 @if (puntoSel()) { <label class="campo"><span>Artículo</span><input name="num" maxlength="12" [ngModel]="ptNumero()" (ngModelChange)="ptNumero.set($event)" /></label> }
               </div>
               <label class="campo"><span>Presenta</span><input name="exp" maxlength="200" [ngModel]="ptExpositor()" (ngModelChange)="ptExpositor.set($event)" placeholder="Gerencia General, Asesoría Legal…" /></label>
@@ -572,7 +625,10 @@ interface FilaVoto { usuarioId: string; nombre: string; sentido: Sentido; razona
 export class SesionFicha {
   private readonly http = inject(HttpClient);
   private readonly avisos = inject(NotificacionesService);
+  private readonly sesionUsuario = inject(SesionService);
   private readonly dlg = viewChild<ElementRef<HTMLDialogElement>>('dlg');
+  /** Tras guardar los datos se toman los del servidor aunque difieran de lo escrito (por ejemplo, espacios recortados). */
+  private reiniciarDatos = false;
 
   readonly id = input.required<string>();
   readonly pestana = input<string | undefined>();
@@ -634,7 +690,75 @@ export class SesionFicha {
   protected readonly inPunto = signal(''); protected readonly inId = signal<string | null>(null); protected readonly inUsuario = signal(''); protected readonly inOrador = signal('');
   protected readonly inMarca = signal('');
 
+  /** La asistencia tiene cambios que aún no se guardan. */
+  protected readonly asisSucia = signal(false);
+  /** Sesión ya mostrada: al recargarla se conservan los cambios sin guardar; al cambiar de sesión, no. */
+  private cargadaId: string | null = null;
+
   protected readonly paso = computed(() => { const d = this.f(); return d ? pasoActual(d.sesion.estado, d.sesion.estadoActa) : 0; });
+  /** Hoy es el día de la sesión o ya pasó: lo que sigue es iniciarla, no convocarla. */
+  protected readonly esElDia = computed(() => { const d = this.f(); return !!d && d.sesion.fecha <= hoyIso(); });
+  protected readonly datosAbiertos = computed(() => {
+    const d = this.f();
+    return !!d && d.puede.redactar && !['Finalizada', 'SinQuorum', 'Cancelada'].includes(d.sesion.estado);
+  });
+  protected readonly datosSucios = computed(() => {
+    const s = this.f()?.sesion;
+    if (!s || !this.datosAbiertos()) return false;
+    return this.dNumero() !== s.numero || this.dTipo() !== s.tipo || this.dFecha() !== s.fecha || this.dHora() !== hora(s.horaConvocada)
+      || this.dModalidad() !== s.modalidad || this.dLugar() !== (s.lugar ?? '') || this.dEnlace() !== (s.enlaceVirtual ?? '') || this.dPreside() !== (s.presidePorId ?? '');
+  });
+  protected readonly deliberacionSucia = computed(() => {
+    const m = this.deliberacion();
+    return (this.f()?.puntos ?? []).some((p) => m[p.id] !== undefined && m[p.id] !== (p.deliberacion ?? ''));
+  });
+  protected readonly hayVirtual = computed(() => this.asistencia().some((a) => a.estado === 'Presente' && a.modalidad === 'Virtual'));
+  /** La advertencia de emitir el acta ya la da la guía del siguiente paso. */
+  protected readonly advertencias = computed(() => (this.f()?.advertencias ?? []).filter((a) => !a.startsWith('El acta está aprobada')));
+
+  /** Qué toca hacer ahora con la sesión, según su estado y quién la mira. */
+  protected readonly guia = computed<Guia | null>(() => {
+    const d = this.f();
+    if (!d) return null;
+    const s = d.sesion;
+    const yo = this.sesionUsuario.usuario()?.id;
+    const firmaPendiente = !!s.actaDocumentoId && s.estadoActa === 'Aprobada' && d.firmantes.some((x) => x.usuarioId === yo && !x.firmo);
+    if (firmaPendiente) return { texto: 'Su firma digital está pendiente en el acta.', accion: 'firmar' };
+    if (!d.puede.gestionar) {
+      if (d.puede.observar) return { texto: 'Revise el borrador del acta y envíe sus observaciones a la Secretaría.', accion: 'observar', boton: 'Hacer una observación', icono: 'message-square-quote' };
+      return null;
+    }
+    if (s.estado === 'Cancelada') return null;
+    if (s.estado === 'Programada' || s.estado === 'Convocada') {
+      const base = d.puntos.some((p) => p.tipo === 'AprobacionOrdenDelDia');
+      if (!base) return { texto: 'Al orden del día le faltan los capítulos I (aprobación del orden del día) y II (actas anteriores), necesarios para votarlos en la sesión.', accion: 'capitulos', boton: 'Agregar capítulos I y II', icono: 'list-ordered' };
+      if (!d.puntos.some((p) => p.capitulo >= 3)) return { texto: 'Agregue los temas que conocerá la sesión (capítulo III en adelante).', accion: 'punto', boton: 'Agregar un tema', icono: 'plus' };
+      if (s.estado === 'Programada' && !this.esElDia()) return { texto: 'Convoque a los miembros: reciben el orden del día sellado por la aplicación y por correo.', accion: 'convocar', boton: 'Convocar', icono: 'send' };
+      if (!this.esElDia()) return { texto: `Sesión convocada para el ${fechaCorta(s.fecha)}. Ese día confirme la asistencia e iníciela.`, accion: 'asistencia', boton: 'Ver la asistencia', icono: 'users' };
+      return { texto: 'Confirme quiénes están presentes y luego inicie la sesión: se comprueba el quórum.', accion: 'iniciar', boton: 'Iniciar sesión', icono: 'play' };
+    }
+    if (s.estado === 'EnCurso') {
+      const pendientes = d.puntos.filter((p) => p.estado === 'Pendiente' && !d.votaciones.some((v) => v.puntoId === p.id)).length;
+      if (pendientes && this.pestanaSel() !== 'desarrollo')
+        return { texto: `Quedan ${pendientes} artículo(s) sin tratar: registre la deliberación y las votaciones.`, accion: 'desarrollo', boton: 'Ir al desarrollo', icono: 'gavel' };
+      return { texto: pendientes ? `Registre la deliberación y las votaciones de cada artículo (quedan ${pendientes} sin tratar). Al terminar, levante la sesión: lo que falte queda pospuesto.`
+        : 'Todos los artículos se trataron. Levante la sesión para pasar el acta a redacción.',
+        accion: 'finalizar', boton: 'Levantar la sesión', icono: 'pause' };
+    }
+    switch (s.estadoActa) {
+      case 'EnRedaccion': return { texto: 'Revise el borrador del acta y circúlelo a los miembros para que envíen sus observaciones.', accion: 'circular', boton: 'Circular borrador', icono: 'send' };
+      case 'EnRevision':
+        if (this.pendientesObs()) return { texto: `Hay ${this.pendientesObs()} observación(es) de los miembros por resolver.`, accion: 'acta', boton: 'Ver observaciones', icono: 'message-square-quote' };
+        return { texto: 'El acta se aprueba en la siguiente sesión ordinaria, en el capítulo II.' };
+      case 'Aprobada':
+        if (!s.actaDocumentoId) return s.consecutivo > 0 ? { texto: 'El acta está aprobada: emítala para recoger las firmas digitales.', accion: 'emitir', boton: 'Emitir para firma', icono: 'signature' } : null;
+        return { texto: `Faltan ${d.firmantes.filter((x) => !x.firmo).length} firma(s) del acta.`, accion: 'revisar', boton: 'Revisar firmas', icono: 'refresh-cw' };
+      case 'Firmada': return { texto: 'El acta está firmada: asiéntela en el libro de actas.', accion: 'asentar', boton: 'Asentar en el libro', icono: 'book-text' };
+      case 'Asentada': return { texto: `Acta asentada en el tomo ${s.tomo}, asiento ${s.asiento}.`, hecho: true };
+      default:
+        return s.estado === 'SinQuorum' ? null : { texto: 'El acta de esta sesión se aprueba en la siguiente sesión ordinaria, en el capítulo II.' };
+    }
+  });
   protected readonly planificada = computed(() => ['Programada', 'Convocada'].includes(this.f()?.sesion.estado ?? ''));
   protected readonly editableDatos = computed(() => !!this.f()?.puede.redactar && this.planificada());
   protected readonly pendientesObs = computed(() => this.f()?.observaciones.filter((o) => o.estado === 'Pendiente').length ?? 0);
@@ -694,15 +818,75 @@ export class SesionFicha {
   private async cargar(id = this.id()): Promise<void> {
     try {
       const d = await firstValueFrom(this.http.get<FichaSesion>(`/api/acuerdos/sesiones/${id}`));
+      // Al recargar la misma sesión (tras otra acción) no se pierde lo que la persona escribía y aún no guardó.
+      const misma = this.cargadaId === id;
+      const conservarDatos = misma && this.datosSucios() && !this.reiniciarDatos;
+      this.reiniciarDatos = false;
+      const conservarAsis = misma && this.asisSucia();
+      const previa = misma ? this.deliberacion() : {};
+      const primera = !misma;
+      this.cargadaId = id;
       this.f.set(d);
       this.error.set('');
       const s = d.sesion;
-      this.dNumero.set(s.numero); this.dTipo.set(s.tipo); this.dFecha.set(s.fecha); this.dHora.set(hora(s.horaConvocada)); this.dModalidad.set(s.modalidad);
-      this.dLugar.set(s.lugar ?? ''); this.dEnlace.set(s.enlaceVirtual ?? ''); this.dPreside.set(s.presidePorId ?? '');
-      this.asistencia.set(d.asistentes.map((a) => ({ ...a })));
-      this.deliberacion.set({});
+      if (!conservarDatos) {
+        this.dNumero.set(s.numero); this.dTipo.set(s.tipo); this.dFecha.set(s.fecha); this.dHora.set(hora(s.horaConvocada)); this.dModalidad.set(s.modalidad);
+        this.dLugar.set(s.lugar ?? ''); this.dEnlace.set(s.enlaceVirtual ?? ''); this.dPreside.set(s.presidePorId ?? '');
+      }
+      if (!conservarAsis) { this.asistencia.set(d.asistentes.map((a) => ({ ...a }))); this.asisSucia.set(false); }
+      const sigue: Record<string, string> = {};
+      for (const p of d.puntos) if (previa[p.id] !== undefined && previa[p.id] !== (p.deliberacion ?? '')) sigue[p.id] = previa[p.id];
+      this.deliberacion.set(sigue);
       this.nota.set(s.notaCorreccion ?? '');
+      // Sin pestaña pedida en la dirección, se abre la que corresponde al momento de la sesión.
+      if (primera && !(this.pestana() && this.pestanas.some((x) => x.v === this.pestana()))) this.pestanaSel.set(pestanaInicial(d));
     } catch (e) { this.error.set(mensajeError(e)); }
+  }
+
+  /** Avisa al salir de la página si quedan cambios sin guardar. */
+  protected antesDeSalir(ev: BeforeUnloadEvent): void {
+    if (this.asisSucia() || this.datosSucios() || this.deliberacionSucia()) ev.preventDefault();
+  }
+
+  protected seguirGuia(a: AccionGuia): void {
+    switch (a) {
+      case 'capitulos': void this.agregarCapitulos(); return;
+      case 'punto': this.pestanaSel.set('preparacion'); this.abrirPunto(null); return;
+      case 'convocar': this.abrir('convocar'); return;
+      case 'asistencia': this.pestanaSel.set('asistencia'); return;
+      case 'iniciar': void this.abrirIniciar(); return;
+      case 'desarrollo': this.pestanaSel.set('desarrollo'); return;
+      case 'finalizar': this.horaSel.set(this.ahoraHm()); this.abrir('finalizar'); return;
+      case 'circular': this.abrir('circular'); return;
+      case 'acta': this.pestanaSel.set('acta'); return;
+      case 'observar': this.pestanaSel.set('acta'); this.abrir('observacion'); return;
+      case 'emitir': this.emitir(); return;
+      case 'revisar': this.pestanaSel.set('acta'); this.revisarFirmas(); return;
+      case 'asentar': this.asentar(); return;
+      case 'firmar': return;
+    }
+  }
+
+  /** Sesiones registradas sin el orden del día base: agrega los capítulos I y II y los deja al inicio. */
+  protected agregarCapitulos(): void {
+    void this.accion(async () => {
+      const d = this.f()!;
+      const tiene = (t: TipoPunto) => d.puntos.some((p) => p.tipo === t);
+      if (!tiene('AprobacionOrdenDelDia'))
+        await firstValueFrom(this.http.post(`${this.base}/puntos`, { titulo: 'Comprobación del quórum y aprobación del orden del día', tipo: 'AprobacionOrdenDelDia', capitulo: 1 }));
+      if (d.sesion.tipo === 'Ordinaria' && !tiene('AprobacionActas'))
+        await firstValueFrom(this.http.post(`${this.base}/puntos`, { titulo: 'Lectura, discusión y aprobación de actas anteriores', tipo: 'AprobacionActas', capitulo: 2 }));
+      const r = await firstValueFrom(this.http.get<FichaSesion>(this.base));
+      const ids = [...r.puntos].sort((a, b) => a.capitulo - b.capitulo || a.orden - b.orden).map((p) => p.id);
+      await firstValueFrom(this.http.post(`${this.base}/puntos/orden`, { ids, renumerar: true }));
+    }, 'Se agregaron los capítulos I y II al orden del día.');
+  }
+
+  protected cambiarTipoPunto(t: TipoPunto): void {
+    this.ptTipo.set(t);
+    if (t === 'AprobacionOrdenDelDia') this.ptCapitulo.set(1);
+    else if (t === 'AprobacionActas') this.ptCapitulo.set(2);
+    else if (this.ptCapitulo() < 3) this.ptCapitulo.set(Math.max(3, ...(this.f()?.puntos.map((x) => x.capitulo) ?? [3])));
   }
 
   private async accion(fn: () => Promise<unknown>, ok?: string): Promise<boolean> {
@@ -720,10 +904,13 @@ export class SesionFicha {
   // ── Datos y orden del día ──
 
   protected guardarDatos(): void {
-    void this.accion(() => firstValueFrom(this.http.put(this.base, {
-      tipo: this.dTipo(), fecha: this.dFecha(), hora: aHora(this.dHora()), modalidad: this.dModalidad(), lugar: this.dLugar().trim() || null,
-      enlaceVirtual: this.dEnlace().trim() || null, numero: this.dNumero().trim(), presidePorId: this.dPreside() || null,
-    })), 'Datos guardados.');
+    void this.accion(async () => {
+      await firstValueFrom(this.http.put(this.base, {
+        tipo: this.dTipo(), fecha: this.dFecha(), hora: aHora(this.dHora()), modalidad: this.dModalidad(), lugar: this.dLugar().trim() || null,
+        enlaceVirtual: this.dEnlace().trim() || null, numero: this.dNumero().trim(), presidePorId: this.dPreside() || null,
+      }));
+      this.reiniciarDatos = true;
+    }, 'Datos guardados.');
   }
 
   protected docsDe(puntoId: string) { return this.f()?.documentos.filter((x) => x.puntoId === puntoId) ?? []; }
@@ -778,25 +965,31 @@ export class SesionFicha {
 
   protected cambiarAsis(i: number, campo: keyof Asistente, valor: unknown): void {
     this.asistencia.update((l) => l.map((a, k) => (k === i ? { ...a, [campo]: valor } : a)));
+    this.asisSucia.set(true);
   }
 
   protected todosPresentes(): void {
     this.asistencia.update((l) => l.map((a) => (a.tipo === 'Miembro' ? { ...a, estado: 'Presente' as EstadoAsistencia, justificacion: null } : a)));
+    this.asisSucia.set(true);
   }
 
   protected agregarAsistente(tipo: TipoAsistente): void {
     this.asistencia.update((l) => [...l, { usuarioId: null, nombre: '', cargo: null, tipo, estado: 'Presente', justificacion: null, modalidad: 'Presencial', ubicacion: null,
       horaIngreso: null, horaSalida: null, conVoto: false }]);
+    this.asisSucia.set(true);
   }
 
-  protected quitarAsistente(i: number): void { this.asistencia.update((l) => l.filter((_, k) => k !== i)); }
+  protected quitarAsistente(i: number): void { this.asistencia.update((l) => l.filter((_, k) => k !== i)); this.asisSucia.set(true); }
 
   protected async guardarAsistencia(silencioso = false): Promise<boolean> {
-    return this.accion(() => firstValueFrom(this.http.put(`${this.base}/asistencia`, this.asistencia().map((a) => ({
-      usuarioId: a.usuarioId, nombre: a.nombre.trim(), cargo: a.cargo?.trim() || null, tipo: a.tipo, estado: a.estado, justificacion: a.justificacion?.trim() || null,
-      modalidad: a.estado === 'Presente' ? a.modalidad : 'Presencial', ubicacion: a.ubicacion?.trim() || null, horaIngreso: aHora(hora(a.horaIngreso)),
-      horaSalida: aHora(hora(a.horaSalida)), conVoto: a.tipo === 'Miembro' && a.conVoto,
-    })))), silencioso ? undefined : 'Asistencia guardada.');
+    return this.accion(async () => {
+      await firstValueFrom(this.http.put(`${this.base}/asistencia`, this.asistencia().map((a) => ({
+        usuarioId: a.usuarioId, nombre: a.nombre.trim(), cargo: a.cargo?.trim() || null, tipo: a.tipo, estado: a.estado, justificacion: a.justificacion?.trim() || null,
+        modalidad: a.estado === 'Presente' ? a.modalidad : 'Presencial', ubicacion: a.ubicacion?.trim() || null, horaIngreso: aHora(hora(a.horaIngreso)),
+        horaSalida: aHora(hora(a.horaSalida)), conVoto: a.tipo === 'Miembro' && a.conVoto,
+      }))));
+      this.asisSucia.set(false);
+    }, silencioso ? undefined : 'Asistencia guardada.');
   }
 
   protected async abrirIniciar(): Promise<void> {
@@ -818,6 +1011,13 @@ export class SesionFicha {
   }
 
   protected guardarDeliberacion(p: Punto): void { void this.editarPunto(p, { deliberacion: this.deliberacion()[p.id] ?? p.deliberacion }).then((ok) => ok && this.avisos.ok('Deliberación guardada.')); }
+
+  /** Guarda la deliberación al salir del campo, solo si cambió. */
+  protected guardarDeliberacionAlSalir(p: Punto): void {
+    const v = this.deliberacion()[p.id];
+    if (v === undefined || v === (p.deliberacion ?? '') || this.enviando()) return;
+    void this.editarPunto(p, { deliberacion: v });
+  }
 
   protected cambiarEstadoPunto(p: Punto, e: EstadoPunto): void { void this.editarPunto(p, { estado: e, deliberacion: this.deliberacion()[p.id] ?? p.deliberacion }); }
 
