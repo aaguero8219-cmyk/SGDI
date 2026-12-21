@@ -41,6 +41,8 @@ builder.Services.AddScoped<ContextoUsuarioHttp>();
 builder.Services.AddSingleton<AlertasBusqueda>();
 builder.Services.AddSingleton<Sgdi.Api.Funciones.Acuerdos.ProcesadorTranscripciones>();
 if (config.GetValue("Transcripcion:Procesar", true)) builder.Services.AddHostedService(sp => sp.GetRequiredService<Sgdi.Api.Funciones.Acuerdos.ProcesadorTranscripciones>());
+builder.Services.AddSingleton<Sgdi.Api.Funciones.Acuerdos.VerificadorLibrosActas>();
+if (config.GetValue("Actas:VerificarLibros", true)) builder.Services.AddHostedService(sp => sp.GetRequiredService<Sgdi.Api.Funciones.Acuerdos.VerificadorLibrosActas>());
 if (config.GetValue("Alertas:Busquedas", true)) builder.Services.AddHostedService(sp => sp.GetRequiredService<AlertasBusqueda>());
 builder.Services.AddScoped<IContextoUsuario>(sp => sp.GetRequiredService<ContextoUsuarioHttp>());
 builder.Services.AddScoped<ServicioTokens>();

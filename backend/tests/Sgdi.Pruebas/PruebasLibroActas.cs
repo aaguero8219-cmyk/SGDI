@@ -127,4 +127,42 @@ public sealed class PruebasLibroActas
         await db.SaveChangesAsync();
         Assert.Equal(2, await Servicio(db).PendientesDelAnioAsync(l, default));
     }
+
+    [Fact]
+    public void El_identificador_del_indice_distingue_parcial_definitivo_y_repuesto()
+    {
+        var emitido = new DateTimeOffset(2027, 1, 20, 15, 30, 0, TimeSpan.Zero);
+        var l = new LibroActas { Tomo = 38, Anio = 2026, Estado = EstadoLibro.Abierto };
+        Assert.Equal("IDX-JD-2026-T038-P202701200930", DocumentosActas.IdentificadorIndice("jd", l, emitido));
+        l.Estado = EstadoLibro.Cerrado;
+        Assert.Equal("IDX-JD-2026-T038", DocumentosActas.IdentificadorIndice("JD", l, emitido));
+        Assert.Equal("IDX-JD-2026-T038-R202701200930", DocumentosActas.IdentificadorIndice("JD", l, emitido, repuesto: true));
+    }
+
+    [Fact]
+    public async Task La_verificacion_del_tomo_guarda_su_resultado_y_cuenta_las_actas_sin_sello()
+    {
+        using var db = Db();
+        var l = Libro(db, 2027);
+        Firmar(db, l.AperturaDocumentoId!.Value);
+        var a = ActaFirmada(db, new DateOnly(2027, 1, 12));
+        var b = ActaFirmada(db, new DateOnly(2027, 2, 9));
+        await db.SaveChangesAsync();
+        var servicio = Servicio(db);
+        Assert.Equal(2, await servicio.AsentarPendientesAsync(Organo, Auditora, default));
+        db.SellosArchivo.Add(new SelloArchivo { DocumentoId = a.ActaDocumentoId!.Value, VersionNumero = 1, SelloVence = new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero) });
+        await db.SaveChangesAsync();
+        // Sin almacenamiento las actas no se pueden leer: quedan «sin leer», no «alteradas».
+        var r = await servicio.VerificarLibroAsync(l, default);
+        Assert.Equal((0, 2, 1), (r.Alteradas, r.SinLeer, r.SinSello));
+        Assert.Equal(new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero), r.Asientos.Single(x => x.Numero == a.Asiento).SelloVence);
+        Assert.Null(r.IndiceIntegro);
+        var guardado = await db.LibrosActas.AsNoTracking().SingleAsync();
+        Assert.NotNull(guardado.VerificadoEn);
+        Assert.Equal((0, 2), (guardado.VerificacionAlteradas, guardado.VerificacionSinLeer));
+        // Un asiento anulado no cuenta como problema.
+        (await db.AsientosLibro.SingleAsync(x => x.Numero == b.Asiento)).Anulado = true;
+        await db.SaveChangesAsync();
+        Assert.Equal(1, (await servicio.VerificarLibroAsync(l, default)).SinLeer);
+    }
 }

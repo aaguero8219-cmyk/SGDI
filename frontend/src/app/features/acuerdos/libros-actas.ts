@@ -13,11 +13,12 @@ interface Libro {
   id: string; organoId: string; organo: string; tomo: number; anio: number; estado: 'Abierto' | 'Cerrado'; aperturaEn: string; aperturaDocumentoId: string | null;
   cierreEn: string | null; cierreDocumentoId: string | null; indiceDocumentoId: string | null; huellaIndice: string | null; observaciones: string | null; asientos?: number;
   aperturaFirmada: boolean; cierreFirmado: boolean; deAnioAnterior: boolean;
+  verificadoEn: string | null; verificacionAlteradas: number; verificacionSinLeer: number;
 }
-interface Asiento { numero: number; sesionId: string; sesion: string; tipo: string; fecha: string; documentoId: string; codigo: string; titulo: string; versionNumero: number; huella: string; asentado: string; anulado: boolean }
-interface Nota { id: string; asiento: number; tipo: 'Correccion' | 'Anulacion'; texto: string; creadoEn: string; documentoId: string | null; codigo: string | null }
+interface Asiento { numero: number; sesionId: string; sesion: string; tipo: string; fecha: string; documentoId: string; codigo: string; titulo: string; versionNumero: number; huella: string; asentado: string; anulado: boolean; selloVence: string | null }
+interface Nota { id: string; asiento: number; tipo: 'Correccion' | 'Anulacion' | 'Reposicion'; texto: string; creadoEn: string; documentoId: string | null; codigo: string | null }
 interface Detalle { libro: Libro; organo: { id: string; codigo: string; nombre: string }; asientos: Asiento[]; notas: Nota[]; porAsentar: number; pendientesAnio: number; legaliza: boolean }
-interface Verificacion { total: number; alteradas: number; sinVerificar: number; asientos: { numero: number; titulo: string; integro: boolean | null }[] }
+interface Verificacion { total: number; alteradas: number; sinVerificar: number; indiceIntegro: boolean | null; sinSello: number; verificadoEn: string; asientos: { numero: number; titulo: string; integro: boolean | null }[] }
 
 /**
  * Libro de actas electrónico: tomos abiertos y cerrados por la Auditoría Interna (art. 22 e Ley General de Control Interno),
@@ -62,7 +63,8 @@ interface Verificacion { total: number; alteradas: number; sinVerificar: number;
         <ul class="la-lista">
           @for (l of libros(); track l.id) {
             <li><button type="button" [attr.aria-current]="sel()?.libro.id === l.id" (click)="ver(l.id)">
-              <b>Tomo {{ l.tomo }}</b> · {{ l.organo }}<br /><small>{{ l.anio }} · {{ l.estado === 'Abierto' ? 'abierto' : 'cerrado' }} · {{ l.asientos }} acta(s){{ !l.aperturaFirmada ? ' · apertura sin firmar' : l.estado === 'Cerrado' && !l.cierreFirmado ? ' · cierre sin firmar' : '' }}</small></button></li>
+              <b>Tomo {{ l.tomo }}</b> · {{ l.organo }}<br /><small>{{ l.anio }} · {{ l.estado === 'Abierto' ? 'abierto' : 'cerrado' }} · {{ l.asientos }} acta(s){{ !l.aperturaFirmada ? ' · apertura sin firmar' : l.estado === 'Cerrado' && !l.cierreFirmado ? ' · cierre sin firmar' : '' }}</small>
+              @if (l.verificacionAlteradas || l.verificacionSinLeer) { <br /><span class="chip-est mal"><app-icono nombre="triangle-alert" [tam]="12" />Revisar integridad</span> }</button></li>
           } @empty { <li class="tenue">No hay tomos.</li> }
         </ul>
       </section>
@@ -76,6 +78,7 @@ interface Verificacion { total: number; alteradas: number; sinVerificar: number;
                 <button class="btn sec chico" type="button" (click)="verificar()" [disabled]="enviando()"><app-icono nombre="shield-check" [tam]="14" />Verificar integridad</button>
                 <button class="btn sec chico" type="button" (click)="indice()"><app-icono nombre="file-down" [tam]="14" />Índice{{ d.libro.estado === 'Abierto' ? ' parcial' : '' }}</button>
                 @if (d.legaliza && d.libro.estado === 'Abierto') { <button class="btn chico" type="button" (click)="abrirCierre()"><app-icono nombre="lock" [tam]="14" />Cerrar tomo</button> }
+                @if (d.legaliza) { <button class="btn sec chico" type="button" (click)="abrirReposicion()" title="Si el tomo se perdió o se dañó"><app-icono nombre="file-text" [tam]="14" />Reposición</button> }
               </div></div>
             <div class="fila-btn">
               @if (d.libro.aperturaDocumentoId) { <a class="chip" [routerLink]="['/documentos', d.libro.aperturaDocumentoId]"><app-icono nombre="file-text" [tam]="12" />Razón de apertura</a> }
@@ -103,17 +106,28 @@ interface Verificacion { total: number; alteradas: number; sinVerificar: number;
             @if (d.libro.estado === 'Cerrado' && !d.libro.cierreFirmado && d.legaliza && d.libro.cierreDocumentoId) {
               <p class="tenue" style="font-size:.8rem;margin-top:.5rem">Falta firmar digitalmente la <a [routerLink]="['/documentos', d.libro.cierreDocumentoId]">razón de cierre</a> y el índice electrónico.</p>
             }
+            @if (!verif()) {
+              @if (d.libro.verificacionAlteradas || d.libro.verificacionSinLeer) {
+                <div class="aviso-banda error" style="margin-top:.6rem" role="alert"><app-icono nombre="triangle-alert" />
+                  <div>La última verificación ({{ d.libro.verificadoEn | fecha }}) encontró {{ d.libro.verificacionAlteradas }} acta(s) alterada(s) y {{ d.libro.verificacionSinLeer }} sin leer.
+                    Restituya las actas desde el respaldo y vuelva a verificar; si el daño es definitivo, la Auditoría Interna consigna la razón de reposición.</div></div>
+              } @else if (d.libro.verificadoEn) {
+                <p class="tenue" style="font-size:.8rem;margin-top:.5rem"><app-icono nombre="shield-check" [tam]="12" /> Última verificación de integridad: {{ d.libro.verificadoEn | fecha }}{{ d.asientos.length ? ', sin novedades' : ' (aún sin actas)' }}. El sistema la repite cada día.</p>
+              }
+            }
             @if (d.libro.huellaIndice) { <p class="huella" style="margin-top:.5rem">Huella SHA-256 del índice: {{ d.libro.huellaIndice }}</p> }
             @if (verif(); as v) {
               <div class="aviso-banda" [class.ok]="!v.alteradas" [class.error]="v.alteradas > 0" style="margin-top:.8rem" role="status">
                 <app-icono [nombre]="v.alteradas ? 'triangle-alert' : 'shield-check'" />
-                <div>{{ v.alteradas ? v.alteradas + ' acta(s) no coinciden con la huella registrada.' : 'Todas las actas verificadas coinciden con su huella.' }}
-                  {{ v.sinVerificar ? v.sinVerificar + ' no se pudieron leer.' : '' }}</div></div>
+                <div>{{ v.alteradas ? v.alteradas + ' acta(s) no coinciden con la huella registrada.' : v.total ? 'Todas las actas verificadas coinciden con su huella.' : 'El tomo aún no tiene actas que verificar.' }}
+                  {{ v.sinVerificar ? v.sinVerificar + ' no se pudieron leer.' : '' }}
+                  {{ v.indiceIntegro === false ? 'El índice de cierre no conserva su huella.' : '' }}
+                  {{ v.sinSello ? v.sinSello + ' acta(s) sin sello de preservación (no se volverán a sellar solas).' : '' }}</div></div>
             }
           </section>
           <section class="tarjeta" style="margin-top:1rem">
             <div class="tabla-envoltura"><table class="tabla">
-              <thead><tr><th>Asiento</th><th>Acta</th><th>Sesión</th><th>Documento</th><th>Huella SHA-256</th><th>Integridad</th>@if (d.legaliza) { <th><span class="sr-only">Acciones</span></th> }</tr></thead>
+              <thead><tr><th>Asiento</th><th>Acta</th><th>Sesión</th><th>Documento</th><th>Huella SHA-256</th><th>Integridad</th><th title="Vencimiento del último sello de tiempo; el sistema vuelve a sellar antes de que venza">Sello hasta</th>@if (d.legaliza) { <th><span class="sr-only">Acciones</span></th> }</tr></thead>
               <tbody>
                 @for (a of d.asientos; track a.numero) {
                   <tr><td>{{ a.numero }}</td>
@@ -123,18 +137,19 @@ interface Verificacion { total: number; alteradas: number; sinVerificar: number;
                     <td>{{ a.fecha | fecha: false }}</td>
                     <td><a [routerLink]="['/documentos', a.documentoId]">{{ a.codigo }}</a> v{{ a.versionNumero }}</td>
                     <td class="huella">{{ a.huella }}</td>
-                    <td>@if (integro(a.numero); as r) { <span class="chip-est" [class.ok]="r === 'ok'" [class.mal]="r === 'mal'">{{ r === 'ok' ? 'Íntegra' : r === 'mal' ? 'Alterada' : 'No leída' }}</span> } @else { <span class="tenue">—</span> }</td>@if (d.legaliza) { <td>@if (!a.anulado) { <button class="btn sec chico" type="button" (click)="abrirNota(a)" title="Razón de corrección o de anulación"><app-icono nombre="pen-line" [tam]="14" />Razón</button> }</td> }
+                    <td>@if (integro(a.numero); as r) { <span class="chip-est" [class.ok]="r === 'ok'" [class.mal]="r === 'mal'">{{ r === 'ok' ? 'Íntegra' : r === 'mal' ? 'Alterada' : 'No leída' }}</span> } @else { <span class="tenue">—</span> }</td>
+                    <td>@if (a.selloVence) { {{ a.selloVence | fecha: false }} } @else { <span class="tenue" title="El acta no está en el inventario de preservación">—</span> }</td>@if (d.legaliza) { <td>@if (!a.anulado) { <button class="btn sec chico" type="button" (click)="abrirNota(a)" title="Razón de corrección o de anulación"><app-icono nombre="pen-line" [tam]="14" />Razón</button> }</td> }
                   </tr>
-                } @empty { <tr><td [attr.colspan]="d.legaliza ? 7 : 6" class="tenue">Sin actas asentadas.</td></tr> }
+                } @empty { <tr><td [attr.colspan]="d.legaliza ? 8 : 7" class="tenue">Sin actas asentadas.</td></tr> }
               </tbody>
             </table></div>
           </section>
           @if (d.notas.length) {
             <section class="tarjeta" style="margin-top:1rem">
-              <h2 style="font-size:1rem">Razones de corrección y de anulación</h2>
+              <h2 style="font-size:1rem">Razones de corrección, anulación y reposición</h2>
               <ul class="la-lista">
                 @for (n of d.notas; track n.id) {
-                  <li style="padding:.5rem 0;border-top:1px solid var(--borde, #e2e7f0)"><b>Asiento {{ n.asiento }}</b> · {{ n.tipo === 'Anulacion' ? 'Anulación' : 'Corrección' }} · {{ n.creadoEn | fecha }}
+                  <li style="padding:.5rem 0;border-top:1px solid var(--borde, #e2e7f0)"><b>{{ n.asiento ? 'Asiento ' + n.asiento : 'Todo el tomo' }}</b> · {{ n.tipo === 'Anulacion' ? 'Anulación' : n.tipo === 'Reposicion' ? 'Reposición' : 'Corrección' }} · {{ n.creadoEn | fecha }}
                     @if (n.documentoId) { · <a [routerLink]="['/documentos', n.documentoId]">{{ n.codigo }}</a> }<br /><small>{{ n.texto }}</small></li>
                 }
               </ul>
@@ -146,11 +161,16 @@ interface Verificacion { total: number; alteradas: number; sinVerificar: number;
 
     <dialog #dlg aria-labelledby="tit-la" style="width:min(34rem, 96vw)">
       <form (submit)="$event.preventDefault(); confirmar()" novalidate>
-        <div class="dlg-cab"><div><h2 id="tit-la">{{ nota() ? 'Razón sobre un asiento' : cerrando() ? 'Cerrar el tomo' : 'Abrir tomo del libro de actas' }}</h2>
-          <p>{{ nota() ? 'Se emite la razón como documento para que la firme digitalmente (NTN-006, 5.3.7).' : cerrando() ? 'Se verifica cada acta, se emite el índice electrónico sellado y la razón de cierre.' : 'Se emite la razón de apertura; al firmarla digitalmente, el tomo empieza a recibir las actas firmadas.' }}</p></div>
+        <div class="dlg-cab"><div><h2 id="tit-la">{{ reponiendo() ? 'Reposición del tomo' : nota() ? 'Razón sobre un asiento' : cerrando() ? 'Cerrar el tomo' : 'Abrir tomo del libro de actas' }}</h2>
+          <p>{{ reponiendo() ? 'Se verifica cada acta y se emiten la razón de reposición y un índice repuesto. Los asientos no cambian.' : nota() ? 'Se emite la razón como documento para que la firme digitalmente (NTN-006, 5.3.7).' : cerrando() ? 'Se verifica cada acta, se emite el índice electrónico sellado y la razón de cierre.' : 'Se emite la razón de apertura; al firmarla digitalmente, el tomo empieza a recibir las actas firmadas.' }}</p></div>
           <button class="cerrar" type="button" (click)="cerrar()" aria-label="Cerrar"><app-icono nombre="x" /></button></div>
         <div class="dlg-cuerpo">
-          @if (nota(); as a) {
+          @if (reponiendo()) {
+            <p>Use la reposición si el tomo se perdió o se dañó: por ejemplo, si actas asentadas no se pueden leer o no conservan su huella y no fue posible restituirlas desde el respaldo.
+              La razón consigna qué actas siguen íntegras y cuáles quedan sin reponer.</p>
+            <label class="campo"><span>Motivo de la reposición</span>
+              <textarea maxlength="2000" name="motivo" required [ngModel]="observaciones()" (ngModelChange)="observaciones.set($event)"></textarea></label>
+          } @else if (nota(); as a) {
             <p>Asiento <b>{{ a.numero }}</b> · {{ a.titulo }}</p>
             <fieldset class="campo" style="border:0;padding:0;margin:0 0 .6rem"><legend>Tipo</legend>
               <label><input type="radio" name="tipo" value="Correccion" [checked]="tipoNota() === 'Correccion'" (change)="tipoNota.set('Correccion')" /> Corrección: el acta y su huella no cambian; la razón deja constancia del error.</label><br />
@@ -182,7 +202,7 @@ interface Verificacion { total: number; alteradas: number; sinVerificar: number;
           }
         </div>
         <div class="dlg-pie"><button class="btn sec" type="button" (click)="cerrar()">Cancelar</button>
-          <button class="btn" type="submit" [disabled]="enviando() || (cerrando() && !nota() && !!sel()?.pendientesAnio && !confirmarCierre())">{{ nota() ? 'Emitir razón' : cerrando() ? 'Cerrar tomo' : 'Abrir tomo' }}</button></div>
+          <button class="btn" type="submit" [disabled]="enviando() || (cerrando() && !nota() && !reponiendo() && !!sel()?.pendientesAnio && !confirmarCierre())">{{ reponiendo() || nota() ? 'Emitir razón' : cerrando() ? 'Cerrar tomo' : 'Abrir tomo' }}</button></div>
       </form>
     </dialog>
   `,
@@ -206,6 +226,7 @@ export class LibrosActas {
   protected readonly confirmarCierre = signal(false);
   protected readonly nota = signal<Asiento | null>(null);
   protected readonly tipoNota = signal<'Correccion' | 'Anulacion'>('Correccion');
+  protected readonly reponiendo = signal(false);
   protected readonly anteriores = computed(() => this.libros().filter((l) => l.deAnioAnterior));
   private readonly integridad = computed(() => new Map((this.verif()?.asientos ?? []).map((a) => [a.numero, a.integro])));
 
@@ -235,7 +256,13 @@ export class LibrosActas {
     const d = this.sel();
     if (!d) return;
     this.enviando.set(true);
-    try { this.verif.set(await firstValueFrom(this.http.get<Verificacion>(`/api/acuerdos/libros/${d.libro.id}/verificar`))); }
+    try {
+      const v = await firstValueFrom(this.http.get<Verificacion>(`/api/acuerdos/libros/${d.libro.id}/verificar`));
+      this.verif.set(v);
+      const libro = { ...d.libro, verificadoEn: v.verificadoEn, verificacionAlteradas: v.alteradas, verificacionSinLeer: v.sinVerificar };
+      this.sel.set({ ...d, libro });
+      this.libros.update((ls) => ls.map((l) => (l.id === libro.id ? { ...l, verificadoEn: libro.verificadoEn, verificacionAlteradas: libro.verificacionAlteradas, verificacionSinLeer: libro.verificacionSinLeer } : l)));
+    }
     catch (e) { this.avisos.error(mensajeError(e)); } finally { this.enviando.set(false); }
   }
 
@@ -251,11 +278,12 @@ export class LibrosActas {
   }
 
   protected abrirApertura(o: OrganoLibro): void {
-    this.organoSel.set(o); this.cerrando.set(false); this.nota.set(null); this.observaciones.set(''); this.anioTomo.set(this.anio()); this.tomoInicial.set(1);
+    this.organoSel.set(o); this.cerrando.set(false); this.nota.set(null); this.reponiendo.set(false); this.observaciones.set(''); this.anioTomo.set(this.anio()); this.tomoInicial.set(1);
     this.dlg()?.nativeElement.showModal();
   }
-  protected abrirCierre(): void { this.cerrando.set(true); this.nota.set(null); this.confirmarCierre.set(false); this.observaciones.set(''); this.dlg()?.nativeElement.showModal(); }
-  protected abrirNota(a: Asiento): void { this.nota.set(a); this.tipoNota.set('Correccion'); this.observaciones.set(''); this.dlg()?.nativeElement.showModal(); }
+  protected abrirCierre(): void { this.cerrando.set(true); this.nota.set(null); this.reponiendo.set(false); this.confirmarCierre.set(false); this.observaciones.set(''); this.dlg()?.nativeElement.showModal(); }
+  protected abrirReposicion(): void { this.reponiendo.set(true); this.nota.set(null); this.cerrando.set(false); this.observaciones.set(''); this.dlg()?.nativeElement.showModal(); }
+  protected abrirNota(a: Asiento): void { this.reponiendo.set(false); this.nota.set(a); this.tipoNota.set('Correccion'); this.observaciones.set(''); this.dlg()?.nativeElement.showModal(); }
 
   protected notasDe(n: number): Nota[] { return this.sel()?.notas.filter((x) => x.asiento === n) ?? []; }
 
@@ -276,6 +304,15 @@ export class LibrosActas {
     this.enviando.set(true);
     try {
       const obs = { observaciones: this.observaciones().trim() || null };
+      if (this.reponiendo()) {
+        const texto = this.observaciones().trim();
+        if (texto.length < 10) { this.avisos.error('Explique el motivo de la reposición (al menos 10 caracteres).'); return; }
+        const r = await firstValueFrom(this.http.post<{ codigo: string; sinReponer: number }>(`/api/acuerdos/libros/${this.sel()!.libro.id}/reposicion`, { texto }));
+        this.avisos.ok(`Se emitió la razón de reposición ${r.codigo} y el índice repuesto.${r.sinReponer ? ` ${r.sinReponer} acta(s) quedan sin reponer.` : ''} Fírmelos digitalmente.`);
+        this.cerrar();
+        await this.cargar();
+        return;
+      }
       const a = this.nota();
       if (a) {
         const texto = this.observaciones().trim();

@@ -25,7 +25,8 @@ public sealed record FirmanteActa(string Nombre, string Calidad);
 public sealed record DatosActa(MarcaActa Marca, string Organo, string CodigoOrgano, SesionOrgano Sesion, ModalidadActa Modalidad, int Integrantes,
     IReadOnlyList<AsistenteActa> Asistentes, IReadOnlyList<PuntoActa> Puntos, IReadOnlyList<FirmanteActa> Firmantes, bool Borrador);
 
-public sealed record AsientoIndice(int Numero, string Titulo, DateOnly Fecha, string Documento, int Version, string Huella, DateTimeOffset Asentado, bool? Integro, bool Anulado = false);
+public sealed record AsientoIndice(int Numero, string Titulo, DateOnly Fecha, string Documento, int Version, string Huella, DateTimeOffset Asentado, bool? Integro, bool Anulado = false,
+    DateTimeOffset? SelloVence = null);
 
 /// <summary>Razón de corrección o de anulación de un asiento, para el índice.</summary>
 public sealed record NotaIndice(int Asiento, TipoNotaAsiento Tipo, string Texto, DateTimeOffset Fecha, string? Documento);
@@ -403,6 +404,27 @@ internal static class DocumentosActas
             $"{(tipo == TipoNotaAsiento.Anulacion ? "Motivo" : "Corrección")}: {texto}",
             fecha, auditor, null);
 
+    /// <summary>
+    /// Razón de reposición del tomo (modelo del libro en papel: no hay norma nacional para el formato electrónico). Consigna el motivo,
+    /// el resultado de verificar cada asiento y qué actas se dan por repuestas desde respaldo o quedan sin reponer.
+    /// </summary>
+    public static byte[] RazonReposicion(MarcaActa m, string organo, LibroActas l, IReadOnlyList<AsientoIndice> asientos, string texto, DateTimeOffset fecha, string auditor,
+        string identificadorIndice)
+    {
+        var vigentes = asientos.Where(a => !a.Anulado).ToList();
+        string Lista(IEnumerable<AsientoIndice> xs) => string.Join(", ", xs.Select(a => a.Numero.ToString(ReglasActas.Cr)));
+        var integros = vigentes.Where(a => a.Integro == true).ToList();
+        var danados = vigentes.Where(a => a.Integro != true).ToList();
+        var detalle = $"Verificación practicada al {Hora(fecha)}: {vigentes.Count} acta(s) vigente(s) en el tomo; {integros.Count} conservan su huella SHA-256" +
+            (integros.Count > 0 ? $" (asientos {Lista(integros)})" : "") + "; " +
+            (danados.Count == 0 ? "ninguna presenta daño." : $"{danados.Count} no pudieron leerse o no conservan su huella (asientos {Lista(danados)}) y quedan SIN REPONER hasta que se restituyan desde el respaldo y se verifiquen de nuevo.") +
+            $" El índice repuesto se identifica como {identificadorIndice}.";
+        return Razon(m, organo, l, "RAZÓN DE REPOSICIÓN",
+            $"La Auditoría Interna hace constar la REPOSICIÓN del tomo {l.Tomo} del libro de actas electrónico del {organo}, correspondiente al año {l.Anio}, " +
+            $"por el motivo que se indica. Motivo: {texto} {detalle}",
+            fecha, auditor, null);
+    }
+
     private static byte[] Razon(MarcaActa m, string organo, LibroActas l, string titulo, string cuerpo, DateTimeOffset fecha, string auditor, string? observaciones)
         => Document.Create(doc => doc.Page(p =>
         {
@@ -428,13 +450,30 @@ internal static class DocumentosActas
     /// Índice electrónico (NTN-006 5.2.2.1.1): fondo y subfondo, fechas de apertura y cierre, número de asiento, título,
     /// huella y su verificación. Sustituye la foliación del libro en papel.
     /// </summary>
-    public static byte[] Indice(MarcaActa m, string organo, LibroActas l, IReadOnlyList<AsientoIndice> asientos, DateTimeOffset emitido, IReadOnlyList<NotaIndice>? notas = null)
+    public static byte[] Indice(MarcaActa m, string organo, LibroActas l, IReadOnlyList<AsientoIndice> asientos, DateTimeOffset emitido, IReadOnlyList<NotaIndice>? notas = null,
+        string? codigoOrgano = null, bool repuesto = false)
+        => IndiceCon(m, organo, l, asientos, emitido, notas, IdentificadorIndice(codigoOrgano, l, emitido, repuesto));
+
+    /// <summary>
+    /// Identificador único del índice (NTN-006 5.2.2.1.1): órgano, año y tomo. El índice parcial de un tomo abierto lleva además
+    /// la fecha y hora de emisión, porque cambia con cada asiento; el de cierre es único y definitivo. El índice repuesto lleva «-R» y su fecha.
+    /// </summary>
+    public static string IdentificadorIndice(string? codigoOrgano, LibroActas l, DateTimeOffset emitido, bool repuesto = false)
+    {
+        var baseId = $"IDX-{(string.IsNullOrWhiteSpace(codigoOrgano) ? "LA" : codigoOrgano.Trim().ToUpperInvariant())}-{l.Anio}-T{l.Tomo.ToString("000", ReglasActas.Cr)}";
+        var sello = emitido.ToOffset(Cr).ToString("yyyyMMddHHmm", ReglasActas.Cr);
+        return repuesto ? $"{baseId}-R{sello}" : l.Estado == EstadoLibro.Abierto ? $"{baseId}-P{sello}" : baseId;
+    }
+
+    private static byte[] IndiceCon(MarcaActa m, string organo, LibroActas l, IReadOnlyList<AsientoIndice> asientos, DateTimeOffset emitido, IReadOnlyList<NotaIndice>? notas,
+        string identificador)
         => Document.Create(doc => doc.Page(p =>
         {
             p.Size(PageSizes.Letter.Landscape());
             p.Margin(1.6f, Unit.Centimetre);
             p.DefaultTextStyle(t => t.FontSize(9).FontColor("#1f2937"));
-            p.Header().Element(c => Membrete(c, m, organo, l.Estado == EstadoLibro.Abierto ? "TOMO ABIERTO — ÍNDICE PARCIAL" : null));
+            p.Header().Element(c => Membrete(c, m, organo, System.Text.RegularExpressions.Regex.IsMatch(identificador, @"-R\d{12}$") ? "ÍNDICE REPUESTO"
+                : l.Estado == EstadoLibro.Abierto ? "TOMO ABIERTO — ÍNDICE PARCIAL" : null));
             p.Content().Column(c =>
             {
                 c.Spacing(8);
@@ -447,19 +486,24 @@ internal static class DocumentosActas
                         t.Cell().BorderBottom(0.5f).BorderColor(Linea).PaddingVertical(3).Text(et).FontColor(Tenue);
                         t.Cell().BorderBottom(0.5f).BorderColor(Linea).PaddingVertical(3).Text(v);
                     }
+                    Fila("Identificador", identificador);
                     Fila("Fondo", m.Empresa.Length > 0 ? m.Empresa : "—");
                     Fila("Subfondo", organo);
                     Fila("Apertura", Hora(l.AperturaEn));
                     Fila("Cierre", l.CierreEn is { } ci ? Hora(ci) : "Tomo abierto");
-                    Fila("Asientos", asientos.Count.ToString(ReglasActas.Cr));
+                    Fila("Asientos", asientos.Count.ToString(ReglasActas.Cr) + (asientos.Count(a => a.Anulado) is var an and > 0 ? $" ({an} anulado{(an == 1 ? "" : "s")})" : ""));
+                    Fila("Función resumen", "SHA-256 (FIPS 180-4), calculada sobre cada versión asentada");
+                    var vigentes = asientos.Where(a => !a.Anulado).ToList();
+                    Fila("Verificación", vigentes.Count == 0 ? "Sin actas que verificar" : vigentes.All(a => a.Integro is null) ? "Sin verificar"
+                        : $"{Hora(emitido)}: {vigentes.Count(a => a.Integro == true)} íntegra(s), {vigentes.Count(a => a.Integro == false)} alterada(s), {vigentes.Count(a => a.Integro is null)} sin leer");
                     Fila("Emitido", Hora(emitido));
                 });
                 c.Item().PaddingTop(4).Table(t =>
                 {
-                    t.ColumnsDefinition(cd => { cd.ConstantColumn(42); cd.RelativeColumn(4); cd.ConstantColumn(64); cd.ConstantColumn(80); cd.RelativeColumn(5); cd.ConstantColumn(70); });
+                    t.ColumnsDefinition(cd => { cd.ConstantColumn(42); cd.RelativeColumn(4); cd.ConstantColumn(58); cd.ConstantColumn(80); cd.RelativeColumn(5); cd.ConstantColumn(64); cd.ConstantColumn(64); });
                     t.Header(h =>
                     {
-                        foreach (var e in (string[])["Asiento", "Título del documento", "Sesión", "Documento", "Huella SHA-256", "Verificación"])
+                        foreach (var e in (string[])["Asiento", "Título del documento", "Sesión", "Documento", "Huella SHA-256", "Verificación", "Sello hasta"])
                             h.Cell().BorderBottom(1).BorderColor(m.Color).PaddingVertical(4).Text(e).SemiBold();
                     });
                     foreach (var a in asientos)
@@ -475,12 +519,13 @@ internal static class DocumentosActas
                         t.Cell().BorderBottom(0.4f).BorderColor(Linea).PaddingVertical(3).Text(a.Huella).FontSize(7);
                         t.Cell().BorderBottom(0.4f).BorderColor(Linea).PaddingVertical(3).Text(a.Integro switch { true => "Íntegra", false => "ALTERADA", null => "Sin verificar" })
                             .FontColor(a.Integro == false ? "#b91c1c" : "#1f2937");
+                        t.Cell().BorderBottom(0.4f).BorderColor(Linea).PaddingVertical(3).Text(a.SelloVence is { } sv ? sv.ToOffset(Cr).ToString("dd/MM/yyyy", ReglasActas.Cr) : "—");
                     }
                 });
                 if (asientos.Count == 0) c.Item().Text("El tomo no tiene actas asentadas.").Italic().FontColor(Tenue);
                 if (notas is { Count: > 0 })
                 {
-                    c.Item().PaddingTop(8).Text("Razones de corrección y de anulación").SemiBold();
+                    c.Item().PaddingTop(8).Text("Razones de corrección, anulación y reposición").SemiBold();
                     c.Item().Table(t =>
                     {
                         t.ColumnsDefinition(cd => { cd.ConstantColumn(42); cd.ConstantColumn(80); cd.ConstantColumn(64); cd.RelativeColumn(); cd.ConstantColumn(80); });
@@ -491,17 +536,21 @@ internal static class DocumentosActas
                         });
                         foreach (var n in notas)
                         {
-                            t.Cell().BorderBottom(0.4f).BorderColor(Linea).PaddingVertical(3).Text(n.Asiento.ToString("000", ReglasActas.Cr));
-                            t.Cell().BorderBottom(0.4f).BorderColor(Linea).PaddingVertical(3).Text(n.Tipo == TipoNotaAsiento.Anulacion ? "Anulación" : "Corrección");
+                            t.Cell().BorderBottom(0.4f).BorderColor(Linea).PaddingVertical(3).Text(n.Asiento == 0 ? "Tomo" : n.Asiento.ToString("000", ReglasActas.Cr));
+                            t.Cell().BorderBottom(0.4f).BorderColor(Linea).PaddingVertical(3).Text(n.Tipo switch
+                            {
+                                TipoNotaAsiento.Anulacion => "Anulación", TipoNotaAsiento.Reposicion => "Reposición", _ => "Corrección",
+                            });
                             t.Cell().BorderBottom(0.4f).BorderColor(Linea).PaddingVertical(3).Text(n.Fecha.ToOffset(Cr).ToString("dd/MM/yyyy", ReglasActas.Cr));
                             t.Cell().BorderBottom(0.4f).BorderColor(Linea).PaddingVertical(3).PaddingRight(4).Text(n.Texto);
                             t.Cell().BorderBottom(0.4f).BorderColor(Linea).PaddingVertical(3).Text(n.Documento ?? "—");
                         }
                     });
                 }
-                c.Item().PaddingTop(6).Text("La huella de cada acta se calcula sobre la versión firmada asentada. Cualquier cambio en el archivo produce una huella distinta.")
+                c.Item().PaddingTop(6).Text("La huella de cada acta se calcula sobre la versión firmada asentada. Cualquier cambio en el archivo produce una huella distinta. " +
+                        "El resellado de preservación (B-LTA) agrega versiones nuevas del documento sin modificar la versión asentada; «Sello hasta» indica cuándo vence su último sello de tiempo.")
                     .FontSize(8).FontColor(Tenue);
             });
             p.Footer().Element(c => Pie(c, $"Índice electrónico · tomo {l.Tomo}"));
-        })).WithMetadata(new DocumentMetadata { Title = $"Índice electrónico — Tomo {l.Tomo}", Author = m.Empresa }).GeneratePdf();
+        })).WithMetadata(new DocumentMetadata { Title = $"Índice electrónico — Tomo {l.Tomo}", Subject = identificador, Author = m.Empresa }).GeneratePdf();
 }

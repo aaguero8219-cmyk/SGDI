@@ -209,6 +209,10 @@ public sealed class LibroActas : Entidad, IAuditable, IConFechas
     /// <summary>SHA-256 del índice electrónico emitido al cierre.</summary>
     public string? HuellaIndice { get; set; }
     public string? Observaciones { get; set; }
+    /// <summary>Última verificación de integridad del tomo (manual o periódica) y su resultado.</summary>
+    public DateTimeOffset? VerificadoEn { get; set; }
+    public int VerificacionAlteradas { get; set; }
+    public int VerificacionSinLeer { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }
 }
@@ -230,7 +234,8 @@ public sealed class AsientoLibro : Entidad, IConCreacion
     public DateTimeOffset CreadoEn { get; set; }
 }
 
-public enum TipoNotaAsiento { Correccion, Anulacion }
+/// <summary>Corrección o anulación de un asiento; la reposición se consigna sobre todo el tomo (asiento 0).</summary>
+public enum TipoNotaAsiento { Correccion, Anulacion, Reposicion }
 
 /// <summary>
 /// Razón de corrección o de anulación que la Auditoría Interna consigna sobre un asiento (NTN-006 5.3.7). No toca el acta ni su huella:

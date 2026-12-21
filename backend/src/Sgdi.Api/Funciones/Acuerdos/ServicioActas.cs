@@ -380,10 +380,46 @@ public sealed class ServicioActas(SgdiDbContext db, ServicioAlmacenamiento almac
         var fechas = await db.SesionesOrgano.AsNoTracking().Where(s => sids.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Fecha, ct);
         var dids = asientos.Select(a => a.DocumentoId).ToList();
         var codigos = await db.Documentos.AsNoTracking().Where(d => dids.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => d.Codigo, ct);
+        // Inventario de preservación: el resellado agrega versiones nuevas (B-LTA) sin tocar la versión asentada, que es la que se verifica.
+        var sellos = await db.SellosArchivo.AsNoTracking().Where(x => dids.Contains(x.DocumentoId)).ToDictionaryAsync(x => x.DocumentoId, x => x.SelloVence, ct);
         var r = new List<AsientoIndice>();
         foreach (var a in asientos)
             r.Add(new AsientoIndice(a.Numero, a.Titulo, fechas.GetValueOrDefault(a.SesionId), codigos.GetValueOrDefault(a.DocumentoId) ?? "—", a.VersionNumero, a.Huella, a.CreadoEn,
-                verificar ? await VerificarAsync(a, ct) : null, a.Anulado));
+                verificar ? await VerificarAsync(a, ct) : null, a.Anulado, sellos.TryGetValue(a.DocumentoId, out var v) ? v : null));
+        return r;
+    }
+
+    /// <summary>¿El índice emitido al cierre conserva su huella? (null si el tomo no tiene índice o no se pudo leer).</summary>
+    public async Task<bool?> VerificarIndiceAsync(LibroActas l, CancellationToken ct)
+    {
+        if (l.IndiceDocumentoId is not { } d || l.HuellaIndice is null) return null;
+        // Se verifica el PDF emitido (versión 1); las firmas posteriores agregan versiones sin tocarlo.
+        var v = await db.Versiones.AsNoTracking().Where(x => x.DocumentoId == d).OrderBy(x => x.Numero).FirstOrDefaultAsync(ct);
+        if (v is null || v.DestruidaEn is not null) return false;
+        try
+        {
+            var huella = await almacenamiento.LeerAsync(v, Stream.Null, ct);
+            return string.Equals(huella, v.HuellaSha256, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { return null; }
+    }
+
+    /// <summary>Verifica todas las actas del tomo (y su índice de cierre) y guarda el resultado en el tomo.</summary>
+    public async Task<ResultadoVerificacionLibro> VerificarLibroAsync(LibroActas l, CancellationToken ct)
+    {
+        var indice = await IndiceAsync(l, true, ct);
+        var vigentes = indice.Where(a => !a.Anulado).ToList();
+        var indiceIntegro = await VerificarIndiceAsync(l, ct);
+        var r = new ResultadoVerificacionLibro(indice,
+            vigentes.Count(a => a.Integro == false) + (indiceIntegro == false ? 1 : 0),
+            vigentes.Count(a => a.Integro is null),
+            indiceIntegro,
+            vigentes.Count(a => a.SelloVence is null));
+        l.VerificadoEn = Ahora(); l.VerificacionAlteradas = r.Alteradas; l.VerificacionSinLeer = r.SinLeer;
+        await db.SaveChangesAsync(ct);
         return r;
     }
 }
+
+/// <summary>Resultado de verificar un tomo: actas alteradas (incluido el índice de cierre), ilegibles y sin sello de preservación.</summary>
+public sealed record ResultadoVerificacionLibro(List<AsientoIndice> Asientos, int Alteradas, int SinLeer, bool? IndiceIntegro, int SinSello);

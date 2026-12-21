@@ -43,6 +43,10 @@ El proyecto de ley 25.169 propone cambiar la transcripción literal por un «res
 - **Cierre con actas pendientes.** Si al cerrar quedan actas del año sin asentar (en redacción, aprobación o firma), el sistema lo advierte y pide confirmar; esas actas se asentarán en el tomo siguiente y la bitácora lo registra.
 - **Numeración continua.** Los tomos nunca reinician. En el primer tomo electrónico del órgano se indica el número que continúa la serie de los libros en papel (por ejemplo, 38 si el último en papel fue el 37); la razón de apertura lo deja consignado.
 - **Corrección y anulación de asientos** (NTN-006 5.3.7). La Auditoría consigna sobre un asiento una *razón de corrección* (el acta y su huella no cambian; queda constancia del error) o una *razón de anulación* (el asiento queda marcado en el índice, nunca se borra, y el acta vuelve a quedar por asentar). Cada razón es un documento que la Auditoría firma digitalmente y aparece en el índice electrónico.
+- **Índice electrónico** (NTN-006 5.2.2.1.1). Lleva un identificador único: `IDX-<órgano>-<año>-T<tomo>` para el índice de cierre, con `-P<fecha y hora>` si es el parcial de un tomo abierto y `-R<fecha y hora>` si es un índice repuesto. Indica la función resumen (SHA-256), el resultado de verificar cada huella, la fecha de esa verificación y hasta cuándo vale el último sello de tiempo de cada acta. La huella que cita la razón de cierre es la del archivo del índice tal como se guardó, con el sello institucional si está configurado.
+- **Verificación periódica.** Una vez al día el sistema verifica todos los tomos con actas: comprueba la huella de cada acta asentada (las anuladas no cuentan) y la del índice de cierre, y guarda el resultado en el tomo. Si aparece una alteración o un acta que no se puede leer, y no estaba en la verificación anterior, avisa a la Auditoría Interna (rol Auditoría del órgano y quienes tienen `acuerdos.auditar`) y lo registra en la bitácora. La pantalla muestra la última verificación y marca el tomo con «Revisar integridad». Se desactiva con `Actas:VerificarLibros=false`.
+- **Preservación (resellado).** Las actas, razones e índices firmados con firma certificada o con RÚBRICA entran al inventario de preservación, y el resellado diario los vuelve a sellar (B-LTA) antes de que venza su último sello. El resellado agrega una versión nueva y **no toca la versión asentada**, que es la que se verifica, así que no produce falsas alteraciones. La columna «Sello hasta» muestra el vencimiento; «—» indica que el acta no está en el inventario (por ejemplo, firmada en RÚBRICA sin servicio de validación) y no se volverá a sellar sola.
+- **Reposición del tomo.** Si un tomo se pierde o se daña, la Auditoría consigna una *razón de reposición* sobre todo el tomo (no hay norma nacional para el formato electrónico; se sigue el modelo del libro en papel). El sistema verifica cada acta y la razón deja constancia de cuáles siguen íntegras y cuáles quedan sin reponer; además se emite un índice repuesto. Los asientos no cambian: las actas dañadas se restituyen desde el respaldo y se vuelven a verificar.
 13. **Certificaciones**: desde la ficha del acuerdo, la Secretaría emite la certificación sellada con su estado de firmeza.
 
 ## Transcripción de la grabación
@@ -72,7 +76,7 @@ El proyecto de ley 25.169 propone cambiar la transcripción literal por un «res
 | --- | --- |
 | Secretaría del órgano (`acuerdos.registrar` y rol Secretaría en el órgano) | Todo el flujo de la sesión y del acta, certificaciones |
 | Miembros del órgano | Ven sus sesiones, el borrador y el acta; hacen observaciones; firman |
-| Auditoría (`acuerdos.auditar` o rol Auditoría en el órgano) | Abre, verifica y cierra tomos del libro |
+| Auditoría (`acuerdos.auditar` o rol Auditoría en el órgano) | Abre, verifica y cierra tomos del libro; consigna razones de corrección, anulación y reposición; recibe el aviso de la verificación periódica |
 | Administración (`acuerdos.administrar`) | Configura órganos y miembros (cargo, orden, con o sin voto, integrantes, redacción, firma de la Secretaría) |
 
 ## Modelo de datos (migración `ActasSesiones`)
@@ -82,6 +86,7 @@ El proyecto de ley 25.169 propone cambiar la transcripción literal por un «res
 - Tablas nuevas: `puntos_sesion`, `intervenciones_punto`, `asistentes_sesion`, `votaciones_sesion`, `votos_sesion`, `observaciones_acta`, `documentos_sesion`, `libros_actas`, `asientos_libro_actas`.
 - Tipos documentales nuevos: `CNV` convocatoria, `CER` certificación, `LIB` razón de libro legal.
 - Migración `LibroActasAnualYNotas`: columnas `anulado` y `anulado_en` en `asientos_libro_actas` (el índice único por sesión ahora excluye los anulados) y tabla `notas_asiento_libro`.
+- Migración `LibroActasVerificacionPeriodica`: columnas `verificado_en`, `verificacion_alteradas` y `verificacion_sin_leer` en `libros_actas`. La reposición se guarda en `notas_asiento_libro` con tipo `Reposicion` y asiento 0.
 - Migración `TranscripcionSesiones`: tabla `transcripciones_sesion` (grabación, servicio, estado, segmentos reconocidos y propuesta de la IA).
 - Migración `ActaWordPortal`: en `sesiones_organo`, el Word del acta (`acta_docx_*`, `version_acta_docx`, `acta_docx_guardado_en`) y el PDF publicado en el portal (`acta_publica_*`, `acta_publicada_en`).
 

@@ -255,9 +255,16 @@ public sealed class PruebasActas
             [new(1, "Acta de la sesión ordinaria JD-001-2026", s.Fecha, "DOC-1", 2, new string('a', 64), DateTimeOffset.UtcNow, true, Anulado: true),
              new(2, "Acta de la sesión ordinaria JD-001-2026", s.Fecha, "DOC-1", 3, new string('b', 64), DateTimeOffset.UtcNow, true)], DateTimeOffset.UtcNow,
             [new(1, TipoNotaAsiento.Anulacion, "Se asentó la versión anterior a la firma de la disidencia.", DateTimeOffset.UtcNow, "DOC-9")]), 0, 4));
-        foreach (var tipo in Enum.GetValues<TipoNotaAsiento>())
+        foreach (var tipo in (TipoNotaAsiento[])[TipoNotaAsiento.Correccion, TipoNotaAsiento.Anulacion])
             Assert.StartsWith("%PDF", System.Text.Encoding.ASCII.GetString(DocumentosActas.RazonNota(marca, "Junta Directiva", libro, 1, "Acta JD-001-2026", new string('a', 64), tipo,
                 "El acuerdo 3 consigna una fecha equivocada.", DateTimeOffset.UtcNow, "Auditora Interna"), 0, 4));
+        // Reposición del tomo (asiento 0) y su índice repuesto, con el vencimiento del sello de preservación de cada acta.
+        List<AsientoIndice> repuestos = [new(1, "Acta JD-001-2026", s.Fecha, "DOC-1", 2, new string('a', 64), DateTimeOffset.UtcNow, true, SelloVence: DateTimeOffset.UtcNow.AddYears(3)),
+            new(2, "Acta JD-002-2026", s.Fecha, "DOC-2", 2, new string('b', 64), DateTimeOffset.UtcNow, null)];
+        Assert.StartsWith("%PDF", System.Text.Encoding.ASCII.GetString(DocumentosActas.RazonReposicion(marca, "Junta Directiva", libro, repuestos,
+            "Se dañó el almacenamiento principal.", DateTimeOffset.UtcNow, "Auditora Interna", "IDX-JD-2026-T001-R202612211200"), 0, 4));
+        Assert.StartsWith("%PDF", System.Text.Encoding.ASCII.GetString(DocumentosActas.Indice(marca, "Junta Directiva", libro, repuestos, DateTimeOffset.UtcNow,
+            [new(0, TipoNotaAsiento.Reposicion, "Se dañó el almacenamiento principal.", DateTimeOffset.UtcNow, null)], "JD", repuesto: true), 0, 4));
         List<string> convocados = ["Ana Mora, Presidenta"];
         Assert.StartsWith("%PDF", System.Text.Encoding.ASCII.GetString(DocumentosActas.Convocatoria(marca, "Junta Directiva", "JD", s, datos.Puntos, convocados,
             "Secretaria", DateTimeOffset.UtcNow, null, null, null), 0, 4));
