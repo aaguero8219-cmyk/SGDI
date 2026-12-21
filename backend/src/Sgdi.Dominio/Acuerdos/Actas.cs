@@ -224,6 +224,26 @@ public sealed class AsientoLibro : Entidad, IConCreacion
     public required string Titulo { get; set; }
     public required string Huella { get; set; }
     public Guid AsentadoPorId { get; set; }
+    /// <summary>Anulado por la Auditoría Interna con su razón de anulación: el asiento queda en el índice, marcado, y el acta vuelve a quedar por asentar.</summary>
+    public bool Anulado { get; set; }
+    public DateTimeOffset? AnuladoEn { get; set; }
+    public DateTimeOffset CreadoEn { get; set; }
+}
+
+public enum TipoNotaAsiento { Correccion, Anulacion }
+
+/// <summary>
+/// Razón de corrección o de anulación que la Auditoría Interna consigna sobre un asiento (NTN-006 5.3.7). No toca el acta ni su huella:
+/// queda como documento propio, firmado por la Auditoría, y se lista en el índice del tomo.
+/// </summary>
+public sealed class NotaAsiento : Entidad, IConCreacion
+{
+    public Guid LibroId { get; set; }
+    public int AsientoNumero { get; set; }
+    public TipoNotaAsiento Tipo { get; set; }
+    public required string Texto { get; set; }
+    public Guid? DocumentoId { get; set; }
+    public Guid PorId { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
 }
 

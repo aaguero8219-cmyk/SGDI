@@ -18,7 +18,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261221022823_TranscripcionSesiones";
+    public override string LastMigrationId => "20261221034813_LibroActasAnualYNotas";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -313,6 +313,14 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("id");
 
+                b.Property<bool>("Anulado")
+                    .HasColumnType("boolean")
+                    .HasColumnName("anulado");
+
+                b.Property<DateTimeOffset?>("AnuladoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("anulado_en");
+
                 b.Property<Guid>("AsentadoPorId")
                     .HasColumnType("uuid")
                     .HasColumnName("asentado_por_id");
@@ -361,7 +369,8 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("SesionId")
                     .IsUnique()
-                    .HasDatabaseName("ix_asientos_libro_actas_sesion_id");
+                    .HasDatabaseName("ix_asientos_libro_actas_sesion_id")
+                    .HasFilter("anulado = false");
 
                 b.HasIndex("LibroId", "Numero")
                     .IsUnique()
@@ -1064,6 +1073,57 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasDatabaseName("ix_miembros_organo_organo_id_usuario_id");
 
                 b.ToTable("miembros_organo");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Acuerdos.NotaAsiento", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<int>("AsientoNumero")
+                    .HasColumnType("integer")
+                    .HasColumnName("asiento_numero");
+
+                b.Property<DateTimeOffset>("CreadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("creado_en");
+
+                b.Property<Guid?>("DocumentoId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("documento_id");
+
+                b.Property<Guid>("LibroId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("libro_id");
+
+                b.Property<Guid>("PorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("por_id");
+
+                b.Property<string>("Texto")
+                    .IsRequired()
+                    .HasMaxLength(2000)
+                    .HasColumnType("character varying(2000)")
+                    .HasColumnName("texto");
+
+                b.Property<string>("Tipo")
+                    .IsRequired()
+                    .HasMaxLength(12)
+                    .HasColumnType("character varying(12)")
+                    .HasColumnName("tipo");
+
+                b.HasKey("Id")
+                    .HasName("pk_notas_asiento_libro");
+
+                b.HasIndex("DocumentoId")
+                    .HasDatabaseName("ix_notas_asiento_libro_documento_id");
+
+                b.HasIndex("LibroId", "AsientoNumero")
+                    .HasDatabaseName("ix_notas_asiento_libro_libro_id_asiento_numero");
+
+                b.ToTable("notas_asiento_libro");
             });
 
         modelBuilder.Entity("Sgdi.Dominio.Acuerdos.ObservacionActa", b =>
@@ -10326,6 +10386,22 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired()
                     .HasConstraintName("fk_miembros_organo_usuarios_usuario_id");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Acuerdos.NotaAsiento", b =>
+            {
+                b.HasOne("Sgdi.Dominio.Documentos.Documento", null)
+                    .WithMany()
+                    .HasForeignKey("DocumentoId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .HasConstraintName("fk_notas_asiento_libro_documentos_documento_id");
+
+                b.HasOne("Sgdi.Dominio.Acuerdos.LibroActas", null)
+                    .WithMany()
+                    .HasForeignKey("LibroId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired()
+                    .HasConstraintName("fk_notas_asiento_libro_libros_actas_libro_id");
             });
 
         modelBuilder.Entity("Sgdi.Dominio.Acuerdos.ObservacionActa", b =>

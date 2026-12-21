@@ -21,6 +21,15 @@ public static class LibrosActasApi
 {
     public sealed record SolicitudLibro([MaxLength(1000)] string? Observaciones);
 
+    /// <param name="Anio">Año que agrupa el tomo (por omisión, el actual; puede ser el anterior para asentar actas atrasadas).</param>
+    /// <param name="TomoInicial">Solo en el primer tomo electrónico del órgano: continúa la numeración de los tomos en papel.</param>
+    public sealed record SolicitudApertura([MaxLength(1000)] string? Observaciones, int? Anio, [Range(1, 9999)] int? TomoInicial);
+
+    /// <param name="Confirmar">Cierra aunque queden actas del año sin asentar (se asentarán en el tomo siguiente).</param>
+    public sealed record SolicitudCierre([MaxLength(1000)] string? Observaciones, bool Confirmar);
+
+    public sealed record SolicitudNota(TipoNotaAsiento Tipo, [Required, MaxLength(2000)] string Texto);
+
     public sealed record SolicitudCertificacion([MaxLength(300)] string? Destino);
 
     public static void Mapear(IEndpointRouteBuilder app)
@@ -32,6 +41,8 @@ public static class LibrosActasApi
         g.MapPost("/libros/{lid:guid}/cerrar", Cerrar).RequierePermiso(Permisos.AcuerdosVer);
         g.MapGet("/libros/{lid:guid}/verificar", Verificar).RequierePermiso(Permisos.AcuerdosVer);
         g.MapGet("/libros/{lid:guid}/indice.pdf", IndicePdf).RequierePermiso(Permisos.AcuerdosVer);
+        g.MapPost("/libros/{lid:guid}/asentar", AsentarPendientes).RequierePermiso(Permisos.AcuerdosVer);
+        g.MapPost("/libros/{lid:guid}/asientos/{numero:int}/notas", Anotar).RequierePermiso(Permisos.AcuerdosVer);
         g.MapPost("/{id:guid}/certificacion", Certificar).RequiereAlgunPermiso(Permisos.AcuerdosRegistrar, Permisos.AcuerdosAdministrar);
     }
 
@@ -48,7 +59,7 @@ public static class LibrosActasApi
 
     private static bool Ve(AmbitoAcuerdos amb, Guid organoId) => amb.Total || amb.Admin || amb.OrganosMiembro.Contains(organoId);
 
-    private static async Task<IResult> Listar(Guid? organoId, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, CancellationToken ct)
+    private static async Task<IResult> Listar(Guid? organoId, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, ServicioActas actas, CancellationToken ct)
     {
         var yo = http.User.IdObligatorio();
         var amb = await AmbitoAcuerdos.DeAsync(db, acceso, yo, ct);
@@ -64,22 +75,27 @@ public static class LibrosActasApi
             .GroupBy(s => s.OrganoId).Select(x => new { x.Key, n = x.Count() }).ToDictionaryAsync(x => x.Key, x => x.n, ct);
         var legaliza = new Dictionary<Guid, bool>();
         foreach (var o in organos) legaliza[o.Id] = await LegalizaAsync(db, acceso, yo, o.Id, ct);
+        var firmas = new Dictionary<Guid, (bool Apertura, bool Cierre)>();
+        foreach (var l in libros) firmas[l.Id] = (await actas.AperturaFirmadaAsync(l, ct), await actas.CierreFirmadoAsync(l, ct));
+        var anio = actas.Ahora().ToOffset(TimeSpan.FromHours(-6)).Year;
         return Results.Ok(new
         {
             organos = organos.Select(o => new
             {
                 o.Id, o.Codigo, o.Nombre, legaliza = legaliza[o.Id], abierto = libros.Any(l => l.OrganoId == o.Id && l.Estado == EstadoLibro.Abierto),
-                porAsentar = porAsentar.GetValueOrDefault(o.Id),
+                porAsentar = porAsentar.GetValueOrDefault(o.Id), tieneTomos = libros.Any(l => l.OrganoId == o.Id),
             }),
             libros = libros.Select(l => new
             {
                 l.Id, l.OrganoId, organo = organos.First(o => o.Id == l.OrganoId).Nombre, l.Tomo, l.Anio, l.Estado, l.AperturaEn, l.AperturaDocumentoId, l.CierreEn,
                 l.CierreDocumentoId, l.IndiceDocumentoId, l.HuellaIndice, l.Observaciones, asientos = cuentas.GetValueOrDefault(l.Id),
+                aperturaFirmada = firmas[l.Id].Apertura, cierreFirmado = firmas[l.Id].Cierre, deAnioAnterior = l.Estado == EstadoLibro.Abierto && l.Anio < anio,
             }),
+            anio,
         });
     }
 
-    private static async Task<IResult> Abrir(Guid id, SolicitudLibro s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, ServicioActas actas,
+    private static async Task<IResult> Abrir(Guid id, SolicitudApertura s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, ServicioActas actas,
         IRegistroBitacora bitacora, CancellationToken ct)
     {
         var yo = http.User.IdObligatorio();
@@ -88,13 +104,22 @@ public static class LibrosActasApi
         if (!await LegalizaAsync(db, acceso, yo, id, ct)) return Respuestas.Error("La apertura de libros de actas corresponde a la Auditoría Interna (art. 22 e Ley General de Control Interno).", 403);
         if (await db.LibrosActas.AnyAsync(l => l.OrganoId == id && l.Estado == EstadoLibro.Abierto, ct))
             return Respuestas.Error("El órgano ya tiene un tomo abierto: ciérrelo antes de abrir el siguiente.", 409);
-        var tomo = (await db.LibrosActas.Where(l => l.OrganoId == id).MaxAsync(l => (int?)l.Tomo, ct) ?? 0) + 1;
+        var ultimo = await db.LibrosActas.AsNoTracking().Where(l => l.OrganoId == id).OrderByDescending(l => l.Tomo).FirstOrDefaultAsync(ct);
+        if (s.TomoInicial is not null && ultimo is not null)
+            return Respuestas.Validacion("tomoInicial", "El número de tomo inicial solo se indica en el primer tomo electrónico del órgano; los siguientes continúan solos.");
+        var tomo = ultimo is null ? s.TomoInicial ?? 1 : ultimo.Tomo + 1;
         var ahora = actas.Ahora();
+        var anioActual = ahora.ToOffset(TimeSpan.FromHours(-6)).Year;
+        var anio = s.Anio ?? anioActual;
+        if (anio > anioActual || anio < anioActual - 1) return Respuestas.Validacion("anio", $"El tomo se abre para el año {anioActual} o, si quedaron actas atrasadas, para el {anioActual - 1}.");
+        if (ultimo is not null && anio < ultimo.Anio) return Respuestas.Validacion("anio", $"Ya hay un tomo del {ultimo.Anio}: no se abre uno de un año anterior.");
         var auditor = await db.Usuarios.AsNoTracking().FirstAsync(u => u.Id == yo, ct);
+        var observaciones = string.IsNullOrWhiteSpace(s.Observaciones) ? null : s.Observaciones.Trim();
+        if (ultimo is null && tomo > 1)
+            observaciones = $"Continúa la numeración de los {tomo - 1} tomos anteriores del libro de actas en soporte papel.{(observaciones is null ? "" : " " + observaciones)}";
         var libro = new LibroActas
         {
-            OrganoId = id, Tomo = tomo, Anio = ahora.ToOffset(TimeSpan.FromHours(-6)).Year, Estado = EstadoLibro.Abierto, AperturaEn = ahora, AperturaPorId = yo,
-            Observaciones = string.IsNullOrWhiteSpace(s.Observaciones) ? null : s.Observaciones.Trim(),
+            OrganoId = id, Tomo = tomo, Anio = anio, Estado = EstadoLibro.Abierto, AperturaEn = ahora, AperturaPorId = yo, Observaciones = observaciones,
         };
         var pdf = DocumentosActas.RazonApertura(await actas.MarcaAsync(ct), o.Nombre, libro, auditor.NombreCompleto, libro.Observaciones);
         var doc = await actas.GuardarPdfAsync(pdf, $"Razón de apertura del libro de actas del {o.Nombre}, tomo {tomo}", "LIB",
@@ -105,11 +130,8 @@ public static class LibrosActasApi
         await db.SaveChangesAsync(ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "libro_actas.apertura", Severidad: SeveridadEvento.Alta,
             Descripcion: $"La Auditoría Interna abrió el tomo {tomo} del libro de actas del {o.Nombre} (razón de apertura {doc.Codigo}).", EntidadTipo: "LibroActas", EntidadId: libro.Id.ToString()), ct);
-        // Las actas ya firmadas que esperaban un tomo abierto se asientan ahora, en orden.
-        var asentadas = 0;
-        foreach (var x in await db.SesionesOrgano.Where(y => y.OrganoId == id && y.EstadoActa == EstadoActaSesion.Firmada).OrderBy(y => y.Fecha).ThenBy(y => y.Consecutivo).ToListAsync(ct))
-            if (await actas.AsentarAsync(x, yo, ct) is null) asentadas++;
-        return Results.Created($"/api/acuerdos/libros/{libro.Id}", new { libro.Id, libro.Tomo, documentoId = doc.Id, asentadas });
+        // El tomo recibe actas cuando la Auditoría firme digitalmente la razón de apertura; entonces se asientan las que esperaban.
+        return Results.Created($"/api/acuerdos/libros/{libro.Id}", new { libro.Id, libro.Tomo, documentoId = doc.Id });
     }
 
     private static async Task<(LibroActas? L, OrganoColegiado O, IResult? Error)> CargarAsync(Guid lid, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, CancellationToken ct)
@@ -130,13 +152,26 @@ public static class LibrosActasApi
                               join d in db.Documentos.AsNoTracking() on a.DocumentoId equals d.Id
                               where a.LibroId == lid
                               orderby a.Numero
-                              select new { a.Numero, a.SesionId, sesion = s.Numero, s.Tipo, s.Fecha, a.DocumentoId, d.Codigo, a.Titulo, a.VersionNumero, a.Huella, asentado = a.CreadoEn })
+                              select new { a.Numero, a.SesionId, sesion = s.Numero, s.Tipo, s.Fecha, a.DocumentoId, d.Codigo, a.Titulo, a.VersionNumero, a.Huella, asentado = a.CreadoEn, a.Anulado, a.AnuladoEn })
             .ToListAsync(ct);
         return Results.Ok(new
         {
-            libro = new { l.Id, l.Tomo, l.Anio, l.Estado, l.AperturaEn, l.AperturaDocumentoId, l.CierreEn, l.CierreDocumentoId, l.IndiceDocumentoId, l.HuellaIndice, l.Observaciones },
+            libro = new
+            {
+                l.Id, l.Tomo, l.Anio, l.Estado, l.AperturaEn, l.AperturaDocumentoId, l.CierreEn, l.CierreDocumentoId, l.IndiceDocumentoId, l.HuellaIndice, l.Observaciones,
+                aperturaFirmada = await actas.AperturaFirmadaAsync(l, ct), cierreFirmado = await actas.CierreFirmadoAsync(l, ct),
+                deAnioAnterior = l.Estado == EstadoLibro.Abierto && l.Anio < actas.Ahora().ToOffset(TimeSpan.FromHours(-6)).Year,
+            },
             organo = new { o.Id, o.Codigo, o.Nombre },
             asientos,
+            notas = await (from n in db.NotasAsiento.AsNoTracking()
+                           join d in db.Documentos.AsNoTracking() on n.DocumentoId equals d.Id into dd
+                           from d in dd.DefaultIfEmpty()
+                           where n.LibroId == lid
+                           orderby n.CreadoEn
+                           select new { n.Id, asiento = n.AsientoNumero, n.Tipo, n.Texto, n.CreadoEn, n.DocumentoId, codigo = d == null ? null : d.Codigo }).ToListAsync(ct),
+            porAsentar = l.Estado == EstadoLibro.Abierto ? await db.SesionesOrgano.CountAsync(x => x.OrganoId == l.OrganoId && x.EstadoActa == EstadoActaSesion.Firmada, ct) : 0,
+            pendientesAnio = l.Estado == EstadoLibro.Abierto ? await actas.PendientesDelAnioAsync(l, ct) : 0,
             legaliza = await LegalizaAsync(db, acceso, http.User.IdObligatorio(), l.OrganoId, ct),
         });
     }
@@ -159,7 +194,7 @@ public static class LibrosActasApi
     {
         var (l, o, error) = await CargarAsync(lid, http, db, acceso, ct);
         if (l is null) return error!;
-        var pdf = DocumentosActas.Indice(await actas.MarcaAsync(ct), o.Nombre, l, await actas.IndiceAsync(l, true, ct), actas.Ahora());
+        var pdf = DocumentosActas.Indice(await actas.MarcaAsync(ct), o.Nombre, l, await actas.IndiceAsync(l, true, ct), actas.Ahora(), await NotasIndiceAsync(db, l.Id, ct));
         return Results.File(pdf, "application/pdf", $"indice-{o.Codigo}-tomo-{l.Tomo}.pdf");
     }
 
@@ -167,7 +202,7 @@ public static class LibrosActasApi
     /// Cierra el tomo: verifica la integridad de cada acta, emite el índice electrónico (con su huella) y la razón de cierre.
     /// Un acta alterada impide el cierre hasta que la Auditoría lo investigue.
     /// </summary>
-    private static async Task<IResult> Cerrar(Guid lid, SolicitudLibro s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, ServicioActas actas,
+    private static async Task<IResult> Cerrar(Guid lid, SolicitudCierre s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, ServicioActas actas,
         IRegistroBitacora bitacora, CancellationToken ct)
     {
         var (l, o, error) = await CargarAsync(lid, http, db, acceso, ct);
@@ -175,6 +210,10 @@ public static class LibrosActasApi
         var yo = http.User.IdObligatorio();
         if (!await LegalizaAsync(db, acceso, yo, l.OrganoId, ct)) return Respuestas.Error("El cierre de libros de actas corresponde a la Auditoría Interna.", 403);
         if (l.Estado == EstadoLibro.Cerrado) return Respuestas.Error("El tomo ya está cerrado.", 409);
+        if (!await actas.AperturaFirmadaAsync(l, ct)) return Respuestas.Error("Firme digitalmente la razón de apertura del tomo antes de cerrarlo.", 409);
+        var pendientes = await actas.PendientesDelAnioAsync(l, ct);
+        if (pendientes > 0 && !s.Confirmar)
+            return Respuestas.Error($"Quedan {pendientes} acta(s) de sesiones del {l.Anio} sin asentar (en redacción, aprobación o firma). Si cierra ahora, se asentarán en el tomo siguiente: confirme el cierre.", 409);
         var ahora = actas.Ahora();
         l.Estado = EstadoLibro.Cerrado; l.CierreEn = ahora; l.CierrePorId = yo;
         var indice = await actas.IndiceAsync(l, true, ct);
@@ -186,7 +225,7 @@ public static class LibrosActasApi
         }
         var marca = await actas.MarcaAsync(ct);
         var auditor = await db.Usuarios.AsNoTracking().FirstAsync(u => u.Id == yo, ct);
-        var pdfIndice = DocumentosActas.Indice(marca, o.Nombre, l, indice, ahora);
+        var pdfIndice = DocumentosActas.Indice(marca, o.Nombre, l, indice, ahora, await NotasIndiceAsync(db, l.Id, ct));
         var huella = Convert.ToHexStringLower(SHA256.HashData(pdfIndice));
         var docIndice = await actas.GuardarPdfAsync(pdfIndice, $"Índice electrónico del libro de actas del {o.Nombre}, tomo {l.Tomo}", "IDX",
             $"Índice electrónico del tomo {l.Tomo} ({indice.Count} actas).", $"indice-{o.Codigo}-tomo-{l.Tomo}.pdf", null, auditor.UnidadId, yo, true,
@@ -199,9 +238,72 @@ public static class LibrosActasApi
         if (!string.IsNullOrWhiteSpace(s.Observaciones)) l.Observaciones = s.Observaciones.Trim();
         await db.SaveChangesAsync(ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "libro_actas.cierre", Severidad: SeveridadEvento.Alta,
-            Descripcion: $"La Auditoría Interna cerró el tomo {l.Tomo} del libro de actas del {o.Nombre} con {indice.Count} actas; índice SHA-256 {huella}.",
+            Descripcion: $"La Auditoría Interna cerró el tomo {l.Tomo} del libro de actas del {o.Nombre} con {indice.Count} actas; índice SHA-256 {huella}" +
+                (pendientes > 0 ? $"; quedaron {pendientes} acta(s) del {l.Anio} por asentar en el tomo siguiente." : "."),
             EntidadTipo: "LibroActas", EntidadId: l.Id.ToString()), ct);
         return Results.Ok(new { indiceDocumentoId = docIndice.Id, cierreDocumentoId = docCierre.Id, huella, asientos = indice.Count });
+    }
+
+    private static async Task<List<NotaIndice>> NotasIndiceAsync(SgdiDbContext db, Guid libroId, CancellationToken ct)
+        => (await (from n in db.NotasAsiento.AsNoTracking()
+                   join d in db.Documentos.AsNoTracking() on n.DocumentoId equals d.Id into dd
+                   from d in dd.DefaultIfEmpty()
+                   where n.LibroId == libroId
+                   orderby n.CreadoEn
+                   select new { n.AsientoNumero, n.Tipo, n.Texto, n.CreadoEn, codigo = d == null ? null : d.Codigo }).ToListAsync(ct))
+            .Select(n => new NotaIndice(n.AsientoNumero, n.Tipo, n.Texto, n.CreadoEn, n.codigo)).ToList();
+
+    /// <summary>Asienta las actas firmadas que esperaban: se usa cuando la Auditoría acaba de firmar la razón de apertura.</summary>
+    private static async Task<IResult> AsentarPendientes(Guid lid, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, ServicioActas actas, CancellationToken ct)
+    {
+        var (l, _, error) = await CargarAsync(lid, http, db, acceso, ct);
+        if (l is null) return error!;
+        if (l.Estado != EstadoLibro.Abierto) return Respuestas.Error("El tomo está cerrado.", 409);
+        if (!await actas.AperturaFirmadaAsync(l, ct)) return Respuestas.Error("La razón de apertura aún no está firmada digitalmente por la Auditoría Interna.", 409);
+        var asentadas = await actas.AsentarPendientesAsync(l.OrganoId, http.User.IdObligatorio(), ct);
+        var quedan = await db.SesionesOrgano.CountAsync(x => x.OrganoId == l.OrganoId && x.EstadoActa == EstadoActaSesion.Firmada, ct);
+        return Results.Ok(new { asentadas, quedan });
+    }
+
+    /// <summary>
+    /// Razón de corrección o de anulación de un asiento (NTN-006 5.3.7). La corrección no toca el acta; la anulación marca el asiento, que sigue en el índice,
+    /// y devuelve el acta a «firmada» para que se asiente de nuevo.
+    /// </summary>
+    private static async Task<IResult> Anotar(Guid lid, int numero, SolicitudNota s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, ServicioActas actas,
+        IRegistroBitacora bitacora, CancellationToken ct)
+    {
+        var (l, o, error) = await CargarAsync(lid, http, db, acceso, ct);
+        if (l is null) return error!;
+        var yo = http.User.IdObligatorio();
+        if (!await LegalizaAsync(db, acceso, yo, l.OrganoId, ct)) return Respuestas.Error("Las razones de corrección y de anulación las consigna la Auditoría Interna.", 403);
+        var a = await db.AsientosLibro.FirstOrDefaultAsync(x => x.LibroId == lid && x.Numero == numero, ct);
+        if (a is null) return Respuestas.NoEncontrado("El asiento");
+        if (a.Anulado) return Respuestas.Error("El asiento ya está anulado.", 409);
+        var texto = s.Texto.Trim();
+        if (texto.Length < 10) return Respuestas.Validacion("texto", "Explique el motivo o la corrección (al menos 10 caracteres).");
+        var ahora = actas.Ahora();
+        var auditor = await db.Usuarios.AsNoTracking().FirstAsync(u => u.Id == yo, ct);
+        var anulacion = s.Tipo == TipoNotaAsiento.Anulacion;
+        var pdf = DocumentosActas.RazonNota(await actas.MarcaAsync(ct), o.Nombre, l, numero, a.Titulo, a.Huella, s.Tipo, texto, ahora, auditor.NombreCompleto);
+        var nombre = anulacion ? "anulación" : "corrección";
+        var doc = await actas.GuardarPdfAsync(pdf, $"Razón de {nombre} del asiento {numero}, tomo {l.Tomo} del libro de actas del {o.Nombre}", "LIB",
+            $"Razón de {nombre} del asiento {numero} del tomo {l.Tomo}.", $"razon-{(anulacion ? "anulacion" : "correccion")}-{o.Codigo}-tomo-{l.Tomo}-asiento-{numero}.pdf", null,
+            auditor.UnidadId, yo, false, null, NivelesAcceso.Interno, ct);
+        db.NotasAsiento.Add(new NotaAsiento { LibroId = lid, AsientoNumero = numero, Tipo = s.Tipo, Texto = texto, DocumentoId = doc.Id, PorId = yo });
+        if (anulacion)
+        {
+            a.Anulado = true; a.AnuladoEn = ahora;
+            var sesion = await db.SesionesOrgano.FirstOrDefaultAsync(x => x.Id == a.SesionId, ct);
+            if (sesion is not null && sesion.LibroId == lid && sesion.Asiento == numero)
+            {
+                sesion.EstadoActa = EstadoActaSesion.Firmada; sesion.LibroId = null; sesion.Asiento = null;
+            }
+        }
+        await db.SaveChangesAsync(ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, anulacion ? "libro_actas.anulacion" : "libro_actas.correccion", Severidad: SeveridadEvento.Alta,
+            Descripcion: $"La Auditoría Interna consignó la razón de {nombre} del asiento {numero} del tomo {l.Tomo} del libro de actas del {o.Nombre} (documento {doc.Codigo}).",
+            EntidadTipo: "LibroActas", EntidadId: l.Id.ToString()), ct);
+        return Results.Ok(new { documentoId = doc.Id, doc.Codigo });
     }
 
     /// <summary>Certificación de un acuerdo, firmada con el sello del sistema, con su estado de firmeza y el del acta.</summary>

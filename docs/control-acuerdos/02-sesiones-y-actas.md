@@ -7,7 +7,7 @@
 | Norma | Qué exige | Cómo lo aplica el SGDI |
 | --- | --- | --- |
 | LGAP art. 49 | La Presidencia resuelve el empate con voto de calidad | La votación nominal marca quién preside; en empate decide su voto y el acta lo indica |
-| LGAP art. 50 (Ley 10379) | La Secretaría graba la sesión y levanta el acta | Intervenciones con el minuto de la grabación; la grabación se vincula al expediente como apoyo |
+| LGAP art. 50 (Ley 10379) | La Secretaría graba la sesión y levanta el acta | Intervenciones con el minuto de la grabación; la grabación se vincula a la sesión como apoyo, fuera del expediente (NTN-006 5.6) |
 | LGAP art. 52 | Ordinarias sin convocatoria; extraordinarias con 24 h y orden del día; dispensa si asisten todos y lo acuerdan por unanimidad; sesiones virtuales (inc. 5) | Convocatoria sellada con el orden del día; advertencia si faltan 24 h; para iniciar sin convocatoria en regla se exige la asistencia de todos y la dispensa unánime; modalidad presencial, virtual o híbrida |
 | LGAP art. 53 | Quórum de mayoría absoluta; segunda convocatoria con la tercera parte; en virtual cuenta quien está conectado con audio y video | Cálculo con los integrantes con voto (los de su ley o los registrados); al iniciar y en cada votación se verifica que haya quórum |
 | LGAP art. 54 | Acuerdos por mayoría absoluta de los presentes; asunto fuera del orden del día solo con dos tercios presentes y urgencia declarada por todos | Cómputo en el servidor; «Asunto urgente» exige los dos tercios presentes y la votación unánime, que queda en el acta |
@@ -33,13 +33,21 @@ El proyecto de ley 25.169 propone cambiar la transcripción literal por un «res
 8. **Borrador y observaciones**: se circula a los miembros con fecha límite; cada observación se incorpora o se rechaza con respuesta.
 9. **Aprobación**: en la sesión siguiente, capítulo II, se vota la aprobación; los acuerdos ordinarios quedan en firme y se comunican.
 10. **Emisión y firmas**: el acta aprobada se emite (sin marca de borrador) y se avisa a quien debe firmar; al completarse las firmas queda «Firmada».
-11. **Asiento**: se asienta en el tomo abierto con la huella SHA-256 de la versión firmada. Si no hay tomo abierto, se asienta al abrirse.
+11. **Asiento**: se asienta en el tomo abierto con la huella SHA-256 de la versión firmada, siempre que el tomo sea del año de la sesión y su razón de apertura esté firmada digitalmente. Si no, el acta queda «firmada» y espera.
 12. **Libro**: la Auditoría abre el tomo (razón de apertura), verifica la integridad y lo cierra (índice electrónico sellado y razón de cierre). Un acta alterada impide el cierre.
+
+### Tomos del libro de actas electrónico
+
+- **Un tomo por año** (NTN-006 5.4). El tomo agrupa las actas de las sesiones de su año; un acta nunca entra en el tomo de un año anterior al de su sesión. Como el acta de diciembre se aprueba en enero, el tomo del año anterior sigue abierto hasta que se asienta su última acta; mientras tanto, la pantalla avisa que debe cerrarse y abrirse el del año nuevo. Al abrir se puede elegir el año en curso o el anterior (para actas atrasadas).
+- **Las razones se firman.** El tomo no recibe actas hasta que la Auditoría Interna firma digitalmente la razón de apertura; al firmarla, «Asentar ahora» asienta en orden las actas que esperaban. El tomo cerrado muestra si falta firmar la razón de cierre.
+- **Cierre con actas pendientes.** Si al cerrar quedan actas del año sin asentar (en redacción, aprobación o firma), el sistema lo advierte y pide confirmar; esas actas se asentarán en el tomo siguiente y la bitácora lo registra.
+- **Numeración continua.** Los tomos nunca reinician. En el primer tomo electrónico del órgano se indica el número que continúa la serie de los libros en papel (por ejemplo, 38 si el último en papel fue el 37); la razón de apertura lo deja consignado.
+- **Corrección y anulación de asientos** (NTN-006 5.3.7). La Auditoría consigna sobre un asiento una *razón de corrección* (el acta y su huella no cambian; queda constancia del error) o una *razón de anulación* (el asiento queda marcado en el índice, nunca se borra, y el acta vuelve a quedar por asentar). Cada razón es un documento que la Auditoría firma digitalmente y aparece en el índice electrónico.
 13. **Certificaciones**: desde la ficha del acuerdo, la Secretaría emite la certificación sellada con su estado de firmeza.
 
 ## Transcripción de la grabación
 
-- Es parte de la **redacción**, después de levantar la sesión: en la pestaña **Acta** (mientras el acta no está aprobada), la Secretaría usa «Subir grabación» (MP3, WAV, M4A, MP4, OGG, WebM, FLAC…, hasta 500 MB). La grabación queda cifrada en el expediente de la sesión (tipo documental `GRA`) y, si la transcripción está configurada, se transcribe sola en segundo plano; también se puede transcribir una grabación ya vinculada.
+- Es parte de la **redacción**, después de levantar la sesión: en la pestaña **Acta** (mientras el acta no está aprobada), la Secretaría usa «Subir grabación» (MP3, WAV, M4A, MP4, OGG, WebM, FLAC…, hasta 500 MB). La grabación queda cifrada y ligada a la sesión (tipo documental `GRA`), pero **fuera del expediente de la sesión**: la NTN-006 (5.6) la trata como apoyo para redactar y, aprobada el acta, pasa a valoración documental según el plazo que la tabla de plazos fije para el tipo `GRA` y, si la transcripción está configurada, se transcribe sola en segundo plano; también se puede transcribir una grabación ya vinculada.
 - El servicio se elige en **Integraciones › Transcripción de audio**:
   - **Azure AI Speech** (recomendado): transcripción rápida con separación de voces, idioma `es-CR`, hasta 5 horas y 500 MB. Usa como vocabulario los nombres de los asistentes, el órgano, los expositores y los títulos de los puntos, más el «Vocabulario propio» (siglas, cantones).
   - **Azure OpenAI**: despliegue `gpt-4o-transcribe-diarize` (separa voces) o `gpt-4o-transcribe`/`whisper`; archivos de hasta 25 MB.
@@ -47,7 +55,7 @@ El proyecto de ley 25.169 propone cambiar la transcripción literal por un «res
 - Al terminar se avisa a quien la pidió. Si hay **IA configurada** (Azure OpenAI), propone quién es cada voz (entre los asistentes presentes) y en qué artículo empieza cada tema; si no, se asigna a mano.
 - **Revisión**: la Secretaría asigna cada voz a un asistente u otra persona, cambia el artículo de un turno (y de los siguientes que estaban en el mismo), corrige el texto y pulsa «Agregar al acta». Cada turno se agrega como intervención con orador y minuto de la grabación. Los turnos sin artículo no se agregan.
 - Orden recomendado: transcribir y revisar → depurar en Word → circular el borrador → aprobación en la siguiente sesión. Si el acta ya está en Word, lo agregado no pasa solo al Word; si el borrador ya se circuló, cambia lo que revisan los miembros (la pantalla lo advierte).
-- Nada entra al acta sin esa revisión (art. 56.2 LGAP). La grabación queda en el expediente para cotejar.
+- Nada entra al acta sin esa revisión (art. 56.2 LGAP). La grabación se conserva, ligada a la sesión, para cotejar.
 
 ## Acta en Word y publicación en el portal
 
@@ -73,6 +81,7 @@ El proyecto de ley 25.169 propone cambiar la transcripción literal por un «res
 - `organos_colegiados`: integrantes, redacción de las intervenciones, firma de la Secretaría. `miembros_organo`: cargo, sin voto, orden.
 - Tablas nuevas: `puntos_sesion`, `intervenciones_punto`, `asistentes_sesion`, `votaciones_sesion`, `votos_sesion`, `observaciones_acta`, `documentos_sesion`, `libros_actas`, `asientos_libro_actas`.
 - Tipos documentales nuevos: `CNV` convocatoria, `CER` certificación, `LIB` razón de libro legal.
+- Migración `LibroActasAnualYNotas`: columnas `anulado` y `anulado_en` en `asientos_libro_actas` (el índice único por sesión ahora excluye los anulados) y tabla `notas_asiento_libro`.
 - Migración `TranscripcionSesiones`: tabla `transcripciones_sesion` (grabación, servicio, estado, segmentos reconocidos y propuesta de la IA).
 - Migración `ActaWordPortal`: en `sesiones_organo`, el Word del acta (`acta_docx_*`, `version_acta_docx`, `acta_docx_guardado_en`) y el PDF publicado en el portal (`acta_publica_*`, `acta_publicada_en`).
 

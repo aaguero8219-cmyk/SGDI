@@ -25,7 +25,10 @@ public sealed record FirmanteActa(string Nombre, string Calidad);
 public sealed record DatosActa(MarcaActa Marca, string Organo, string CodigoOrgano, SesionOrgano Sesion, ModalidadActa Modalidad, int Integrantes,
     IReadOnlyList<AsistenteActa> Asistentes, IReadOnlyList<PuntoActa> Puntos, IReadOnlyList<FirmanteActa> Firmantes, bool Borrador);
 
-public sealed record AsientoIndice(int Numero, string Titulo, DateOnly Fecha, string Documento, int Version, string Huella, DateTimeOffset Asentado, bool? Integro);
+public sealed record AsientoIndice(int Numero, string Titulo, DateOnly Fecha, string Documento, int Version, string Huella, DateTimeOffset Asentado, bool? Integro, bool Anulado = false);
+
+/// <summary>Razón de corrección o de anulación de un asiento, para el índice.</summary>
+public sealed record NotaIndice(int Asiento, TipoNotaAsiento Tipo, string Texto, DateTimeOffset Fecha, string? Documento);
 
 /// <summary>
 /// Documentos PDF de las sesiones: acta (NTN-006), convocatoria, certificación de acuerdos, razones de apertura y de cierre del
@@ -388,6 +391,18 @@ internal static class DocumentosActas
             (huellaIndice is null ? "." : $", cuya huella SHA-256 es {huellaIndice}."),
             l.CierreEn ?? DateTimeOffset.UtcNow, auditor, observaciones);
 
+    /// <summary>Razón de corrección o de anulación de un asiento (NTN-006 5.3.7): no altera el acta asentada ni su huella.</summary>
+    public static byte[] RazonNota(MarcaActa m, string organo, LibroActas l, int asiento, string titulo, string huella, TipoNotaAsiento tipo, string texto, DateTimeOffset fecha,
+        string auditor)
+        => Razon(m, organo, l, tipo == TipoNotaAsiento.Anulacion ? "RAZÓN DE ANULACIÓN" : "RAZÓN DE CORRECCIÓN",
+            $"La Auditoría Interna hace constar, sobre el ASIENTO {ReglasActas.EnLetras(asiento).ToUpper(ReglasActas.Cr)} ({asiento}) del tomo {l.Tomo} del libro de actas electrónico " +
+            $"del {organo}, correspondiente a «{titulo}» (huella SHA-256 {huella}), " +
+            (tipo == TipoNotaAsiento.Anulacion
+                ? "que dicho asiento queda ANULADO por el motivo que se indica. El asiento permanece en el índice del tomo con la marca de anulación y el acta queda pendiente de asentarse nuevamente. "
+                : "la corrección que se indica, sin que se altere el acta asentada ni su huella. ") +
+            $"{(tipo == TipoNotaAsiento.Anulacion ? "Motivo" : "Corrección")}: {texto}",
+            fecha, auditor, null);
+
     private static byte[] Razon(MarcaActa m, string organo, LibroActas l, string titulo, string cuerpo, DateTimeOffset fecha, string auditor, string? observaciones)
         => Document.Create(doc => doc.Page(p =>
         {
@@ -413,7 +428,7 @@ internal static class DocumentosActas
     /// Índice electrónico (NTN-006 5.2.2.1.1): fondo y subfondo, fechas de apertura y cierre, número de asiento, título,
     /// huella y su verificación. Sustituye la foliación del libro en papel.
     /// </summary>
-    public static byte[] Indice(MarcaActa m, string organo, LibroActas l, IReadOnlyList<AsientoIndice> asientos, DateTimeOffset emitido)
+    public static byte[] Indice(MarcaActa m, string organo, LibroActas l, IReadOnlyList<AsientoIndice> asientos, DateTimeOffset emitido, IReadOnlyList<NotaIndice>? notas = null)
         => Document.Create(doc => doc.Page(p =>
         {
             p.Size(PageSizes.Letter.Landscape());
@@ -450,7 +465,11 @@ internal static class DocumentosActas
                     foreach (var a in asientos)
                     {
                         t.Cell().BorderBottom(0.4f).BorderColor(Linea).PaddingVertical(3).Text(a.Numero.ToString("000", ReglasActas.Cr));
-                        t.Cell().BorderBottom(0.4f).BorderColor(Linea).PaddingVertical(3).PaddingRight(4).Text(a.Titulo);
+                        t.Cell().BorderBottom(0.4f).BorderColor(Linea).PaddingVertical(3).PaddingRight(4).Text(t2 =>
+                        {
+                            t2.Span(a.Titulo);
+                            if (a.Anulado) t2.Span(" — ASIENTO ANULADO").SemiBold().FontColor("#b91c1c");
+                        });
                         t.Cell().BorderBottom(0.4f).BorderColor(Linea).PaddingVertical(3).Text(a.Fecha.ToString("dd/MM/yyyy", ReglasActas.Cr));
                         t.Cell().BorderBottom(0.4f).BorderColor(Linea).PaddingVertical(3).Text($"{a.Documento} v{a.Version}");
                         t.Cell().BorderBottom(0.4f).BorderColor(Linea).PaddingVertical(3).Text(a.Huella).FontSize(7);
@@ -459,6 +478,27 @@ internal static class DocumentosActas
                     }
                 });
                 if (asientos.Count == 0) c.Item().Text("El tomo no tiene actas asentadas.").Italic().FontColor(Tenue);
+                if (notas is { Count: > 0 })
+                {
+                    c.Item().PaddingTop(8).Text("Razones de corrección y de anulación").SemiBold();
+                    c.Item().Table(t =>
+                    {
+                        t.ColumnsDefinition(cd => { cd.ConstantColumn(42); cd.ConstantColumn(80); cd.ConstantColumn(64); cd.RelativeColumn(); cd.ConstantColumn(80); });
+                        t.Header(h =>
+                        {
+                            foreach (var e in (string[])["Asiento", "Tipo", "Fecha", "Texto", "Documento"])
+                                h.Cell().BorderBottom(1).BorderColor(m.Color).PaddingVertical(4).Text(e).SemiBold();
+                        });
+                        foreach (var n in notas)
+                        {
+                            t.Cell().BorderBottom(0.4f).BorderColor(Linea).PaddingVertical(3).Text(n.Asiento.ToString("000", ReglasActas.Cr));
+                            t.Cell().BorderBottom(0.4f).BorderColor(Linea).PaddingVertical(3).Text(n.Tipo == TipoNotaAsiento.Anulacion ? "Anulación" : "Corrección");
+                            t.Cell().BorderBottom(0.4f).BorderColor(Linea).PaddingVertical(3).Text(n.Fecha.ToOffset(Cr).ToString("dd/MM/yyyy", ReglasActas.Cr));
+                            t.Cell().BorderBottom(0.4f).BorderColor(Linea).PaddingVertical(3).PaddingRight(4).Text(n.Texto);
+                            t.Cell().BorderBottom(0.4f).BorderColor(Linea).PaddingVertical(3).Text(n.Documento ?? "—");
+                        }
+                    });
+                }
                 c.Item().PaddingTop(6).Text("La huella de cada acta se calcula sobre la versión firmada asentada. Cualquier cambio en el archivo produce una huella distinta.")
                     .FontSize(8).FontColor(Tenue);
             });

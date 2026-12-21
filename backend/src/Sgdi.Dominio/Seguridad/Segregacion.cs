@@ -111,9 +111,11 @@ public static class RolesSistema
             [Permisos.UsuariosVer, Permisos.UsuariosGestionar, Permisos.UsuariosRestablecer, Permisos.SesionesRevocar, Permisos.RolesVer, Permisos.RolesGestionar,
              Permisos.UnidadesGestionar, Permisos.BitacoraVer, Permisos.AlmacenamientoVer, Permisos.ParametrosVer]),
         new(Auditor, "Auditor", Categorias.Control,
-            "Fiscaliza sin modificar nada: consulta, exporta y verifica la integridad de la bitácora, revisa accesos, configuración y conflictos de funciones.",
+            "Fiscaliza sin modificar nada: consulta, exporta y verifica la integridad de la bitácora, revisa accesos, configuración y conflictos de funciones. " +
+            "Legaliza los libros de actas: abre y cierra tomos y firma digitalmente sus razones.",
             [Permisos.BitacoraVer, Permisos.BitacoraExportar, Permisos.BitacoraVerificar, Permisos.UsuariosVer, Permisos.RolesVer, Permisos.ParametrosVer,
-             Permisos.AlmacenamientoVer, Permisos.ReportesVer, Permisos.AcuerdosVer, Permisos.AcuerdosAuditar]),
+             Permisos.AlmacenamientoVer, Permisos.ReportesVer, Permisos.AcuerdosVer, Permisos.AcuerdosAuditar,
+             Permisos.DocumentosVer, Permisos.DocumentosDescargar, Permisos.DocumentosFirmar]),
         new(GestorDocumental, "Gestor documental", Categorias.Archivo,
             "Administra la gestión documental de la organización: expedientes, documentos, recepción y distribución, accesos, versiones públicas y la búsqueda.",
             [Permisos.DocumentosVer, Permisos.DocumentosCrear, Permisos.DocumentosDescargar, Permisos.DocumentosAnular, Permisos.DocumentosConfidenciales,

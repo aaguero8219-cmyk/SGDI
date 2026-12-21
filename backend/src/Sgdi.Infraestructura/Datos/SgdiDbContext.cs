@@ -62,6 +62,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<TranscripcionSesion> TranscripcionesSesion => Set<TranscripcionSesion>();
     public DbSet<LibroActas> LibrosActas => Set<LibroActas>();
     public DbSet<AsientoLibro> AsientosLibro => Set<AsientoLibro>();
+    public DbSet<NotaAsiento> NotasAsiento => Set<NotaAsiento>();
     public DbSet<Parametro> Parametros => Set<Parametro>();
     public DbSet<ElementoCatalogo> Catalogos => Set<ElementoCatalogo>();
     public DbSet<EnteExterno> EntesExternos => Set<EnteExterno>();
@@ -1821,7 +1822,16 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.Titulo).HasMaxLength(300);
             e.Property(x => x.Huella).HasMaxLength(64);
             e.HasIndex(x => new { x.LibroId, x.Numero }).IsUnique();
-            e.HasIndex(x => x.SesionId).IsUnique();
+            e.HasIndex(x => x.SesionId).IsUnique().HasFilter("anulado = false");
+            e.HasOne<LibroActas>().WithMany().HasForeignKey(x => x.LibroId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Documento>().WithMany().HasForeignKey(x => x.DocumentoId).OnDelete(DeleteBehavior.Restrict);
+        });
+        m.Entity<NotaAsiento>(e =>
+        {
+            e.ToTable("notas_asiento_libro");
+            e.Property(x => x.Tipo).HasConversion<string>().HasMaxLength(12);
+            e.Property(x => x.Texto).HasMaxLength(2000);
+            e.HasIndex(x => new { x.LibroId, x.AsientoNumero });
             e.HasOne<LibroActas>().WithMany().HasForeignKey(x => x.LibroId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Documento>().WithMany().HasForeignKey(x => x.DocumentoId).OnDelete(DeleteBehavior.Restrict);
         });

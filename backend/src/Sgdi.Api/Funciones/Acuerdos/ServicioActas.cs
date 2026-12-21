@@ -312,6 +312,11 @@ public sealed class ServicioActas(SgdiDbContext db, ServicioAlmacenamiento almac
         if (s.EstadoActa != EstadoActaSesion.Firmada || s.ActaDocumentoId is not { } docId) return "Solo se asienta un acta aprobada y firmada.";
         var libro = await db.LibrosActas.FirstOrDefaultAsync(l => l.OrganoId == s.OrganoId && l.Estado == EstadoLibro.Abierto, ct);
         if (libro is null) return "El acta quedó firmada. No hay un tomo abierto del libro de actas: la Auditoría Interna debe abrirlo para asentarla.";
+        // El tomo electrónico agrupa las actas de un año (NTN-006 5.4): un acta no entra en el tomo de un año anterior al de su sesión.
+        if (libro.Anio < s.Fecha.Year)
+            return $"El acta quedó firmada. El tomo abierto es del {libro.Anio}: la Auditoría Interna debe cerrarlo y abrir el del {s.Fecha.Year} para asentarla.";
+        if (!await AperturaFirmadaAsync(libro, ct))
+            return $"El acta quedó firmada. Se asentará cuando la Auditoría Interna firme digitalmente la razón de apertura del tomo {libro.Tomo}.";
         var version = await db.Versiones.AsNoTracking().Where(v => v.DocumentoId == docId && v.DestruidaEn == null).OrderByDescending(v => v.Numero).FirstAsync(ct);
         var doc = await db.Documentos.AsNoTracking().FirstAsync(d => d.Id == docId, ct);
         var numero = (await db.AsientosLibro.Where(a => a.LibroId == libro.Id).MaxAsync(a => (int?)a.Numero, ct) ?? 0) + 1;
@@ -326,6 +331,32 @@ public sealed class ServicioActas(SgdiDbContext db, ServicioAlmacenamiento almac
             Descripcion: $"Se asentó el acta de la sesión {s.Numero} en el tomo {libro.Tomo}, asiento {numero} (SHA-256 {version.HuellaSha256}).",
             EntidadTipo: "LibroActas", EntidadId: libro.Id.ToString()), ct);
         return null;
+    }
+
+    /// <summary>¿Firmó digitalmente la razón de apertura quien abrió el tomo (o su suplente con firma)? Sin esa firma el tomo no recibe actas.</summary>
+    public async Task<bool> AperturaFirmadaAsync(LibroActas l, CancellationToken ct)
+        => l.AperturaDocumentoId is { } d && (await RedaccionFormulario.FirmaronDigitalAsync(db, d, [l.AperturaPorId], ct)).Count == 1;
+
+    /// <summary>¿Firmó digitalmente la razón de cierre quien cerró el tomo?</summary>
+    public async Task<bool> CierreFirmadoAsync(LibroActas l, CancellationToken ct)
+        => l.CierreDocumentoId is { } d && l.CierrePorId is { } p && (await RedaccionFormulario.FirmaronDigitalAsync(db, d, [p], ct)).Count == 1;
+
+    /// <summary>Asienta, en orden, las actas firmadas del órgano que esperaban tomo. Devuelve cuántas se asentaron.</summary>
+    public async Task<int> AsentarPendientesAsync(Guid organoId, Guid usuarioId, CancellationToken ct)
+    {
+        var n = 0;
+        foreach (var x in await db.SesionesOrgano.Where(y => y.OrganoId == organoId && y.EstadoActa == EstadoActaSesion.Firmada).OrderBy(y => y.Fecha).ThenBy(y => y.Consecutivo).ToListAsync(ct))
+            if (await AsentarAsync(x, usuarioId, ct) is null) n++;
+        return n;
+    }
+
+    /// <summary>Sesiones celebradas en el año del tomo cuya acta todavía no está asentada (en redacción, aprobación o firma).</summary>
+    public Task<int> PendientesDelAnioAsync(LibroActas l, CancellationToken ct)
+    {
+        var desde = new DateOnly(l.Anio, 1, 1);
+        var hasta = new DateOnly(l.Anio, 12, 31);
+        return db.SesionesOrgano.CountAsync(s => s.OrganoId == l.OrganoId && s.Estado == EstadoSesionOrgano.Finalizada && s.Fecha >= desde && s.Fecha <= hasta
+            && s.EstadoActa != EstadoActaSesion.Asentada, ct);
     }
 
     /// <summary>¿La versión asentada sigue teniendo la huella registrada? (null si no se pudo leer el archivo).</summary>
@@ -352,7 +383,7 @@ public sealed class ServicioActas(SgdiDbContext db, ServicioAlmacenamiento almac
         var r = new List<AsientoIndice>();
         foreach (var a in asientos)
             r.Add(new AsientoIndice(a.Numero, a.Titulo, fechas.GetValueOrDefault(a.SesionId), codigos.GetValueOrDefault(a.DocumentoId) ?? "—", a.VersionNumero, a.Huella, a.CreadoEn,
-                verificar ? await VerificarAsync(a, ct) : null));
+                verificar ? await VerificarAsync(a, ct) : null, a.Anulado));
         return r;
     }
 }

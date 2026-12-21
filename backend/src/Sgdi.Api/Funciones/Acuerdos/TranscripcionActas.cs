@@ -217,14 +217,14 @@ public static class TranscripcionActasApi
         if (archivo.Length > ClienteTranscripcion.MaximoSpeech) return Respuestas.Validacion("archivo", "La grabación supera los 500 MB: divídala en partes o comprímala (MP3 mono de 64 kbps alcanza para la voz).");
         var s = ctx.Sesion;
         var o = ctx.Organo;
-        var expediente = await actas.ExpedienteAsync(s, o, ctx.Ambito.UsuarioId, ct);
+        // La grabación es apoyo para redactar: no entra en el expediente de la sesión (NTN-006 5.6); queda ligada a la sesión y pasa a valoración documental.
         var tipoSesion = s.Tipo == TipoSesionOrgano.Ordinaria ? "ordinaria" : "extraordinaria";
         var nombre = Path.GetFileName(archivo.FileName);
         if (nombre.Length > 200) nombre = nombre[..(200 - ext.Length)] + ext;
         Dominio.Documentos.Documento doc;
         await using (var flujo = archivo.OpenReadStream())
             doc = await actas.GuardarGrabacionAsync(flujo, nombre, tipo, $"Grabación de la sesión {tipoSesion} {o.Codigo}-{s.Numero}",
-                $"Grabación de la sesión {tipoSesion} {s.Numero} del {o.Nombre}, del {s.Fecha:dd/MM/yyyy}.", s.Fecha, expediente, o.UnidadSecretariaId, ctx.Ambito.UsuarioId, ct);
+                $"Grabación de la sesión {tipoSesion} {s.Numero} del {o.Nombre}, del {s.Fecha:dd/MM/yyyy}.", s.Fecha, null, o.UnidadSecretariaId, ctx.Ambito.UsuarioId, ct);
         db.DocumentosSesion.Add(new DocumentoSesion { SesionId = s.Id, DocumentoId = doc.Id, Tipo = TipoDocumentoSesion.Grabacion, VinculadoPorId = ctx.Ambito.UsuarioId });
         await db.SaveChangesAsync(ct);
         await ActasApi.BitacoraAsync(bitacora, "sesion.grabacion", $"Se agregó la grabación {doc.Codigo} a la sesión {o.Codigo}-{s.Numero}.", s, ct);
@@ -390,7 +390,7 @@ public static class TranscripcionActasApi
         if (t.Estado == EstadoTranscripcion.Procesando) return Respuestas.Error("Espere a que termine de procesarse.", 409);
         db.TranscripcionesSesion.Remove(t);
         await db.SaveChangesAsync(ct);
-        await ActasApi.BitacoraAsync(bitacora, "sesion.transcripcion_descartada", "Se descartó una transcripción de la grabación (la grabación sigue en el expediente).", ctx!.Sesion, ct);
+        await ActasApi.BitacoraAsync(bitacora, "sesion.transcripcion_descartada", "Se descartó una transcripción de la grabación (la grabación se conserva).", ctx!.Sesion, ct);
         return Results.NoContent();
     }
 }

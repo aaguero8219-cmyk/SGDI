@@ -250,6 +250,14 @@ public sealed class PruebasActas
         Assert.StartsWith("%PDF", System.Text.Encoding.ASCII.GetString(DocumentosActas.RazonApertura(marca, "Junta Directiva", libro, "Auditora Interna", null), 0, 4));
         Assert.StartsWith("%PDF", System.Text.Encoding.ASCII.GetString(DocumentosActas.Indice(marca, "Junta Directiva", libro,
             [new(1, "Acta de la sesión ordinaria JD-001-2026", s.Fecha, "DOC-1", 2, new string('a', 64), DateTimeOffset.UtcNow, true)], DateTimeOffset.UtcNow), 0, 4));
+        // Índice con un asiento anulado y sus razones, y las razones de corrección y de anulación (NTN-006 5.3.7).
+        Assert.StartsWith("%PDF", System.Text.Encoding.ASCII.GetString(DocumentosActas.Indice(marca, "Junta Directiva", libro,
+            [new(1, "Acta de la sesión ordinaria JD-001-2026", s.Fecha, "DOC-1", 2, new string('a', 64), DateTimeOffset.UtcNow, true, Anulado: true),
+             new(2, "Acta de la sesión ordinaria JD-001-2026", s.Fecha, "DOC-1", 3, new string('b', 64), DateTimeOffset.UtcNow, true)], DateTimeOffset.UtcNow,
+            [new(1, TipoNotaAsiento.Anulacion, "Se asentó la versión anterior a la firma de la disidencia.", DateTimeOffset.UtcNow, "DOC-9")]), 0, 4));
+        foreach (var tipo in Enum.GetValues<TipoNotaAsiento>())
+            Assert.StartsWith("%PDF", System.Text.Encoding.ASCII.GetString(DocumentosActas.RazonNota(marca, "Junta Directiva", libro, 1, "Acta JD-001-2026", new string('a', 64), tipo,
+                "El acuerdo 3 consigna una fecha equivocada.", DateTimeOffset.UtcNow, "Auditora Interna"), 0, 4));
         List<string> convocados = ["Ana Mora, Presidenta"];
         Assert.StartsWith("%PDF", System.Text.Encoding.ASCII.GetString(DocumentosActas.Convocatoria(marca, "Junta Directiva", "JD", s, datos.Puntos, convocados,
             "Secretaria", DateTimeOffset.UtcNow, null, null, null), 0, 4));
