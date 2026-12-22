@@ -171,6 +171,14 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     }
 
 
+    /// <summary>
+    /// Los documentos borrados (en una papelera) quedan fuera de toda consulta por un filtro global. Lo que depende de ellos
+    /// (versiones, firmas, distribuciones…) también deja de verse al cruzarse con el documento: es lo que se busca, así que se
+    /// silencia el aviso de EF sobre relaciones obligatorias con un extremo filtrado.
+    /// </summary>
+    protected override void OnConfiguring(DbContextOptionsBuilder o)
+        => o.ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.CoreEventId.PossibleIncorrectRequiredNavigationWithQueryFilterInteractionWarning));
+
     protected override void OnModelCreating(ModelBuilder m)
     {
         m.Entity<Usuario>(e =>
@@ -506,6 +514,11 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.PalabrasClave).HasMaxLength(500);
             e.Property(x => x.MotivoAnulacion).HasMaxLength(500);
             e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(12);
+            e.Property(x => x.EnPapelera).HasConversion<string>().HasMaxLength(14).HasDefaultValue(UbicacionPapelera.Ninguna).HasSentinel(UbicacionPapelera.Ninguna);
+            e.Property(x => x.MotivoBorrado).HasMaxLength(500);
+            e.HasIndex(x => x.EnPapelera).HasFilter("en_papelera <> 'Ninguna'");
+            // Un documento borrado desaparece de todas las consultas; solo las papeleras lo ven (IgnoreQueryFilters).
+            e.HasQueryFilter(x => x.EnPapelera == UbicacionPapelera.Ninguna);
             e.Property(x => x.Serie).HasMaxLength(60);
             e.Property(x => x.Fase).HasConversion<string>().HasMaxLength(12);
             e.Property(x => x.MotivoBloqueo).HasMaxLength(500);

@@ -100,6 +100,10 @@ export class Documento {
   private readonly canales = signal<Record<string, ElementoCatalogo>>({});
   private readonly soportes = signal<Record<string, ElementoCatalogo>>({});
   private readonly dlgAnular = viewChild<ElementRef<HTMLDialogElement>>('dlgAnular');
+  private readonly dlgBorrar = viewChild<ElementRef<HTMLDialogElement>>('dlgBorrar');
+  protected readonly borrable = signal<{ borrable: boolean; motivo: string | null } | null>(null);
+  protected readonly motivoBorrar = signal('');
+  protected readonly borrando = signal(false);
   private readonly dlgEditar = viewChild<ElementRef<HTMLDialogElement>>('dlgEditar');
   private readonly dlgMover = viewChild<ElementRef<HTMLDialogElement>>('dlgMover');
   private readonly dlgComparar = viewChild<ElementRef<HTMLDialogElement>>('dlgComparar');
@@ -383,6 +387,28 @@ export class Documento {
       this.avisos.error(mensajeError(e));
     } finally {
       this.subiendo.set(false);
+    }
+  }
+
+  async abrirBorrar(): Promise<void> {
+    this.borrable.set(null);
+    this.motivoBorrar.set('');
+    this.dlgBorrar()?.nativeElement.showModal();
+    try { this.borrable.set(await firstValueFrom(this.http.get<{ borrable: boolean; motivo: string | null }>(`/api/documentos/${this.id()}/borrable`))); }
+    catch (e) { this.borrable.set({ borrable: false, motivo: mensajeError(e) }); }
+  }
+
+  async borrar(): Promise<void> {
+    this.borrando.set(true);
+    try {
+      await firstValueFrom(this.http.post(`/api/documentos/${this.id()}/borrar`, { motivo: this.motivoBorrar().trim() || null }));
+      this.dlgBorrar()?.nativeElement.close();
+      this.avisos.ok('Documento enviado a la papelera. Puede restaurarlo desde Papelera.');
+      await this.router.navigateByUrl('/papelera');
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    } finally {
+      this.borrando.set(false);
     }
   }
 

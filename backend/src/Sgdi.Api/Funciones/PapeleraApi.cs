@@ -13,7 +13,8 @@ namespace Sgdi.Api.Funciones;
 
 public sealed record BorradorEnPapelera(Guid Id, string Titulo, string TipoDocumental, DateTimeOffset DescartadoEn, DateTimeOffset Vence);
 public sealed record DocumentoEnPapelera(Guid Id, string Codigo, string? Titulo, string? Motivo, string? AnuladoPor, DateTimeOffset AnuladoEn, DateTimeOffset Vence);
-public sealed record ContenidoPapelera(int Dias, IReadOnlyList<BorradorEnPapelera> Borradores, IReadOnlyList<DocumentoEnPapelera> Documentos);
+public sealed record ContenidoPapelera(int Dias, IReadOnlyList<BorradorEnPapelera> Borradores, IReadOnlyList<DocumentoEnPapelera> Documentos,
+    IReadOnlyList<DocumentoBorrado> Borrados, bool PuedeBorrar = false, bool AdministraSegunda = false);
 
 /// <summary>
 /// Papelera: lo anulado o descartado por error se restaura durante el plazo de <c>papelera.dias</c>. Un documento anulado
@@ -33,8 +34,10 @@ public static class Papelera
     private static async Task<IResult> Listar(HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IServicioParametros parametros, TimeProvider reloj, CancellationToken ct)
     {
         var dias = await parametros.EnteroAsync(ClavesParametro.PapeleraDias, 30, ct);
-        if (dias <= 0) return Results.Ok(new ContenidoPapelera(0, [], []));
         var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
+        var puedeBorrar = sol.Permisos.Contains(Permisos.DocumentosBorrar);
+        var administra = sol.Permisos.Contains(Permisos.PapeleraAdministrar);
+        if (dias <= 0) return Results.Ok(new ContenidoPapelera(0, [], [], [], puedeBorrar, administra));
         var desde = reloj.GetUtcNow().AddDays(-dias);
         var borradores = await db.Borradores.AsNoTracking()
             .Where(b => b.AutorId == sol.UsuarioId && b.Estado == EstadoBorrador.Descartado && b.DescartadoEn != null && b.DescartadoEn > desde)
@@ -58,7 +61,8 @@ public static class Papelera
                     f.AnuladoPorId is { } p ? nombres.GetValueOrDefault(p) : null, f.AnuladoEn, f.AnuladoEn.AddDays(dias)));
             }
         }
-        return Results.Ok(new ContenidoPapelera(dias, borradores, documentos));
+        var borrados = puedeBorrar ? await BorradoDocumentos.PrimeraPapeleraAsync(db, sol, desde, dias, ct) : [];
+        return Results.Ok(new ContenidoPapelera(dias, borradores, documentos, borrados, puedeBorrar, administra));
     }
 
     private static async Task<IResult> RestaurarBorrador(Guid id, HttpContext http, SgdiDbContext db, IServicioParametros parametros, IRegistroBitacora bitacora,

@@ -26,6 +26,8 @@ public static class Permisos
     public const string ExpedientesGestionar = "expedientes.gestionar";
     public const string DocumentosDescargar = "documentos.descargar";
     public const string DocumentosAnular = "documentos.anular";
+    public const string DocumentosBorrar = "documentos.borrar";
+    public const string PapeleraAdministrar = "papelera.administrar";
     public const string DocumentosConfidenciales = "documentos.confidenciales";
     public const string DocumentosRestringidos = "documentos.restringidos";
     public const string DocumentosUnidad = "documentos.unidad";
@@ -86,6 +88,8 @@ public static class Permisos
         new(ExpedientesGestionar, "Documentos", "Gestionar expedientes", "Abrir, editar, cerrar y reabrir expedientes."),
         new(DocumentosDescargar, "Documentos", "Descargar documentos", "Descargar el archivo original (cada descarga queda en la bitácora)."),
         new(DocumentosAnular, "Documentos", "Anular documentos", "Anular un registro con motivo; nunca se borra.", true),
+        new(DocumentosBorrar, "Documentos", "Borrar documentos", "Enviar a la papelera los documentos sin valor de registro (sin firmas, sin número oficial, sin bloqueo legal, en gestión) y restaurarlos desde ella.", true),
+        new(PapeleraAdministrar, "Documentos", "Administrar la segunda papelera", "Ver lo que se borró de la papelera, recuperarlo o eliminarlo definitivamente (se destruye el archivo).", true),
         new(DocumentosConfidenciales, "Documentos", "Ver confidenciales de otras unidades", "Sin este permiso, los confidenciales solo los ve la propia unidad.", true),
         new(DocumentosRestringidos, "Documentos", "Ver restringidos", "Los restringidos exigen este permiso y pertenecer a la unidad.", true),
         new(DocumentosUnidad, "Documentos", "Ver toda la información de su unidad", "Todos los documentos y expedientes de su propia unidad, en cualquier nivel de acceso (también confidenciales y restringidos), y el explorador de la unidad.", true),

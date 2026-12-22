@@ -18,7 +18,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261221183844_LibroActasVerificacionPeriodica";
+    public override string LastMigrationId => "20261222004104_PapelerasDocumentos";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -5876,6 +5876,14 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("boolean")
                     .HasColumnName("bloqueo_legal");
 
+                b.Property<DateTimeOffset?>("BorradoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("borrado_en");
+
+                b.Property<Guid?>("BorradoPorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("borrado_por_id");
+
                 b.Property<string>("CanalRecepcion")
                     .HasMaxLength(60)
                     .HasColumnType("character varying(60)")
@@ -5934,6 +5942,22 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("DocumentoOrigenId")
                     .HasColumnType("uuid")
                     .HasColumnName("documento_origen_id");
+
+                b.Property<DateTimeOffset?>("EliminadoDefinitivoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("eliminado_definitivo_en");
+
+                b.Property<Guid?>("EliminadoDefinitivoPorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("eliminado_definitivo_por_id");
+
+                b.Property<string>("EnPapelera")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(14)
+                    .HasColumnType("character varying(14)")
+                    .HasDefaultValue("Ninguna")
+                    .HasColumnName("en_papelera");
 
                 b.Property<bool?>("EsCorrespondencia")
                     .HasColumnType("boolean")
@@ -5995,6 +6019,11 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(500)")
                     .HasColumnName("motivo_bloqueo");
 
+                b.Property<string>("MotivoBorrado")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("motivo_borrado");
+
                 b.Property<string>("NivelAcceso")
                     .IsRequired()
                     .HasMaxLength(10)
@@ -6038,6 +6067,14 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("RespondeAId")
                     .HasColumnType("uuid")
                     .HasColumnName("responde_a_id");
+
+                b.Property<DateTimeOffset?>("SegundaPapeleraEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("segunda_papelera_en");
+
+                b.Property<Guid?>("SegundaPapeleraPorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("segunda_papelera_por_id");
 
                 b.Property<string>("Serie")
                     .HasMaxLength(60)
@@ -6107,6 +6144,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("DocumentoOrigenId")
                     .HasDatabaseName("ix_documentos_documento_origen_id")
                     .HasFilter("documento_origen_id IS NOT NULL");
+
+                b.HasIndex("EnPapelera")
+                    .HasDatabaseName("ix_documentos_en_papelera")
+                    .HasFilter("en_papelera <> 'Ninguna'");
 
                 b.HasIndex("NumeroOficial")
                     .IsUnique()

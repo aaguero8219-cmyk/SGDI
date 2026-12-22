@@ -42,6 +42,8 @@
         <button class="btn sec" type="button" (click)="bloqueo()"><app-icono nombre="gavel" [tam]="16" />{{ d.bloqueoLegal ? 'Levantar bloqueo' : 'Bloqueo legal' }}</button> }
       @if (editable() && sesion.tiene('documentos.anular') && alcanza(nivel(), 'Administrar')) {
         <button class="btn peligro" type="button" (click)="abrirAnular()"><app-icono nombre="circle-alert" [tam]="16" />Anular</button> }
+      @if (editable() && sesion.tiene('documentos.borrar') && alcanza(nivel(), 'Editar')) {
+        <button class="btn sec" type="button" (click)="abrirBorrar()"><app-icono nombre="trash-2" [tam]="16" />Borrar</button> }
     </div>
   </div>
 
@@ -514,6 +516,26 @@
         }
       }
     </div>
+  </dialog>
+
+  <dialog #dlgBorrar aria-labelledby="tit-borrar">
+    <form (ngSubmit)="borrar()" novalidate>
+      <div class="dlg-cab"><div><h2 id="tit-borrar">Borrar {{ d.codigo }}</h2><p>Va a la papelera: puede restaurarlo durante el plazo de la papelera. Después, solo la administración lo puede recuperar.</p></div>
+        <button class="cerrar" type="button" (click)="dlgBorrar.close()" aria-label="Cerrar"><app-icono nombre="x" /></button></div>
+      <div class="dlg-cuerpo">
+        @if (borrable(); as b) {
+          @if (b.borrable) {
+            <label class="campo"><span>Motivo (opcional)</span>
+              <textarea name="motivoBorrar" rows="2" maxlength="500" [ngModel]="motivoBorrar()" (ngModelChange)="motivoBorrar.set($event)"></textarea>
+              <small class="ayuda">Queda en la bitácora junto con el borrado.</small></label>
+          } @else {
+            <div class="aviso-banda aviso"><app-icono nombre="triangle-alert" /><div><b>No se puede borrar.</b> {{ b.motivo }}</div></div>
+          }
+        } @else { <p class="tenue">Revisando si se puede borrar…</p> }
+      </div>
+      <div class="dlg-pie"><button class="btn sec" type="button" (click)="dlgBorrar.close()">Cancelar</button>
+        <button class="btn peligro" type="submit" [disabled]="!borrable()?.borrable || borrando()"><app-icono nombre="trash-2" [tam]="16" />Enviar a la papelera</button></div>
+    </form>
   </dialog>
 
   <dialog #dlgAnular aria-labelledby="tit-anular">

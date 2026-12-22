@@ -113,6 +113,31 @@ Al abrir un documento verá:
 - **Distribuir** a otras unidades o personas (ver sección 9).
 - **Historial**: todo lo que se hizo con el documento, según la bitácora.
 - **Anular** (con motivo): el documento queda anulado pero no se borra.
+- **Borrar** (permiso *Borrar documentos*): solo para documentos **sin valor de registro**. Quien lo registró lo borra con
+  nivel *Editar*; cualquier otra persona necesita *Administrar*. El sistema revisa antes y explica por qué no se puede
+  cuando el documento:
+  - tiene firmas o sellos, número oficial, o bloqueo o congelamiento legal;
+  - se transfirió del archivo de gestión, tiene declaratoria de valor o pertenece a un expediente cerrado;
+  - forma parte del libro de actas o es una certificación (actas, asientos, índices, razones);
+  - es el índice de un expediente, tiene respuestas, ya se distribuyó o está ligado a una solicitud de información.
+
+  Lo que tiene valor de registro se **anula**, o se elimina por disposición documental.
+
+### Papeleras
+
+**Mi trabajo › Papelera.** Un documento borrado desaparece de búsquedas, listas, expedientes y reportes.
+
+1. **Papelera** (de quien lo borró): durante el plazo del parámetro «Días para recuperar lo anulado o descartado»
+   (30 por omisión) se puede **Restaurar** o **Eliminar**.
+2. **Papelera de la administración**: recibe lo eliminado de la primera papelera y lo que venció en ella. Solo la ve
+   quien tiene *Administrar la segunda papelera* (el rol Administrador funcional). Los documentos se quedan ahí hasta
+   que la administración decida:
+   - **Recuperar**: vuelve a estar vigente donde estaba;
+   - **Eliminar definitivamente**, con motivo: se destruyen el archivo, sus copias de respaldo y el texto indexado.
+     La ficha y la bitácora quedan como constancia.
+
+Cada paso queda en la bitácora: borrado, restauración, paso a la segunda papelera, recuperación y eliminación definitiva
+(esta última con severidad crítica).
 
 ## 6. Expedientes
 

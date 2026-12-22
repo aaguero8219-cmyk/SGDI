@@ -306,6 +306,7 @@ Autenticacion.Mapear(app);
 Perfil.Mapear(app);
 LlavesAcceso.Mapear(app);
 Papelera.Mapear(app);
+BorradoDocumentos.Mapear(app);
 EstadoServiciosApi.Mapear(app);
 TableroEtapasApi.Mapear(app);
 ModelosExpedienteApi.Mapear(app);

@@ -516,7 +516,7 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         ("tareas", "Tareas de flujo", GruposMenu.Trabajo, "/tareas", "list-checks", Permisos.DocumentosVer, false),
         ("reasignar", "Reasignar trámites", GruposMenu.Trabajo, "/reasignar", "arrow-right-left", Permisos.DocumentosUnidad, false),
         ("calendario", "Calendario de vencimientos", GruposMenu.Trabajo, "/calendario", "calendar-days", Permisos.DocumentosVer, false),
-        ("papelera", "Papelera", GruposMenu.Trabajo, "/papelera", "trash-2", Permisos.DocumentosCrear, false),
+        ("papelera", "Papelera", GruposMenu.Trabajo, "/papelera", "trash-2", $"{Permisos.DocumentosCrear}|{Permisos.DocumentosBorrar}|{Permisos.PapeleraAdministrar}", false),
         ("suplencias", "Suplencias", GruposMenu.Trabajo, "/suplencias", "user-check", Permisos.DocumentosVer + "|" + Permisos.UsuariosGestionar, false),
         ("redactar", "Redactar documento", GruposMenu.Produccion, "/redactar", "pen-line", Permisos.DocumentosCrear, false),
         ("captura", "Registrar documento", GruposMenu.Produccion, "/captura", "file-plus-2", Permisos.DocumentosCrear, false),

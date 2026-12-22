@@ -58,7 +58,7 @@
 | Sección | Requisito | Cómo lo cumple SGDI | Evidencia (archivo/pantalla) | Estado |
 | --- | --- | --- | --- | --- |
 | 6 | Captura de documentos dentro de agregaciones | Documentos registrados en expedientes, con folio consecutivo; documentos sueltos admitidos con serie propia | `backend/src/Sgdi.Api/Funciones/Documentos.cs`, `backend/src/Sgdi.Api/Funciones/Expedientes.cs` | Cumple |
-| 6 | Componentes: el contenido no se modifica una vez capturado | Cada cambio de contenido es una versión nueva; la anterior se conserva cifrada con su huella; anulación con motivo en lugar de borrado | `backend/src/Sgdi.Infraestructura/Documentos/ServiciosDocumentos.cs`, `backend/src/Sgdi.Infraestructura/Almacenamiento/CifradoEnvolvente.cs` | Cumple |
+| 6 | Componentes: el contenido no se modifica una vez capturado | Cada cambio de contenido es una versión nueva; la anterior se conserva cifrada con su huella; anulación con motivo en lugar de borrado; solo se borra lo que no tiene valor de registro (sin firmas, número oficial ni retención, en gestión), pasando por dos papeleras | `backend/src/Sgdi.Infraestructura/Documentos/ServiciosDocumentos.cs`, `backend/src/Sgdi.Infraestructura/Almacenamiento/CifradoEnvolvente.cs` | Cumple |
 | 6 | Cierre de agregaciones | Un expediente cerrado no admite documentos ni versiones; al cerrar se genera el índice electrónico sellado | `backend/src/Sgdi.Infraestructura/Produccion/GeneradorIndice.cs` | Cumple |
 | 6 | Integridad comprobable de los componentes | Huella SHA-256 comprobada al descifrar y en la verificación periódica del acervo | `backend/src/Sgdi.Infraestructura/Preservacion/ServicioPreservacion.cs` | Cumple |
 

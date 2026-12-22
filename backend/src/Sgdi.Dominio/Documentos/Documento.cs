@@ -8,6 +8,13 @@ public enum EstadoExpediente { Abierto, Cerrado }
 
 public enum EstadoDocumento { Registrado, Anulado, Eliminado }
 
+/// <summary>
+/// Papeleras de un documento borrado (solo los que no tienen valor de registro): <c>Papelera</c> la ve y restaura quien lo borró;
+/// <c>Administracion</c> (la segunda) solo la administración, que lo recupera o lo elimina definitivamente (<c>Eliminado</c>).
+/// Fuera de <c>Ninguna</c>, el documento no aparece en ninguna consulta del sistema.
+/// </summary>
+public enum UbicacionPapelera { Ninguna, Papelera, Administracion, Eliminado }
+
 /// <summary>Niveles de acceso (códigos del catálogo «nivel_acceso»). Definen quién puede ver un documento.</summary>
 public static class NivelesAcceso
 {
@@ -153,6 +160,15 @@ public sealed class Documento : Entidad, IAuditable, IConFechas
     /// <summary>Cuándo y quién lo anuló: durante el plazo de la papelera se puede restaurar.</summary>
     public DateTimeOffset? AnuladoEn { get; set; }
     public Guid? AnuladoPorId { get; set; }
+    /// <summary>Papelera en la que está (si se borró) y quién lo llevó a cada una.</summary>
+    public UbicacionPapelera EnPapelera { get; set; } = UbicacionPapelera.Ninguna;
+    public DateTimeOffset? BorradoEn { get; set; }
+    public Guid? BorradoPorId { get; set; }
+    public string? MotivoBorrado { get; set; }
+    public DateTimeOffset? SegundaPapeleraEn { get; set; }
+    public Guid? SegundaPapeleraPorId { get; set; }
+    public DateTimeOffset? EliminadoDefinitivoEn { get; set; }
+    public Guid? EliminadoDefinitivoPorId { get; set; }
     public Guid CreadoPor { get; set; }
     public Usuario? Creador { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
