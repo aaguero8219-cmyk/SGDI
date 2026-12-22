@@ -61,9 +61,15 @@ El proyecto de ley 25.169 propone cambiar la transcripción literal por un «res
 - Orden recomendado: transcribir y revisar → depurar en Word → circular el borrador → aprobación en la siguiente sesión. Si el acta ya está en Word, lo agregado no pasa solo al Word; si el borrador ya se circuló, cambia lo que revisan los miembros (la pantalla lo advierte).
 - Nada entra al acta sin esa revisión (art. 56.2 LGAP). La grabación se conserva, ligada a la sesión, para cotejar.
 
+## Formato del acta
+
+- Letra de 12 puntos con interlineado exacto de 23 puntos (NTN-006), membrete con el folio en cada página y pie con «página N de M».
+- **Renglones numerados**: cada renglón lleva su número en el margen izquierdo, de forma continua en toda el acta (no se reinicia por página). Así se puede citar «folio 3, renglón 47» y no se puede intercalar texto sin que se note. El espacio entre secciones es un renglón en blanco, también numerado; las firmas no se numeran.
+- El Word del acta trae la misma numeración (numeración de líneas de Word, continua) y conserva la rejilla de renglones; si se edita en Word, la numeración se recalcula sola y pasa al PDF al convertirlo.
+
 ## Acta en Word y publicación en el portal
 
-- **Depurar en Word**: mientras el acta es borrador (en redacción o circulada para observaciones), la Secretaría pulsa «Editar en Word» en la pestaña Acta. El sistema genera el .docx con el mismo texto, membrete, folio y firmas del PDF, y lo abre en el editor de oficina (ONLYOFFICE) dentro del SGDI; los cambios se guardan solos. También puede descargarlo, trabajarlo en Word de escritorio y volver a subirlo.
+- **Depurar en Word**: mientras el acta es borrador (en redacción o circulada para observaciones), la Secretaría pulsa «Editar en Word» en la pestaña Acta. El sistema genera el .docx con el mismo texto, membrete, folio, renglones numerados y firmas del PDF, y lo abre en el editor de oficina (ONLYOFFICE) dentro del SGDI; los cambios se guardan solos. También puede descargarlo, trabajarlo en Word de escritorio y volver a subirlo.
 - Desde ese momento el borrador que se circula, el acta que se emite para firma y la que se publica salen de ese Word (lo convierte a PDF el servidor de documentos). Lo que se cambie después en asistencia, deliberación o votaciones ya no pasa solo al acta: se escribe en el Word o se vuelve a generar con los datos («Volver a generar» descarta lo editado; «Descartar el Word» regresa al acta armada con los datos).
 - La marca «BORRADOR — SIN APROBAR» y la nota de corrección no se escriben en el Word: se agregan al convertirlo.
 - **Al aprobarse el acta ya no se edita.** Si el órgano tiene activado «Publicar en el portal», el acta aprobada se publica sola en el portal de transparencia (Acuerdos → pestaña Actas, con su PDF) y, al quedar firmada, se sustituye por la versión firmada. Se publica el acta completa.

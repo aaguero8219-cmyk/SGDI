@@ -31,8 +31,8 @@ internal static class WordActa
             header.Header = new Header(
                 new Paragraph(new ParagraphProperties(tab.CloneNode(true), Espacio(0, 0)),
                     Tramo(d.Marca.Empresa, 24, negrita: true, color: color), new Run(new TabChar()), Tramo("Folio ", 18, color: "6B7280"), Campo("PAGE", 18, "6B7280")),
-                new Paragraph(new ParagraphProperties(tab.CloneNode(true), Espacio(0, 200),
-                        new ParagraphBorders(new BottomBorder { Val = BorderValues.Single, Size = 9, Space = 4, Color = color })),
+                new Paragraph(new ParagraphProperties(new ParagraphBorders(new BottomBorder { Val = BorderValues.Single, Size = 9, Space = 4, Color = color }),
+                        tab.CloneNode(true), Espacio(0, 200)),
                     Tramo(d.Organo, 20, negrita: true)));
 
             var footer = main.AddNewPart<FooterPart>();
@@ -49,9 +49,9 @@ internal static class WordActa
                 if (body.Elements<Paragraph>().LastOrDefault()?.ParagraphProperties is { } ultimo) ultimo.KeepNext = new KeepNext();
                 var tabla = new Table(new TableProperties(
                     new TableWidth { Width = AnchoTexto.ToString(), Type = TableWidthUnitValues.Dxa },
-                    new TableLayout { Type = TableLayoutValues.Fixed },
-                    new TableBorders(new TopBorder { Val = BorderValues.None }, new BottomBorder { Val = BorderValues.None }, new LeftBorder { Val = BorderValues.None },
-                        new RightBorder { Val = BorderValues.None }, new InsideHorizontalBorder { Val = BorderValues.None }, new InsideVerticalBorder { Val = BorderValues.None })),
+                    new TableBorders(new TopBorder { Val = BorderValues.None }, new LeftBorder { Val = BorderValues.None }, new BottomBorder { Val = BorderValues.None },
+                        new RightBorder { Val = BorderValues.None }, new InsideHorizontalBorder { Val = BorderValues.None }, new InsideVerticalBorder { Val = BorderValues.None }),
+                    new TableLayout { Type = TableLayoutValues.Fixed }),
                     new TableGrid(new GridColumn { Width = "4403" }, new GridColumn { Width = "600" }, new GridColumn { Width = "4403" }));
                 foreach (var par in d.Firmantes.Chunk(2))
                 {
@@ -66,7 +66,9 @@ internal static class WordActa
                 new HeaderReference { Type = HeaderFooterValues.Default, Id = main.GetIdOfPart(header) },
                 new FooterReference { Type = HeaderFooterValues.Default, Id = main.GetIdOfPart(footer) },
                 new PageSize { Width = (UInt32Value)(uint)Ancho, Height = (UInt32Value)(uint)Alto },
-                new PageMargin { Top = MargenVertical, Bottom = MargenVertical, Left = (UInt32Value)(uint)MargenLado, Right = (UInt32Value)(uint)MargenLado, Header = 567U, Footer = 567U }));
+                new PageMargin { Top = MargenVertical, Bottom = MargenVertical, Left = (UInt32Value)(uint)MargenLado, Right = (UInt32Value)(uint)MargenLado, Header = 567U, Footer = 567U },
+                // Renglones numerados de forma continua en el margen, como en el PDF (la tabla de firmas no se numera).
+                new LineNumberType { CountBy = 1, Start = 1, Distance = "284", Restart = LineNumberRestartValues.Continuous }));
             main.Document = new Document(body);
             main.Document.Save();
             w.PackageProperties.Title = $"Acta {d.CodigoOrgano}-{d.Sesion.Numero}";
@@ -127,12 +129,14 @@ internal static class WordActa
             }
         }
         var tam = (int)(b.Tamano * 2);
+        // Como en el PDF, el texto va en renglones exactos y numerados: el espacio antes de un bloque es un renglón en blanco (Word también lo numera).
+        if (b.Antes > 0) yield return new Paragraph(new ParagraphProperties(Espacio(0, 0)));
         for (var n = 0; n < lineas.Count; n++)
         {
-            // 6 pt entre párrafos (como el PDF) más el espacio propio del bloque en su primera línea.
-            var pp = new ParagraphProperties(Espacio((int)((6 + (n == 0 ? b.Antes : 0)) * 20), 0),
-                new Justification { Val = b.Centrado ? JustificationValues.Center : JustificationValues.Both });
+            // El orden de los elementos lo fija el esquema de Word: espaciado, sangría y alineación.
+            var pp = new ParagraphProperties(Espacio(0, 0));
             if (b.Sangria > 0) pp.Append(new Indentation { Left = ((int)(b.Sangria * 20)).ToString() });
+            pp.Append(new Justification { Val = b.Centrado ? JustificationValues.Center : JustificationValues.Both });
             var p = new Paragraph(pp);
             foreach (var (texto, estilo) in lineas[n])
                 p.Append(Tramo(texto, tam, negrita: estilo is DocumentosActas.EstiloTramo.Negrita or DocumentosActas.EstiloTramo.Seminegrita,
@@ -143,7 +147,7 @@ internal static class WordActa
 
     private static TableCell Firma(FirmanteActa f)
         => Celda(4403,
-            new Paragraph(new ParagraphProperties(new KeepNext(), Espacio(560, 0), new ParagraphBorders(new TopBorder { Val = BorderValues.Single, Size = 6, Space = 1, Color = "111827" })),
+            new Paragraph(new ParagraphProperties(new KeepNext(), new ParagraphBorders(new TopBorder { Val = BorderValues.Single, Size = 6, Space = 1, Color = "111827" }), Espacio(560, 0)),
                 Tramo(f.Nombre, 21, negrita: true)),
             new Paragraph(new ParagraphProperties(Espacio(0, 360)), Tramo(f.Calidad, 19, color: "6B7280")));
 
@@ -180,7 +184,11 @@ internal static class WordActa
                     new RunFonts { Ascii = "Arial", HighAnsi = "Arial", ComplexScript = "Arial", EastAsia = "Arial" },
                     new Color { Val = "111827" }, new FontSize { Val = "24" }, new FontSizeComplexScript { Val = "24" }, new Languages { Val = "es-CR" })),
                 new ParagraphPropertiesDefault(new ParagraphPropertiesBaseStyle(new SpacingBetweenLines { After = "0", Line = "460", LineRule = LineSpacingRuleValues.Exact }))),
-            new Style(new StyleName { Val = "Normal" }, new PrimaryStyle()) { Type = StyleValues.Paragraph, StyleId = "Normal", Default = true });
+            new Style(new StyleName { Val = "Normal" }, new PrimaryStyle()) { Type = StyleValues.Paragraph, StyleId = "Normal", Default = true },
+            // Estilo que Word usa para los números de renglón: pequeños y en gris, como en el PDF.
+            new Style(new StyleName { Val = "line number" }, new UIPriority { Val = 99 }, new SemiHidden(),
+                new StyleRunProperties(new Color { Val = "6B7280" }, new FontSize { Val = "15" }, new FontSizeComplexScript { Val = "15" }))
+            { Type = StyleValues.Character, StyleId = "LineNumber" });
         estilos.Styles.Save();
     }
 }

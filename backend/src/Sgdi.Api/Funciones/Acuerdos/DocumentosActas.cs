@@ -222,41 +222,66 @@ internal static class DocumentosActas
         return r;
     }
 
-    public static byte[] Acta(DatosActa d)
+    /// <summary>Interlineado exacto del acta (NTN-006: 12 pt con 23 pt de interlineado). Cada renglón del texto ocupa exactamente esta altura.</summary>
+    internal const float Renglon = 23f;
+
+    /// <summary>Tope de renglones numerados (unas 130 páginas); la capa de números se recorta donde termina el texto.</summary>
+    private const int MaximoRenglones = 4000;
+
+    /// <summary>Ancho del margen donde van los números de renglón (a la izquierda del texto, sin quitarle ancho).</summary>
+    private const float MargenNumeros = 1f;
+
+    public static byte[] Acta(DatosActa d) => ActaDocumento(d).GeneratePdf();
+
+    internal static IDocument ActaDocumento(DatosActa d)
     {
         var s = d.Sesion;
         return Document.Create(doc => doc.Page(p =>
         {
             p.Size(PageSizes.Letter);
             p.MarginTop(2, Unit.Centimetre); p.MarginBottom(2, Unit.Centimetre);
-            p.MarginLeft(2.5f, Unit.Centimetre); p.MarginRight(2.5f, Unit.Centimetre);
+            p.MarginLeft(2.5f - MargenNumeros, Unit.Centimetre); p.MarginRight(2.5f, Unit.Centimetre);
             // NTN-006 recomienda letra de 12 puntos con interlineado exacto de 23 puntos.
-            p.DefaultTextStyle(t => t.FontSize(12).LineHeight(23f / 12f).FontColor("#111827"));
-            p.Header().Element(c => Membrete(c, d.Marca, d.Organo, d.Borrador ? "BORRADOR — SIN APROBAR" : null));
+            p.DefaultTextStyle(t => t.FontSize(12).LineHeight(Renglon / 12f).FontColor("#111827"));
+            p.Header().PaddingLeft(MargenNumeros, Unit.Centimetre).Element(c => Membrete(c, d.Marca, d.Organo, d.Borrador ? "BORRADOR — SIN APROBAR" : null));
             p.Content().Column(c =>
             {
-                c.Spacing(6);
-                foreach (var b in TextoActa(d))
+                // Renglones numerados de forma continua en el margen: el texto va en una rejilla exacta de 23 pt (sin espacios intermedios
+                // que no sean renglones completos), para que cada número quede a la altura de su renglón y no se pueda intercalar texto.
+                c.Item().Layers(capas =>
                 {
-                    var item = c.Item();
-                    if (b.Antes > 0) item = item.PaddingTop(b.Antes);
-                    if (b.Sangria > 0) item = item.PaddingLeft(b.Sangria);
-                    if (b.Centrado) item = item.AlignCenter();
-                    item.Text(t =>
+                    capas.Layer().Width(MargenNumeros, Unit.Centimetre).Column(n =>
                     {
-                        foreach (var x in b.Tramos)
+                        for (var i = 1; i <= MaximoRenglones; i++)
+                            n.Item().Height(Renglon).PaddingRight(8).AlignRight().AlignBottom().PaddingBottom(5.5f)
+                                .Text(i.ToString(ReglasActas.Cr)).FontSize(7.5f).LineHeight(1).FontColor(Tenue);
+                    });
+                    capas.PrimaryLayer().PaddingLeft(MargenNumeros, Unit.Centimetre).Column(cuerpo =>
+                    {
+                        foreach (var b in TextoActa(d))
                         {
-                            var sp = t.Span(x.Texto);
-                            if (b.Tamano != 12) sp.FontSize(b.Tamano);
-                            if (x.Estilo == EstiloTramo.Negrita) sp.Bold();
-                            else if (x.Estilo == EstiloTramo.Seminegrita) sp.SemiBold();
-                            else if (x.Estilo == EstiloTramo.Cursiva) sp.Italic();
+                            var item = cuerpo.Item();
+                            // El espacio antes de un bloque es siempre un renglón entero (en blanco y numerado).
+                            if (b.Antes > 0) item = item.PaddingTop(Renglon);
+                            if (b.Sangria > 0) item = item.PaddingLeft(b.Sangria);
+                            if (b.Centrado) item = item.AlignCenter();
+                            item.Text(t =>
+                            {
+                                foreach (var x in b.Tramos)
+                                {
+                                    var sp = t.Span(x.Texto);
+                                    if (b.Tamano != 12) sp.FontSize(b.Tamano).LineHeight(Renglon / b.Tamano);
+                                    if (x.Estilo == EstiloTramo.Negrita) sp.Bold();
+                                    else if (x.Estilo == EstiloTramo.Seminegrita) sp.SemiBold();
+                                    else if (x.Estilo == EstiloTramo.Cursiva) sp.Italic();
+                                }
+                            });
                         }
                     });
-                }
+                });
 
-                // Firmas: Presidencia y disidentes (art. 56.3 LGAP); la Secretaría si el órgano lo exige.
-                c.Item().PaddingTop(30).Column(fx =>
+                // Firmas: Presidencia y disidentes (art. 56.3 LGAP); la Secretaría si el órgano lo exige. Van fuera de la numeración.
+                c.Item().PaddingLeft(MargenNumeros, Unit.Centimetre).PaddingTop(30).Column(fx =>
                 {
                     fx.Spacing(26);
                     foreach (var par in d.Firmantes.Chunk(2))
@@ -276,11 +301,12 @@ internal static class DocumentosActas
                         });
                 });
                 if (d.Borrador)
-                    c.Item().PaddingTop(16).Text("Borrador para revisión de los miembros: no surte efectos hasta su aprobación por el órgano (art. 56.2 LGAP).")
+                    c.Item().PaddingLeft(MargenNumeros, Unit.Centimetre).PaddingTop(16)
+                        .Text("Borrador para revisión de los miembros: no surte efectos hasta su aprobación por el órgano (art. 56.2 LGAP).")
                         .FontSize(9).Italic().FontColor(Tenue);
             });
-            p.Footer().Element(c => Pie(c, $"Acta {d.CodigoOrgano}-{s.Numero}"));
-        })).WithMetadata(new DocumentMetadata { Title = $"Acta {d.CodigoOrgano}-{s.Numero}", Author = d.Marca.Empresa, Subject = d.Organo }).GeneratePdf();
+            p.Footer().PaddingLeft(MargenNumeros, Unit.Centimetre).Element(c => Pie(c, $"Acta {d.CodigoOrgano}-{s.Numero}"));
+        })).WithMetadata(new DocumentMetadata { Title = $"Acta {d.CodigoOrgano}-{s.Numero}", Author = d.Marca.Empresa, Subject = d.Organo });
     }
 
     // ── Convocatoria ──

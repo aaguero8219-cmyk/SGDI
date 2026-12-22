@@ -40,6 +40,20 @@ public sealed class PruebasActaWord
     }
 
     [Fact]
+    public void El_word_del_acta_numera_los_renglones_y_es_valido()
+    {
+        using var ms = new MemoryStream(WordActa.Generar(Datos()));
+        using var d = DocumentFormat.OpenXml.Packaging.WordprocessingDocument.Open(ms, false);
+        var numeracion = d.MainDocumentPart!.Document!.Body!.GetFirstChild<DocumentFormat.OpenXml.Wordprocessing.SectionProperties>()!
+            .GetFirstChild<DocumentFormat.OpenXml.Wordprocessing.LineNumberType>();
+        Assert.NotNull(numeracion);
+        Assert.Equal(DocumentFormat.OpenXml.Wordprocessing.LineNumberRestartValues.Continuous, numeracion!.Restart!.Value);
+        var errores = new DocumentFormat.OpenXml.Validation.OpenXmlValidator(DocumentFormat.OpenXml.FileFormatVersions.Office2019).Validate(d)
+            .Select(e => $"{e.Path?.XPath}: {e.Description}").ToList();
+        Assert.True(errores.Count == 0, string.Join("\n", errores));
+    }
+
+    [Fact]
     public void La_marca_de_borrador_se_agrega_solo_al_convertir()
     {
         var docx = WordActa.Generar(Datos());
