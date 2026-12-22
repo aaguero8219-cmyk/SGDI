@@ -9,6 +9,7 @@ using Sgdi.Dominio.Seguridad;
 using Sgdi.Infraestructura.Bitacora;
 using Sgdi.Infraestructura.Datos;
 using Sgdi.Infraestructura.Notificaciones;
+using Sgdi.Infraestructura.Parametrizacion;
 
 namespace Sgdi.Api.Funciones;
 
@@ -17,7 +18,10 @@ public sealed record CorreoHistorialDto(Guid Id, DateTimeOffset CreadoEn, string
     DateTimeOffset? EnviadoEn, DateTimeOffset? ConfirmadoEn, bool Leida, DateTimeOffset? LeidaEn);
 public sealed record CorreoDetalleDto(CorreoHistorialDto Correo, string? Mensaje, string? Enlace, string? IdCorreoExterno, DateTimeOffset? ProximoIntento,
     string CorreoActual, bool PersonaActiva, bool PersonaRecibeCorreos);
-public sealed record ResumenCorreosDto(int Total, int Pendientes, int Enviados, int Confirmados, int Errores, int SinCorreo, int Leidos);
+/// <param name="Habilitado">Parámetro «Enviar avisos por correo»: apagado, ningún aviso sale por correo y esta lista queda vacía.</param>
+/// <param name="Configurado">El servicio de correo tiene lo necesario para enviar.</param>
+public sealed record ResumenCorreosDto(int Total, int Pendientes, int Enviados, int Confirmados, int Errores, int SinCorreo, int Leidos,
+    bool Habilitado = true, bool Configurado = true, string? Servicio = null);
 public sealed record CorreoPortalDto(Guid Id, DateTimeOffset CreadoEn, string Para, string Nombre, string Asunto, string Tipo, string TipoNombre,
     string Estado, string? Error, string? Solicitud);
 public sealed record CorreosPortalDto(Pagina<CorreoPortalDto> Pagina, int Total, int Enviados, int Errores);
@@ -211,8 +215,9 @@ public static class HistorialCorreosApi
         return Results.Ok(new CorreosPortalDto(new Pagina<CorreoPortalDto>(elementos, filtrados, pagina, tamano), total, total - errores, errores));
     }
 
-    private static async Task<IResult> Resumen(HttpRequest req, SgdiDbContext db, CancellationToken ct)
+    private static async Task<IResult> Resumen(HttpRequest req, SgdiDbContext db, IProveedorCorreo correo, IServicioParametros parametros, CancellationToken ct)
     {
+        var habilitado = await parametros.BooleanoAsync(ClavesParametro.CorreoHabilitado, false, ct);
         var q = await AplicarAsync(db, Leer(req), false, ct);
         var grupos = await q.GroupBy(n => new { n.Correo, Confirmado = n.CorreoConfirmadoEn != null, n.Leida })
             .Select(g => new { g.Key.Correo, g.Key.Confirmado, g.Key.Leida, Total = g.Count() }).ToListAsync(ct);
@@ -224,7 +229,8 @@ public static class HistorialCorreosApi
             Suma((c, k) => c == EstadoCorreo.Enviado && k),
             Suma((c, _) => c == EstadoCorreo.Error),
             Suma((c, _) => c == EstadoCorreo.NoAplica),
-            grupos.Where(x => x.Correo != EstadoCorreo.NoAplica && x.Leida).Sum(x => x.Total)));
+            grupos.Where(x => x.Correo != EstadoCorreo.NoAplica && x.Leida).Sum(x => x.Total),
+            habilitado, correo.Configurado, correo.Nombre));
     }
 
     private static async Task<IResult> Opciones(SgdiDbContext db, CancellationToken ct)

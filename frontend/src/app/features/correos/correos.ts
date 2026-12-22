@@ -1,7 +1,7 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { mensajeError } from '@core/interceptor';
 import { Pagina } from '@core/modelos';
@@ -22,7 +22,10 @@ interface CorreoDetalle {
   correo: CorreoHistorial; mensaje: string | null; enlace: string | null; idCorreoExterno: string | null; proximoIntento: string | null;
   correoActual: string; personaActiva: boolean; personaRecibeCorreos: boolean;
 }
-interface Resumen { total: number; pendientes: number; enviados: number; confirmados: number; errores: number; sinCorreo: number; leidos: number; }
+interface Resumen {
+  total: number; pendientes: number; enviados: number; confirmados: number; errores: number; sinCorreo: number; leidos: number;
+  habilitado: boolean; configurado: boolean; servicio: string | null;
+}
 interface Opcion { valor: string; nombre: string; color: string | null; }
 interface Opciones { categorias: Opcion[]; unidades: Opcion[]; tipos: Opcion[]; }
 
@@ -43,7 +46,7 @@ function fechaLocal(d: Date): string {
 
 @Component({
   selector: 'app-correos',
-  imports: [FormsModule, Icono, Paginador, Cajon, Vacio, FechaPipe, HacePipe, CorreosPortal],
+  imports: [FormsModule, RouterLink, Icono, Paginador, Cajon, Vacio, FechaPipe, HacePipe, CorreosPortal],
   templateUrl: './correos.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

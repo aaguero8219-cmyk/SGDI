@@ -19,6 +19,19 @@
   <app-correos-portal />
 } @else {
 @if (resumen(); as r) {
+  @if (!r.habilitado) {
+    <div class="aviso-banda aviso" style="margin-bottom:1rem"><app-icono nombre="triangle-alert" /><div>
+      <b>El envío de avisos por correo está apagado.</b> Los avisos solo llegan dentro de SGDI, por eso esta lista queda vacía.
+      @if (r.sinCorreo) { En el período hay {{ r.sinCorreo.toLocaleString('es-CR') }} aviso(s) que no salieron por correo. }
+      Actívelo en <a routerLink="/parametros">Parámetros › Notificaciones</a> («Enviar avisos por correo»).</div></div>
+  } @else if (!r.configurado) {
+    <div class="aviso-banda error" style="margin-bottom:1rem"><app-icono nombre="circle-x" /><div>
+      <b>El servicio de correo{{ r.servicio ? ' (' + r.servicio + ')' : '' }} no está configurado.</b> Los avisos quedan con error hasta que se configure en el servidor.</div></div>
+  } @else if (!r.total && r.sinCorreo) {
+    <div class="aviso-banda info" style="margin-bottom:1rem"><app-icono nombre="info" /><div>
+      En el período hubo {{ r.sinCorreo.toLocaleString('es-CR') }} aviso(s) que no salieron por correo porque las personas no lo pidieron en su perfil
+      o la categoría no se envía por correo. <button type="button" class="btn fantasma chico" (click)="filtro('estado', 'todos')">Verlos</button></div></div>
+  }
   <div class="rejilla r-5 correos-kpis" style="margin-bottom:1.2rem">
     <button type="button" class="tarjeta kpi enlace-tarjeta" [attr.aria-pressed]="!filtros().estado" (click)="filtro('estado', '')">
       <span class="etq"><app-icono nombre="mails" />Correos</span><span class="val">{{ r.total.toLocaleString('es-CR') }}</span><small>en el período y filtros</small></button>
