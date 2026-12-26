@@ -21,9 +21,9 @@ namespace Sgdi.Api.Funciones;
 
 public sealed record SolicitudAccesoPortal([Required, MaxLength(60)] string Municipalidad, [Required, MinLength(3), MaxLength(150)] string Cargo,
     [Required, MinLength(3), MaxLength(60)] string Expediente, [Required, MinLength(20), MaxLength(2000)] string Motivo);
-public sealed record AprobacionAcceso(DateOnly VenceEl, bool IncluyeConfidenciales, [MaxLength(1000)] string? Observacion, bool PermiteSubir = false);
+public sealed record AprobacionAcceso(DateOnly VenceEl, bool IncluyeConfidenciales, [MaxLength(1000)] string? Observacion, bool PermiteSubir = false, bool ExigeFirma = false);
 public sealed record HabilitacionAcceso(Guid ExpedienteId, [Required, EmailAddress, MaxLength(200)] string Correo, [Required, MaxLength(60)] string Municipalidad,
-    [Required, MinLength(3), MaxLength(150)] string Cargo, DateOnly VenceEl, bool IncluyeConfidenciales, bool PermiteSubir, [MaxLength(1000)] string? Observacion);
+    [Required, MinLength(3), MaxLength(150)] string Cargo, DateOnly VenceEl, bool IncluyeConfidenciales, bool PermiteSubir, [MaxLength(1000)] string? Observacion, bool ExigeFirma = false);
 public sealed record IncorporacionAporte([Required, MaxLength(300)] string Titulo, [MaxLength(2000)] string? Asunto, [Required, MaxLength(60)] string TipoDocumental,
     [Required, MaxLength(10)] string NivelAcceso, DateOnly? FechaDocumento, [MaxLength(500)] string? PalabrasClave, IReadOnlyDictionary<string, string?>? Metadatos = null);
 public sealed record AportePortalDto(Guid Id, string Titulo, string NombreArchivo, string Estado, string? Documento, string? Observacion, DateTimeOffset CreadoEn,
@@ -35,18 +35,18 @@ public sealed record MotivoAcceso([Required, MinLength(5), MaxLength(1000)] stri
 
 public sealed record MunicipalidadDto(string Codigo, string Nombre, string? Provincia);
 public sealed record AccesoPortalDto(string Codigo, string Municipalidad, string Cargo, string Expediente, string? TituloExpediente, string Estado,
-    DateOnly? VenceEl, bool Vigente, string? Observacion, DateTimeOffset CreadoEn, DateTimeOffset? ResueltaEn, bool PermiteSubir = false);
+    DateOnly? VenceEl, bool Vigente, string? Observacion, DateTimeOffset CreadoEn, DateTimeOffset? ResueltaEn, bool PermiteSubir = false, bool ExigeFirma = false);
 public sealed record DocumentoAccesoDto(Guid Id, string Codigo, string Titulo, string? TipoDocumental, DateOnly? Fecha, int? Folio, string? NombreArchivo, long Tamano);
 public sealed record AccesoInternoDto(Guid Id, string Codigo, string Persona, string Correo, string? Identificacion, string Municipalidad, string Cargo,
     Guid ExpedienteId, string Expediente, string TituloExpediente, string? Unidad, string Motivo, string Estado, DateOnly? VenceEl, bool IncluyeConfidenciales,
-    string? Observacion, string? ResueltaPor, DateTimeOffset? ResueltaEn, DateTimeOffset CreadoEn, bool PuedeResolver, bool PermiteSubir, bool HabilitadaPorGestor);
+    string? Observacion, string? ResueltaPor, DateTimeOffset? ResueltaEn, DateTimeOffset CreadoEn, bool PuedeResolver, bool PermiteSubir, bool HabilitadaPorGestor, bool ExigeFirma);
 
 /// <summary>
 /// Acceso de gobiernos locales a expedientes: una persona con cuenta en el portal elige su municipalidad (catálogo «municipalidad»),
 /// indica su cargo, el expediente y el motivo. La jefatura de la unidad dueña del expediente la aprueba (con fecha de vencimiento)
 /// o la rechaza; aprobada, la persona consulta el expediente en el portal en solo lectura. Todo queda en la bitácora.
 /// </summary>
-public static class AccesosMunicipalesApi
+public static partial class AccesosMunicipalesApi
 {
     public const string Catalogo = "municipalidad";
     private const int MaxDiasVigencia = 366;
@@ -60,6 +60,7 @@ public static class AccesosMunicipalesApi
         conCuenta.MapGet("/accesos/{codigo}", MiAcceso);
         conCuenta.MapGet("/accesos/{codigo}/documentos/{documentoId:guid}", Consultar);
         conCuenta.MapPost("/accesos/{codigo}/aportes", Subir).DisableAntiforgery();
+        conCuenta.MapGet("/accesos/{codigo}/aportes/{aporteId:guid}/comprobante", Comprobante);
     }
 
     /// <summary>Rutas internas: la jefatura dueña (o quien gestiona solicitudes) revisa, aprueba, rechaza o revoca.</summary>
@@ -105,7 +106,7 @@ public static class AccesosMunicipalesApi
         var estado = x.Estado == EstadoAccesoExpediente.Aprobada && !vigente ? "Vencida" : x.Estado.ToString();
         // El título del expediente solo se muestra si la solicitud se aprobó (pedir un código no revela de qué trata).
         return new AccesoPortalDto(x.Codigo, x.Municipalidad, x.Cargo, x.Expediente?.Codigo ?? "", x.Estado == EstadoAccesoExpediente.Aprobada ? x.Expediente?.Titulo : null,
-            estado, x.VenceEl, vigente, x.Observacion, x.CreadoEn, x.ResueltaEn, vigente && x.PermiteSubir);
+            estado, x.VenceEl, vigente, x.Observacion, x.CreadoEn, x.ResueltaEn, vigente && x.PermiteSubir, x.ExigeFirma);
     }
 
     private static async Task<IResult> Solicitar(SolicitudAccesoPortal s, HttpContext http, SgdiDbContext db, TimeProvider reloj, IRegistroBitacora bitacora,
@@ -235,7 +236,7 @@ public static class AccesosMunicipalesApi
             x.Estado == EstadoAccesoExpediente.Aprobada && !Vigente(x, Hoy(reloj)) ? "Vencida" : x.Estado.ToString(), x.VenceEl, x.IncluyeConfidenciales,
             x.Observacion, x.ResueltaPor is { } r ? nombres.GetValueOrDefault(r) : null, x.ResueltaEn, x.CreadoEn,
             gestiona || gestorExp || (jefe && x.Expediente.UnidadId == miUnidad) || x.Expediente.ResponsableId == yo || x.ResueltaPor == yo,
-            x.PermiteSubir, x.HabilitadaPorGestor)));
+            x.PermiteSubir, x.HabilitadaPorGestor, x.ExigeFirma)));
     }
 
     private static async Task<(SolicitudAccesoExpediente? S, IResult? Error)> CargarParaResolverAsync(Guid id, HttpContext http, SgdiDbContext db, TimeProvider reloj, CancellationToken ct)
@@ -258,13 +259,14 @@ public static class AccesosMunicipalesApi
         s.Estado = EstadoAccesoExpediente.Aprobada; s.VenceEl = a.VenceEl; s.IncluyeConfidenciales = a.IncluyeConfidenciales && s.Expediente!.NivelAcceso != NivelesAcceso.Restringido;
         s.Observacion = string.IsNullOrWhiteSpace(a.Observacion) ? null : a.Observacion.Trim();
         s.PermiteSubir = a.PermiteSubir && s.Expediente!.Estado == EstadoExpediente.Abierto;
+        s.ExigeFirma = s.PermiteSubir && a.ExigeFirma;
         s.ResueltaPor = http.User.IdObligatorio(); s.ResueltaEn = reloj.GetUtcNow();
         await db.SaveChangesAsync(ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "acceso_municipal.aprobada",
-            Descripcion: $"Acceso a {s.Expediente!.Codigo} aprobado a {s.Municipalidad} ({s.Codigo}) hasta el {a.VenceEl:dd/MM/yyyy}{(s.IncluyeConfidenciales ? ", con confidenciales" : "")}{(s.PermiteSubir ? ", con carga de documentos" : "")}.",
+            Descripcion: $"Acceso a {s.Expediente!.Codigo} aprobado a {s.Municipalidad} ({s.Codigo}) hasta el {a.VenceEl:dd/MM/yyyy}{(s.IncluyeConfidenciales ? ", con confidenciales" : "")}{(s.PermiteSubir ? ", con carga de documentos" : "")}{(s.ExigeFirma ? " (solo con firma digital)" : "")}.",
             EntidadTipo: "Expediente", EntidadId: s.ExpedienteId.ToString()), ct);
         await AvisarAsync(http, s, $"Acceso aprobado: {s.Expediente.Codigo}",
-            $"Puede consultar el expediente «{s.Expediente.Titulo}» en el portal hasta el {a.VenceEl:dd/MM/yyyy}." + (s.PermiteSubir ? " También puede subirle documentos." : "") + (s.Observacion is null ? "" : $" Observación: {s.Observacion}"), ct);
+            $"Puede consultar el expediente «{s.Expediente.Titulo}» en el portal hasta el {a.VenceEl:dd/MM/yyyy}." + (s.PermiteSubir ? " También puede subirle documentos" + (s.ExigeFirma ? ", siempre con firma digital válida." : ".") : "") + (s.Observacion is null ? "" : $" Observación: {s.Observacion}"), ct);
         return Results.NoContent();
     }
 
@@ -343,15 +345,16 @@ public static class AccesosMunicipalesApi
             Cargo = h.Cargo.Trim(), ExpedienteId = exp.Id, Expediente = exp, Motivo = "Habilitada por quien gestiona el expediente.",
             Estado = EstadoAccesoExpediente.Aprobada, VenceEl = h.VenceEl, IncluyeConfidenciales = h.IncluyeConfidenciales,
             PermiteSubir = h.PermiteSubir && exp.Estado == EstadoExpediente.Abierto, HabilitadaPorGestor = true,
+            ExigeFirma = h.PermiteSubir && h.ExigeFirma,
             Observacion = string.IsNullOrWhiteSpace(h.Observacion) ? null : h.Observacion.Trim(), ResueltaPor = yo, ResueltaEn = ahora,
         };
         db.AccesosExpediente.Add(s);
         await db.SaveChangesAsync(ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "acceso_municipal.habilitada",
-            Descripcion: $"Acceso a {exp.Codigo} habilitado a {cuenta.NombreCompleto} ({s.Municipalidad}) hasta el {h.VenceEl:dd/MM/yyyy}{(s.PermiteSubir ? ", con carga de documentos" : "")} ({s.Codigo}).",
+            Descripcion: $"Acceso a {exp.Codigo} habilitado a {cuenta.NombreCompleto} ({s.Municipalidad}) hasta el {h.VenceEl:dd/MM/yyyy}{(s.PermiteSubir ? ", con carga de documentos" : "")}{(s.ExigeFirma ? " (solo con firma digital)" : "")} ({s.Codigo}).",
             EntidadTipo: "Expediente", EntidadId: exp.Id.ToString()), ct);
         await AvisarAsync(http, s, $"Tiene acceso al expediente {exp.Codigo}",
-            $"Puede consultar el expediente «{exp.Titulo}» en el portal hasta el {h.VenceEl:dd/MM/yyyy}." + (s.PermiteSubir ? " También puede subirle documentos; se incorporan cuando el responsable los revisa." : "")
+            $"Puede consultar el expediente «{exp.Titulo}» en el portal hasta el {h.VenceEl:dd/MM/yyyy}." + (s.PermiteSubir ? " También puede subirle documentos" + (s.ExigeFirma ? ", siempre con firma digital válida" : "") + "; se incorporan cuando el responsable los revisa." : "")
             + (s.Observacion is null ? "" : $" Observación: {s.Observacion}"), ct);
         return Results.Created($"/api/accesos-municipales?expedienteId={exp.Id}", new { s.Id, s.Codigo });
     }
@@ -417,6 +420,13 @@ public static class AccesosMunicipalesApi
                 ? Respuestas.Error("El documento trae firma digital, pero en este momento no se pudo comprobar si es válida. Intente de nuevo en unos minutos.", 503)
                 : rechazo;
         }
+        if (x.ExigeFirma && revision.Estado != RevisionFirmas.Valida)
+        {
+            await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "acceso_municipal.aporte_sin_firma", ResultadoEvento.Denegado, SeveridadEvento.Info,
+                $"Se rechazó «{titulo}» ({nombre}) que {x.Municipalidad} intentó subir a {x.Expediente.Codigo}: el acceso exige firma digital y el documento no la trae.",
+                "Expediente", x.ExpedienteId.ToString(), Detalle: new { acceso = x.Codigo }, Usuario: http.User.FindFirstValue("unique_name")), ct);
+            return Respuestas.Validacion("archivo", "Este expediente solo recibe documentos con firma digital válida. Fírmelo con su Firma Digital (en PDF) e intente de nuevo.");
+        }
         var detalleFirma = revision.Estado == RevisionFirmas.Valida && revision.Verificacion is { } ver
             ? revision.Mensaje + " " + string.Join("; ", ver.Detalle.Select(d => d.Firmante ?? "Firmante sin nombre"))
             : revision.Mensaje;
@@ -439,6 +449,34 @@ public static class AccesosMunicipalesApi
         await avisos.AUsuariosAsync(revisores, new Aviso("acceso.aporte", $"Documento por revisar en {x.Expediente.Codigo}",
             $"{x.Municipalidad} subió «{titulo}». Revíselo, complete sus datos e incorpórelo al expediente.", "/accesos-municipales?vista=aportes"), null, ct);
         return Results.Ok(new AportePortalDto(a.Id, a.Titulo, a.NombreArchivo, a.Estado.ToString(), null, null, a.CreadoEn, a.FirmaEstado, a.FirmaDetalle));
+    }
+
+    /// <summary>Recibo PDF de un documento que la persona subió (lo puede descargar en cualquier momento).</summary>
+    private static async Task<IResult> Comprobante(string codigo, Guid aporteId, HttpContext http, SgdiDbContext db, IServicioParametros parametros, CancellationToken ct)
+    {
+        var id = Cuenta(http.User);
+        var a = await db.AportesMunicipales.AsNoTracking()
+            .Include(x => x.Acceso!).ThenInclude(s => s.Cuenta)
+            .Include(x => x.Acceso!).ThenInclude(s => s.Expediente)
+            .FirstOrDefaultAsync(x => x.Id == aporteId && x.Acceso!.Codigo == codigo && x.Acceso.CuentaCiudadanaId == id, ct);
+        if (a is null) return Respuestas.NoEncontrado("El documento");
+        var documento = a.DocumentoId is { } did ? await db.Documentos.Where(d => d.Id == did).Select(d => d.Codigo).FirstOrDefaultAsync(ct) : null;
+        var pdf = await ComprobanteAporte.GenerarAsync(parametros, a, documento, ct);
+        return Results.File(pdf, "application/pdf", $"recibo-{ComprobanteAporte.Recibo(a.Acceso!.Codigo, a.Id)}.pdf");
+    }
+
+    /// <summary>
+    /// Canal de recepción «WEB» para lo que llega del portal. Si la organización nunca lo creó, se crea; si lo desactivó, se respeta
+    /// y el documento queda sin canal.
+    /// </summary>
+    private static async Task<string?> CanalWebAsync(SgdiDbContext db, CancellationToken ct)
+    {
+        var web = await db.Catalogos.FirstOrDefaultAsync(c => c.Catalogo == "canal_recepcion" && c.Codigo == "WEB", ct);
+        if (web is not null) return web.Activo ? "WEB" : null;
+        var orden = await db.Catalogos.Where(c => c.Catalogo == "canal_recepcion").Select(c => (int?)c.Orden).MaxAsync(ct) ?? 0;
+        db.Catalogos.Add(new Sgdi.Dominio.Parametrizacion.ElementoCatalogo { Catalogo = "canal_recepcion", Codigo = "WEB", Nombre = "Portal web", Orden = orden + 1 });
+        await db.SaveChangesAsync(ct);
+        return "WEB";
     }
 
     private sealed record Bloqueo(IResult Resultado, string? Amenaza);
@@ -484,14 +522,46 @@ public static class AccesosMunicipalesApi
     /// <summary>
     /// Contenido activo de un PDF que no se acepta desde el portal: JavaScript, acciones que lanzan programas o abren
     /// recursos, archivos incrustados y contenido multimedia. Se buscan los nombres PDF en el contenido, también en su forma
-    /// codificada (#4A = J). Devuelve qué se encontró, o null si no hay nada.
+    /// codificada (#4A = J) y dentro de los flujos de objetos comprimidos (/ObjStm con FlateDecode), donde un PDF puede
+    /// esconder esos diccionarios. Un flujo de objetos que no se puede descomprimir o que se infla de forma desmedida
+    /// (bomba de compresión) también se rechaza. Devuelve qué se encontró, o null si no hay nada.
     /// </summary>
     internal static string? ContenidoActivoPdf(byte[] bytes)
     {
         if (bytes.Length < 5 || System.Text.Encoding.ASCII.GetString(bytes, 0, 5) != "%PDF-") return null;
+        // Latin-1 convierte cada byte en un carácter: las posiciones del texto coinciden con las del archivo.
         var texto = System.Text.Encoding.Latin1.GetString(bytes);
-        // Normaliza los nombres con escapes hexadecimales (/J#61vaScript) antes de buscar.
-        var normal = System.Text.RegularExpressions.Regex.Replace(texto, "#([0-9A-Fa-f]{2})", m => ((char)Convert.ToInt32(m.Groups[1].Value, 16)).ToString());
+        if (BuscarActivo(texto) is { } directo) return directo;
+        var total = 0L;
+        foreach (System.Text.RegularExpressions.Match m in InicioFlujo().Matches(texto))
+        {
+            var inicio = m.Index + m.Length;
+            var fin = texto.IndexOf("endstream", inicio, StringComparison.Ordinal);
+            if (fin < 0) break;
+            var dic = texto[Math.Max(0, texto.LastIndexOf("obj", m.Index, StringComparison.Ordinal))..m.Index];
+            var dicNormal = Normalizar(dic);
+            if (!dicNormal.Contains("/ObjStm", StringComparison.Ordinal)) continue;
+            if (!dicNormal.Contains("/FlateDecode", StringComparison.Ordinal)) return "objetos comprimidos con un formato que no se puede revisar";
+            var contenido = Descomprimir(bytes.AsSpan(inicio, fin - inicio).ToArray(), MaxObjetosComprimidos - total);
+            if (contenido is null) return "objetos comprimidos dañados o desproporcionados";
+            total += contenido.Length;
+            if (BuscarActivo(System.Text.Encoding.Latin1.GetString(contenido)) is { } oculto) return oculto;
+        }
+        return null;
+    }
+
+    /// <summary>Máximo que se descomprime de los flujos de objetos de un PDF (los reales ocupan unos cuantos KB).</summary>
+    private const long MaxObjetosComprimidos = 32L * 1024 * 1024;
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"stream\r?\n")]
+    private static partial System.Text.RegularExpressions.Regex InicioFlujo();
+
+    private static string Normalizar(string t)
+        => System.Text.RegularExpressions.Regex.Replace(t, "#([0-9A-Fa-f]{2})", m => ((char)Convert.ToInt32(m.Groups[1].Value, 16)).ToString());
+
+    private static string? BuscarActivo(string texto)
+    {
+        var normal = Normalizar(texto);
         (string Patron, string Nombre)[] reglas =
         [
             (@"/JavaScript\b", "código JavaScript"), (@"/JS\b", "código JavaScript"), (@"/Launch\b", "una acción que ejecuta programas"),
@@ -500,6 +570,36 @@ public static class AccesosMunicipalesApi
         ];
         foreach (var (patron, nombre) in reglas)
             if (System.Text.RegularExpressions.Regex.IsMatch(normal, patron)) return nombre;
+        return null;
+    }
+
+    /// <summary>Descomprime un flujo FlateDecode sin pasar de <paramref name="maximo"/> bytes; null si está dañado o se pasa.</summary>
+    private static byte[]? Descomprimir(byte[] datos, long maximo)
+    {
+        foreach (var crudo in new[] { false, true })
+            try
+            {
+                using var origen = new MemoryStream(datos, crudo ? 2 : 0, Math.Max(0, datos.Length - (crudo ? 2 : 0)));
+                using Stream z = crudo ? new System.IO.Compression.DeflateStream(origen, System.IO.Compression.CompressionMode.Decompress)
+                    : new System.IO.Compression.ZLibStream(origen, System.IO.Compression.CompressionMode.Decompress);
+                using var salida = new MemoryStream();
+                var buf = new byte[81920];
+                int n;
+                while ((n = z.Read(buf)) > 0)
+                {
+                    if (salida.Length + n > maximo) return null;
+                    salida.Write(buf, 0, n);
+                }
+                return salida.ToArray();
+            }
+            catch (InvalidDataException) when (!crudo)
+            {
+                // Algunos generadores omiten la cabecera zlib: se reintenta como deflate puro.
+            }
+            catch (InvalidDataException)
+            {
+                return null;
+            }
         return null;
     }
 
@@ -571,7 +671,7 @@ public static class AccesosMunicipalesApi
         var exp = s.Expediente!;
         var remitente = $"{s.Cuenta!.NombreCompleto} ({s.Cargo}, {s.Municipalidad})";
         if (remitente.Length > 250) remitente = remitente[..250];
-        var canal = await db.Catalogos.AnyAsync(c => c.Catalogo == "canal_recepcion" && c.Codigo == "WEB" && c.Activo, ct) ? "WEB" : null;
+        var canal = await CanalWebAsync(db, ct);
         var para = exp.UnidadId is { } un ? await db.Unidades.AsNoTracking().Where(u => u.Id == un).Select(u => u.Nombre).FirstOrDefaultAsync(ct) : null;
         var datos = new DatosDocumento(i.Titulo.Trim(), string.IsNullOrWhiteSpace(i.Asunto) ? a.Descripcion : i.Asunto.Trim(), i.TipoDocumental, i.NivelAcceso, "ELE", canal,
             remitente, para ?? exp.Titulo, i.FechaDocumento, i.PalabrasClave, exp.Id, exp.UnidadId,

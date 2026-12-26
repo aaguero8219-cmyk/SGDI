@@ -212,6 +212,8 @@ public sealed class SolicitudAccesoExpediente : Entidad, IAuditable, IConFechas
     public bool PermiteSubir { get; set; }
     /// <summary>La habilitó directamente el gestor del expediente (sin que la persona la pidiera).</summary>
     public bool HabilitadaPorGestor { get; set; }
+    /// <summary>Solo recibe documentos con firma digital válida: los que llegan sin firma se rechazan en vez de anotarse.</summary>
+    public bool ExigeFirma { get; set; }
     public Guid? ResueltaPor { get; set; }
     public DateTimeOffset? ResueltaEn { get; set; }
     public string? Observacion { get; set; }

@@ -16,7 +16,7 @@ public static class CatalogosSistema
         // Información de la organización: se agregan, cambian y eliminan valores.
         new("tipo_documental", "Tipos documentales", false, []),
         new("soporte", "Soportes", false, []),
-        new("canal_recepcion", "Canales de recepción", false, []),
+        new("canal_recepcion", "Canales de recepción", false, [new("WEB", "Portal web")]),
         new("serie_documental", "Series documentales (importación)", false, []),
         new("canal_solicitud", "Canales de solicitudes de información", false,
         [

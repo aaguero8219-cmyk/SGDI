@@ -12,7 +12,7 @@ import { PortalMarco } from './marco';
 interface Municipalidad { codigo: string; nombre: string; provincia: string | null; }
 interface Acceso {
   codigo: string; municipalidad: string; cargo: string; expediente: string; tituloExpediente: string | null; estado: string;
-  venceEl: string | null; vigente: boolean; observacion: string | null; creadoEn: string; resueltaEn: string | null; permiteSubir: boolean;
+  venceEl: string | null; vigente: boolean; observacion: string | null; creadoEn: string; resueltaEn: string | null; permiteSubir: boolean; exigeFirma: boolean;
 }
 interface AporteMio { id: string; titulo: string; nombreArchivo: string; estado: string; documento: string | null; observacion: string | null; creadoEn: string; firmaEstado: string; firmaDetalle: string | null; }
 const NOMBRE_APORTE: Record<string, string> = { Pendiente: 'En revisión', Incorporado: 'Incorporado', Rechazado: 'No incorporado' };
@@ -120,7 +120,9 @@ const CLASE_ESTADO: Record<string, string> = { Pendiente: 'curso', Aprobada: 'ok
                   <form class="pt-tarjeta pila" (ngSubmit)="subir()" novalidate>
                     <p class="pequeno tenue" style="margin:0">Entra como borrador: el responsable del expediente lo revisa, completa sus datos y lo incorpora. Le avisaremos por correo. PDF, JPG o PNG de hasta 20 MB.
                       Todo archivo se revisa con antivirus y no se aceptan PDF con contenido activo (código o archivos incrustados).
-                      Si el PDF trae firma digital se valida al subirlo: una firma no válida (vencida, revocada o alterada) impide subirlo; sin firma se recibe y se anota.</p>
+                      @if (d.exigeFirma) { <b>Este expediente solo recibe documentos en PDF con firma digital válida.</b> Una firma vencida, revocada o alterada, o un documento sin firma, no se reciben. }
+                      @else { Si el PDF trae firma digital se valida al subirlo: una firma no válida (vencida, revocada o alterada) impide subirlo; sin firma se recibe y se anota. }
+                      Por cada documento puede descargar un comprobante de recibido.</p>
                     <label class="campo"><span>¿Qué documento es? <em>*</em></span>
                       <input name="atitulo" maxlength="300" placeholder="Ej.: Plano catastrado de la finca 1-234567" [ngModel]="aTitulo()" (ngModelChange)="aTitulo.set($event)" />
                       @if (errores()['titulo']) { <small class="error-campo">{{ errores()['titulo'] }}</small> }</label>
@@ -130,7 +132,8 @@ const CLASE_ESTADO: Record<string, string> = { Pendiente: 'curso', Aprobada: 'ok
                       <input #archivoAporte name="aarchivo" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" (change)="elegir(archivoAporte.files)" />
                       @if (errores()['archivo']) { <small class="error-campo">{{ errores()['archivo'] }}</small> }</label>
                     @if (errorSubida()) { <div class="pt-aviso-mal" role="alert"><app-icono nombre="circle-alert" [tam]="18" /><span>{{ errorSubida() }}</span></div> }
-                    @if (subido()) { <div class="pt-aviso-ok" role="status"><app-icono nombre="circle-check" [tam]="18" /><span>{{ subido() }}</span></div> }
+                    @if (subido()) { <div class="pt-aviso-ok" role="status"><app-icono nombre="circle-check" [tam]="18" /><span>{{ subido() }}
+                      @if (aportes()[0]; as ultimo) { <button class="btn sec chico" type="button" (click)="comprobante(ultimo)">Descargar comprobante</button> }</span></div> }
                     <div class="fila-btn"><button class="btn" type="submit" [disabled]="subiendo() || !aArchivo() || aTitulo().trim().length < 3"><app-icono nombre="upload" [tam]="16" />{{ subiendo() ? 'Subiendo…' : 'Subir documento' }}</button></div>
                   </form>
                 }
@@ -139,7 +142,8 @@ const CLASE_ESTADO: Record<string, string> = { Pendiente: 'curso', Aprobada: 'ok
                   <div class="pt-docs">
                     @for (x of aportes(); track x.id) {
                       <div class="pt-doc"><div><b>{{ x.titulo }}</b><small>{{ x.nombreArchivo }} · {{ x.creadoEn | date: 'dd/MM/yyyy' }} · {{ x.firmaEstado === 'valida' ? 'con firma digital válida' : 'sin firma digital' }}@if (x.documento) { · incorporado como <span class="mono">{{ x.documento }}</span> }@if (x.observacion) { · {{ x.observacion }} }</small></div>
-                        <span [class]="'pt-estado ' + claseAporte(x.estado)">{{ nombreAporte(x.estado) }}</span></div>
+                        <div class="fila-btn"><span [class]="'pt-estado ' + claseAporte(x.estado)">{{ nombreAporte(x.estado) }}</span>
+                          <button class="btn sec chico" type="button" (click)="comprobante(x)" [disabled]="abriendo() === x.id"><app-icono nombre="file-text" [tam]="14" />Comprobante</button></div></div>
                     }
                   </div>
                 }
@@ -262,6 +266,23 @@ export class PortalExpedientes {
       if (!Object.keys(c).length) this.errorSubida.set(mensajeError(e));
     } finally {
       this.subiendo.set(false);
+    }
+  }
+
+  /** Descarga el comprobante de recibido (PDF) de un documento que la persona subió. */
+  protected async comprobante(x: AporteMio): Promise<void> {
+    this.abriendo.set(x.id);
+    try {
+      const blob = await firstValueFrom(this.http.get(`/api/ciudadano/accesos/${encodeURIComponent(this.codigo())}/aportes/${x.id}/comprobante`, { responseType: 'blob' }));
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = `comprobante-${this.codigo()}.pdf`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (e) {
+      this.error.set(mensajeError(e));
+    } finally {
+      this.abriendo.set('');
     }
   }
 

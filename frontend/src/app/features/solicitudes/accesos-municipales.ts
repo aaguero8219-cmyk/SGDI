@@ -17,7 +17,7 @@ interface AccesoMunicipal {
   id: string; codigo: string; persona: string; correo: string; identificacion: string | null; municipalidad: string; cargo: string;
   expedienteId: string; expediente: string; tituloExpediente: string; unidad: string | null; motivo: string; estado: string; venceEl: string | null;
   incluyeConfidenciales: boolean; observacion: string | null; resueltaPor: string | null; resueltaEn: string | null; creadoEn: string; puedeResolver: boolean;
-  permiteSubir: boolean; habilitadaPorGestor: boolean;
+  permiteSubir: boolean; habilitadaPorGestor: boolean; exigeFirma: boolean;
 }
 interface Aporte {
   id: string; titulo: string; descripcion: string | null; nombreArchivo: string; tamano: number; estado: string; persona: string; cargo: string; municipalidad: string;
@@ -77,7 +77,8 @@ function enDias(n: number): string {
               <span class="ico-c"><app-icono nombre="landmark" /></span>
               <span class="txt acc">
                 <b>{{ a.municipalidad }} · {{ a.persona }} <span [class]="'pastilla ' + clase(a.estado)">{{ a.estado === 'Pendiente' ? 'Por resolver' : a.estado }}</span>
-                  @if (a.permiteSubir) { <span class="pastilla neutra">Puede subir documentos</span> }</b>
+                  @if (a.permiteSubir) { <span class="pastilla neutra">Puede subir documentos</span> }
+                  @if (a.exigeFirma) { <span class="pastilla neutra">Solo con firma digital</span> }</b>
                 <small><span class="mono">{{ a.codigo }}</span> · {{ a.cargo }} · {{ a.correo }}@if (a.identificacion) { · ced. {{ a.identificacion }} } · {{ a.habilitadaPorGestor ? 'habilitada' : 'pedida' }} {{ a.creadoEn | fecha }}</small>
                 <small>Expediente <a class="mono" [routerLink]="['/expedientes', a.expedienteId]">{{ a.expediente }}</a> «{{ a.tituloExpediente }}»@if (a.unidad) { · {{ a.unidad }} }</small>
                 @if (!a.habilitadaPorGestor) { <small class="motivo"><b>Motivo:</b> {{ a.motivo }}</small> }
@@ -143,6 +144,7 @@ function enDias(n: number): string {
               @if (errores()['venceEl']) { <small class="error-campo">{{ errores()['venceEl'] }}</small> }</label>
             <label class="casilla"><input type="checkbox" name="conf" [ngModel]="confidenciales()" (ngModelChange)="confidenciales.set($event)" />Incluir también los documentos confidenciales</label>
             <label class="casilla"><input type="checkbox" name="subir" [ngModel]="permiteSubir()" (ngModelChange)="permiteSubir.set($event)" />Permitirle subir documentos (entran como borrador hasta que se revisan)</label>
+            @if (permiteSubir()) { <label class="casilla"><input type="checkbox" name="firma" [ngModel]="exigeFirma()" (ngModelChange)="exigeFirma.set($event)" />Exigir firma digital (los documentos sin firma se rechazan en vez de anotarse)</label> }
             <label class="campo"><span>Observación para la persona (opcional)</span>
               <input name="obs" maxlength="1000" placeholder="Ej.: Solo para el trámite de la licencia de construcción" [ngModel]="observacion()" (ngModelChange)="observacion.set($event)" /></label>
             @if (error()) { <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ error() }}</div></div> }
@@ -180,6 +182,7 @@ function enDias(n: number): string {
               @if (errores()['venceEl']) { <small class="error-campo">{{ errores()['venceEl'] }}</small> }</label>
           </div>
           <label class="casilla"><input type="checkbox" name="hsubir" [ngModel]="permiteSubir()" (ngModelChange)="permiteSubir.set($event)" />Puede subir documentos (entran como borrador hasta que el responsable los revisa e incorpora)</label>
+          @if (permiteSubir()) { <label class="casilla"><input type="checkbox" name="hfirma" [ngModel]="exigeFirma()" (ngModelChange)="exigeFirma.set($event)" />Exigir firma digital (los documentos sin firma se rechazan en vez de anotarse)</label> }
           <label class="casilla"><input type="checkbox" name="hconf" [ngModel]="confidenciales()" (ngModelChange)="confidenciales.set($event)" />Incluir también los documentos confidenciales</label>
           <label class="campo"><span>Observación para la persona (opcional)</span><input name="hobs" maxlength="1000" [ngModel]="observacion()" (ngModelChange)="observacion.set($event)" /></label>
           @if (error()) { <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ error() }}</div></div> }
@@ -246,6 +249,7 @@ export class AccesosMunicipales {
   protected readonly vence = signal(enDias(30));
   protected readonly confidenciales = signal(false);
   protected readonly permiteSubir = signal(false);
+  protected readonly exigeFirma = signal(false);
   protected readonly observacion = signal('');
   protected readonly enviando = signal(false);
   protected readonly error = signal('');
@@ -289,7 +293,7 @@ export class AccesosMunicipales {
   }
 
   private limpiar(): void {
-    this.vence.set(enDias(30)); this.confidenciales.set(false); this.permiteSubir.set(false); this.observacion.set(''); this.error.set(''); this.errores.set({});
+    this.vence.set(enDias(30)); this.confidenciales.set(false); this.permiteSubir.set(false); this.exigeFirma.set(false); this.observacion.set(''); this.error.set(''); this.errores.set({});
   }
 
   protected abrirAprobar(a: AccesoMunicipal): void {
@@ -303,7 +307,7 @@ export class AccesosMunicipales {
     this.enviando.set(true);
     try {
       await firstValueFrom(this.http.post(`/api/accesos-municipales/${a.id}/aprobar`,
-        { venceEl: this.vence(), incluyeConfidenciales: this.confidenciales(), permiteSubir: this.permiteSubir(), observacion: this.observacion().trim() || null }));
+        { venceEl: this.vence(), incluyeConfidenciales: this.confidenciales(), permiteSubir: this.permiteSubir(), exigeFirma: this.permiteSubir() && this.exigeFirma(), observacion: this.observacion().trim() || null }));
       this.dlg()?.nativeElement.close();
       this.avisos.ok(`Acceso aprobado. ${a.persona} recibe el aviso por correo.`);
       await this.cargar();
@@ -338,7 +342,7 @@ export class AccesosMunicipales {
     try {
       await firstValueFrom(this.http.post('/api/accesos-municipales/habilitar', {
         expedienteId: this.hExpediente(), correo: this.hCorreo().trim(), municipalidad: this.hMuni(), cargo: this.hCargo().trim(), venceEl: this.vence(),
-        incluyeConfidenciales: this.confidenciales(), permiteSubir: this.permiteSubir(), observacion: this.observacion().trim() || null,
+        incluyeConfidenciales: this.confidenciales(), permiteSubir: this.permiteSubir(), exigeFirma: this.permiteSubir() && this.exigeFirma(), observacion: this.observacion().trim() || null,
       }));
       this.dlgHab()?.nativeElement.close();
       this.avisos.ok('Persona habilitada. Recibe el aviso por correo con el enlace al portal.');
