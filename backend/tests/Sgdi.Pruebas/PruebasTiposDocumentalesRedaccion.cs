@@ -1,0 +1,59 @@
+using Sgdi.Api.Funciones;
+using Sgdi.Dominio.Documentos;
+using Sgdi.Dominio.Produccion;
+
+namespace Sgdi.Pruebas;
+
+/// <summary>Redacción con los datos del tipo documental: un solo juego de datos propios, el título opcional y lo que falta.</summary>
+public sealed class PruebasTiposDocumentalesRedaccion
+{
+    private static CampoTipoDocumental Campo(string clave, string etiqueta, TipoCampoDocumental tipo, bool obligatorio = false, string? opciones = null, bool activo = true)
+        => new() { TipoDocumental = "FAC", Clave = clave, Etiqueta = etiqueta, Tipo = tipo, Obligatorio = obligatorio, Opciones = opciones, Activo = activo };
+
+    [Fact]
+    public void Une_los_datos_del_tipo_con_los_de_la_plantilla_sin_repetir_variables()
+    {
+        var delTipo = new[]
+        {
+            Campo("numero_factura", "Número de factura", TipoCampoDocumental.Texto, obligatorio: true),
+            Campo("monto", "Monto", TipoCampoDocumental.Numero),
+            Campo("pagada", "Pagada", TipoCampoDocumental.SiNo),
+            Campo("moneda", "Moneda", TipoCampoDocumental.Lista, opciones: "Colones\nDólares"),
+            Campo("viejo", "Viejo", TipoCampoDocumental.Texto, activo: false),
+        };
+        List<CampoPlantilla> propios = [new("monto", "Monto (plantilla)", "Texto", false), new("observacion", "Observación", "TextoLargo", false)];
+
+        var r = RedaccionFormulario.Unir(delTipo, propios);
+
+        Assert.Equal(["numero_factura", "monto", "pagada", "moneda", "observacion"], r.Select(c => c.Clave));
+        Assert.True(r[0].Obligatorio);
+        Assert.Equal("Numero", r[1].Tipo);
+        Assert.Equal("Monto", r[1].Etiqueta);
+        Assert.Equal(["Sí", "No"], r[2].Opciones);
+        Assert.Equal(["Colones", "Dólares"], r[3].Opciones);
+    }
+
+    [Fact]
+    public void Lo_llenado_al_redactar_se_guarda_como_dato_del_tipo()
+    {
+        var delTipo = new[] { Campo("pagada", "Pagada", TipoCampoDocumental.SiNo), Campo("monto", "Monto", TipoCampoDocumental.Numero) };
+        var defs = RedaccionFormulario.Unir(delTipo, []);
+        var (valores, error) = RedaccionFormulario.ValidarValores(defs, new Dictionary<string, string?> { ["pagada"] = "Sí", ["monto"] = "1500.5" });
+        Assert.Null(error);
+
+        var (metadatos, errores) = MetadatosApi.Normalizar(delTipo, valores, estricto: false);
+
+        Assert.Empty(errores);
+        Assert.Contains(metadatos, m => m.Clave == "pagada" && m.Valor == "si");
+        Assert.Contains(metadatos, m => m.Clave == "monto" && m.Numero == 1500.5m);
+    }
+
+    [Fact]
+    public void Sin_titulo_ni_asunto_falta_el_titulo()
+    {
+        var vacio = new Dictionary<string, string?>();
+        Assert.Equal(["Título o asunto", "Cuerpo del documento"], RedaccionFormulario.Faltantes([], vacio, "", ""));
+        Assert.Equal(["Cuerpo del documento"], RedaccionFormulario.Faltantes([], vacio, "", "Informe mensual"));
+        Assert.Equal(["Cuerpo del documento"], RedaccionFormulario.Faltantes([], vacio, ""));
+    }
+}

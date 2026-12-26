@@ -908,3 +908,13 @@ dialog[open] .dlg-cuerpo { flex: 1 1 auto; min-height: 0; overflow-y: auto; over
   .grupo-roles { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1.5rem; }
   .grupo-roles > :is(.aviso-banda, small, .error-campo) { grid-column: 1 / -1; }
 }
+
+/* Redacción: «Más opciones» plegable del paso Datos */
+details.mas-opciones { margin-top: 1rem; border: 1px solid var(--borde, #e2e7f0); border-radius: 10px; padding: .2rem .9rem .6rem; background: var(--fondo-suave, #f8fafc); }
+details.mas-opciones > summary { margin: 0; padding: .55rem 0; color: var(--texto, inherit); display: flex; gap: .5rem; align-items: baseline; flex-wrap: wrap; }
+details.mas-opciones > summary small { font-weight: 400; }
+details.mas-opciones[open] > summary { border-bottom: 1px solid var(--borde, #e2e7f0); margin-bottom: .7rem; }
+
+/* Plantillas: datos que aporta el tipo documental */
+.pl-del-tipo { list-style: none; margin: .4rem 0 .5rem; padding: 0; display: grid; gap: .3rem; }
+.pl-del-tipo li { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; font-size: .85rem; padding: .35rem .6rem; border-radius: 8px; background: var(--fondo-suave, #f5f7fb); }

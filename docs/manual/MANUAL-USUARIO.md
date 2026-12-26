@@ -155,15 +155,35 @@ Cada paso queda en la bitácora: borrado, restauración, paso a la segunda papel
 
 **Trabajo › Redactar documento.**
 
-1. **Nuevo borrador**, desde una plantilla o en blanco. Las variables de la plantilla (destinatario, asunto, fecha…) se
-   completan solas o se escriben en el borrador. El borrador se guarda automáticamente.
-2. Elija el **firmante** y, si corresponde, el **expediente** y el productor.
-3. **Enviar a revisión** a una persona revisora: ella lo **aprueba** o lo **devuelve** con observaciones.
-4. Quien firma lo **emite y firma**: el sistema confirma su identidad (contraseña o verificación en dos pasos), asigna
+1. **Nuevo documento**: elija el **tipo documental** (oficio, memorando, informe…). Arriba aparecen los que usted más
+   usa, y con muchos tipos puede buscarlos por nombre. Si el tipo tiene una sola plantilla, o una **predeterminada**,
+   el borrador se abre directo; con **Otra plantilla** escoge una distinta. También puede empezar **en blanco**.
+2. En **Datos** llene destinatarios, asunto y los **datos propios del tipo** (los mismos que se piden al registrarlo:
+   quedan en la ficha y sirven en «Buscar por datos del tipo»). El **título es opcional**: si lo deja vacío, se usa
+   el asunto. El borrador se guarda automáticamente.
+3. En **Quién firma** elija los remitentes. Si usted no tiene permiso de firma, el sistema propone de entrada a la
+   jefatura de su unidad; puede cambiarla. Nivel de acceso, expediente y productor están en **Más opciones**, plegado
+   con un resumen de lo elegido: ábralo solo si necesita cambiarlos.
+4. **Enviar a revisión** a una persona revisora: ella lo **aprueba** o lo **devuelve** con observaciones.
+5. Quien firma lo **emite y firma**: el sistema confirma su identidad (contraseña o verificación en dos pasos), asigna
    el consecutivo, genera el PDF con la firma y un **código de verificación**, y lo registra.
 
 Cualquier persona puede comprobar un documento emitido en la página pública de verificación, con el código impreso o
 subiendo el archivo.
+
+### Tipos documentales (administración)
+
+**Administración › Tipos documentales** reúne en una ficha por tipo todo lo que antes estaba en pantallas separadas:
+
+- **General**: nombre, **para qué sirve** (se muestra al elegir el tipo al redactar), plazo de atención y si está activo.
+- **Datos propios**: los datos que se piden al **registrar y al redactar** ese tipo (n.º de factura, monto, ámbito…),
+  con su tipo de dato y si son obligatorios. Se ven en la ficha del documento y sirven para buscar.
+- **Plantillas**: con qué modelos se redacta; desde aquí se crea una nueva o se edita una existente. En la plantilla,
+  los datos del tipo aparecen fijos y solo se agregan los **datos extra** propios de esa plantilla.
+- **Accesos**: a quién más se le da acceso a todos los documentos de ese tipo.
+
+El recuadro **Para dejarlo listo** indica lo que falta: una descripción, una plantilla activa o, con varias, cuál es la
+predeterminada. **Nuevo tipo documental** lo crea y lleva directo a definir su plantilla.
 
 ## 8. Firma digital certificada
 

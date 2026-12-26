@@ -73,6 +73,35 @@ public static partial class RedaccionFormulario
         return null;
     }
 
+    /// <summary>
+    /// Datos que se piden al redactar: primero los del tipo documental (los mismos del registro, que quedan para buscar) y luego los
+    /// propios de la plantilla que no repiten una variable del tipo.
+    /// </summary>
+    public static List<CampoPlantilla> Unir(IReadOnlyList<CampoTipoDocumental> delTipo, IReadOnlyList<CampoPlantilla> propios)
+    {
+        var r = delTipo.Where(c => c.Activo && !Reservadas.Contains(c.Clave)).Select(DelTipo).ToList();
+        var claves = r.Select(c => c.Clave).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        r.AddRange(propios.Where(c => claves.Add(c.Clave)));
+        return r;
+    }
+
+    /// <summary>Un campo del tipo documental como dato del formulario (sí/no se ofrece como lista de dos opciones).</summary>
+    public static CampoPlantilla DelTipo(CampoTipoDocumental c) => c.Tipo switch
+    {
+        TipoCampoDocumental.Numero => new(c.Clave, c.Etiqueta, "Numero", c.Obligatorio, c.Ayuda),
+        TipoCampoDocumental.Fecha => new(c.Clave, c.Etiqueta, "Fecha", c.Obligatorio, c.Ayuda),
+        TipoCampoDocumental.Lista => new(c.Clave, c.Etiqueta, "Lista", c.Obligatorio, c.Ayuda, MetadatosApi.Opciones(c.Opciones)),
+        TipoCampoDocumental.SiNo => new(c.Clave, c.Etiqueta, "Lista", c.Obligatorio, c.Ayuda, ["Sí", "No"]),
+        _ => new(c.Clave, c.Etiqueta, "Texto", c.Obligatorio, c.Ayuda),
+    };
+
+    /// <summary>Los datos de un borrador: los del tipo documental y los propios de su plantilla.</summary>
+    public static async Task<List<CampoPlantilla>> CamposDeAsync(Borrador b, SgdiDbContext db, CancellationToken ct)
+    {
+        var propios = b.PlantillaId is { } pid ? Lista<CampoPlantilla>(await db.Plantillas.Where(p => p.Id == pid).Select(p => p.Campos).FirstOrDefaultAsync(ct)) : [];
+        return Unir(await MetadatosApi.CamposAsync(db, b.TipoDocumental, ct), propios);
+    }
+
     public static List<CampoPlantilla> Normalizar(IReadOnlyList<CampoPlantilla>? campos) => campos is null ? [] : [.. campos.Select(c => c with
     {
         Etiqueta = c.Etiqueta.Trim(), Clave = c.Clave.Trim(), Ayuda = string.IsNullOrWhiteSpace(c.Ayuda) ? null : c.Ayuda.Trim(),
@@ -103,9 +132,11 @@ public static partial class RedaccionFormulario
     }
 
     /// <summary>Lo que falta para enviar a revisión o emitir: datos obligatorios vacíos y el cuerpo.</summary>
-    public static List<string> Faltantes(IReadOnlyList<CampoPlantilla> defs, IReadOnlyDictionary<string, string?> valores, string? cuerpoTexto)
+    public static List<string> Faltantes(IReadOnlyList<CampoPlantilla> defs, IReadOnlyDictionary<string, string?> valores, string? cuerpoTexto, string? titulo = null)
     {
-        var r = defs.Where(c => c.Obligatorio && (!valores.TryGetValue(c.Clave, out var v) || string.IsNullOrWhiteSpace(v))).Select(c => c.Etiqueta).ToList();
+        var r = new List<string>();
+        if (titulo is not null && string.IsNullOrWhiteSpace(titulo)) r.Add("Título o asunto");
+        r.AddRange(defs.Where(c => c.Obligatorio && (!valores.TryGetValue(c.Clave, out var v) || string.IsNullOrWhiteSpace(v))).Select(c => c.Etiqueta));
         if (string.IsNullOrWhiteSpace(cuerpoTexto)) r.Add("Cuerpo del documento");
         return r;
     }

@@ -1,5 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -17,8 +18,16 @@ type Bandeja = 'mios' | 'revisar' | 'firmar' | 'emitidos';
 
 @Component({
   selector: 'app-redaccion',
-  imports: [FormsModule, RouterLink, Icono, Vacio, HacePipe, Nivel],
+  imports: [FormsModule, NgTemplateOutlet, RouterLink, Icono, Vacio, HacePipe, Nivel],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  styles: `
+    .grupo-tipos { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--texto-tenue); margin: .9rem 0 .4rem; }
+    .buscar-tipo { margin-bottom: .2rem; }
+    .tipo-tarjeta { position: relative; display: grid; }
+    .tipo-tarjeta .acceso { width: 100%; text-align: left; justify-content: flex-start; align-items: flex-start; }
+    .tipo-tarjeta:has(.otra-plantilla) .acceso { padding-bottom: 2rem; }
+    .otra-plantilla { position: absolute; right: .4rem; bottom: .3rem; font-size: .75rem; }
+  `,
   template: `
     <div class="pagina-cab">
       <div><div class="ceja">Producción documental</div><h1>Redactar documento</h1>
@@ -38,7 +47,7 @@ type Bandeja = 'mios' | 'revisar' | 'firmar' | 'emitidos';
         @for (b of lista(); track b.id) {
           <li class="con-boton"><a class="fila-boton" [routerLink]="b.estado === 'Emitido' && b.documentoId ? ['/documentos', b.documentoId] : ['/redactar', b.id]">
             <span class="ico-c" [class.ok]="b.estado === 'Emitido'"><app-icono [nombre]="b.estado === 'Emitido' ? 'circle-check' : 'pen-line'" /></span>
-            <span class="txt"><b>{{ b.titulo }}</b>
+            <span class="txt"><b>{{ b.titulo || 'Sin título' }}</b>
               <small>{{ tipo(b.tipoDocumental) }}@if (b.plantilla) { · plantilla {{ b.plantilla }} }@if (bandeja() !== 'mios') { · de {{ b.autor }} }
                 @if (b.codigoDocumento) { · <span class="mono">{{ b.codigoDocumento }}</span> } · {{ (b.modificadoEn ?? b.creadoEn) | hace }}</small></span>
             <span class="fila-btn" style="align-self:center"><app-nivel [codigo]="b.nivelAcceso" /><span [class]="'pastilla ' + clase(b.estado)">{{ estado(b.estado) }}</span></span>
@@ -51,7 +60,7 @@ type Bandeja = 'mios' | 'revisar' | 'firmar' | 'emitidos';
 
     <dialog #dlg aria-labelledby="tit-nuevo" style="max-width:820px">
       <div class="dlg-cab"><div><h2 id="tit-nuevo">{{ respondeA() ? 'Responder a ' + respondeA()!.codigo : 'Nuevo documento' }}</h2>
-          <p>{{ tipoElegido() ? 'Elija la plantilla de «' + tipo(tipoElegido()!) + '».' : '¿Qué tipo de documento va a redactar? El sistema toma la plantilla de ese tipo.' }}</p></div>
+          <p>{{ tipoElegido() ? 'Elija la plantilla de «' + tipo(tipoElegido()!) + '».' : '¿Qué tipo de documento va a redactar? Se abre con su plantilla: solo llena los datos y escribe el contenido.' }}</p></div>
         <button class="cerrar" type="button" (click)="dlg.close()" aria-label="Cerrar"><app-icono nombre="x" /></button></div>
       <div class="dlg-cuerpo">
         @if (respondeA()) {
@@ -59,20 +68,44 @@ type Bandeja = 'mios' | 'revisar' | 'firmar' | 'emitidos';
             <div>La respuesta queda ligada a <b class="mono">{{ respondeA()!.codigo }}</b>: toma su asunto, su remitente como destinatario y su expediente.
               Al emitirla, lo que ese documento tenga pendiente para usted se da por atendido.</div></div>
         }
-        <label class="campo"><span>Título</span><input name="titulo" maxlength="300" placeholder="Puede definirlo después" [ngModel]="titulo()" (ngModelChange)="titulo.set($event)" /></label>
         @if (!tipoElegido()) {
-          <div class="tarjetas-tipo" style="margin-top:.8rem" role="list" aria-label="Tipos documentales con plantilla">
-            @for (t of tiposConPlantilla(); track t.codigo) {
-              <button type="button" class="acceso" role="listitem" (click)="elegirTipo(t.codigo)" [disabled]="creando()">
-                <span class="ico-c"><app-icono [nombre]="t.formulario ? 'pen-line' : 'file-text'" /></span>
-                <span><b>{{ tipo(t.codigo) }}</b><small class="tenue">{{ t.plantillas.length === 1 ? t.plantillas[0].nombre : t.plantillas.length + ' plantillas' }}@if (t.firma) { · firma digital }</small></span>
-              </button>
-            }
-            <button type="button" class="acceso" role="listitem" (click)="crear(null)" [disabled]="creando()">
-              <span class="ico-c"><app-icono nombre="plus" /></span><span><b>En blanco</b><small class="tenue">Sin plantilla</small></span>
-            </button>
+          @if (tiposConPlantilla().length > 6) {
+            <label class="campo buscar-tipo"><span class="sr">Buscar tipo documental</span>
+              <input name="buscarTipo" type="search" placeholder="Buscar el tipo de documento (oficio, informe, constancia…)" autocomplete="off"
+                [ngModel]="filtro()" (ngModelChange)="filtro.set($event)" (keydown.enter)="$event.preventDefault(); primero()" /></label>
+          }
+          @if (frecuentes().length && !filtro().trim()) {
+            <h3 class="grupo-tipos">Los que más usa</h3>
+            <div class="tarjetas-tipo" role="list" aria-label="Tipos documentales que más usa">
+              @for (t of frecuentes(); track t.codigo) { <ng-container *ngTemplateOutlet="tarjeta; context: { $implicit: t }" /> }
+            </div>
+            <h3 class="grupo-tipos">Todos los tipos</h3>
+          }
+          <div class="tarjetas-tipo" role="list" aria-label="Tipos documentales con plantilla">
+            @for (t of visibles(); track t.codigo) { <ng-container *ngTemplateOutlet="tarjeta; context: { $implicit: t }" /> }
+            @if (!filtro().trim()) {
+              <div class="tipo-tarjeta" role="listitem"><button type="button" class="acceso" (click)="crear(null)" [disabled]="creando()">
+                <span class="ico-c"><app-icono nombre="plus" /></span><span><b>En blanco</b><small class="tenue">Sin plantilla: escribe todo el texto</small></span>
+              </button></div>
+            } @else if (!visibles().length) { <p class="tenue pequeno">Ningún tipo coincide con «{{ filtro() }}».</p> }
           </div>
           @if (cargandoPlantillas()) { <p class="tenue pequeno">Cargando plantillas…</p> }
+          <details class="pequeno" style="margin-top:.8rem"><summary class="tenue">Ponerle título desde ya (opcional)</summary>
+            <label class="campo" style="margin-top:.4rem"><span>Título</span><input name="titulo" maxlength="300" placeholder="Si lo deja vacío, se usa el asunto" [ngModel]="titulo()" (ngModelChange)="titulo.set($event)" /></label>
+          </details>
+          <ng-template #tarjeta let-t>
+            <div class="tipo-tarjeta" role="listitem">
+              <button type="button" class="acceso" (click)="elegirTipo(t.codigo)" [disabled]="creando()">
+                <span class="ico-c"><app-icono [nombre]="t.formulario ? 'pen-line' : 'file-text'" /></span>
+                <span><b>{{ tipo(t.codigo) }}</b>
+                  <small class="tenue">{{ descripcion(t.codigo) ?? (t.plantillas.length === 1 ? t.plantillas[0].nombre : (t.predeterminada?.nombre ?? t.plantillas.length + ' plantillas')) }}@if (t.firma) { · firma digital }</small></span>
+              </button>
+              @if (t.plantillas.length > 1) {
+                <button type="button" class="btn fantasma chico otra-plantilla" (click)="tipoElegido.set(t.codigo)" [disabled]="creando()"
+                  [attr.aria-label]="'Elegir otra plantilla de ' + tipo(t.codigo)">{{ t.predeterminada ? 'Otra plantilla' : 'Elegir plantilla' }}</button>
+              }
+            </div>
+          </ng-template>
         } @else {
           <div class="accesos" style="margin-top:.6rem">
             @for (p of plantillasDelTipo(); track p.id) {
@@ -117,7 +150,21 @@ export class Redaccion {
     for (const p of this.plantillas()) m.set(p.tipoDocumental, [...(m.get(p.tipoDocumental) ?? []), p]);
     return [...m.entries()].map(([codigo, plantillas]) => ({
       codigo, plantillas, formulario: plantillas.some((p) => p.soloCuerpo), firma: plantillas.some((p) => p.soloCuerpo && p.requiereFirma),
+      predeterminada: plantillas.find((p) => p.predeterminada) ?? null,
     })).sort((a, b) => (this.tipos()[a.codigo]?.orden ?? 0) - (this.tipos()[b.codigo]?.orden ?? 0) || this.tipo(a.codigo).localeCompare(this.tipo(b.codigo)));
+  });
+  protected readonly filtro = signal('');
+  /** Tipos que la persona redactó más (en el último año), con plantilla activa. */
+  private readonly usos = signal<{ tipo: string; usos: number }[]>([]);
+  protected readonly frecuentes = computed(() => {
+    const todos = this.tiposConPlantilla();
+    if (todos.length <= 4) return [];
+    return this.usos().map((u) => todos.find((t) => t.codigo === u.tipo)).filter((t) => !!t).slice(0, 4);
+  });
+  protected readonly visibles = computed(() => {
+    const q = this.normal(this.filtro());
+    return q ? this.tiposConPlantilla().filter((t) => this.normal(`${this.tipo(t.codigo)} ${this.descripcion(t.codigo) ?? ''} ${t.plantillas.map((p) => p.nombre).join(' ')}`).includes(q))
+      : this.tiposConPlantilla();
   });
   protected readonly plantillasDelTipo = computed(() => this.plantillas().filter((p) => p.tipoDocumental === this.tipoElegido()));
 
@@ -141,6 +188,13 @@ export class Redaccion {
   }
 
   protected tipo = (c: string) => this.tipos()[c]?.nombre ?? c;
+  protected descripcion = (c: string) => this.tipos()[c]?.descripcion?.trim() || null;
+  private normal = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  /** Enter en el buscador: abre el primer tipo que coincide. */
+  protected primero(): void {
+    const t = this.visibles()[0];
+    if (t) this.elegirTipo(t.codigo);
+  }
   protected estado = (e: EstadoBorrador) => NOMBRE_ESTADO_BORRADOR[e];
   protected clase = (e: EstadoBorrador) => CLASE_ESTADO_BORRADOR[e];
   protected vacio = () => ({ mios: 'No tiene borradores en curso', revisar: 'Nada pendiente de su revisión', firmar: 'Nada pendiente de su firma', emitidos: 'Aún no hay documentos emitidos' })[this.bandeja()];
@@ -149,7 +203,9 @@ export class Redaccion {
     this.respondeA.set(responde);
     this.titulo.set('');
     this.tipoElegido.set(null);
+    this.filtro.set('');
     this.dlg().nativeElement.showModal();
+    void firstValueFrom(this.http.get<{ tipo: string; usos: number }[]>('/api/borradores/tipos-frecuentes')).then((u) => this.usos.set(u)).catch(() => undefined);
     if (!this.plantillas().length) {
       this.cargandoPlantillas.set(true);
       this.plantillas.set(await firstValueFrom(this.http.get<Plantilla[]>('/api/plantillas', { params: { soloActivas: true } })).catch(() => []));
@@ -157,10 +213,11 @@ export class Redaccion {
     }
   }
 
-  /** Con una sola plantilla (o una predeterminada), el tipo documental basta para empezar. */
+  /** Con una sola plantilla, o con una predeterminada, el tipo documental basta para empezar. */
   protected elegirTipo(codigo: string): void {
     const lista = this.plantillas().filter((p) => p.tipoDocumental === codigo);
-    if (lista.length === 1) { void this.crear(lista[0].id); return; }
+    const directa = lista.length === 1 ? lista[0] : lista.find((p) => p.predeterminada);
+    if (directa) { void this.crear(directa.id); return; }
     this.tipoElegido.set(codigo);
   }
 

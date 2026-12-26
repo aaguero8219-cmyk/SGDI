@@ -1,6 +1,8 @@
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { CampoTipoDocumental, MetadatosService } from '@core/metadatos';
 import { firstValueFrom } from 'rxjs';
 import { CatalogosService } from '@core/documentos';
 import { erroresCampo, mensajeError } from '@core/interceptor';
@@ -120,7 +122,7 @@ function escapar(t: string): string {
 
 @Component({
   selector: 'app-plantillas',
-  imports: [FormsModule, Icono, Vacio, FechaPipe, Nivel, EditorOficinaComponente],
+  imports: [FormsModule, RouterLink, Icono, Vacio, FechaPipe, Nivel, EditorOficinaComponente],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `
     .dlg-pl { width: min(1180px, calc(100vw - 32px)); max-width: none !important; height: min(880px, calc(100dvh - 40px)); }
@@ -360,8 +362,20 @@ function escapar(t: string): string {
                   <div class="pl-dos">
                     <div class="pl-col">
                       <section class="pl-sec">
-                        <h3>Datos propios de {{ tipo(f.tipoDocumental) }}</h3>
-                        <p class="tenue">Título, destinatarios y asunto se piden siempre. Agregue aquí solo lo que este tipo de documento necesita además.</p>
+                        <h3>Datos de {{ tipo(f.tipoDocumental) }}</h3>
+                        <p class="tenue">Título, destinatarios y asunto se piden siempre. Los datos del tipo documental también: se llenan al redactar y quedan en la ficha para buscar.</p>
+                        @if (camposTipo().length) {
+                          <ul class="pl-del-tipo" aria-label="Datos que pide el tipo documental">
+                            @for (c of camposTipo(); track c.id) {
+                              <li><app-icono nombre="lock" [tam]="12" /><b>{{ c.etiqueta }}</b> <span class="mono tenue">{{ llave(c.clave) }}</span>
+                                @if (c.obligatorio) { <span class="pastilla aviso">Obligatorio</span> }</li>
+                            }
+                          </ul>
+                        } @else { <p class="pequeno tenue" style="margin:.2rem 0">{{ tipo(f.tipoDocumental) }} todavía no tiene datos propios.</p> }
+                        <a class="btn fantasma chico" [routerLink]="['/tipos-documentales', f.tipoDocumental]" [queryParams]="{ pestana: 'datos' }" (click)="dlg.close()">
+                          <app-icono nombre="list-checks" [tam]="14" />Configurar los datos del tipo</a>
+                        <h3 style="margin-top:1rem">Datos extra de esta plantilla</h3>
+                        <p class="tenue">Solo si esta plantilla necesita algo más que no aplica a todo {{ tipo(f.tipoDocumental) }}. No quedan para buscar.</p>
                       </section>
                       @for (c of f.campos; track $index; let i = $index) {
                         <div class="pl-campo">
@@ -407,8 +421,11 @@ function escapar(t: string): string {
                         <label class="fijo">Título <span class="ph">Título del documento</span></label>
                         <label class="fijo">Destinatarios <span class="ph">Unidades o personas</span></label>
                         <label class="fijo">Asunto <span class="ph">{{ f.asuntoSugerido || 'Asunto' }}</span></label>
+                        @for (c of camposTipo(); track c.id) {
+                          <label><span>{{ c.etiqueta }}@if (c.obligatorio) { <em> *</em> }</span><span class="ph">{{ c.ayuda || c.etiqueta }}</span></label>
+                        }
                         @for (c of f.campos; track $index) {
-                          <label>{{ c.etiqueta || 'Sin nombre' }}@if (c.obligatorio) { <em> *</em> }
+                          <label><span>{{ c.etiqueta || 'Sin nombre' }}@if (c.obligatorio) { <em> *</em> }</span>
                             <span class="ph" [class.largo]="c.tipo === 'TextoLargo'">{{ ejemplo(c) }}</span>
                             @if (c.ayuda) { <small class="tenue" style="font-weight:400">{{ c.ayuda }}</small> }</label>
                         }
@@ -638,6 +655,10 @@ export class Plantillas {
   protected readonly form = signal<Form | null>(null);
   protected readonly errores = signal<Record<string, string>>({});
   protected readonly tipos = signal<ElementoCatalogo[]>([]);
+  /** Datos propios del tipo documental de la plantilla: se piden siempre al redactar, antes de los de la plantilla. */
+  protected readonly camposTipo = signal<CampoTipoDocumental[]>([]);
+  private readonly metadatos = inject(MetadatosService);
+  private readonly tipoForm = computed(() => this.form()?.tipoDocumental ?? null);
   protected readonly niveles = signal<ElementoCatalogo[]>([]);
   protected readonly variables = signal<VariablePlantilla[]>([]);
   protected readonly pasos = PASOS;
@@ -691,7 +712,7 @@ export class Plantillas {
   protected readonly sugerencias = computed(() => {
     const f = this.form();
     if (!f) return [];
-    const usadas = new Set(f.campos.map((c) => c.clave));
+    const usadas = new Set([...f.campos.map((c) => c.clave), ...this.camposTipo().map((c) => c.clave)]);
     const etiquetas = new Set(f.campos.map((c) => c.etiqueta.trim().toLowerCase()));
     return SUGERENCIAS.filter((s) => !usadas.has(s.clave) && !etiquetas.has(s.etiqueta.toLowerCase()));
   });
@@ -759,10 +780,22 @@ export class Plantillas {
   });
 
   constructor() {
+    effect(() => {
+      const t = this.tipoForm();
+      if (!t) { this.camposTipo.set([]); return; }
+      void this.metadatos.campos(t).then((l) => { if (this.tipoForm() === t) this.camposTipo.set(l.filter((c) => c.activo)); });
+    });
     void this.catalogos.lista('tipo_documental').then((l) => this.tipos.set(l));
     void this.catalogos.lista('nivel_acceso').then((l) => this.niveles.set(l));
     void firstValueFrom(this.http.get<VariablePlantilla[]>('/api/plantillas/variables')).then((l) => this.variables.set(l));
-    void this.cargar();
+    // Desde la ficha del tipo documental: ?editar=<id> abre esa plantilla; ?nueva=<tipo> abre una nueva de ese tipo.
+    const q = inject(ActivatedRoute).snapshot.queryParamMap;
+    void this.cargar().then(() => {
+      const editar = q.get('editar'), nueva = q.get('nueva');
+      const p = editar ? this.lista().find((x) => x.id === editar) : null;
+      if (p) this.editar(p);
+      else if (nueva) { this.nueva(); this.cambiarTipo(nueva); }
+    });
     void this.oficina.estado();
   }
 

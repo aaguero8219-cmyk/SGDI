@@ -52,7 +52,7 @@ public sealed record BorradorDto(Guid Id, Guid? PlantillaId, string? Plantilla, 
     bool FirmaEnOrden = false);
 /// <summary>Nuevo borrador; con <paramref name="RespondeA"/> nace como respuesta a ese documento (título, asunto, destinatario y expediente).</summary>
 public sealed record SolicitudNuevoBorrador(Guid? PlantillaId, [MaxLength(300)] string? Titulo, Guid? ExpedienteId, Guid? RespondeA = null);
-public sealed record SolicitudBorrador([Required, MaxLength(300)] string Titulo, [Required, MaxLength(60)] string TipoDocumental, [Required, MaxLength(10)] string NivelAcceso,
+public sealed record SolicitudBorrador([MaxLength(300)] string? Titulo, [Required, MaxLength(60)] string TipoDocumental, [Required, MaxLength(10)] string NivelAcceso,
     [MaxLength(1000)] string? Destinatario, [MaxLength(500)] string? Asunto, [MaxLength(100000)] string Cuerpo, Guid? ExpedienteId, Guid? FirmanteId, int Revision,
     Guid? AreaProductoraId = null, Guid? ProcesoProductorId = null, [MaxLength(RedaccionFormulario.MaximoHtml)] string? CuerpoHtml = null,
     Dictionary<string, string?>? Campos = null, List<DestinoEnvio>? Destinos = null, List<CorreoEnvio>? Correos = null, List<Guid>? Remitentes = null,
@@ -78,6 +78,7 @@ public static class Redaccion
 
         var b = app.MapGroup("/api/borradores").WithTags("Producción documental");
         b.MapGet("/", Listar).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.DocumentosRevisar, Permisos.DocumentosFirmar);
+        b.MapGet("/tipos-frecuentes", TiposFrecuentes).RequierePermiso(Permisos.DocumentosCrear);
         b.MapGet("/personas", Personas).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.DocumentosRevisar, Permisos.DocumentosFirmar);
         b.MapGet("/{id:guid}", Obtener).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.DocumentosRevisar, Permisos.DocumentosFirmar);
         b.MapGet("/{id:guid}/historial", Historial).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.DocumentosRevisar, Permisos.DocumentosFirmar);
@@ -233,6 +234,16 @@ public static class Redaccion
     }
 
     /// <summary>Personas activas que pueden revisar o firmar (para elegir en el borrador).</summary>
+    /// <summary>Tipos documentales que la persona redactó en el último año, del más usado al menos usado (para ofrecerlos primero).</summary>
+    private static async Task<IResult> TiposFrecuentes(HttpContext http, SgdiDbContext db, TimeProvider reloj, CancellationToken ct)
+    {
+        var yo = http.User.IdObligatorio();
+        var desde = reloj.GetUtcNow().AddYears(-1);
+        var filas = await db.Borradores.AsNoTracking().Where(b => b.AutorId == yo && b.CreadoEn >= desde)
+            .GroupBy(b => b.TipoDocumental).Select(g => new { Tipo = g.Key, Usos = g.Count() }).ToListAsync(ct);
+        return Results.Ok(filas.OrderByDescending(f => f.Usos).ThenBy(f => f.Tipo).Take(6).Select(f => new { tipo = f.Tipo, usos = f.Usos }));
+    }
+
     private static async Task<IResult> Personas(SgdiDbContext db, CancellationToken ct, string permiso = Permisos.DocumentosRevisar)
     {
         if (permiso != Permisos.DocumentosRevisar && permiso != Permisos.DocumentosFirmar) return Respuestas.Validacion("permiso", "Permiso no válido.");
@@ -267,7 +278,7 @@ public static class Redaccion
                 b.Revision, b.CreadoEn, b.ModificadoEn, pendientes, b.AreaProductoraId, b.ProcesoProductorId, b.Docx != null,
                 AreasProductorasAdicionales: b.AreasProductorasAdicionales, UnaSolaArea: b.UnaSolaArea, RespondeAId: b.RespondeAId, RespondeA: x.RespondeA,
                 EnSuplenciaDeId: sup?.Id, EnSuplenciaDe: sup?.Nombre, FirmaEnOrden: b.FirmaEnOrden);
-        var defs = RedaccionFormulario.Lista<CampoPlantilla>(x.CamposPlantilla);
+        var defs = RedaccionFormulario.Unir(await MetadatosApi.CamposAsync(db, b.TipoDocumental, ct), RedaccionFormulario.Lista<CampoPlantilla>(x.CamposPlantilla));
         var valores = RedaccionFormulario.Valores(b.Campos);
         var remitentes = RedaccionFormulario.RemitentesDe(b);
         var firmaron = b.DocumentoId is { } did ? await RedaccionFormulario.FirmaronDigitalAsync(db, did, remitentes, ct) : [];
@@ -278,12 +289,12 @@ public static class Redaccion
             b.AutorId, x.Autor, b.RevisorId, x.Revisor, b.FirmanteId, x.Firmante, b.Estado, b.ObservacionRevision, b.EnviadoEn, b.RevisadoEn, b.DocumentoId, x.Codigo,
             b.Revision, b.CreadoEn, b.ModificadoEn, [], b.AreaProductoraId, b.ProcesoProductorId, false,
             b.CuerpoHtml, valores, defs, b.RequiereFirma, RedaccionFormulario.Lista<DestinoEnvio>(b.Destinos), RedaccionFormulario.Lista<CorreoEnvio>(b.Correos),
-            RedaccionFormulario.Lista<ResultadoEnvio>(b.Envio), b.EnviadoDestinosEn, firmado, RedaccionFormulario.Faltantes(defs, valores, b.Cuerpo), version,
+            RedaccionFormulario.Lista<ResultadoEnvio>(b.Envio), b.EnviadoDestinosEn, firmado, RedaccionFormulario.Faltantes(defs, valores, b.Cuerpo, b.Titulo), version,
             b.CuerpoWord != null, b.CuerpoWordGuardadoEn, remitentes, firmaron, b.AreasProductorasAdicionales, b.UnaSolaArea, b.RespondeAId, x.RespondeA, sup?.Id, sup?.Nombre, b.FirmaEnOrden);
     }
 
     private static async Task<IReadOnlyList<CampoPlantilla>> CamposDeAsync(Borrador b, SgdiDbContext db, CancellationToken ct)
-        => b.PlantillaId is { } pid ? RedaccionFormulario.Lista<CampoPlantilla>(await db.Plantillas.Where(p => p.Id == pid).Select(p => p.Campos).FirstOrDefaultAsync(ct)) : [];
+        => await RedaccionFormulario.CamposDeAsync(b, db, ct);
 
     /// <summary>Documento de Word de un borrador de formulario armado con sus datos (y lo de la emisión, si se pasa).</summary>
     private static async Task<byte[]> ArmadoAsync(Borrador b, SgdiDbContext db, IServicioParametros parametros, ServicioAlmacenamiento almacenamiento, TimeProvider reloj,
@@ -462,7 +473,8 @@ public static class Redaccion
         {
             PlantillaId = p?.Id, Titulo = !string.IsNullOrWhiteSpace(s.Titulo) ? s.Titulo.Trim()
                 : resp is not null ? Recortar($"Respuesta a {resp.Codigo} «{resp.Titulo}»", 300)
-                : p is null ? "Documento sin título" : $"{p.Nombre} sin título",
+                // Sin título escrito, nace vacío: al guardar toma el asunto si sigue vacío.
+                : p?.AsuntoSugerido?.Trim() ?? "",
             TipoDocumental = p?.TipoDocumental ?? "OFI", Asunto = asunto, Destinatario = destinatario, RespondeAId = resp?.Id,
             // La respuesta no baja el nivel de acceso del documento que responde (si la plantilla sugiere uno más abierto).
             NivelAcceso = resp is not null && Restriccion(resp.NivelAcceso) > Restriccion(p?.NivelAccesoSugerido ?? NivelesAcceso.Interno)
@@ -476,7 +488,7 @@ public static class Redaccion
         if (docxPlantilla is null || p!.SoloCuerpo || DocumentoWord.Variables(docxPlantilla).Any(v => v.Equals(CuerpoHtml.Variable, StringComparison.OrdinalIgnoreCase)))
         {
             // Se guarda la plantilla tal cual (el documento se arma con los datos al revisar y al emitir).
-            var campos = RedaccionFormulario.Lista<CampoPlantilla>(p?.Campos);
+            var campos = RedaccionFormulario.Unir(await MetadatosApi.CamposAsync(db, b.TipoDocumental, ct), RedaccionFormulario.Lista<CampoPlantilla>(p?.Campos));
             var conCuerpo = p is not null && p.Cuerpo.Contains("{{" + CuerpoHtml.Variable, StringComparison.OrdinalIgnoreCase);
             var plantillaDocx = docxPlantilla ?? DocumentoWord.DesdeTexto(await OficinaApi.EncabezadoAsync(db, parametros, b.TipoDocumental, ct),
                 conCuerpo ? p!.Cuerpo : RedaccionFormulario.CuerpoBase(campos), p is null ? null : OficinaApi.MargenesFondo(p));
@@ -490,7 +502,12 @@ public static class Redaccion
             b.RequiereFirma = p?.RequiereFirma ?? true;
             b.Docx = await almacenamiento.GuardarArchivoAsync(plantillaDocx, b.NivelAcceso, ct);
             // Quien redacta y puede firmar es, de entrada, el remitente.
-            if ((await ConPermisoAsync(db, Permisos.DocumentosFirmar, ct)).Any(x => x.Id == yo)) b.Remitentes = RedaccionFormulario.AJson(new List<Guid> { yo });
+            var firmantes = await ConPermisoAsync(db, Permisos.DocumentosFirmar, ct);
+            if (firmantes.Any(x => x.Id == yo)) b.Remitentes = RedaccionFormulario.AJson(new List<Guid> { yo });
+            // Quien no firma: se sugiere la jefatura de su unidad (con permiso de firma); puede cambiarla.
+            else if (b.UnidadId is { } uid
+                && firmantes.Select(x => x.Id).Intersect(await Acuerdos.AmbitoAcuerdos.JefaturasAsync(db, uid, reloj.GetUtcNow(), ct)).FirstOrDefault() is { } jefe && jefe != Guid.Empty)
+                b.Remitentes = RedaccionFormulario.AJson(new List<Guid> { jefe });
         }
         // Con el editor de oficina disponible, el borrador nace en Word (de la plantilla de Word o con membrete).
         else if (oficina.Configurado)
@@ -569,7 +586,8 @@ public static class Redaccion
         }
         // Lo que se escriba como destinatario o asunto completa esas variables si siguen en el cuerpo.
         var vars = await VariablesAsync(db, parametros, b.AutorId, s.Destinatario, s.Asunto, reloj, ct);
-        b.Titulo = s.Titulo.Trim(); b.TipoDocumental = s.TipoDocumental; b.NivelAcceso = s.NivelAcceso; b.Destinatario = s.Destinatario?.Trim(); b.Asunto = s.Asunto?.Trim();
+        // Sin título, el documento se titula con su asunto.
+        b.Titulo = (s.Titulo ?? "").Trim() is { Length: > 0 } tit ? tit : Recortar(s.Asunto?.Trim() ?? "", 300); b.TipoDocumental = s.TipoDocumental; b.NivelAcceso = s.NivelAcceso; b.Destinatario = s.Destinatario?.Trim(); b.Asunto = s.Asunto?.Trim();
         // En Word el contenido lo guarda el editor; aquí solo cambian los datos generales.
         if (b.Docx is null) b.Cuerpo = VariablesPlantilla.Aplicar(s.Cuerpo ?? "", vars.Where(v => v.Key is "destinatario" or "asunto").ToDictionary());
         b.ExpedienteId = s.ExpedienteId; b.FirmanteId = s.FirmanteId; b.Revision++;
@@ -634,7 +652,7 @@ public static class Redaccion
         if (s.RevisorId == yo) return Respuestas.Validacion("revisorId", "La revisión la hace otra persona.");
         if ((await ConPermisoAsync(db, Permisos.DocumentosRevisar, ct)).All(r => r.Id != s.RevisorId)) return Respuestas.Validacion("revisorId", "Esa persona no puede revisar documentos.");
         if (await OficinaApi.AsegurarGuardadoAsync(b, db, oficina, reloj, ct) is { } pendiente) return Respuestas.Error(pendiente, 409);
-        if (b.CuerpoHtml is not null && RedaccionFormulario.Faltantes(await CamposDeAsync(b, db, ct), RedaccionFormulario.Valores(b.Campos), b.Cuerpo) is { Count: > 0 } faltan)
+        if (b.CuerpoHtml is not null && RedaccionFormulario.Faltantes(await CamposDeAsync(b, db, ct), RedaccionFormulario.Valores(b.Campos), b.Cuerpo, b.Titulo) is { Count: > 0 } faltan)
             return Respuestas.Validacion("cuerpo", $"Complete antes de enviar: {string.Join(", ", faltan)}.");
         if (string.IsNullOrWhiteSpace(b.Cuerpo)) return Respuestas.Validacion("cuerpo", "El documento está vacío.");
         if (b.Docx is not null) b.VersionDocx++;
@@ -666,7 +684,7 @@ public static class Redaccion
         if (remitentes.Contains(yo)) return Respuestas.Validacion("remitentes", "Usted es remitente: emítalo y fírmelo directamente.");
         var conFirma = (await ConPermisoAsync(db, Permisos.DocumentosFirmar, ct)).Select(p => p.Id).ToHashSet();
         if (remitentes.Any(r => !conFirma.Contains(r))) return Respuestas.Validacion("remitentes", "Una de las personas remitentes no puede firmar documentos.");
-        if (RedaccionFormulario.Faltantes(await CamposDeAsync(b, db, ct), RedaccionFormulario.Valores(b.Campos), b.Cuerpo) is { Count: > 0 } faltan)
+        if (RedaccionFormulario.Faltantes(await CamposDeAsync(b, db, ct), RedaccionFormulario.Valores(b.Campos), b.Cuerpo, b.Titulo) is { Count: > 0 } faltan)
             return Respuestas.Validacion("cuerpo", $"Complete antes de enviar: {string.Join(", ", faltan)}.");
         b.RevisorId = null; b.Estado = EstadoBorrador.Aprobado; b.EnviadoEn = reloj.GetUtcNow(); b.ObservacionRevision = null; b.RevisadoEn = null; b.Revision++; b.Ronda++;
         RedaccionRevision.Anotar(db, b, yo, TiposEventoBorrador.EnvioFirma, null, reloj);
@@ -851,7 +869,7 @@ public static class Redaccion
         byte[]? word = null;
         if (formulario)
         {
-            if (RedaccionFormulario.Faltantes(await CamposDeAsync(b, db, ct), RedaccionFormulario.Valores(b.Campos), b.Cuerpo) is { Count: > 0 } faltan)
+            if (RedaccionFormulario.Faltantes(await CamposDeAsync(b, db, ct), RedaccionFormulario.Valores(b.Campos), b.Cuerpo, b.Titulo) is { Count: > 0 } faltan)
                 return Respuestas.Validacion("cuerpo", $"Complete antes de emitir: {string.Join(", ", faltan)}.");
             // Se arma de nuevo dentro de la transacción, con el consecutivo y la fecha de emisión.
             if (oficina.Configurado) word = await ArmadoAsync(b, db, parametros, almacenamiento, reloj, null, ct);
@@ -960,6 +978,9 @@ public static class Redaccion
             firma.CertificadoPades = conPades?.Sujeto;
             firma.HuellaCertificadoPades = conPades?.HuellaCertificado;
             db.Documentos.Add(doc);
+            // Los datos del tipo documental llenados al redactar quedan como los del registro: en la ficha y para buscar.
+            var (metadatos, _) = MetadatosApi.Normalizar(await MetadatosApi.CamposAsync(db, b.TipoDocumental, ct), RedaccionFormulario.Valores(b.Campos), estricto: false);
+            foreach (var m in metadatos) { m.DocumentoId = doc.Id; db.ValoresMetadato.Add(m); }
             db.Firmas.Add(firma);
             // Cada remitente y su unidad quedan asociados al documento (lo ven aunque sea confidencial y lo pueden firmar).
             await AsociarRemitentesAsync(db, doc, remitentesIds, yo, reloj, ct);

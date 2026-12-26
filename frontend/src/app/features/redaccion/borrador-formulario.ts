@@ -67,7 +67,7 @@ interface EnteCorreo { id: string; nombre: string; correo: string | null; contac
         <div>
           <a class="btn fantasma chico" routerLink="/redactar" style="margin-left:-.6rem"><app-icono nombre="arrow-left" [tam]="14" />Redacción</a>
           <div class="ceja">{{ tipo(b.tipoDocumental) }} · {{ b.plantilla ?? 'Plantilla' }} · {{ b.autor }} @if (b.respondeAId) { · respuesta a <a class="mono" [routerLink]="['/documentos', b.respondeAId]">{{ b.respondeA }}</a> }</div>
-          <h1>{{ f().titulo || 'Sin título' }}</h1>
+          <h1>{{ f().titulo || f().asunto || 'Sin título' }}</h1>
           <div class="fila-btn" style="margin-top:6px"><span [class]="'pastilla ' + clase()">{{ nombreEstado() }}</span>
             @if (b.requiereFirma) { <span class="pastilla info"><app-icono nombre="signature" [tam]="12" /> Firma digital</span> }
             <small class="tenue">{{ quienFirma() }}</small>
@@ -121,8 +121,9 @@ interface EnteCorreo { id: string; nombre: string; correo: string | null; contac
           @case ('datos') {
             <div class="tarjeta-cab"><div><h2>Datos del documento</h2><p>Lo que la plantilla de {{ tipo(b.tipoDocumental) }} pone en su lugar: destinatarios, asunto y sus datos propios.</p></div></div>
             <div class="rejilla-campos">
-              <label class="campo" style="grid-column:1/-1"><span>Título <em>*</em></span>
-                <input name="titulo" maxlength="300" [ngModel]="f().titulo" (ngModelChange)="campo('titulo', $event)" [disabled]="!editable()" /></label>
+              <label class="campo" style="grid-column:1/-1"><span>Título</span>
+                <input name="titulo" maxlength="300" placeholder="Si lo deja vacío, se usa el asunto" [ngModel]="f().titulo" (ngModelChange)="campo('titulo', $event)" [disabled]="!editable()" />
+                @if (errores()['titulo']) { <small class="error-campo">{{ errores()['titulo'] }}</small> }</label>
               <div class="campo" style="grid-column:1/-1"><span id="et-dest">Destinatarios</span>
                 <app-corresponsales name="dest" multiple aria-labelledby="et-dest" [ngModel]="f().destinatario" (ngModelChange)="campo('destinatario', $event)" [disabled]="!editable()" /></div>
               <label class="campo" style="grid-column:1/-1"><span>Asunto</span>
@@ -149,7 +150,7 @@ interface EnteCorreo { id: string; nombre: string; correo: string | null; contac
                 }
               </div>
             }
-            <h3 class="subtitulo-seccion">Firma y archivo</h3>
+            <h3 class="subtitulo-seccion">Quién firma</h3>
             <div class="rejilla-campos">
               <div class="campo" style="grid-column:1/-1"><span id="et-rem">Remitentes <em>*</em></span>
                 <app-selector name="remitentes" multiple sinTodos aria-labelledby="et-rem" [opciones]="optFirmantes()" placeholder="Elija quién firma el documento (uno o varios)"
@@ -170,6 +171,10 @@ interface EnteCorreo { id: string; nombre: string; correo: string | null; contac
                   </div>
                   <small class="ayuda">Se asocian solas con las unidades de remitentes y destinatarios: no se pueden quitar.</small></div>
               }
+            </div>
+            <details class="mas-opciones" [open]="masAbierto()" (toggle)="masAbierto.set($any($event.target).open)">
+              <summary><b>Más opciones</b> <small class="tenue">{{ resumenMas() }}</small></summary>
+            <div class="rejilla-campos">
               <label class="campo"><span>Nivel de acceso</span>
                 <select name="nivel" [ngModel]="f().nivelAcceso" (ngModelChange)="campo('nivelAcceso', $event)" [disabled]="!editable()">
                   @for (n of niveles(); track n.codigo) { <option [value]="n.codigo">{{ n.nombre }}</option> }</select>
@@ -205,6 +210,7 @@ interface EnteCorreo { id: string; nombre: string; correo: string | null; contac
                 </div>
               }
             }
+            </details>
           }
           @case ('cuerpo') {
             <div class="tarjeta-cab"><div><h2>Cuerpo del documento</h2><p>Escriba solo el contenido. El encabezado, los datos, la firma y el pie los pone la plantilla; el formato que dé aquí se respeta.</p></div></div>
@@ -484,7 +490,7 @@ export class BorradorFormulario {
     const r = this.f().remitentes;
     if (this.corrigiendo()) return 'Usted lo corrige y lo firma: debe seguir como remitente. Si lo debe firmar otra persona, devuélvalo al autor.';
     if (!r.length) return this.puedoFirmar() ? 'Agréguese usted si lo firma; puede agregar a otras personas.' : 'Usted no tiene permiso de firma: elija a quién se lo envía.';
-    if (this.firmaOtro()) return r.length > 1 ? 'Usted no es remitente: se lo enviará; uno lo emite y los demás lo firman digitalmente.' : 'Usted no es remitente: se lo enviará para que lo emita y firme.';
+    if (this.firmaOtro()) return r.length > 1 ? 'Usted no es remitente: se lo enviará; uno lo emite y los demás lo firman digitalmente.' : (this.puedoFirmar() ? 'Usted no es remitente: se lo enviará para que lo emita y firme.' : 'Al terminar, se lo envía para que lo emita y firme (de entrada se propone la jefatura de su unidad). Si debe firmarlo otra persona, cámbiela.');
     return r.length > 1 ? 'Usted lo emite y lo firma; los demás remitentes lo firman digitalmente después.' : 'Usted lo emite y lo firma.';
   });
   /** Área productora de cada remitente (la de su unidad), en el orden de los remitentes. */
@@ -555,6 +561,14 @@ export class BorradorFormulario {
   protected readonly nombreEstado = computed(() => (this.b() ? NOMBRE_ESTADO_BORRADOR[this.b()!.estado] : ''));
   protected readonly clase = computed(() => (this.b() ? CLASE_ESTADO_BORRADOR[this.b()!.estado] : ''));
   protected readonly nombrePaso = computed(() => this.pasos.find((p) => p.v === this.paso())?.t ?? '');
+  /** «Más opciones» del paso Datos (nivel, expediente, productor): plegado salvo que haya un error ahí. */
+  protected readonly masAbierto = signal(false);
+  protected readonly resumenMas = computed(() => {
+    const f = this.f();
+    const nivel = this.niveles().find((n) => n.codigo === f.nivelAcceso)?.nombre ?? f.nivelAcceso;
+    const area = f.expedienteId ? null : this.areasDistintas()[0]?.corto;
+    return [nivel, f.expedienteId ? (this.b()?.expedienteId === f.expedienteId && this.b()?.expediente ? this.b()!.expediente! : 'En un expediente') : 'Sin expediente', area].filter(Boolean).join(' · ');
+  });
   protected readonly defs = computed<CampoPlantilla[]>(() => this.b()?.camposPlantilla ?? []);
   protected readonly optFirmantes = computed(() => this.firmantes().map((p) => {
     const o = opcionDe.persona(p);
@@ -570,6 +584,7 @@ export class BorradorFormulario {
   protected readonly faltan = computed(() => {
     const f = this.f();
     const r = this.defs().filter((c) => c.obligatorio && !(f.campos[c.clave] ?? '').trim()).map((c) => c.etiqueta);
+    if (!f.titulo.trim() && !f.asunto.trim()) r.unshift('Título o asunto');
     if (!this.cuerpoListo()) r.push('Cuerpo del documento');
     return r;
   });
@@ -685,7 +700,7 @@ export class BorradorFormulario {
     if (!b) return false;
     const f = this.f();
     switch (p) {
-      case 'datos': return !!f.titulo.trim() && this.defs().every((c) => !c.obligatorio || !!(f.campos[c.clave] ?? '').trim());
+      case 'datos': return (!!f.titulo.trim() || !!f.asunto.trim()) && this.defs().every((c) => !c.obligatorio || !!(f.campos[c.clave] ?? '').trim());
       case 'cuerpo': return this.cuerpoListo();
       case 'envio': return f.destinos.length + f.correos.length > 0;
       case 'revision': return b.estado === 'Emitido' && (!b.requiereFirma || !!b.firmadoDigitalmente);
@@ -723,7 +738,7 @@ export class BorradorFormulario {
     const f = this.f();
     try {
       const r = await firstValueFrom(this.http.put<{ revision: number }>(`/api/borradores/${b.id}`, {
-        titulo: f.titulo.trim() || 'Sin título', tipoDocumental: b.tipoDocumental, nivelAcceso: f.nivelAcceso, destinatario: f.destinatario || null,
+        titulo: f.titulo.trim() || null, tipoDocumental: b.tipoDocumental, nivelAcceso: f.nivelAcceso, destinatario: f.destinatario || null,
         asunto: f.asunto || null, cuerpo: '', expedienteId: f.expedienteId || null, firmanteId: f.remitentes[0] || null, remitentes: f.remitentes, revision: b.revision,
         areaProductoraId: f.expedienteId ? null : f.areaProductoraId || null, procesoProductorId: f.expedienteId ? null : f.procesoProductorId || null,
         cuerpoHtml: f.cuerpoHtml, campos: f.campos, destinos: f.destinos, correos: f.correos, unaSolaArea: f.unaSolaArea, firmaEnOrden: f.firmaEnOrden && f.remitentes.length > 1,
@@ -740,7 +755,8 @@ export class BorradorFormulario {
       this.avisos.error(Object.values(c)[0] ?? mensajeError(e));
       // Lleva al paso donde está el problema.
       const k = Object.keys(c)[0] ?? '';
-      if (k.startsWith('campos.') || k === 'nivelAcceso' || k === 'remitentes' || k === 'firmanteId') this.paso.set('datos');
+      if (['nivelAcceso', 'expedienteId', 'areaProductoraId', 'procesoProductorId'].includes(k)) this.masAbierto.set(true);
+      if (k.startsWith('campos.') || k === 'titulo' || k === 'asunto' || k === 'nivelAcceso' || k === 'expedienteId' || k === 'areaProductoraId' || k === 'procesoProductorId' || k === 'remitentes' || k === 'firmanteId') this.paso.set('datos');
       else if (k === 'cuerpoHtml') this.paso.set('cuerpo');
       else if (k === 'destinos' || k === 'correos') this.paso.set('envio');
       return false;

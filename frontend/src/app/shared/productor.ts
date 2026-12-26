@@ -20,12 +20,12 @@ import { opcionDe } from '@core/fuentes';
     } @else if (op(); as o) {
       <div class="rejilla-campos">
         @if (verArea()) {
-          <label class="campo"><span>Área productora @if (pideArea()) { <em>*</em> }</span>
+          <label class="campo"><span>Área productora @if (pideArea() && !o.areaSugerida && !fija()) { <em>*</em> }</span>
             <app-selector name="areaProductora" [opciones]="optAreas()" [placeholder]="pideArea() ? 'Busque el área por nombre o código' : 'Sin área'"
               [ngModel]="area()" (ngModelChange)="area.set($event)" [invalido]="!!errores()['areaProductoraId']" vacio="No hay áreas vigentes." [disabled]="!!fija()" />
             @if (errores()['areaProductoraId']) { <small class="error-campo">{{ errores()['areaProductoraId'] }}</small> }
             @else if (fija()) { <small class="ayuda"><app-icono nombre="lock" /> {{ fija() }}</small> }
-            @else if (pideArea() && !area() && o.areaSugerida) { <small class="ayuda">Si la deja vacía se usa el área de su unidad.</small> }
+            @else if (pideArea() && !area() && o.areaSugerida) { <small class="ayuda">Opcional: si la deja vacía se usa el área de su unidad.</small> }
           </label>
         }
         @if (verProceso()) {

@@ -557,7 +557,8 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         ("parametros", "Parametrización", GruposMenu.Administracion, "/parametros", "sliders-horizontal", Permisos.ParametrosVer, false),
         ("plantillas", "Plantillas", GruposMenu.Administracion, "/plantillas", "file-text", Permisos.PlantillasGestionar, false),
         ("plantillas_notificacion", "Plantillas de notificación", GruposMenu.Administracion, "/plantillas-notificacion", "mail-check", Permisos.ParametrosVer, false),
-        ("campos_tipo_documental", "Campos por tipo documental", GruposMenu.Administracion, "/campos-tipo-documental", "list-checks", Permisos.ParametrosVer, false),
+        // Ficha única de cada tipo documental: datos generales, datos propios, plantillas y accesos.
+        ("campos_tipo_documental", "Tipos documentales", GruposMenu.Administracion, "/tipos-documentales", "list-checks", Permisos.ParametrosVer + "|" + Permisos.PlantillasGestionar + "|" + Permisos.CatalogosGestionar, false),
         ("flujos", "Flujos de trabajo", GruposMenu.Administracion, "/flujos", "workflow", Permisos.FlujosGestionar, false),
         ("reglas_distribucion", "Reglas de distribución", GruposMenu.Administracion, "/reglas-distribucion", "signpost", Permisos.ParametrosGestionar + "|" + Permisos.RecepcionGestionar, false),
         ("integraciones", "Integraciones", GruposMenu.Administracion, "/integraciones", "plug", Permisos.IntegracionesGestionar, false),
@@ -691,6 +692,8 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
                     if (codigo == "roles" && actual.Titulo == "Roles y permisos") actual.Titulo = titulo;
                     if (codigo == "reportes" && actual.Titulo == "Reportes") actual.Titulo = titulo;
                 }
+                // «Campos por tipo documental» pasó a ser la ficha de cada tipo: se renombra si conserva el título de siempre.
+                if (codigo == "campos_tipo_documental" && actual.Titulo == "Campos por tipo documental") actual.Titulo = titulo;
                 // Lo que define el código (ruta y si el módulo ya existe) se sincroniza; lo parametrizado no se toca.
                 actual.Ruta = ruta;
                 if (actual.EnConstruccion && !enConstruccion) { actual.Permiso = permiso; actual.Icono = icono; }

@@ -143,6 +143,7 @@
       <section class="tarjeta">
         <div class="tarjeta-cab">
           <div><h2>{{ nombreCatalogo(catalogo()) }}</h2><p class="mono">{{ catalogo() }}</p>
+            @if (catalogo() === 'tipo_documental') { <p class="pequeno"><app-icono nombre="list-checks" [tam]="14" /> Sus datos propios, plantillas y accesos se configuran juntos en <a routerLink="/tipos-documentales">Tipos documentales</a>.</p> }
             @if (esSistema(catalogo())) { <p class="pequeno tenue"><span class="pastilla info">Del sistema</span> El sistema usa estos códigos para aplicar reglas: puede cambiar nombres, descripción, color, orden y si están activos (los inactivos no se ofrecen en las listas), pero no agregar ni eliminar valores.</p> }</div>
           @if (puedeCatalogos() && catalogo() && !esSistema(catalogo())) { <button class="btn chico" type="button" (click)="nuevoElemento()"><app-icono nombre="plus" [tam]="14" />Agregar valor</button> }
         </div>

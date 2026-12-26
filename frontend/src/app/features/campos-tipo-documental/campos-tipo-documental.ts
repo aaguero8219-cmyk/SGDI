@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { CatalogosService } from '@core/documentos';
@@ -31,15 +31,17 @@ const VACIO: Form = { id: null, tipoDocumental: '', etiqueta: '', tipo: 'Texto',
     .acciones { display: flex; gap: .3rem; }
   `,
   template: `
+    @if (!tipoFijo()) {
     <div class="pagina-cab">
       <div><div class="ceja">Administración</div><h1>Campos por tipo documental</h1>
         <p>Los datos propios de cada tipo de documento (n.º de factura, monto, proveedor, vigencia…). Se piden al registrarlo, se ven en la ficha y sirven para buscar.</p></div>
     </div>
+    }
     <div class="disposicion">
       <section class="tarjeta">
         <div class="tarjeta-cab"><h2>Campos definidos</h2></div>
         @for (g of grupos(); track g.tipo) {
-          <div class="grupo"><h3>{{ nombreTipo(g.tipo) }}</h3>
+          <div class="grupo">@if (!tipoFijo()) { <h3>{{ nombreTipo(g.tipo) }}</h3> }
             @for (c of g.campos; track c.id) {
               <div class="campo-fila" [class.inactivo]="!c.activo">
                 <div><b>{{ c.etiqueta }}</b>&nbsp;<span class="mono tenue pequeno">{{ c.clave }}</span>
@@ -54,7 +56,7 @@ const VACIO: Form = { id: null, tipoDocumental: '', etiqueta: '', tipo: 'Texto',
               </div>
             }
           </div>
-        } @empty { <app-vacio icono="list-checks" titulo="Sin campos" texto="Defina el primero: por ejemplo, «Número de factura» para el tipo Factura." /> }
+        } @empty { <app-vacio icono="list-checks" titulo="Sin datos propios" [texto]="tipoFijo() ? 'Defina el primero: se pedirá al registrar y al redactar este tipo, y servirá para buscar.' : 'Defina el primero: por ejemplo, «Número de factura» para el tipo Factura.'" /> }
       </section>
 
       @if (puedeGestionar()) {
@@ -62,12 +64,14 @@ const VACIO: Form = { id: null, tipoDocumental: '', etiqueta: '', tipo: 'Texto',
           <div class="tarjeta-cab"><h2>{{ f().id ? 'Editar campo' : 'Nuevo campo' }}</h2>
             @if (f().usos) { <p>Ya tiene valores en {{ f().usos }} documentos: no se puede cambiar su tipo documental ni su tipo de dato.</p> }</div>
           <form class="form" (ngSubmit)="guardar()" novalidate>
+            @if (!tipoFijo()) {
             <label class="campo"><span>Tipo documental <em>*</em></span>
               <select name="tipoDoc" [disabled]="f().usos > 0" [ngModel]="f().tipoDocumental" (ngModelChange)="poner('tipoDocumental', $event)" [attr.aria-invalid]="!!errores()['tipoDocumental']">
                 <option value="">Elija…</option>
                 @for (t of tipos(); track t.codigo) { <option [value]="t.codigo">{{ t.nombre }}</option> }
               </select>
               @if (errores()['tipoDocumental']) { <small class="error-campo">{{ errores()['tipoDocumental'] }}</small> }</label>
+            }
             <label class="campo"><span>Etiqueta <em>*</em></span>
               <input name="etiqueta" maxlength="100" placeholder="Ej.: Número de factura" [ngModel]="f().etiqueta" (ngModelChange)="poner('etiqueta', $event)" [attr.aria-invalid]="!!errores()['etiqueta']" />
               @if (errores()['etiqueta'] || errores()['clave']) { <small class="error-campo">{{ errores()['etiqueta'] || errores()['clave'] }}</small> }</label>
@@ -84,7 +88,7 @@ const VACIO: Form = { id: null, tipoDocumental: '', etiqueta: '', tipo: 'Texto',
               <input name="ayuda" maxlength="300" placeholder="Texto corto bajo el campo" [ngModel]="f().ayuda" (ngModelChange)="poner('ayuda', $event)" /></label>
             <label class="campo"><span>Orden</span>
               <input type="number" name="orden" min="0" max="999" [ngModel]="f().orden" (ngModelChange)="poner('orden', +$event)" /></label>
-            <label class="interruptor">Obligatorio al registrar<input type="checkbox" name="oblig" [ngModel]="f().obligatorio" (ngModelChange)="poner('obligatorio', $event)" /></label>
+            <label class="interruptor">Obligatorio (al registrar y al redactar)<input type="checkbox" name="oblig" [ngModel]="f().obligatorio" (ngModelChange)="poner('obligatorio', $event)" /></label>
             <label class="interruptor">Activo<input type="checkbox" name="activo" [ngModel]="f().activo" (ngModelChange)="poner('activo', $event)" /></label>
             @if (errores()['general']) { <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div>{{ errores()['general'] }}</div></div> }
             <div class="acciones">
@@ -102,6 +106,8 @@ export class CamposTipoDocumental {
   private readonly avisos = inject(NotificacionesService);
   private readonly servicio = inject(MetadatosService);
   private readonly sesion = inject(SesionService);
+  /** Dentro de la ficha de un tipo documental: solo sus campos, sin elegir el tipo. */
+  readonly tipoFijo = input<string | null>(null);
   protected readonly puedeGestionar = computed(() => this.sesion.tiene('parametros.gestionar'));
   protected readonly nombreTipoCampo = NOMBRE_TIPO_CAMPO;
   protected readonly tiposCampo: TipoCampo[] = ['Texto', 'Numero', 'Fecha', 'Lista', 'SiNo'];
@@ -113,11 +119,13 @@ export class CamposTipoDocumental {
   private readonly nombres = computed(() => new Map(this.tipos().map((t) => [t.codigo, t.nombre])));
   protected readonly grupos = computed(() => {
     const m = new Map<string, CampoTipoDocumental[]>();
-    for (const c of this.campos()) m.set(c.tipoDocumental, [...(m.get(c.tipoDocumental) ?? []), c]);
+    const fijo = this.tipoFijo();
+    for (const c of this.campos()) if (!fijo || c.tipoDocumental === fijo) m.set(c.tipoDocumental, [...(m.get(c.tipoDocumental) ?? []), c]);
     return [...m.entries()].map(([tipo, campos]) => ({ tipo, campos })).sort((a, b) => this.nombreTipo(a.tipo).localeCompare(this.nombreTipo(b.tipo)));
   });
 
   constructor() {
+    effect(() => { const t = this.tipoFijo(); if (t) this.f.update((f) => ({ ...f, tipoDocumental: t })); });
     void this.cargar();
     void inject(CatalogosService).lista('tipo_documental').then((t) => this.tipos.set(t));
   }
@@ -130,7 +138,7 @@ export class CamposTipoDocumental {
   }
 
   protected poner<K extends keyof Form>(k: K, v: Form[K]): void { this.f.update((f) => ({ ...f, [k]: v })); this.errores.update((e) => ({ ...e, [k]: '' })); }
-  protected nuevo(): void { this.f.set({ ...VACIO }); this.errores.set({}); }
+  protected nuevo(): void { this.f.set({ ...VACIO, tipoDocumental: this.tipoFijo() ?? '' }); this.errores.set({}); }
 
   protected editar(c: CampoTipoDocumental): void {
     this.f.set({ id: c.id, tipoDocumental: c.tipoDocumental, etiqueta: c.etiqueta, tipo: c.tipo, obligatorio: c.obligatorio, opciones: c.opciones.join('\n'),

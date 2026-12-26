@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { erroresCampo, mensajeError } from '@core/interceptor';
@@ -31,6 +31,7 @@ const NIVELES: NivelPermiso[] = ['Ver', 'Descargar', 'Editar', 'Administrar'];
   imports: [FormsModule, Icono, Selector, FechaPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    @if (!tipoFijo()) {
     <div class="pagina-cab">
       <div>
         <div class="ceja">Seguridad y cumplimiento</div>
@@ -40,6 +41,7 @@ const NIVELES: NivelPermiso[] = ['Ver', 'Descargar', 'Editar', 'Administrar'];
       </div>
     </div>
 
+    }
     <section class="tarjeta">
       <div class="tarjeta-cab"><div><h2>Nuevo acceso</h2>
         <p>Cada funcionario ve siempre lo de su unidad, lo que registró y lo que le distribuyeron; esto le suma lo que indique aquí.</p></div></div>
@@ -47,9 +49,11 @@ const NIVELES: NivelPermiso[] = ['Ver', 'Descargar', 'Editar', 'Administrar'];
         <label class="campo"><span>A quién <em>*</em></span>
           <app-selector multiple [fuente]="fuenteSujetos" placeholder="Persona, unidad o rol; puede elegir varios"
             [ngModel]="elegidos()" (ngModelChange)="elegidos.set($event)" [invalido]="!!errores()['sujetoId']" /></label>
+        @if (!tipoFijo()) {
         <label class="campo"><span>Tipo documental <em>*</em></span>
           <app-selector [opciones]="opcionesTipos()" placeholder="Elija el tipo" [ngModel]="tipo()" (ngModelChange)="tipo.set($event ?? '')"
             [invalido]="!!errores()['tipoDocumental']" /></label>
+        }
         <label class="campo"><span>De la unidad</span>
           <app-selector [fuente]="fuenteUnidades" placeholder="Todas las unidades" [ngModel]="unidad()" (ngModelChange)="unidad.set($event ?? '')" /></label>
         <label class="campo"><span>Nivel</span>
@@ -70,7 +74,7 @@ const NIVELES: NivelPermiso[] = ['Ver', 'Descargar', 'Editar', 'Administrar'];
         <label class="campo" style="min-width:16rem"><span class="sr">Filtrar</span>
           <input type="search" placeholder="Filtrar por persona, tipo o unidad" [ngModel]="filtro()" (ngModelChange)="filtro.set($event)" /></label></div>
       @if (cargando()) { <p class="tenue">Cargando…</p> }
-      @else if (!visibles().length) { <p class="tenue">{{ reglas().length ? 'Nada coincide con el filtro.' : 'Todavía no hay accesos por tipo documental.' }}</p> }
+      @else if (!visibles().length) { <p class="tenue">{{ filtro().trim() ? 'Nada coincide con el filtro.' : tipoFijo() ? 'Este tipo todavía no tiene accesos especiales: cada quien ve lo de su unidad, lo que registró y lo que le distribuyeron.' : 'Todavía no hay accesos por tipo documental.' }}</p> }
       @else {
         <div class="tabla-envoltura">
           <table class="tabla densa">
@@ -98,6 +102,8 @@ export class AccesosTipo {
   private readonly avisos = inject(NotificacionesService);
   private readonly fuentes = inject(FuentesService);
 
+  /** Dentro de la ficha de un tipo documental: solo los accesos de ese tipo, sin elegirlo. */
+  readonly tipoFijo = input<string | null>(null);
   protected readonly niveles = NIVELES;
   protected readonly reglas = signal<Regla[]>([]);
   protected readonly tipos = signal<ElementoCatalogo[]>([]);
@@ -128,11 +134,14 @@ export class AccesosTipo {
 
   protected readonly visibles = computed(() => {
     const f = this.filtro().trim().toLowerCase();
-    if (!f) return this.reglas();
-    return this.reglas().filter((r) => [r.sujeto, r.detalle, r.tipoNombre, r.tipoDocumental, r.unidadDocumento ?? 'todas'].some((x) => x?.toLowerCase().includes(f)));
+    const fijo = this.tipoFijo();
+    const base = fijo ? this.reglas().filter((r) => r.tipoDocumental === fijo) : this.reglas();
+    if (!f) return base;
+    return base.filter((r) => [r.sujeto, r.detalle, r.tipoNombre, r.tipoDocumental, r.unidadDocumento ?? 'todas'].some((x) => x?.toLowerCase().includes(f)));
   });
 
   constructor() {
+    effect(() => { const t = this.tipoFijo(); if (t) this.tipo.set(t); });
     void this.cargar();
     void firstValueFrom(this.http.get<ElementoCatalogo[]>('/api/catalogos/tipo_documental')).then((l) => this.tipos.set(l)).catch(() => null);
   }
