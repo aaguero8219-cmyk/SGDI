@@ -22,7 +22,7 @@ interface AccesoMunicipal {
 interface Aporte {
   id: string; titulo: string; descripcion: string | null; nombreArchivo: string; tamano: number; estado: string; persona: string; cargo: string; municipalidad: string;
   acceso: string; expedienteId: string; expediente: string; tituloExpediente: string; documentoId: string | null; documento: string | null; observacion: string | null;
-  revisadoPor: string | null; revisadoEn: string | null; creadoEn: string; puedeIncorporar: boolean;
+  revisadoPor: string | null; revisadoEn: string | null; creadoEn: string; puedeIncorporar: boolean; firmaEstado: string; firmaDetalle: string | null;
 }
 interface Municipalidad { codigo: string; nombre: string; provincia: string | null; }
 interface CuentaPortal { nombreCompleto: string; identificacion: string | null; verificada: boolean; }
@@ -107,7 +107,8 @@ function enDias(n: number): string {
             <li>
               <span class="ico-c"><app-icono nombre="file-text" /></span>
               <span class="txt acc">
-                <b>{{ x.titulo }} <span [class]="'pastilla ' + clase(x.estado)">{{ x.estado === 'Pendiente' ? 'Por revisar' : x.estado }}</span></b>
+                <b>{{ x.titulo }} <span [class]="'pastilla ' + clase(x.estado)">{{ x.estado === 'Pendiente' ? 'Por revisar' : x.estado }}</span>
+                  <span [class]="'pastilla ' + (x.firmaEstado === 'valida' ? 'ok' : 'neutra')" [attr.title]="x.firmaDetalle">{{ x.firmaEstado === 'valida' ? 'Firma digital válida' : 'Sin firma digital' }}</span></b>
                 <small>{{ x.persona }} ({{ x.cargo }}, {{ x.municipalidad }}) · {{ x.nombreArchivo }} · {{ tam(x.tamano) }} · subido {{ x.creadoEn | fecha }}</small>
                 <small>Expediente <a class="mono" [routerLink]="['/expedientes', x.expedienteId]">{{ x.expediente }}</a> «{{ x.tituloExpediente }}»</small>
                 @if (x.descripcion) { <small class="motivo">{{ x.descripcion }}</small> }
@@ -196,6 +197,8 @@ function enDias(n: number): string {
             <button class="cerrar" type="button" (click)="dlgInc.close()" aria-label="Cerrar"><app-icono nombre="x" /></button></div>
           <div class="dlg-cuerpo">
             <button class="btn sec chico" type="button" (click)="verArchivo(x)" style="justify-self:start"><app-icono nombre="eye" [tam]="14" />Ver el archivo ({{ x.nombreArchivo }})</button>
+            <div [class]="'aviso-banda pequeno ' + (x.firmaEstado === 'valida' ? 'ok' : 'aviso')"><app-icono [nombre]="x.firmaEstado === 'valida' ? 'circle-check' : 'info'" />
+              <div>{{ x.firmaEstado === 'valida' ? x.firmaDetalle : 'Sin firma digital: se recibió y queda anotado. Valore si requiere el documento firmado antes de incorporarlo.' }}</div></div>
             <label class="campo"><span>Título <em>*</em></span><input name="ititulo" maxlength="300" [ngModel]="iTitulo()" (ngModelChange)="iTitulo.set($event)" />
               @if (errores()['titulo']) { <small class="error-campo">{{ errores()['titulo'] }}</small> }</label>
             <div class="rejilla2">

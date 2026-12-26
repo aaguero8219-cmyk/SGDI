@@ -18,7 +18,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226033826_AportesMunicipales";
+    public override string LastMigrationId => "20261226040223_FirmaAportesMunicipales";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2647,6 +2647,17 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("ExpedienteId")
                     .HasColumnType("uuid")
                     .HasColumnName("expediente_id");
+
+                b.Property<string>("FirmaDetalle")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("firma_detalle");
+
+                b.Property<string>("FirmaEstado")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("firma_estado");
 
                 b.Property<string>("NombreArchivo")
                     .IsRequired()

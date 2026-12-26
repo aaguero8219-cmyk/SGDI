@@ -7,6 +7,7 @@ using Sgdi.Dominio.Bitacora;
 using Sgdi.Dominio.Documentos;
 using Sgdi.Dominio.Seguridad;
 using Sgdi.Infraestructura.Almacenamiento;
+using Sgdi.Infraestructura.Antivirus;
 using Sgdi.Infraestructura.Bitacora;
 using Sgdi.Infraestructura.Archivo;
 using Sgdi.Infraestructura.Datos;
@@ -25,10 +26,11 @@ public sealed record HabilitacionAcceso(Guid ExpedienteId, [Required, EmailAddre
     [Required, MinLength(3), MaxLength(150)] string Cargo, DateOnly VenceEl, bool IncluyeConfidenciales, bool PermiteSubir, [MaxLength(1000)] string? Observacion);
 public sealed record IncorporacionAporte([Required, MaxLength(300)] string Titulo, [MaxLength(2000)] string? Asunto, [Required, MaxLength(60)] string TipoDocumental,
     [Required, MaxLength(10)] string NivelAcceso, DateOnly? FechaDocumento, [MaxLength(500)] string? PalabrasClave, IReadOnlyDictionary<string, string?>? Metadatos = null);
-public sealed record AportePortalDto(Guid Id, string Titulo, string NombreArchivo, string Estado, string? Documento, string? Observacion, DateTimeOffset CreadoEn);
+public sealed record AportePortalDto(Guid Id, string Titulo, string NombreArchivo, string Estado, string? Documento, string? Observacion, DateTimeOffset CreadoEn,
+    string FirmaEstado = RevisionFirmas.SinFirma, string? FirmaDetalle = null);
 public sealed record AporteInternoDto(Guid Id, string Titulo, string? Descripcion, string NombreArchivo, long Tamano, string Estado, string Persona, string Cargo,
     string Municipalidad, string Acceso, Guid ExpedienteId, string Expediente, string TituloExpediente, Guid? DocumentoId, string? Documento, string? Observacion,
-    string? RevisadoPor, DateTimeOffset? RevisadoEn, DateTimeOffset CreadoEn, bool PuedeIncorporar);
+    string? RevisadoPor, DateTimeOffset? RevisadoEn, DateTimeOffset CreadoEn, bool PuedeIncorporar, string FirmaEstado, string? FirmaDetalle);
 public sealed record MotivoAcceso([Required, MinLength(5), MaxLength(1000)] string Motivo);
 
 public sealed record MunicipalidadDto(string Codigo, string Nombre, string? Provincia);
@@ -158,7 +160,8 @@ public static class AccesosMunicipalesApi
             : [];
         var aportes = await db.AportesMunicipales.AsNoTracking().Where(a => a.AccesoId == x.Id).OrderByDescending(a => a.CreadoEn)
             .Select(a => new AportePortalDto(a.Id, a.Titulo, a.NombreArchivo, a.Estado.ToString(),
-                a.DocumentoId == null ? null : db.Documentos.Where(d => d.Id == a.DocumentoId).Select(d => d.Codigo).FirstOrDefault(), a.Observacion, a.CreadoEn))
+                a.DocumentoId == null ? null : db.Documentos.Where(d => d.Id == a.DocumentoId).Select(d => d.Codigo).FirstOrDefault(), a.Observacion, a.CreadoEn,
+                a.FirmaEstado, a.FirmaDetalle))
             .ToListAsync(ct);
         return Results.Ok(new { solicitud = dto, documentos, aportes });
     }
@@ -360,7 +363,7 @@ public static class AccesosMunicipalesApi
 
     /// <summary>La persona sube un documento: queda pendiente (fuera del expediente) hasta que el responsable lo revisa y lo incorpora.</summary>
     private static async Task<IResult> Subir(string codigo, HttpRequest req, HttpContext http, SgdiDbContext db, ServicioAlmacenamiento almacenamiento, TimeProvider reloj,
-        IRegistroBitacora bitacora, ServicioNotificaciones avisos, CancellationToken ct)
+        IRegistroBitacora bitacora, ServicioNotificaciones avisos, ClienteFirmaDigital firmas, CancellationToken ct)
     {
         var id = Cuenta(http.User);
         var x = await db.AccesosExpediente.Include(a => a.Expediente).FirstOrDefaultAsync(a => a.Codigo == codigo && a.CuentaCiudadanaId == id, ct);
@@ -384,23 +387,120 @@ public static class AccesosMunicipalesApi
         var nombre = Documentos.NombreSeguro(archivo.FileName);
         if (!nombre.EndsWith("." + tipo.Ext, StringComparison.OrdinalIgnoreCase) && !(tipo.Ext == "jpg" && nombre.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase)))
             nombre = Path.GetFileNameWithoutExtension(nombre) + "." + tipo.Ext;
+        // Seguridad del archivo antes de cualquier otra cosa: antivirus obligatorio (sin análisis no se recibe) y, en los PDF,
+        // ningún contenido activo (código, acciones que ejecutan programas, archivos incrustados), vía habitual del ransomware.
+        if (await AnalizarAsync(http, bytes, ct) is { } bloqueo)
+        {
+            if (bloqueo.Amenaza is { } amenaza)
+                await BloqueosAntivirus.RegistrarAsync(db, bitacora, avisos, amenaza, $"portal: carga de {x.Municipalidad} a {x.Expediente.Codigo} ({x.Codigo})",
+                    null, http.User.FindFirstValue("unique_name"), ct);
+            return bloqueo.Resultado;
+        }
+        if (ContenidoActivoPdf(bytes) is { } activo)
+        {
+            await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Seguridad, "acceso_municipal.aporte_contenido_activo", ResultadoEvento.Denegado, SeveridadEvento.Alta,
+                $"Se rechazó «{titulo}» ({nombre}) que {x.Municipalidad} intentó subir a {x.Expediente.Codigo}: el PDF trae {activo}.", "Expediente", x.ExpedienteId.ToString(),
+                Detalle: new { acceso = x.Codigo, activo, sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)) }, Usuario: http.User.FindFirstValue("unique_name")), ct);
+            return Respuestas.Validacion("archivo", $"El archivo fue rechazado por seguridad: el PDF trae {activo}. Guárdelo de nuevo como PDF sin contenido activo (por ejemplo, «Imprimir a PDF») e intente otra vez.");
+        }
+        // Firma digital: si trae, se valida contra la jerarquía nacional (Ley 8454); una firma no válida rechaza la carga y,
+        // si no se pudo comprobar (servicio de validación o del BCCR caído), se pide reintentar. Sin firma se admite y se anota.
+        var revision = await RevisionFirmas.RevisarAsync(bytes, nombre, firmas, ct);
+        if (RevisionFirmas.Rechazo(revision) is { } rechazo)
+        {
+            if (revision.Estado == RevisionFirmas.Invalida)
+                await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "acceso_municipal.aporte_firma_invalida", ResultadoEvento.Denegado, SeveridadEvento.Media,
+                    $"Se rechazó «{titulo}» ({nombre}) que {x.Municipalidad} intentó subir a {x.Expediente.Codigo}: firma digital no válida.", "Expediente", x.ExpedienteId.ToString(),
+                    Detalle: new { acceso = x.Codigo, revision.Mensaje }, Usuario: http.User.FindFirstValue("unique_name")), ct);
+            // A la persona del portal no se le muestran detalles técnicos del servicio de validación.
+            return revision.Estado == RevisionFirmas.NoVerificable
+                ? Respuestas.Error("El documento trae firma digital, pero en este momento no se pudo comprobar si es válida. Intente de nuevo en unos minutos.", 503)
+                : rechazo;
+        }
+        var detalleFirma = revision.Estado == RevisionFirmas.Valida && revision.Verificacion is { } ver
+            ? revision.Mensaje + " " + string.Join("; ", ver.Detalle.Select(d => d.Firmante ?? "Firmante sin nombre"))
+            : revision.Mensaje;
+        if (detalleFirma.Length > 1000) detalleFirma = detalleFirma[..1000];
         var cifrado = await almacenamiento.GuardarArchivoAsync(bytes, NivelesAcceso.Confidencial, ct);
         var a = new AporteMunicipal
         {
             AccesoId = x.Id, ExpedienteId = x.ExpedienteId, Titulo = titulo, Descripcion = descripcion.Length == 0 ? null : descripcion,
             NombreArchivo = nombre, TipoContenido = tipo.Tipo, Archivo = cifrado,
+            FirmaEstado = revision.Estado == RevisionFirmas.Valida ? RevisionFirmas.Valida : RevisionFirmas.SinFirma, FirmaDetalle = detalleFirma,
         };
         db.AportesMunicipales.Add(a);
         await db.SaveChangesAsync(ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "acceso_municipal.aporte",
-            Descripcion: $"{x.Municipalidad} subió «{titulo}» ({nombre}, {bytes.Length:N0} bytes) al expediente {x.Expediente.Codigo}; queda pendiente de revisión.",
-            EntidadTipo: "Expediente", EntidadId: x.ExpedienteId.ToString(), Detalle: new { acceso = x.Codigo, sha256 = cifrado.HuellaSha256 }, Usuario: http.User.FindFirstValue("unique_name")), ct);
+            Descripcion: $"{x.Municipalidad} subió «{titulo}» ({nombre}, {bytes.Length:N0} bytes, {(a.FirmaEstado == RevisionFirmas.Valida ? "con firma digital válida" : "sin firma digital")}) al expediente {x.Expediente.Codigo}; queda pendiente de revisión.",
+            EntidadTipo: "Expediente", EntidadId: x.ExpedienteId.ToString(), Detalle: new { acceso = x.Codigo, sha256 = cifrado.HuellaSha256, firma = a.FirmaEstado, a.FirmaDetalle }, Usuario: http.User.FindFirstValue("unique_name")), ct);
         var revisores = await ResolutoresAsync(db, x.Expediente.UnidadId, x.Expediente.ResponsableId, reloj.GetUtcNow(), ct);
         if (x.Expediente.ResponsableId is { } resp && !revisores.Contains(resp)) revisores.Add(resp);
         if (x.ResueltaPor is { } quien && !revisores.Contains(quien)) revisores.Add(quien);
         await avisos.AUsuariosAsync(revisores, new Aviso("acceso.aporte", $"Documento por revisar en {x.Expediente.Codigo}",
             $"{x.Municipalidad} subió «{titulo}». Revíselo, complete sus datos e incorpórelo al expediente.", "/accesos-municipales?vista=aportes"), null, ct);
-        return Results.Ok(new AportePortalDto(a.Id, a.Titulo, a.NombreArchivo, a.Estado.ToString(), null, null, a.CreadoEn));
+        return Results.Ok(new AportePortalDto(a.Id, a.Titulo, a.NombreArchivo, a.Estado.ToString(), null, null, a.CreadoEn, a.FirmaEstado, a.FirmaDetalle));
+    }
+
+    private sealed record Bloqueo(IResult Resultado, string? Amenaza);
+
+    /// <summary>
+    /// Antivirus obligatorio para lo que llega del portal (aunque en el resto del sistema no lo sea): si el antivirus no está
+    /// configurado o no responde, no se recibe. Solo en desarrollo, sin antivirus configurado, se deja pasar con una advertencia.
+    /// Devuelve null si el archivo salió limpio.
+    /// </summary>
+    private static async Task<Bloqueo?> AnalizarAsync(HttpContext http, byte[] bytes, CancellationToken ct)
+    {
+        var sp = http.RequestServices;
+        var av = sp.GetService<IAnalizadorAntivirus>();
+        var noDisponible = new Bloqueo(Respuestas.Error("En este momento no podemos revisar el archivo con el antivirus, así que no se puede recibir. Intente de nuevo en unos minutos.", 503), null);
+        if (av is null || !av.Configurado)
+        {
+            if (sp.GetRequiredService<IHostEnvironment>().IsDevelopment())
+            {
+                sp.GetRequiredService<ILoggerFactory>().CreateLogger("AccesosMunicipales").LogWarning("Antivirus sin configurar: en desarrollo se recibe la carga del portal sin analizar.");
+                return null;
+            }
+            return noDisponible;
+        }
+        ResultadoAntivirus veredicto;
+        try
+        {
+            await using var sesion = await av.AbrirAsync(ct);
+            if (sesion is null) return noDisponible;
+            for (var i = 0; i < bytes.Length; i += 64 * 1024)
+                await sesion.EnviarAsync(bytes.AsMemory(i, Math.Min(64 * 1024, bytes.Length - i)), ct);
+            veredicto = await sesion.TerminarAsync(ct);
+        }
+        catch (Exception ex) when (ex is AntivirusNoDisponibleException or IOException or System.Net.Sockets.SocketException)
+        {
+            return noDisponible;
+        }
+        if (!veredicto.Limpio)
+            return new(Respuestas.Validacion("archivo", "El archivo fue rechazado: el antivirus detectó contenido malicioso. Revise su equipo antes de volver a intentarlo."),
+                veredicto.Amenaza ?? "desconocida");
+        return veredicto.Analizado ? null : noDisponible;
+    }
+
+    /// <summary>
+    /// Contenido activo de un PDF que no se acepta desde el portal: JavaScript, acciones que lanzan programas o abren
+    /// recursos, archivos incrustados y contenido multimedia. Se buscan los nombres PDF en el contenido, también en su forma
+    /// codificada (#4A = J). Devuelve qué se encontró, o null si no hay nada.
+    /// </summary>
+    internal static string? ContenidoActivoPdf(byte[] bytes)
+    {
+        if (bytes.Length < 5 || System.Text.Encoding.ASCII.GetString(bytes, 0, 5) != "%PDF-") return null;
+        var texto = System.Text.Encoding.Latin1.GetString(bytes);
+        // Normaliza los nombres con escapes hexadecimales (/J#61vaScript) antes de buscar.
+        var normal = System.Text.RegularExpressions.Regex.Replace(texto, "#([0-9A-Fa-f]{2})", m => ((char)Convert.ToInt32(m.Groups[1].Value, 16)).ToString());
+        (string Patron, string Nombre)[] reglas =
+        [
+            (@"/JavaScript\b", "código JavaScript"), (@"/JS\b", "código JavaScript"), (@"/Launch\b", "una acción que ejecuta programas"),
+            (@"/EmbeddedFiles?\b", "archivos incrustados"), (@"/RichMedia\b", "contenido multimedia activo"), (@"/SubmitForm\b", "un formulario que envía datos a internet"),
+            (@"/ImportData\b", "una acción que importa datos externos"),
+        ];
+        foreach (var (patron, nombre) in reglas)
+            if (System.Text.RegularExpressions.Regex.IsMatch(normal, patron)) return nombre;
+        return null;
     }
 
     private static async Task<IResult> Aportes(HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, TimeProvider reloj, CancellationToken ct,
@@ -429,7 +529,7 @@ public static class AccesosMunicipalesApi
         return Results.Ok(l.Select(a => new AporteInternoDto(a.Id, a.Titulo, a.Descripcion, a.NombreArchivo, a.Archivo.Tamano, a.Estado.ToString(),
             a.Acceso!.Cuenta!.NombreCompleto, a.Acceso.Cargo, a.Acceso.Municipalidad, a.Acceso.Codigo, a.ExpedienteId, a.Acceso.Expediente!.Codigo, a.Acceso.Expediente.Titulo,
             a.DocumentoId, a.DocumentoId is { } d ? codigos.GetValueOrDefault(d) : null, a.Observacion, a.RevisadoPor is { } r ? nombres.GetValueOrDefault(r) : null, a.RevisadoEn,
-            a.CreadoEn, a.Estado == EstadoAporte.Pendiente && niveles[a.ExpedienteId] >= NivelPermiso.Editar)));
+            a.CreadoEn, a.Estado == EstadoAporte.Pendiente && niveles[a.ExpedienteId] >= NivelPermiso.Editar, a.FirmaEstado, a.FirmaDetalle)));
     }
 
     private static async Task<(AporteMunicipal? A, IResult? Error)> CargarAporteAsync(Guid id, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso,
@@ -487,7 +587,7 @@ public static class AccesosMunicipalesApi
         a.Estado = EstadoAporte.Incorporado; a.DocumentoId = doc.Id; a.RevisadoPor = sol.UsuarioId; a.RevisadoEn = reloj.GetUtcNow();
         await db.SaveChangesAsync(ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "acceso_municipal.aporte_incorporado",
-            Descripcion: $"«{a.Titulo}», subido por {s.Municipalidad} ({s.Codigo}), se incorporó a {exp.Codigo} como {doc.Codigo}, folio {doc.Folio}.",
+            Descripcion: $"«{a.Titulo}», subido por {s.Municipalidad} ({s.Codigo}) {(a.FirmaEstado == RevisionFirmas.Valida ? "con firma digital válida" : "sin firma digital")}, se incorporó a {exp.Codigo} como {doc.Codigo}, folio {doc.Folio}.",
             EntidadTipo: "Documento", EntidadId: doc.Id.ToString()), ct);
         await AvisarAsync(http, s, $"Documento incorporado a {exp.Codigo}", $"Su documento «{a.Titulo}» se revisó y quedó incorporado al expediente como {doc.Codigo}.", ct);
         return Results.Ok(new { doc.Id, doc.Codigo, doc.Folio });

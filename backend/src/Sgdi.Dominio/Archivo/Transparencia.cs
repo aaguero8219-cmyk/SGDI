@@ -236,6 +236,10 @@ public sealed class AporteMunicipal : Entidad, IAuditable, IConCreacion
     public required string NombreArchivo { get; set; }
     public required string TipoContenido { get; set; }
     public required Sgdi.Dominio.Produccion.ArchivoCifrado Archivo { get; set; }
+    /// <summary>Firma digital al subirlo: «valida» o «sin_firma» (las inválidas se rechazan y no llegan a guardarse).</summary>
+    public string FirmaEstado { get; set; } = "sin_firma";
+    /// <summary>Resultado legible de la revisión (firmantes y certificador, o «El documento no trae firma digital.»).</summary>
+    public string? FirmaDetalle { get; set; }
     public EstadoAporte Estado { get; set; } = EstadoAporte.Pendiente;
     public Guid? DocumentoId { get; set; }
     public Guid? RevisadoPor { get; set; }

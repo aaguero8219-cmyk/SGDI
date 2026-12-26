@@ -14,7 +14,7 @@ interface Acceso {
   codigo: string; municipalidad: string; cargo: string; expediente: string; tituloExpediente: string | null; estado: string;
   venceEl: string | null; vigente: boolean; observacion: string | null; creadoEn: string; resueltaEn: string | null; permiteSubir: boolean;
 }
-interface AporteMio { id: string; titulo: string; nombreArchivo: string; estado: string; documento: string | null; observacion: string | null; creadoEn: string; }
+interface AporteMio { id: string; titulo: string; nombreArchivo: string; estado: string; documento: string | null; observacion: string | null; creadoEn: string; firmaEstado: string; firmaDetalle: string | null; }
 const NOMBRE_APORTE: Record<string, string> = { Pendiente: 'En revisión', Incorporado: 'Incorporado', Rechazado: 'No incorporado' };
 const CLASE_APORTE: Record<string, string> = { Pendiente: 'curso', Incorporado: 'ok', Rechazado: 'mal' };
 interface DocumentoAcceso { id: string; codigo: string; titulo: string; tipoDocumental: string | null; fecha: string | null; folio: number | null; nombreArchivo: string | null; tamano: number; }
@@ -118,7 +118,9 @@ const CLASE_ESTADO: Record<string, string> = { Pendiente: 'curso', Aprobada: 'ok
                 @if (d.permiteSubir) {
                   <h2 style="margin:1.4rem 0 .5rem;font-size:1.05rem">Subir un documento al expediente</h2>
                   <form class="pt-tarjeta pila" (ngSubmit)="subir()" novalidate>
-                    <p class="pequeno tenue" style="margin:0">Entra como borrador: el responsable del expediente lo revisa, completa sus datos y lo incorpora. Le avisaremos por correo. PDF, JPG o PNG de hasta 20 MB.</p>
+                    <p class="pequeno tenue" style="margin:0">Entra como borrador: el responsable del expediente lo revisa, completa sus datos y lo incorpora. Le avisaremos por correo. PDF, JPG o PNG de hasta 20 MB.
+                      Todo archivo se revisa con antivirus y no se aceptan PDF con contenido activo (código o archivos incrustados).
+                      Si el PDF trae firma digital se valida al subirlo: una firma no válida (vencida, revocada o alterada) impide subirlo; sin firma se recibe y se anota.</p>
                     <label class="campo"><span>¿Qué documento es? <em>*</em></span>
                       <input name="atitulo" maxlength="300" placeholder="Ej.: Plano catastrado de la finca 1-234567" [ngModel]="aTitulo()" (ngModelChange)="aTitulo.set($event)" />
                       @if (errores()['titulo']) { <small class="error-campo">{{ errores()['titulo'] }}</small> }</label>
@@ -136,7 +138,7 @@ const CLASE_ESTADO: Record<string, string> = { Pendiente: 'curso', Aprobada: 'ok
                   <h2 style="margin:1.4rem 0 .5rem;font-size:1.05rem">Documentos que usted subió</h2>
                   <div class="pt-docs">
                     @for (x of aportes(); track x.id) {
-                      <div class="pt-doc"><div><b>{{ x.titulo }}</b><small>{{ x.nombreArchivo }} · {{ x.creadoEn | date: 'dd/MM/yyyy' }}@if (x.documento) { · incorporado como <span class="mono">{{ x.documento }}</span> }@if (x.observacion) { · {{ x.observacion }} }</small></div>
+                      <div class="pt-doc"><div><b>{{ x.titulo }}</b><small>{{ x.nombreArchivo }} · {{ x.creadoEn | date: 'dd/MM/yyyy' }} · {{ x.firmaEstado === 'valida' ? 'con firma digital válida' : 'sin firma digital' }}@if (x.documento) { · incorporado como <span class="mono">{{ x.documento }}</span> }@if (x.observacion) { · {{ x.observacion }} }</small></div>
                         <span [class]="'pt-estado ' + claseAporte(x.estado)">{{ nombreAporte(x.estado) }}</span></div>
                     }
                   </div>
@@ -250,7 +252,7 @@ export class PortalExpedientes {
     try {
       const a = await firstValueFrom(this.http.post<AporteMio>(`/api/ciudadano/accesos/${encodeURIComponent(this.codigo())}/aportes`, datos));
       this.aportes.update((l) => [a, ...l]);
-      this.subido.set(`«${a.titulo}» quedó en revisión. Le avisaremos cuando se incorpore al expediente.`);
+      this.subido.set(`«${a.titulo}» quedó en revisión (${a.firmaEstado === 'valida' ? 'firma digital válida' : 'sin firma digital'}). Le avisaremos cuando se incorpore al expediente.`);
       this.aTitulo.set(''); this.aDescripcion.set(''); this.aArchivo.set(null);
       const campo = this.campoArchivo()?.nativeElement;
       if (campo) campo.value = '';

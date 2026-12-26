@@ -826,6 +826,8 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.NombreArchivo).HasMaxLength(200);
             e.Property(x => x.TipoContenido).HasMaxLength(100);
             e.Property(x => x.Observacion).HasMaxLength(1000);
+            e.Property(x => x.FirmaEstado).HasMaxLength(20);
+            e.Property(x => x.FirmaDetalle).HasMaxLength(1000);
             e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(20);
             e.OwnsOne(x => x.Archivo, a => Archivo(a, "archivo_"));
             e.HasIndex(x => new { x.ExpedienteId, x.Estado });
