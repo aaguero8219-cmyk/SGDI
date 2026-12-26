@@ -367,3 +367,34 @@ app-portal-marco { display: flex; flex-direction: column; min-height: 100dvh; ba
 
 /* Clave de consulta sin cuenta: grande y fácil de copiar o dictar */
 .pt-clave { margin: .4rem 0 .6rem; padding: .6rem 1.2rem; border-radius: 12px; border: 1px dashed var(--azul); font-size: 1.6rem; font-weight: 700; letter-spacing: .2em; color: var(--azul); background: var(--realce); user-select: all; }
+
+/* ── Portal como aplicación del celular ── */
+.pt-instalar { display: flex; align-items: center; gap: .75rem; max-width: 1440px; margin: .75rem auto 0; width: calc(100% - 2rem); box-sizing: border-box;
+  padding: .7rem .9rem; border-radius: 12px; background: color-mix(in srgb, var(--azul) 8%, var(--blanco)); border: 1px solid color-mix(in srgb, var(--azul) 22%, transparent); color: var(--texto); }
+.pt-instalar p { margin: 0; flex: 1; font-size: .9rem; line-height: 1.4; }
+.pt-instalar > app-icono:first-child { color: var(--azul); flex: none; }
+.pt-instalar-btn { display: inline-flex; align-items: center; gap: .35rem; padding: .5rem .9rem; border: 0; border-radius: 999px; background: var(--azul); color: #fff; font: inherit; font-weight: 600; cursor: pointer; flex: none; }
+.pt-instalar-cerrar { background: none; border: 0; color: var(--texto-suave); cursor: pointer; padding: .3rem; border-radius: 8px; flex: none; }
+.pt-instalar-cerrar:hover, .pt-instalar-cerrar:focus-visible { background: color-mix(in srgb, var(--azul) 10%, transparent); }
+.pt-pie-enlace { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; text-decoration: none; }
+.pt-pie-enlace:hover { text-decoration: underline; }
+
+/* Barra inferior de accesos rápidos: solo en pantallas de celular, como en una app. */
+.pt-pestanas { display: none; }
+@media (max-width: 720px) {
+  .pt-pestanas { display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 45;
+    background: color-mix(in srgb, var(--blanco) 94%, transparent); backdrop-filter: saturate(1.4) blur(12px); border-top: 1px solid var(--borde);
+    padding: .25rem .25rem calc(.25rem + env(safe-area-inset-bottom)); }
+  .pt-pestanas a, .pt-pestanas button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .15rem; min-height: 52px;
+    background: none; border: 0; border-radius: 10px; color: var(--texto-suave); font: inherit; font-size: .7rem; font-weight: 600; text-decoration: none; cursor: pointer; }
+  .pt-pestanas a.activo { color: var(--azul); background: color-mix(in srgb, var(--azul) 10%, transparent); }
+  .pt-pestanas a:focus-visible, .pt-pestanas button:focus-visible { outline: 2px solid var(--azul); outline-offset: -2px; }
+  /* Espacio para que la barra no tape el pie ni el botón de ayuda. */
+  .pt-pie { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+  app-ayuda-chat { bottom: calc(72px + env(safe-area-inset-bottom)) !important; }
+  .pt-instalar { width: calc(100% - 1.5rem); }
+}
+/* Instalada (pantalla completa): respeta la muesca y la barra de estado. */
+@media (display-mode: standalone) {
+  .pt-barra { padding-top: env(safe-area-inset-top); }
+}

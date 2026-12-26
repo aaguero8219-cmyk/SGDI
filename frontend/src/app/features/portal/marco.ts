@@ -1,8 +1,9 @@
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, ViewEncapsulation, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ViewEncapsulation, computed, inject, input, signal } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { CiudadanoService } from '@core/ciudadano';
 import { ConfiguracionService } from '@core/configuracion.service';
+import { InstalacionService, manifiestoPara } from '@core/instalacion';
 import { AyudaChat } from './ayuda-chat';
 import { Icono } from '@shared/icono';
 
@@ -49,6 +50,18 @@ import { Icono } from '@shared/icono';
         </nav>
       </div>
     </header>
+    @if (ofrecerInstalar()) {
+      <aside class="pt-instalar" aria-label="Instalar el portal en el celular">
+        <app-icono nombre="smartphone" [tam]="20" />
+        @if (instalacion.disponible()) {
+          <p><b>Instale el portal como app</b> y ábralo desde la pantalla de inicio de su celular.</p>
+          <button class="pt-instalar-btn" type="button" (click)="instalar()"><app-icono nombre="download" [tam]="16" />Instalar</button>
+        } @else {
+          <p><b>Agréguelo a su pantalla de inicio:</b> toque <app-icono nombre="share-2" [tam]="14" /> <b>Compartir</b> en Safari y luego <b>«Agregar a inicio»</b>.</p>
+        }
+        <button class="pt-instalar-cerrar" type="button" aria-label="No mostrar de nuevo" (click)="instalacion.ocultar()"><app-icono nombre="x" [tam]="16" /></button>
+      </aside>
+    }
     <main id="contenido-portal" class="pt-main" [class.ancho-completo]="completo()" tabindex="-1"><ng-content /></main>
     <footer class="pt-pie">
       <div class="pt-ancho pt-pie-in">
@@ -67,6 +80,9 @@ import { Icono } from '@shared/icono';
           <a routerLink="/portal/accesibilidad">Accesibilidad</a>
           <a routerLink="/verificar">Verificar un documento firmado</a>
           @if (config.citas()) { <a routerLink="/portal/cita">Cita para la ventanilla</a> }
+          @if (!instalacion.instalada() && (instalacion.disponible() || instalacion.ios())) {
+            <button class="pt-pie-enlace" type="button" (click)="instalacion.disponible() ? instalar() : verInstrucciones()">Instalar en el celular</button>
+          }
         </nav>
         <nav aria-label="Su cuenta">
           <span class="pt-pie-tit">Su cuenta</span>
@@ -77,6 +93,14 @@ import { Icono } from '@shared/icono';
         <small>© {{ anio }} {{ config.empresa() }} · {{ config.nombreSistema() }}</small>
       </div>
     </footer>
+    <nav class="pt-pestanas" aria-label="Accesos rápidos">
+      <a routerLink="/portal" routerLinkActive="activo" [routerLinkActiveOptions]="{ exact: true }" (click)="menu.set(false)"><app-icono nombre="house" [tam]="20" /><span>Inicio</span></a>
+      <a routerLink="/portal/solicitudes/nueva" routerLinkActive="activo" (click)="menu.set(false)"><app-icono nombre="send" [tam]="20" /><span>Solicitar</span></a>
+      <a [routerLink]="ciudadano.activa() ? '/portal/solicitudes' : '/portal/ingresar'" routerLinkActive="activo" [routerLinkActiveOptions]="{ exact: true }" (click)="menu.set(false)">
+        <app-icono [nombre]="ciudadano.activa() ? 'inbox' : 'circle-user'" [tam]="20" /><span>{{ ciudadano.activa() ? 'Mis trámites' : 'Ingresar' }}</span></a>
+      <a routerLink="/portal/consulta" routerLinkActive="activo" (click)="menu.set(false)"><app-icono nombre="search" [tam]="20" /><span>Consultar</span></a>
+      <button type="button" [attr.aria-expanded]="menu()" aria-controls="pt-nav" (click)="abrirMenu()"><app-icono nombre="menu" [tam]="20" /><span>Más</span></button>
+    </nav>
     <app-ayuda-chat />
   `,
 })
@@ -92,9 +116,32 @@ export class PortalMarco {
   private readonly http = inject(HttpClient);
   protected readonly anio = new Date().getFullYear();
 
+  protected readonly instalacion = inject(InstalacionService);
+  /** Ofrece instalar en el celular, salvo que ya esté instalado o la persona lo haya descartado. */
+  protected readonly ofrecerInstalar = computed(() => !this.instalacion.instalada() && !this.instalacion.oculto()
+    && (this.instalacion.disponible() || this.instalacion.ios()));
+
   constructor() {
+    manifiestoPara(location.pathname);
+    // Al salir del portal (hacia la aplicación del personal) vuelve el manifiesto de esa aplicación.
+    inject(DestroyRef).onDestroy(() => queueMicrotask(() => manifiestoPara(location.pathname)));
     this.ciudadano.refrescar();
     this.http.get<unknown[]>('/api/publico/acuerdos/organos').subscribe({ next: (l) => this.hayAcuerdos.set(l.length > 0), error: () => this.hayAcuerdos.set(false) });
+  }
+
+  protected async instalar(): Promise<void> {
+    await this.instalacion.instalar();
+  }
+
+  /** En iPhone no hay aviso nativo: se vuelve a mostrar la franja con las instrucciones. */
+  protected verInstrucciones(): void {
+    this.instalacion.oculto.set(false);
+    scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  protected abrirMenu(): void {
+    this.menu.update((v) => !v);
+    if (this.menu()) scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   protected iniciales(n: string): string {

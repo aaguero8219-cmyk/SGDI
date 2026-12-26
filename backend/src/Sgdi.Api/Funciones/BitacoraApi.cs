@@ -166,5 +166,53 @@ public static class Publico
             var version = typeof(Publico).Assembly.GetName().Version?.ToString(3) ?? "0.1.0";
             return Results.Ok(new ConfiguracionPublica(publicos, version));
         }).WithTags("Público").AllowAnonymous();
+
+        // Manifiesto del portal ciudadano como aplicación de celular: nombre y colores de la empresa (parametrizados).
+        app.MapGet("/api/publico/portal.webmanifest", async (IServicioParametros parametros, CancellationToken ct) =>
+            Results.Text(System.Text.Json.JsonSerializer.Serialize(ManifiestoPortal(
+                await parametros.TextoAsync(ClavesParametro.NombreEmpresa, ct),
+                await parametros.TextoAsync(ClavesParametro.ColorMarino, ct) ?? await parametros.TextoAsync(ClavesParametro.ColorPrimario, ct))),
+                "application/manifest+json; charset=utf-8"))
+            .WithTags("Público").AllowAnonymous();
+    }
+
+    /// <summary>
+    /// Manifiesto web del portal: se instala como una aplicación aparte de la del personal (otro id y otra entrada), abre en
+    /// pantalla completa en el portal y ofrece accesos directos a los trámites más usados.
+    /// </summary>
+    public static Dictionary<string, object> ManifiestoPortal(string? empresa, string? color)
+    {
+        var nombre = string.IsNullOrWhiteSpace(empresa) ? "Portal de consulta" : empresa.Trim();
+        var tema = color is { Length: 7 } c && c[0] == '#' && c[1..].All(Uri.IsHexDigit) ? c : "#0b1f4b";
+        object Atajo(string n, string corto, string url) => new { name = n, short_name = corto, url, icons = new[] { new { src = "/iconos/sgdi-192.png", sizes = "192x192" } } };
+        return new()
+        {
+            ["id"] = "/portal",
+            ["name"] = $"{nombre} · Portal",
+            ["short_name"] = nombre.Length <= 12 ? nombre : "Portal",
+            ["description"] = "Solicitudes de información, seguimiento de trámites, citas y documentos públicos desde el celular.",
+            ["lang"] = "es",
+            ["dir"] = "ltr",
+            ["start_url"] = "/portal?origen=app",
+            ["scope"] = "/",
+            ["display"] = "standalone",
+            ["orientation"] = "portrait",
+            ["background_color"] = tema,
+            ["theme_color"] = tema,
+            ["categories"] = new[] { "government", "utilities" },
+            ["icons"] = new object[]
+            {
+                new { src = "/iconos/sgdi-192.png", sizes = "192x192", type = "image/png", purpose = "any" },
+                new { src = "/iconos/sgdi-512.png", sizes = "512x512", type = "image/png", purpose = "any" },
+                new { src = "/iconos/sgdi-maskable-512.png", sizes = "512x512", type = "image/png", purpose = "maskable" },
+            },
+            ["shortcuts"] = new[]
+            {
+                Atajo("Solicitar información", "Solicitar", "/portal/solicitudes/nueva"),
+                Atajo("Mis solicitudes", "Mis trámites", "/portal/solicitudes"),
+                Atajo("Consultar una solicitud", "Consultar", "/portal/consulta"),
+                Atajo("Verificar un documento", "Verificar", "/verificar"),
+            },
+        };
     }
 }

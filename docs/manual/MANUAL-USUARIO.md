@@ -351,6 +351,20 @@ adjuntos. Si el asunto o el cuerpo traen un número de expediente (por ejemplo `
 que parecen urgentes (un recurso de amparo, la Contraloría, «urgente») llevan la palabra clave «urgente», y la persona
 responsable recibe un aviso.
 
+### El portal como aplicación del celular
+
+Las personas usuarias del portal pueden instalarlo en el celular como una aplicación propia, separada de la del personal:
+
+- **Android (Chrome, Edge, Samsung Internet):** al entrar al portal aparece la franja **Instale el portal como app**; con
+  **Instalar** queda en la pantalla de inicio con el nombre y los colores de la empresa.
+- **iPhone y iPad (Safari):** la franja explica cómo hacerlo: tocar **Compartir** y luego **«Agregar a inicio»**.
+- La franja se puede cerrar; en el pie del portal queda el enlace **Instalar en el celular**.
+- Instalada, abre en pantalla completa en el portal y, al mantener presionado el ícono, ofrece accesos directos a
+  **Solicitar información**, **Mis solicitudes**, **Consultar una solicitud** y **Verificar un documento**.
+- En pantallas de celular, el portal muestra abajo una barra con **Inicio**, **Solicitar**, **Mis trámites** (o **Ingresar**),
+  **Consultar** y **Más**.
+- Como en la aplicación del personal, en el celular no se guardan datos ni documentos: solo los archivos de la aplicación.
+
 ### Datos de entes externos desde Hacienda
 
 Al agregar un ente externo nuevo, escriba su cédula física o jurídica y pulse **Traer de Hacienda**. El nombre se llena solo y
