@@ -51,6 +51,8 @@ public sealed record BorradorDto(Guid Id, Guid? PlantillaId, string? Plantilla, 
     // Firma en orden: cada remitente firma después del anterior.
     bool FirmaEnOrden = false);
 /// <summary>Nuevo borrador; con <paramref name="RespondeA"/> nace como respuesta a ese documento (título, asunto, destinatario y expediente).</summary>
+/// <summary>Borrador nuevo a partir de otro borrador o de un documento emitido desde la redacción.</summary>
+public sealed record SolicitudCopiaBorrador(Guid? BorradorId, Guid? DocumentoId);
 public sealed record SolicitudNuevoBorrador(Guid? PlantillaId, [MaxLength(300)] string? Titulo, Guid? ExpedienteId, Guid? RespondeA = null);
 public sealed record SolicitudBorrador([MaxLength(300)] string? Titulo, [Required, MaxLength(60)] string TipoDocumental, [Required, MaxLength(10)] string NivelAcceso,
     [MaxLength(1000)] string? Destinatario, [MaxLength(500)] string? Asunto, [MaxLength(100000)] string Cuerpo, Guid? ExpedienteId, Guid? FirmanteId, int Revision,
@@ -85,6 +87,7 @@ public static class Redaccion
         b.MapGet("/{id:guid}/historial", Historial).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.DocumentosRevisar, Permisos.DocumentosFirmar);
         b.MapGet("/{id:guid}/vista-previa", VistaPrevia).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.DocumentosRevisar, Permisos.DocumentosFirmar);
         b.MapPost("/", Crear).RequierePermiso(Permisos.DocumentosCrear);
+        b.MapPost("/copia", Copiar).RequierePermiso(Permisos.DocumentosCrear);
         // Guarda el autor mientras redacta, o quien firma cuando corrige lo que le enviaron.
         b.MapPut("/{id:guid}", Guardar).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.DocumentosFirmar);
         b.MapPost("/{id:guid}/enviar", Enviar).RequierePermiso(Permisos.DocumentosCrear);
@@ -528,6 +531,59 @@ public static class Redaccion
                 almacenamiento, reloj, nuevaClave: true, ct);
         db.Borradores.Add(b);
         await db.SaveChangesAsync(ct);
+        return Results.Created($"/api/borradores/{b.Id}", new { b.Id });
+    }
+
+    /// <summary>
+    /// «Usar como base»: un borrador nuevo con el tipo, la plantilla, los destinatarios, los datos y el cuerpo de otro (para los
+    /// documentos que se repiten). Se puede partir de un borrador propio (como autor o remitente) o de un documento emitido desde la
+    /// redacción que la persona puede ver. No se copian el historial, la revisión, las firmas ni el número.
+    /// </summary>
+    private static async Task<IResult> Copiar(SolicitudCopiaBorrador s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso,
+        ServicioAlmacenamiento almacenamiento, IRegistroBitacora bitacora, CancellationToken ct)
+    {
+        var yo = http.User.IdObligatorio();
+        var sol = await acceso.SolicitanteAsync(yo, ct);
+        Borrador? o = null;
+        if (s.BorradorId is { } bid)
+        {
+            o = await db.Borradores.AsNoTracking().FirstOrDefaultAsync(x => x.Id == bid, ct);
+            if (o is not null && o.AutorId != yo && !RedaccionFormulario.RemitentesDe(o).Contains(yo)
+                && !(o.DocumentoId is { } did0 && await ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), sol).AnyAsync(d => d.Id == did0, ct)))
+                o = null;
+        }
+        else if (s.DocumentoId is { } did && await ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), sol).AnyAsync(d => d.Id == did, ct))
+            o = await db.Borradores.AsNoTracking().FirstOrDefaultAsync(x => x.DocumentoId == did, ct);
+        if (o is null) return Respuestas.NoEncontrado(s.DocumentoId is not null ? "La redacción de ese documento" : "El borrador");
+
+        // El expediente solo si sigue abierto y la persona puede agregarle documentos; la plantilla, si sigue activa.
+        var expediente = o.ExpedienteId is { } eid && await acceso.NivelExpedienteAsync(sol.SinPrestamos(), eid, ct) >= NivelPermiso.Editar
+            && await db.Expedientes.AnyAsync(e => e.Id == eid && e.Estado == EstadoExpediente.Abierto, ct) ? o.ExpedienteId : null;
+        var plantilla = o.PlantillaId is { } pid && await db.Plantillas.AnyAsync(x => x.Id == pid && x.Activa, ct) ? o.PlantillaId : null;
+        var b = new Borrador
+        {
+            PlantillaId = plantilla, Titulo = o.Titulo, TipoDocumental = o.TipoDocumental, NivelAcceso = o.NivelAcceso, Destinatario = o.Destinatario,
+            Asunto = o.Asunto, Cuerpo = o.Cuerpo, CuerpoHtml = o.CuerpoHtml, ExpedienteId = expediente, AutorId = yo,
+            UnidadId = await db.Usuarios.Where(u => u.Id == yo).Select(u => u.UnidadId).FirstAsync(ct),
+            AreaProductoraId = o.AreaProductoraId, AreasProductorasAdicionales = [.. o.AreasProductorasAdicionales], UnaSolaArea = o.UnaSolaArea,
+            ProcesoProductorId = o.ProcesoProductorId, Remitentes = o.Remitentes, FirmaEnOrden = o.FirmaEnOrden, Campos = o.Campos,
+            RequiereFirma = o.RequiereFirma, Destinos = o.Destinos, Correos = o.Correos,
+        };
+        // Archivos propios (otra clave de cifrado): el borrador nuevo no comparte nada con el anterior.
+        if (o.Docx is { } dx && await almacenamiento.LeerArchivoAsync(dx, ct) is { } docx)
+        {
+            b.Docx = await almacenamiento.GuardarArchivoAsync(docx, b.NivelAcceso, ct);
+            b.DocxGuardadoEn = o.DocxGuardadoEn;
+        }
+        if (o.CuerpoWord is { } cw && await almacenamiento.LeerArchivoAsync(cw, ct) is { } cuerpoWord)
+        {
+            b.CuerpoWord = await almacenamiento.GuardarArchivoAsync(cuerpoWord, b.NivelAcceso, ct);
+            b.CuerpoWordGuardadoEn = o.CuerpoWordGuardadoEn;
+        }
+        db.Borradores.Add(b);
+        await db.SaveChangesAsync(ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "borrador.copia",
+            Descripcion: $"Borrador nuevo a partir de «{o.Titulo}».", EntidadTipo: "Borrador", EntidadId: b.Id.ToString()), ct);
         return Results.Created($"/api/borradores/{b.Id}", new { b.Id });
     }
 

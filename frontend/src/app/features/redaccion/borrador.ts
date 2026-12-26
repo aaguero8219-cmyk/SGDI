@@ -23,6 +23,7 @@ import { BorradorFormulario } from './borrador-formulario';
 import { HistorialRevision } from './historial-revision';
 
 import { preguntar } from '@shared/pregunta';
+import { UsarComoBase } from './usar-como-base';
 interface Form {
   titulo: string; tipoDocumental: string; nivelAcceso: string; destinatario: string; asunto: string; cuerpo: string; expedienteId: string; firmanteId: string;
   areaProductoraId: string; procesoProductorId: string;
@@ -50,6 +51,8 @@ interface Form {
             @if (editable()) { <small class="tenue">{{ guardando() ? 'Guardando…' : sucio() ? 'Cambios sin guardar' : 'Guardado' }}</small> }</div>
         </div>
         <div class="fila-btn">
+          @if (sesion.tiene('documentos.crear')) {
+            <button class="btn sec" type="button" (click)="usarComoBase()" title="Borrador nuevo con el mismo tipo, destinatarios y cuerpo"><app-icono nombre="copy" [tam]="16" />Usar como base</button> }
           <button class="btn sec" type="button" (click)="vistaPrevia()"><app-icono nombre="eye" [tam]="16" />Vista previa</button>
           @if (editable()) { <button class="btn sec" type="button" (click)="guardar()" [disabled]="!sucio() || guardando()"><app-icono nombre="save" [tam]="16" />Guardar</button> }
         </div>
@@ -209,6 +212,7 @@ export class Borrador {
   private readonly http = inject(HttpClient);
   private readonly router = inject(Router);
   private readonly avisos = inject(NotificacionesService);
+  private readonly comoBase = inject(UsarComoBase);
   private readonly config = inject(ConfiguracionService);
   private readonly catalogos = inject(CatalogosService);
   protected readonly sesion = inject(SesionService);
@@ -300,6 +304,12 @@ export class Borrador {
   protected atajoGuardar(ev: Event): void {
     ev.preventDefault();
     if (this.editable()) void this.guardar();
+  }
+
+  /** Copia lo guardado: si hay cambios pendientes, se guardan antes. */
+  protected async usarComoBase(): Promise<void> {
+    if (this.editable() && this.sucio() && !(await this.guardar())) return;
+    await this.comoBase.crear({ borradorId: this.id() });
   }
 
   async guardar(): Promise<boolean> {

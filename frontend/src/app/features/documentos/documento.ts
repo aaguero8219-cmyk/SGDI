@@ -3,6 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, input, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
+import { UsarComoBase } from '@features/redaccion/usar-como-base';
 import { firstValueFrom } from 'rxjs';
 import { abrirPdf } from '@core/archivo';
 import { CatalogosService, DocumentoDetalle, EventoHistorial, LadoComparacion, NOMBRES_PROVEEDOR, OpcionExpediente, ResultadoIntegridad, VersionDocumento, VersionPublicaResumen, descargarProtegido, tamanoLegible } from '@core/documentos';
@@ -60,6 +61,7 @@ export class Documento {
   readonly id = input.required<string>();
   private readonly http = inject(HttpClient);
   private readonly router = inject(Router);
+  protected readonly comoBase = inject(UsarComoBase);
   private readonly avisos = inject(NotificacionesService);
   private readonly catalogos = inject(CatalogosService);
   protected readonly sesion = inject(SesionService);

@@ -178,6 +178,11 @@ Cada paso queda en la bitácora: borrado, restauración, paso a la segunda papel
    lo que tenga habilitado la organización). Si la deja para después, el pendiente queda en sus avisos y se marca como
    atendido cuando firma.
 
+**Usar como base.** Para los documentos que se repiten (el informe mensual, la misma circular a otras unidades), abra
+un borrador o la ficha de un documento emitido desde la redacción y pulse **Usar como base**: se crea un borrador nuevo
+con el mismo tipo, plantilla, destinatarios, datos y cuerpo, listo para ajustar. No copia el número, las firmas ni el
+historial de revisión.
+
 Cualquier persona puede comprobar un documento emitido en la página pública de verificación, con el código impreso o
 subiendo el archivo.
 
@@ -219,7 +224,9 @@ cualquier versión.
 - **Recepción y distribución**: quien recibe la correspondencia la registra (canal, remitente, fecha) y la
   **distribuye** a unidades o personas, *para trámite* o *copia*, con instrucción y fecha límite.
 - **Mi bandeja**: lo que le distribuyeron a usted o a su unidad. Marque **recibido** y, cuando lo resuelva,
-  **atendido** con su respuesta. Lo vencido se resalta.
+  **atendido** con su respuesta. Lo vencido se resalta. Con varios pendientes, marque las casillas (o «Seleccionar
+  todos») para **acusar recibo**, **atender o archivar** con una misma respuesta, o **devolver** con un mismo motivo,
+  todos de una vez. Si alguno falla, el diálogo queda abierto solo con esos para reintentar.
 
 ## 10. Préstamos
 

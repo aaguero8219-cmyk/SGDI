@@ -32,7 +32,8 @@ public sealed record DocumentoDetalleDto(Guid Id, string Codigo, string Titulo, 
     NivelPermiso MiNivel, bool HeredaPermisos, Guid? AreaProductoraId = null, string? AreaProductora = null, Guid? ProcesoProductorId = null, string? ProcesoProductor = null,
     ValoracionDto? Valoracion = null, string? NumeroOficial = null, IReadOnlyList<UnidadAsociadaDto>? Unidades = null,
     IReadOnlyList<string>? AreasProductorasAdicionales = null, bool? EsCorrespondencia = null, IReadOnlyList<UnidadDestinoDto>? UnidadesDestino = null,
-    IReadOnlyList<string>? Faltantes = null, DocumentoVinculadoDto? RespondeA = null, IReadOnlyList<DocumentoVinculadoDto>? Respuestas = null, string? NumeroRemitente = null);
+    IReadOnlyList<string>? Faltantes = null, DocumentoVinculadoDto? RespondeA = null, IReadOnlyList<DocumentoVinculadoDto>? Respuestas = null, string? NumeroRemitente = null,
+    bool Redactado = false);
 /// <summary>Documento ligado por una respuesta: el que este responde o una de sus respuestas (número oficial o código).</summary>
 public sealed record DocumentoVinculadoDto(Guid Id, string Codigo, string Titulo, DateOnly? Fecha, EstadoDocumento Estado);
 /// <summary>Unidad a la que va dirigido el documento.</summary>
@@ -195,7 +196,9 @@ public static class Documentos
             AreasProductorasAdicionales = adicionales.Select(a => Ruta(a)).OfType<string>().ToList(),
             EsCorrespondencia = regla.EsCorrespondencia, UnidadesDestino = destinos,
             Faltantes = ReglasDocumento.Faltantes(regla.TipoDocumental, regla.Productor, regla.UnidadesDestino, regla.EsCorrespondencia, d.Remitente, d.Destinatario),
-            RespondeA = respondeA, Respuestas = respuestas };
+            RespondeA = respondeA, Respuestas = respuestas,
+            // Emitido desde la redacción: en la ficha se ofrece «Usar como base».
+            Redactado = await db.Borradores.AnyAsync(b => b.DocumentoId == id, ct) };
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "documento.consulta", Descripcion: $"Consulta de la ficha de {d.Codigo}.",
             EntidadTipo: "Documento", EntidadId: id.ToString()), ct);
         return Results.Ok(d);

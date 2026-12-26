@@ -1,6 +1,7 @@
 import { provideHttpClient, withFetch, withInterceptors } from '@angular/common/http';
 import { ApplicationConfig, inject, provideAppInitializer, provideBrowserGlobalErrorListeners } from '@angular/core';
-import { TitleStrategy, provideRouter, withComponentInputBinding, withInMemoryScrolling } from '@angular/router';
+import { TitleStrategy, provideRouter, withComponentInputBinding, withInMemoryScrolling, withPreloading } from '@angular/router';
+import { PrecargaSegunPermisos } from '@core/precarga';
 import { AccesibilidadFormularios } from '@core/accesibilidad';
 import { TablasResponsivas } from '@core/tablas';
 import { ConfiguracionService } from '@core/configuracion.service';
@@ -11,7 +12,7 @@ import { routes } from './app.routes';
 export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
-    provideRouter(routes, withComponentInputBinding(), withInMemoryScrolling({ scrollPositionRestoration: 'top' })),
+    provideRouter(routes, withComponentInputBinding(), withInMemoryScrolling({ scrollPositionRestoration: 'top' }), withPreloading(PrecargaSegunPermisos)),
     provideHttpClient(withFetch(), withInterceptors([interceptorApi])),
     { provide: TitleStrategy, useClass: TituloSgdi },
     // Marca, colores y formatos parametrizados antes de mostrar la primera pantalla.

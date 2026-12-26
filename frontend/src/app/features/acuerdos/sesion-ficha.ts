@@ -408,8 +408,10 @@ function pestanaInicial(d: FichaSesion): Pestana {
             </section>
 
             @if (d.puede.gestionar && d.sesion.estado === 'Finalizada' && !d.sesion.actaAprobada) {
-              <app-transcripcion-sesion [sesionId]="d.sesion.id" [puntos]="d.puntos" [asistentes]="d.asistentes" [actaEnWord]="d.sesion.actaEnWord"
-                [circulada]="!!d.sesion.actaCirculadaEn" (incorporado)="recargar()" />
+              @defer (on immediate) {
+                <app-transcripcion-sesion [sesionId]="d.sesion.id" [puntos]="d.puntos" [asistentes]="d.asistentes" [actaEnWord]="d.sesion.actaEnWord"
+                  [circulada]="!!d.sesion.actaCirculadaEn" (incorporado)="recargar()" />
+              }
             }
 
             @if (d.sesion.actaEnWord || wordEditable()) {

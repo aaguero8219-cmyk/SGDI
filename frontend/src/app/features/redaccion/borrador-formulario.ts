@@ -27,6 +27,7 @@ import { Visor } from '@shared/visor';
 import { HistorialRevision } from './historial-revision';
 
 import { preguntar } from '@shared/pregunta';
+import { UsarComoBase } from './usar-como-base';
 interface DestinatarioResuelto {
   texto: string; tipo: 'interno' | 'externo' | 'libre'; nombre: string; correo: string | null; usuarioId: string | null; unidadId: string | null; unidad: string | null;
 }
@@ -74,6 +75,9 @@ interface EnteCorreo { id: string; nombre: string; correo: string | null; contac
             <small class="tenue">{{ quienFirma() }}</small>
             @if (editable()) { <small class="tenue">· {{ guardando() ? 'Guardando…' : sucio() ? 'Cambios sin guardar' : 'Guardado' }}</small> }</div>
         </div>
+        @if (sesion.tiene('documentos.crear')) {
+          <div class="fila-btn"><button class="btn sec" type="button" (click)="usarComoBase()" title="Borrador nuevo con el mismo tipo, destinatarios, datos y cuerpo">
+            <app-icono nombre="copy" [tam]="16" />Usar como base</button></div> }
       </div>
 
       @if (b.estado === 'Devuelto' && b.observacionRevision) {
@@ -416,6 +420,7 @@ export class BorradorFormulario {
   private readonly http = inject(HttpClient);
   private readonly router = inject(Router);
   private readonly avisos = inject(NotificacionesService);
+  private readonly comoBase = inject(UsarComoBase);
   protected readonly config = inject(ConfiguracionService);
   protected readonly oficina = inject(OficinaService);
   protected readonly sesion = inject(SesionService);
@@ -728,6 +733,12 @@ export class BorradorFormulario {
   protected atajoGuardar(ev: Event): void {
     ev.preventDefault();
     if (this.editable()) void this.guardar();
+  }
+
+  /** Copia lo guardado: si hay cambios pendientes, se guardan antes. */
+  protected async usarComoBase(): Promise<void> {
+    if (this.editable() && this.sucio() && !(await this.guardar())) return;
+    await this.comoBase.crear({ borradorId: this.id() });
   }
 
   async guardar(): Promise<boolean> {

@@ -46,6 +46,8 @@ export interface DocumentoDetalle {
   folio: number | null; serie: string | null; fase: string; bloqueoLegal: boolean; motivoBloqueo: string | null;
   motivoAnulacion: string | null; creadoPor: string | null; creadoEn: string; versiones: VersionDocumento[];
   numeroOficial?: string | null; numeroRemitente?: string | null;
+  /** Emitido desde la redacción: se puede usar como base de uno nuevo. */
+  redactado?: boolean;
   miNivel: 'Ninguno' | 'Ver' | 'Descargar' | 'Editar' | 'Administrar'; heredaPermisos: boolean;
   areaProductoraId?: string | null; areaProductora?: string | null; procesoProductorId?: string | null; procesoProductor?: string | null;
   areasProductorasAdicionales?: string[] | null;

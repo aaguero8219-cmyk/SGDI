@@ -23,6 +23,9 @@
       @if (editable() && sesion.tiene('documentos.crear')) {
         <a class="btn" [routerLink]="['/redactar']" [queryParams]="{ responde: d.id, codigo: d.numeroOficial ?? d.codigo }"
           title="Redactar la respuesta ligada a este documento"><app-icono nombre="reply" [tam]="16" />Responder</a> }
+      @if (d.redactado && sesion.tiene('documentos.crear')) {
+        <button class="btn sec" type="button" (click)="comoBase.crear({ documentoId: d.id })"
+          title="Borrador nuevo con el mismo tipo, destinatarios, datos y cuerpo"><app-icono nombre="copy" [tam]="16" />Usar como base</button> }
       @if (editable() && d.fase === 'Gestion' && sesion.tiene('documentos.crear') && alcanza(nivel(), 'Editar')) {
         <button class="btn sec" type="button" (click)="abrirEditar()"><app-icono nombre="pencil" [tam]="16" />Editar ficha</button> }
       @if (editable() && sesion.tiene('documentos.crear') && alcanza(nivel(), 'Administrar')) {
@@ -171,8 +174,11 @@
         </dl>
       </section>
       <app-datos-tipo [documentoId]="d.id" [version]="d" [nivelAcceso]="d.nivelAcceso" />
-      <app-firmas-externas [documentoId]="d.id" [puedeInvitar]="d.estado === 'Registrado' && alcanzaEditar()" />
-      <app-sobres-firma [documentoId]="d.id" [puedeCrear]="d.estado === 'Registrado' && alcanzaEditar()" />
+      <!-- Firmas externas y sobres: se descargan al acercarse a esta parte de la ficha (la ficha abre antes). -->
+      @defer (on viewport) {
+        <app-firmas-externas [documentoId]="d.id" [puedeInvitar]="d.estado === 'Registrado' && alcanzaEditar()" />
+        <app-sobres-firma [documentoId]="d.id" [puedeCrear]="d.estado === 'Registrado' && alcanzaEditar()" />
+      } @placeholder { <div aria-hidden="true" style="min-height:1px"></div> }
       @if (alcanzaEditar()) { <app-salas-datos tipo="documentos" [entidadId]="d.id" [puedeCrear]="alcanzaAdministrar() && d.estado === 'Registrado'" /> }
 
       @if (flujos(); as fl) {
@@ -333,7 +339,7 @@
     </div>
 
     <div class="pila">
-    @if (sesion.tiene('documentos.unidad') || suplencias.jefaturaSuplida()) { <app-correspondencia-unidad [documentoId]="d.id" [nivelAcceso]="d.nivelAcceso" [tipoDocumental]="d.tipoDocumental" (cambio)="cargar()" /> }
+    @if (sesion.tiene('documentos.unidad') || suplencias.jefaturaSuplida()) { @defer (on idle) { <app-correspondencia-unidad [documentoId]="d.id" [nivelAcceso]="d.nivelAcceso" [tipoDocumental]="d.tipoDocumental" (cambio)="cargar()" /> } }
     @if (distribuciones().length) {
       <section class="tarjeta">
         <div class="tarjeta-cab"><h2>Distribución</h2><p>A quién se envió y cómo lo atendió.</p></div>
