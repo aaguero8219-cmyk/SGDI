@@ -30,8 +30,10 @@ const PASOS: Paso[] = [
   { titulo: 'Comité de selección', ruta: '/comite', objetivo: '.contenido .pestanas, .contenido .tarjeta', icono: 'users', texto: 'Sesiones con agenda, asistencia, quórum, votos razonados y acuerdos. La minuta se descarga en PDF/A.' },
   { titulo: 'Préstamos y archivo físico', ruta: '/prestamos', objetivo: '.contenido .tarjeta', icono: 'book-open', texto: 'Préstamo de expedientes digitales y de carpetas en papel, con su ubicación en depósito, estante y caja.' },
   { titulo: 'Reportes e informes', ruta: '/reportes', objetivo: '.contenido .tarjeta', icono: 'chart-column', texto: 'Indicadores del sistema y los informes para el ente rector: informe anual de desarrollo archivístico e inventario de datos personales.' },
+  { titulo: 'Datos personales', ruta: '/privacidad', objetivo: '.contenido .pestanas, .contenido .tarjeta', icono: 'shield-check', texto: 'Ley 8968: aviso de privacidad, consentimientos, vulneraciones con su plazo de aviso a las personas afectadas y la entrega de los datos de una persona.' },
+  { titulo: 'Buzones de captura', ruta: '/buzones', objetivo: '.contenido .tarjeta', icono: 'inbox', texto: 'Los correos de la institución entran solos: se registran con sus adjuntos, se archivan en el expediente cuyo número traen y se avisa lo urgente.' },
   { titulo: 'Bitácora', ruta: '/bitacora', objetivo: '.contenido .tarjeta', icono: 'scroll-text', texto: 'Cada acción queda registrada en una cadena de huellas que se puede verificar: nadie puede alterar el historial sin que se note.' },
-  { titulo: '¡Listo!', icono: 'circle-check', texto: 'Ya conoce lo esencial. Pruebe con otras cuentas de demostración para ver el sistema desde cada rol: archivista, jefatura, comité, transparencia o auditoría.' },
+  { titulo: '¡Listo!', icono: 'circle-check', texto: 'Ya conoce lo esencial de su rol. Vuelva a abrir el recorrido cuando quiera con el botón de ayuda de la barra superior; el manual tiene el detalle de cada pantalla.' },
 ];
 
 const CLAVE_VISTO = 'sgdi.recorrido.visto';
@@ -53,9 +55,9 @@ export class RecorridoService {
     return this.esDemo();
   }
 
-  /** En la demostración, el recorrido se ofrece solo la primera vez. */
+  /** El recorrido se ofrece la primera vez que se entra desde este equipo; muestra solo las pantallas del rol de la persona. */
   async ofrecer(): Promise<void> {
-    if (!(await this.detectarDemo())) return;
+    await this.detectarDemo();
     let visto = false;
     try { visto = localStorage.getItem(CLAVE_VISTO) === '1'; } catch { /* sin almacenamiento */ }
     if (!visto) this.iniciar();

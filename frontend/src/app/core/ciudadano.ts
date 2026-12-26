@@ -7,7 +7,7 @@ const CLAVE = 'sgdi.ciudadano';
 
 export interface SesionCiudadana { token: string; expiraEn: string; nombre: string; correo: string; }
 export type TipoSolicitud = 'InformacionPublica' | 'Peticion' | 'AccesoDatos' | 'Rectificacion' | 'Cancelacion' | 'Oposicion';
-export type EstadoSolicitud = 'Recibida' | 'EnTramite' | 'Atendida' | 'Rechazada' | 'Desistida';
+export type EstadoSolicitud = 'Recibida' | 'EnTramite' | 'Atendida' | 'Rechazada' | 'Desistida' | 'Prevenida';
 export type ResultadoSolicitud = 'Concedida' | 'Parcial' | 'Denegada' | 'Inadmisible';
 export interface SolicitudCiudadana {
   codigo: string; tipo: TipoSolicitud; tipoNombre: string; asunto: string; estado: EstadoSolicitud; resultado: ResultadoSolicitud | null;
@@ -17,6 +17,7 @@ export interface DocumentoEntregado { id: string; codigo: string; titulo: string
 export interface SolicitudCiudadanaDetalle extends Omit<SolicitudCiudadana, 'documentos'> {
   detalle: string; prorrogaDias: number; motivoProrroga: string | null; respuesta: string | null; fundamento: string | null; documentos: DocumentoEntregado[];
   puedeOpinar?: boolean;
+  prevencion?: string | null; subsanarAntes?: string | null; subsanacion?: string | null;
 }
 
 export const TIPOS_SOLICITUD: { valor: TipoSolicitud; nombre: string; ayuda: string; icono: string }[] = [
@@ -89,6 +90,8 @@ export class CiudadanoService {
     return firstValueFrom(this.http.put('/api/ciudadano/yo/avisos', { telefono: telefono.trim() || null, canalAvisoMovil: canalAvisoMovil || null }));
   }
   solicitudes() { return firstValueFrom(this.http.get<SolicitudCiudadana[]>('/api/ciudadano/solicitudes')); }
+  misDatos() { return firstValueFrom(this.http.get<unknown>('/api/ciudadano/yo/datos')); }
+  subsanar(codigo: string, texto: string) { return firstValueFrom(this.http.post<SolicitudCiudadanaDetalle>(`/api/ciudadano/solicitudes/${encodeURIComponent(codigo)}/subsanar`, { texto })); }
   solicitud(codigo: string) { return firstValueFrom(this.http.get<SolicitudCiudadanaDetalle>(`/api/ciudadano/solicitudes/${encodeURIComponent(codigo)}`)); }
   solicitar(datos: { tipo: TipoSolicitud; asunto: string; detalle: string; medioNotificacion: string }) {
     return firstValueFrom(this.http.post<{ codigo: string; vence: string }>('/api/ciudadano/solicitudes', datos));

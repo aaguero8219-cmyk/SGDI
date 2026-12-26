@@ -68,6 +68,27 @@ export class Columnas {
       <label class="campo"><span>Período</span>
         <select [ngModel]="meses()" (ngModelChange)="meses.set(+$event)"><option [value]="6">6 meses</option><option [value]="12">12 meses</option><option [value]="24">24 meses</option></select></label>
     </div>
+    <section class="tarjeta" style="margin-bottom:1.2rem" aria-labelledby="tit-programados">
+      <div class="tarjeta-cab"><div><h2 id="tit-programados">Reportes programados</h2>
+        <p class="pequeno tenue">Le llegan por correo en CSV: los semanales cada lunes y los mensuales el primer día del mes, desde las 6:00.</p></div></div>
+      <form class="fila-btn" style="align-items:end;flex-wrap:wrap;gap:.6rem;margin-bottom:.8rem" (ngSubmit)="programar()" novalidate>
+        <label class="campo"><span>Reporte</span><select name="pSeccion" [ngModel]="pSeccion()" (ngModelChange)="pSeccion.set($event)">
+          <option value="">Elija…</option>@for (x of programados()?.secciones ?? []; track x.codigo) { <option [value]="x.codigo">{{ x.nombre }}</option> }</select></label>
+        <label class="campo"><span>Frecuencia</span><select name="pFrec" [ngModel]="pFrecuencia()" (ngModelChange)="pFrecuencia.set($event)">
+          <option value="Semanal">Semanal</option><option value="Mensual">Mensual</option></select></label>
+        <button class="btn sec" type="submit" [disabled]="!pSeccion()"><app-icono nombre="plus" [tam]="16" />Programar</button>
+      </form>
+      @if (programados()?.filas?.length) {
+        <ul class="lista">
+          @for (f of programados()!.filas; track f.id) {
+            <li class="fila-entre"><span><b>{{ f.nombre }}</b> <small class="tenue">{{ f.frecuencia === 'Semanal' ? 'cada lunes' : 'cada mes' }}@if (f.ultimoEnvio) { · último {{ f.ultimoEnvio }} }@if (!f.activo) { · pausado }</small>
+              @if (f.ultimoError) { <br /><small style="color:var(--error)">{{ f.ultimoError }}</small> }</span>
+              <span class="fila-btn"><button class="btn fantasma chico" type="button" (click)="enviarYa(f.id)">Enviar ahora</button>
+                <button class="btn fantasma chico" type="button" (click)="quitarProgramado(f.id)" [attr.aria-label]="'Quitar ' + f.nombre"><app-icono nombre="trash-2" [tam]="14" /></button></span></li>
+          }
+        </ul>
+      }
+    </section>
     <section class="tarjeta" style="margin-bottom:1.2rem" aria-labelledby="tit-informes">
       <div class="tarjeta-cab"><div><h2 id="tit-informes">Informes archivísticos</h2>
         <p class="pequeno tenue">Para el ente rector y la rendición de cuentas: se generan en PDF/A o Excel y su descarga queda en la bitácora.</p></div></div>
@@ -157,8 +178,43 @@ export class Reportes {
   protected readonly proveedores = computed(() => (this.r()?.almacenamiento ?? []).map((s) => ({ ...s, etiqueta: NOMBRES_PROVEEDOR[s.clave] ?? s.clave })));
   protected readonly indexacion = computed(() => (this.r()?.indexacion ?? []).map((s) => ({ ...s, etiqueta: NOMBRES_INDEXACION[s.clave] ?? s.clave })));
 
+  protected readonly programados = signal<{ secciones: { codigo: string; nombre: string }[];
+    filas: { id: string; seccion: string; nombre: string; frecuencia: 'Semanal' | 'Mensual'; activo: boolean; ultimoEnvio: string | null; ultimoError: string | null }[] } | null>(null);
+  protected readonly pSeccion = signal('');
+  protected readonly pFrecuencia = signal<'Semanal' | 'Mensual'>('Mensual');
+
   constructor() {
     effect(() => void this.cargar(this.meses()));
+    void this.cargarProgramados();
+  }
+
+  private async cargarProgramados(): Promise<void> {
+    try { this.programados.set(await firstValueFrom(this.http.get<NonNullable<ReturnType<typeof this.programados>>>('/api/reportes/programados'))); }
+    catch { /* sin permiso o sin conexión: la tarjeta queda vacía */ }
+  }
+
+  protected async programar(): Promise<void> {
+    try {
+      await firstValueFrom(this.http.post('/api/reportes/programados', { seccion: this.pSeccion(), frecuencia: this.pFrecuencia() }));
+      this.pSeccion.set('');
+      this.avisos.ok('Reporte programado.');
+      await this.cargarProgramados();
+    } catch (e) { this.avisos.error(mensajeError(e)); }
+  }
+
+  protected async enviarYa(id: string): Promise<void> {
+    try {
+      await firstValueFrom(this.http.post(`/api/reportes/programados/${id}/enviar`, {}));
+      this.avisos.ok('Reporte enviado a su correo.');
+    } catch (e) { this.avisos.error(mensajeError(e)); }
+    await this.cargarProgramados();
+  }
+
+  protected async quitarProgramado(id: string): Promise<void> {
+    try {
+      await firstValueFrom(this.http.delete(`/api/reportes/programados/${id}`));
+      await this.cargarProgramados();
+    } catch (e) { this.avisos.error(mensajeError(e)); }
   }
 
   private async cargar(meses: number): Promise<void> {

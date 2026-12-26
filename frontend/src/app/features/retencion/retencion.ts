@@ -165,7 +165,8 @@ type Dialogo =
         @if (a.tipo === 'Eliminacion' && a.estado === 'Aprobada' && gestiona) {
           <form class="tarjeta" style="margin-bottom:1rem" (ngSubmit)="registrarAval(a)" novalidate>
             <div class="tarjeta-cab"><div><h3 style="font-size:.95rem">{{ a.avalNumero ? 'Corregir el aval externo' : 'Aval externo' }}</h3>
-              <p class="pequeno tenue">Resolución o acuerdo del ente rector que autoriza la eliminación.@if (requiereAval() && !a.avalNumero) { <b> La organización lo exige antes de ejecutar.</b> }</p></div></div>
+              <p class="pequeno tenue">Resolución de la Comisión Nacional de Selección y Eliminación de Documentos que autoriza la eliminación (Ley 7202, art. 33).@if (requiereAval() && !a.avalNumero) { <b> La organización lo exige antes de ejecutar.</b> }</p></div>
+              <button class="btn sec chico" type="button" (click)="solicitudCnsed(a)" title="Oficio con la relación por serie, listo para firmar y remitir"><app-icono nombre="file-down" [tam]="14" />Solicitud a la CNSED</button></div>
             <div class="rejilla-campos">
               <label class="campo"><span>Entidad <em>*</em></span><input name="avalEntidad" maxlength="200" [ngModel]="aval().entidad" (ngModelChange)="campoAval('entidad', $event)" /></label>
               <label class="campo"><span>Número de resolución <em>*</em></span><input name="avalNumero" maxlength="80" [ngModel]="aval().numero" (ngModelChange)="campoAval('numero', $event)" /></label>
@@ -343,6 +344,11 @@ export class Retencion {
   protected claseEstado = (e: EstadoActa) => (e === 'PorAprobar' ? 'aviso' : e === 'Aprobada' ? 'info' : e === 'Ejecutada' ? 'ok' : 'error');
   protected campoAval(k: 'entidad' | 'numero' | 'fecha' | 'documento', v: string): void {
     this.aval.update((x) => ({ ...x, [k]: v }));
+  }
+
+  protected async solicitudCnsed(a: { id: string; codigo: string }): Promise<void> {
+    try { await descargarProtegido(this.http, `/api/disposicion/actas/${a.id}/solicitud-cnsed`, `solicitud-cnsed-${a.codigo}.pdf`); }
+    catch (e) { this.avisos.error(mensajeError(e)); }
   }
 
   protected async registrarAval(a: ActaDetalle): Promise<void> {

@@ -169,7 +169,7 @@
   <h2 id="tit-paleta" class="sr">Ir a una opción del menú, una acción o un documento por su código</h2>
   <div class="paleta-buscar">
     <app-icono nombre="search" [tam]="18" />
-    <input #inpPaleta type="search" placeholder="Pantallas, acciones o un código (DOC-2026-…, OFI-0001-2026)…" autocomplete="off" spellcheck="false"
+    <input #inpPaleta type="search" aria-label="Buscar pantallas, acciones o un código" placeholder="Pantallas, acciones o un código (DOC-2026-…, OFI-0001-2026)…" autocomplete="off" spellcheck="false"
            role="combobox" aria-expanded="true" aria-controls="paleta-lista" aria-autocomplete="list"
            [attr.aria-activedescendant]="resultados().length ? 'paleta-op-' + seleccion() : null"
            [value]="consulta()" (input)="buscar($any($event.target).value)" (keydown)="teclaPaleta($event)" />

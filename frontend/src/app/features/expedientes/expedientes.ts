@@ -24,7 +24,7 @@ import { Selector } from '@shared/selector';
 import { ResumenExpedienteIa } from './resumen-expediente';
 import { opcionDe, opcionesSeries, FuentesService } from '@core/fuentes';
 
-import { preguntar } from '@shared/pregunta';
+import { pedirTexto, preguntar } from '@shared/pregunta';
 import { hoyLocal } from '@core/hoy';
 export interface ModeloExpediente { id: string; nombre: string; descripcion: string | null; serie: string | null; nivelAcceso: string;
   requisitos: { nombre: string; tipoDocumental: string; obligatorio: boolean }[]; activo: boolean; expedientes: number; }
@@ -493,6 +493,16 @@ export class Expedientes extends ConFormulario {
           @if (sesion.tiene('expedientes.gestionar') && alcanza(e.miNivel, 'Editar') && e.fase !== 'Eliminado' && !e.porPrestamo) {
             <button class="btn sec" type="button" (click)="generarIndice()" [disabled]="generando()">
               <app-icono [nombre]="generando() ? 'refresh-cw' : 'stamp'" [tam]="16" [class.giro]="generando()" />{{ e.indiceDocumentoId ? 'Regenerar índice' : 'Generar índice' }}</button> }
+          @if (sesion.tiene('expedientes.gestionar') && alcanza(e.miNivel, 'Descargar') && e.fase !== 'Eliminado' && e.documentos.length) {
+            <button class="btn sec" type="button" (click)="copiaCertificada(e.codigo)" [disabled]="certificando()" title="Un solo PDF con la certificación, el índice cronológico con huellas y cada documento (CPCA art. 51)">
+              <app-icono [nombre]="certificando() ? 'refresh-cw' : 'stamp'" [tam]="16" [class.giro]="certificando()" />Copia certificada</button>
+            @if (tomos().length > 1) {
+              <select class="entrada compacta" aria-label="Copia certificada de un tomo" [ngModel]="0" (ngModelChange)="$event && copiaCertificada(e.codigo, +$event)">
+                <option [ngValue]="0">Por tomo…</option>
+                @for (t of tomos(); track t.numero) { <option [ngValue]="t.numero">Tomo {{ t.numero }} · folios {{ t.folioDesde }}–{{ t.folioHasta }} ({{ t.documentos }} doc.)</option> }
+              </select>
+            }
+          }
           @if (sesion.tiene('descripcion.gestionar') && e.fase !== 'Eliminado') {
             <a class="btn sec" [routerLink]="['/descripcion/expediente', e.id]"><app-icono nombre="book-open" [tam]="16" />Descripción ISAD(G)</a> }
           @if (sesion.tiene('preservacion.gestionar') && e.fase !== 'Eliminado' && e.documentos.length) {
@@ -784,6 +794,23 @@ export class Expediente extends ConFormulario {
     }
   }
 
+  protected readonly certificando = signal(false);
+
+  /** Copia certificada para la vía judicial: certificación, índice cronológico con huellas y los documentos en un solo PDF. */
+  protected readonly tomos = signal<{ numero: number; folioDesde: number; folioHasta: number; documentos: number }[]>([]);
+
+  protected async copiaCertificada(codigo: string, tomo?: number): Promise<void> {
+    this.certificando.set(true);
+    try {
+      await descargarProtegido(this.http, `/api/expedientes/${this.id()}/copia-certificada${tomo ? `?tomo=${tomo}` : ''}`,
+        tomo ? `copia-certificada-${codigo}-tomo-${tomo}.pdf` : `copia-certificada-${codigo}.pdf`);
+    } catch (e) {
+      this.avisos.error(mensajeError(e, 'No se pudo generar la copia certificada.'));
+    } finally {
+      this.certificando.set(false);
+    }
+  }
+
   /** Paquete de preservación (BagIt con METS y PREMIS) del expediente. */
   protected async paquete(codigo: string): Promise<void> {
     this.armando.set(true);
@@ -854,6 +881,8 @@ export class Expediente extends ConFormulario {
     try {
       this.exp.set(await firstValueFrom(this.http.get<ExpedienteDetalle>(`/api/expedientes/${this.id()}`)));
       this.requisitos.set(await firstValueFrom(this.http.get<Requisitos>(`/api/expedientes/${this.id()}/requisitos`)).catch(() => null));
+      this.tomos.set((await firstValueFrom(this.http.get<{ tomos: { numero: number; folioDesde: number; folioHasta: number; documentos: number }[] }>(`/api/expedientes/${this.id()}/tomos`))
+        .catch(() => ({ tomos: [] }))).tomos);
     } catch (e) {
       this.error.set(mensajeError(e, 'No se pudo cargar el expediente.'));
     }
@@ -893,9 +922,15 @@ export class Expediente extends ConFormulario {
   }
 
   protected async estado(cerrar: boolean): Promise<void> {
-    if (cerrar && !await preguntar('¿Cerrar el expediente? No admitirá documentos ni versiones nuevas hasta reabrirlo.')) return;
+    if (cerrar && !await preguntar('¿Cerrar el expediente? Se genera y sella su índice electrónico, y sus datos quedan fijos hasta reabrirlo.')) return;
+    let motivo: string | null = null;
+    if (!cerrar) {
+      motivo = await pedirTexto('¿Por qué se reabre el expediente? El motivo queda en la bitácora y al volver a cerrarlo se genera un índice nuevo (el anterior se conserva).',
+        { etiqueta: 'Motivo de la reapertura', minimo: 10, maximo: 1000 });
+      if (motivo === null) return;
+    }
     try {
-      await firstValueFrom(this.http.post(`/api/expedientes/${this.id()}/${cerrar ? 'cerrar' : 'reabrir'}`, {}));
+      await firstValueFrom(this.http.post(`/api/expedientes/${this.id()}/${cerrar ? 'cerrar' : 'reabrir'}`, cerrar ? {} : { motivo }));
       this.avisos.ok(cerrar ? 'Expediente cerrado.' : 'Expediente reabierto.');
       await this.cargar();
     } catch (e) {

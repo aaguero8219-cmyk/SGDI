@@ -138,6 +138,12 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<FalloIntegridad> FallosIntegridad => Set<FalloIntegridad>();
     public DbSet<EntregaArchivoNacional> EntregasArchivoNacional => Set<EntregaArchivoNacional>();
     public DbSet<SolicitudInformacion> Solicitudes => Set<SolicitudInformacion>();
+    public DbSet<Sgdi.Dominio.Privacidad.AvisoPrivacidad> AvisosPrivacidad => Set<Sgdi.Dominio.Privacidad.AvisoPrivacidad>();
+    public DbSet<Sgdi.Dominio.Privacidad.ConsentimientoDatos> Consentimientos => Set<Sgdi.Dominio.Privacidad.ConsentimientoDatos>();
+    public DbSet<Sgdi.Dominio.Privacidad.IncidenteDatos> IncidentesDatos => Set<Sgdi.Dominio.Privacidad.IncidenteDatos>();
+    public DbSet<Sgdi.Dominio.Privacidad.ReporteProgramado> ReportesProgramados => Set<Sgdi.Dominio.Privacidad.ReporteProgramado>();
+    public DbSet<Sgdi.Dominio.Integraciones.BuzonCaptura> BuzonesCaptura => Set<Sgdi.Dominio.Integraciones.BuzonCaptura>();
+    public DbSet<Sgdi.Dominio.Privacidad.NotificacionFormal> NotificacionesFormales => Set<Sgdi.Dominio.Privacidad.NotificacionFormal>();
     public DbSet<PresentacionPortal> PresentacionesPortal => Set<PresentacionPortal>();
     public DbSet<AdjuntoSolicitud> AdjuntosSolicitud => Set<AdjuntoSolicitud>();
     public DbSet<EncuestaSatisfaccion> Encuestas => Set<EncuestaSatisfaccion>();
@@ -941,6 +947,8 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
 
         m.Entity<LoteDigitalizacion>(e =>
         {
+            e.Property(x => x.ModoColor).HasMaxLength(20);
+            e.Property(x => x.Escaner).HasMaxLength(120);
             e.ToTable("lotes_digitalizacion");
             e.Property(x => x.Codigo).HasMaxLength(30);
             e.Property(x => x.Descripcion).HasMaxLength(500);
@@ -1498,6 +1506,70 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.CodigoHuella).HasMaxLength(64);
             e.HasIndex(x => new { x.Correo, x.CreadaEn });
         });
+        m.Entity<Sgdi.Dominio.Privacidad.AvisoPrivacidad>(e =>
+        {
+            e.ToTable("avisos_privacidad");
+            e.HasIndex(x => x.Version).IsUnique();
+            e.Property(x => x.Texto).HasMaxLength(20000);
+        });
+        m.Entity<Sgdi.Dominio.Privacidad.ConsentimientoDatos>(e =>
+        {
+            e.ToTable("consentimientos_datos");
+            e.Property(x => x.Correo).HasMaxLength(254);
+            e.HasIndex(x => x.Correo);
+            e.Property(x => x.Finalidad).HasMaxLength(200);
+            e.Property(x => x.Ip).HasMaxLength(64);
+        });
+        m.Entity<Sgdi.Dominio.Privacidad.NotificacionFormal>(e =>
+        {
+            e.ToTable("notificaciones_formales");
+            e.Property(x => x.Codigo).HasMaxLength(30);
+            e.HasIndex(x => x.Codigo).IsUnique();
+            e.HasIndex(x => x.DocumentoId);
+            e.Property(x => x.HuellaDocumento).HasMaxLength(64);
+            e.Property(x => x.Destinatario).HasMaxLength(200);
+            e.Property(x => x.Correo).HasMaxLength(254);
+            e.Property(x => x.Mensaje).HasMaxLength(2000);
+            e.Property(x => x.IdExterno).HasMaxLength(200);
+            e.Property(x => x.Error).HasMaxLength(500);
+            e.Property(x => x.HuellaToken).HasMaxLength(64);
+            e.HasIndex(x => x.HuellaToken).IsUnique();
+            e.Property(x => x.AbiertaIp).HasMaxLength(64);
+        });
+        m.Entity<Sgdi.Dominio.Integraciones.BuzonCaptura>(e =>
+        {
+            e.ToTable("buzones_captura");
+            e.Property(x => x.Nombre).HasMaxLength(120);
+            e.Property(x => x.Servidor).HasMaxLength(200);
+            e.Property(x => x.Usuario).HasMaxLength(254);
+            e.Property(x => x.ContrasenaCifrada).HasMaxLength(2000);
+            e.Property(x => x.Carpeta).HasMaxLength(200);
+            e.Property(x => x.CarpetaCapturados).HasMaxLength(200);
+            e.Property(x => x.NivelAcceso).HasMaxLength(10);
+            e.Property(x => x.Serie).HasMaxLength(60);
+            e.Property(x => x.TipoDocumental).HasMaxLength(60);
+            e.Property(x => x.Remitentes).HasMaxLength(1000);
+            e.Property(x => x.UltimoError).HasMaxLength(500);
+        });
+        m.Entity<Sgdi.Dominio.Privacidad.ReporteProgramado>(e =>
+        {
+            e.ToTable("reportes_programados");
+            e.HasIndex(x => x.UsuarioId);
+            e.Property(x => x.Seccion).HasMaxLength(30);
+            e.Property(x => x.Frecuencia).HasConversion<string>().HasMaxLength(10);
+            e.Property(x => x.UltimoError).HasMaxLength(500);
+        });
+        m.Entity<Sgdi.Dominio.Privacidad.IncidenteDatos>(e =>
+        {
+            e.ToTable("incidentes_datos");
+            e.Property(x => x.Codigo).HasMaxLength(30);
+            e.HasIndex(x => x.Codigo).IsUnique();
+            e.Property(x => x.Descripcion).HasMaxLength(4000);
+            e.Property(x => x.DatosAfectados).HasMaxLength(1000);
+            e.Property(x => x.Medidas).HasMaxLength(4000);
+            e.Property(x => x.Cierre).HasMaxLength(2000);
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(12);
+        });
         m.Entity<SolicitudInformacion>(e =>
         {
             e.ToTable("solicitudes_informacion");
@@ -1513,6 +1585,8 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.CanalAvisoMovil).HasMaxLength(10);
             e.Property(x => x.MedioNotificacion).HasMaxLength(300);
             e.Property(x => x.Canal).HasMaxLength(60);
+            e.Property(x => x.Prevencion).HasMaxLength(2000);
+            e.Property(x => x.Subsanacion).HasMaxLength(4000);
             e.Property(x => x.Asunto).HasMaxLength(300);
             e.Property(x => x.Detalle).HasMaxLength(4000);
             e.Property(x => x.MotivoProrroga).HasMaxLength(1000);

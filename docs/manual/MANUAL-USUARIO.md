@@ -18,8 +18,9 @@ la incluye; solicítela a quien administra el sistema.
 10. [Préstamos](#10-prestamos)
 11. [Funciones de archivo](#11-funciones-de-archivo)
 12. [Solicitudes de información y versiones públicas](#12-solicitudes-de-informacion-y-versiones-publicas)
-13. [Mi perfil y seguridad de la cuenta](#13-mi-perfil-y-seguridad-de-la-cuenta)
-14. [Preguntas frecuentes](#14-preguntas-frecuentes)
+13. [Trámites con plazo legal, notificaciones y copias certificadas](#13-tramites-con-plazo-legal-notificaciones-y-copias-certificadas)
+14. [Mi perfil y seguridad de la cuenta](#14-mi-perfil-y-seguridad-de-la-cuenta)
+15. [Preguntas frecuentes](#15-preguntas-frecuentes)
 
 ---
 
@@ -309,7 +310,53 @@ Las personas de gobiernos locales (las 84 municipalidades y los concejos municip
 - **Firma digital:** si el PDF trae firma, se valida contra la jerarquía nacional de certificadores (Ley 8454). Una firma no válida (vencida, revocada, alterada o de un certificador no reconocido) impide subirlo; con firma válida se recibe y se anota quién firmó; sin firma también se recibe y queda anotado «Sin firma digital», a la vista del responsable antes de incorporarlo.
 - **La lista de municipalidades** se mantiene en **Parametrización › Catálogos › Municipalidades y gobiernos locales** (agregar, renombrar o desactivar).
 
-## 13. Mi perfil y seguridad de la cuenta
+## 13. Trámites con plazo legal, notificaciones y copias certificadas
+
+### Prevención de una solicitud (Ley 10554)
+
+Si una solicitud de información no se entiende o le falta algo, ábrala y use **Prevenir** dentro de los **3 días hábiles**
+siguientes a su ingreso. El plazo de respuesta se detiene y la persona tiene **5 días hábiles** para aclarar desde el portal
+(«Requiere su aclaración»). Cuando aclara, o usted registra la subsanación recibida por otro medio, el plazo se reinicia
+completo. Si vence sin respuesta, el sistema la archiva por desistimiento y le avisa. La **prórroga** no puede pasar de un mes.
+
+La pestaña **Estadística anual** da, por tipo de solicitud, las recibidas, atendidas, rechazadas, desistidas, en plazo y fuera
+de plazo, prórrogas, prevenciones y el promedio de días hábiles: es la base del informe anual que pide la ley.
+
+### Notificación formal de un documento
+
+En la ficha de un documento registrado, la tarjeta **Notificación formal** lo envía al correo que la persona señaló para
+notificaciones, con el archivo adjunto y un enlace personal. Queda:
+
+- la **constancia de transmisión** con la huella SHA-256 del documento;
+- la fecha en que **se tiene por notificada**: el día hábil siguiente al envío (Ley 8687, art. 38);
+- el **acuse**: la fecha, la hora y la IP en que la persona abrió el enlace, si lo abre.
+
+El botón **Constancia** descarga todo eso en PDF para agregarlo al expediente.
+
+### Copia certificada del expediente y tomos
+
+En el expediente, **Copia certificada** arma un solo PDF con la certificación, la relación de documentos (folio, fecha, huella)
+y cada documento. Va con el sello electrónico de la institución si está configurado. Los expedientes grandes se dividen solos
+en **tomos** de hasta 200 folios, sin partir un documento entre dos tomos. Con la lista **Por tomo…** se certifica un tomo a la vez.
+
+### Atender la bandeja en orden
+
+En **Mi bandeja**, **Atender en orden** abre el primer pendiente. Al terminar, **Siguiente pendiente** abre el próximo sin volver
+a la lista. Sirve sobre todo desde el celular, con el sistema instalado como aplicación.
+
+### Correos que entran solos
+
+Si su unidad tiene un **buzón de captura**, los correos que llegan a esa cuenta se registran solos cada pocos minutos, con sus
+adjuntos. Si el asunto o el cuerpo traen un número de expediente (por ejemplo `EXP-2026-0042`), quedan archivados ahí. Los
+que parecen urgentes (un recurso de amparo, la Contraloría, «urgente») llevan la palabra clave «urgente», y la persona
+responsable recibe un aviso.
+
+### Datos de entes externos desde Hacienda
+
+Al agregar un ente externo nuevo, escriba su cédula física o jurídica y pulse **Traer de Hacienda**. El nombre se llena solo y
+se muestra su situación tributaria.
+
+## 14. Mi perfil y seguridad de la cuenta
 
 **Mi cuenta › Mi perfil**:
 
@@ -320,7 +367,7 @@ Las personas de gobiernos locales (las 84 municipalidades y los concejos municip
 
 Si pierde el teléfono de la verificación en dos pasos, pida a la persona administradora que la restablezca.
 
-## 14. Preguntas frecuentes
+## 15. Preguntas frecuentes
 
 **No veo un documento que sé que existe.** Su nivel de acceso o su unidad no lo permiten. Pida que se lo compartan o
 solicite el expediente en préstamo.

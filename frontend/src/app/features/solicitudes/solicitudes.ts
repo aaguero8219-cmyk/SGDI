@@ -18,9 +18,9 @@ import { EtiquetasService } from '@core/etiquetas.service';
 
 import { preguntar } from '@shared/pregunta';
 type TipoSolicitud = 'InformacionPublica' | 'Peticion' | 'AccesoDatos' | 'Rectificacion' | 'Cancelacion' | 'Oposicion';
-type EstadoSolicitud = 'Recibida' | 'EnTramite' | 'Atendida' | 'Rechazada' | 'Desistida';
+type EstadoSolicitud = 'Recibida' | 'EnTramite' | 'Atendida' | 'Rechazada' | 'Desistida' | 'Prevenida';
 type Resultado = 'Concedida' | 'Parcial' | 'Denegada' | 'Inadmisible';
-type Semaforo = 'en-plazo' | 'por-vencer' | 'vencida' | 'cerrada';
+type Semaforo = 'en-plazo' | 'por-vencer' | 'vencida' | 'cerrada' | 'prevenida';
 
 interface SolicitudLista {
   id: string; codigo: string; tipo: TipoSolicitud; solicitante: string; asunto: string; estado: EstadoSolicitud; recibidaEn: string; vence: string;
@@ -35,7 +35,12 @@ interface SolicitudDetalle {
   documentoEntrada: { id: string; codigo: string; titulo: string } | null; documentoRespuesta: { id: string; codigo: string; titulo: string } | null;
   documentos: DocumentoEntregado[]; puedeProrrogar: boolean; prorrogaMaxima: number; puedeComplementar: boolean;
   delPortal?: boolean; conClave?: boolean; adjuntos?: { id: string; nombreArchivo: string; tipoContenido: string; tamano: number }[];
+  prevencion: string | null; prevenidaEn: string | null; subsanarAntes: string | null; subsanacion: string | null; subsanadaEn: string | null;
+  puedePrevenir: boolean; puedeSubsanar: boolean;
 }
+interface FilaEstadistica { tipo: string; recibidas: number; atendidas: number; rechazadas: number; desistidas: number; abiertas: number; enPlazo: number; fueraDePlazo: number;
+  prorrogas: number; prevenciones: number; promedioDiasHabiles: number | null; }
+interface Estadistica { anio: number; porTipo: FilaEstadistica[]; total: FilaEstadistica; fundamento: string; }
 interface Resumen { abiertas: number; vencidas: number; porVencer: number; atendidasMes: number; }
 interface Feriado { id: string; fecha: string; nombre: string; anual: boolean; }
 interface Sujeto { tipo: 'Usuario' | 'Unidad' | 'Rol'; id: string; nombre: string; detalle: string | null; }
@@ -44,12 +49,13 @@ export const NOMBRE_TIPO_SOLICITUD: Record<TipoSolicitud, string> = {
   InformacionPublica: 'Información pública', Peticion: 'Derecho de petición', AccesoDatos: 'Acceso a datos personales',
   Rectificacion: 'Rectificación de datos', Cancelacion: 'Cancelación de datos', Oposicion: 'Oposición al tratamiento',
 };
-const NOMBRE_ESTADO: Record<EstadoSolicitud, string> = { Recibida: 'Recibida', EnTramite: 'En trámite', Atendida: 'Atendida', Rechazada: 'Denegada', Desistida: 'Desistida' };
+const NOMBRE_ESTADO: Record<EstadoSolicitud, string> = { Recibida: 'Recibida', EnTramite: 'En trámite', Atendida: 'Atendida', Rechazada: 'Denegada', Desistida: 'Desistida', Prevenida: 'Prevenida' };
 const NOMBRE_RESULTADO: Record<Resultado, string> = { Concedida: 'Concedida', Parcial: 'Concedida en parte', Denegada: 'Denegada', Inadmisible: 'Inadmisible' };
-const CLASE_SEMAFORO: Record<Semaforo, string> = { 'en-plazo': 'ok', 'por-vencer': 'aviso', vencida: 'error', cerrada: '' };
+const CLASE_SEMAFORO: Record<Semaforo, string> = { 'en-plazo': 'ok', 'por-vencer': 'aviso', vencida: 'error', cerrada: '', prevenida: 'aviso' };
 
 function textoPlazo(s: { semaforo: Semaforo; restantes: number }): string {
   if (s.semaforo === 'cerrada') return 'Cerrada';
+  if (s.semaforo === 'prevenida') return 'Prevenida: espera que la persona subsane';
   if (s.restantes < 0) return `Vencida hace ${-s.restantes} día(s) hábil(es)`;
   if (s.restantes === 0) return 'Vence hoy';
   return `${s.restantes} día(s) hábil(es)`;
@@ -83,6 +89,7 @@ function textoPlazo(s: { semaforo: Semaforo; restantes: number }): string {
 
     <div class="pestanas" appPestanas="panel-solicitudes" aria-label="Secciones" style="margin-bottom:1rem">
       <button type="button" role="tab" [attr.aria-selected]="pestana() === 'lista'" (click)="pestana.set('lista')"><app-icono nombre="message-square-text" [tam]="16" />Solicitudes</button>
+      <button type="button" role="tab" [attr.aria-selected]="pestana() === 'estadistica'" (click)="abrirEstadistica()"><app-icono nombre="chart-column" [tam]="16" />Estadística anual</button>
       @if (gestiona) { <button type="button" role="tab" [attr.aria-selected]="pestana() === 'calendario'" (click)="abrirCalendario()"><app-icono nombre="calendar" [tam]="16" />Días no hábiles</button> }
     </div>
 
@@ -112,6 +119,25 @@ function textoPlazo(s: { semaforo: Semaforo; restantes: number }): string {
             } @empty { <tr><td colspan="7"><app-vacio icono="message-square-text" titulo="Sin solicitudes" texto="No hay solicitudes con estos filtros." /></td></tr> }
           </tbody>
         </table></div>
+      </section>
+    } @else if (pestana() === 'estadistica') {
+      <section class="tarjeta">
+        <div class="tarjeta-cab"><div><h2>Estadística anual de solicitudes</h2><p class="pequeno tenue">{{ est()?.fundamento }}</p></div>
+          <select class="entrada compacta" name="anioEst" [ngModel]="anioEst()" (ngModelChange)="anioEst.set(+$event); abrirEstadistica()" aria-label="Año">
+            @for (a of aniosEst; track a) { <option [ngValue]="a">{{ a }}</option> }
+          </select></div>
+        @if (est(); as e) {
+          <div class="tabla-envoltura"><table class="tabla">
+            <caption class="solo-lectores">Solicitudes del {{ e.anio }} por tipo</caption>
+            <thead><tr><th>Tipo</th><th>Recibidas</th><th>Atendidas</th><th>Denegadas</th><th>Desistidas</th><th>Abiertas</th><th>En plazo</th><th>Fuera de plazo</th><th>Prórrogas</th><th>Prevenciones</th><th>Promedio (días hábiles)</th></tr></thead>
+            <tbody>
+              @for (f of e.porTipo.concat([e.total]); track f.tipo) {
+                <tr [style.font-weight]="f.tipo === 'Total' ? 600 : null"><td>{{ f.tipo }}</td><td>{{ f.recibidas }}</td><td>{{ f.atendidas }}</td><td>{{ f.rechazadas }}</td><td>{{ f.desistidas }}</td>
+                  <td>{{ f.abiertas }}</td><td>{{ f.enPlazo }}</td><td>{{ f.fueraDePlazo }}</td><td>{{ f.prorrogas }}</td><td>{{ f.prevenciones }}</td><td>{{ f.promedioDiasHabiles ?? '—' }}</td></tr>
+              }
+            </tbody>
+          </table></div>
+        }
       </section>
     } @else {
       <section class="tarjeta">
@@ -190,7 +216,10 @@ export class Solicitudes implements OnInit {
   protected readonly canales = computed(() => this.etq.activos('canal_solicitud', ['Ventanilla', 'Correo electrónico', 'Portal web', 'Correo postal', 'Teléfono']));
   private readonly dlg = viewChild<ElementRef<HTMLDialogElement>>('dlg');
 
-  protected readonly pestana = signal<'lista' | 'calendario'>('lista');
+  protected readonly pestana = signal<'lista' | 'calendario' | 'estadistica'>('lista');
+  protected readonly est = signal<Estadistica | null>(null);
+  protected readonly anioEst = signal(new Date().getFullYear());
+  protected readonly aniosEst = [0, 1, 2, 3, 4].map((i) => new Date().getFullYear() - i);
   protected readonly lista = signal<SolicitudLista[]>([]);
   protected readonly resumen = signal<Resumen | null>(null);
   protected readonly q = signal('');
@@ -299,6 +328,15 @@ export class Solicitudes implements OnInit {
     }
   }
 
+  protected async abrirEstadistica(): Promise<void> {
+    this.pestana.set('estadistica');
+    try {
+      this.est.set(await firstValueFrom(this.http.get<Estadistica>(`/api/solicitudes/estadistica?anio=${this.anioEst()}`)));
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    }
+  }
+
   protected async abrirCalendario(): Promise<void> {
     this.pestana.set('calendario');
     try {
@@ -345,14 +383,28 @@ export class Solicitudes implements OnInit {
       <div [class]="'aviso-banda ' + (s.semaforo === 'vencida' ? 'error' : s.semaforo === 'por-vencer' ? 'aviso' : s.semaforo === 'cerrada' ? 'ok' : 'info')" style="margin-bottom:1rem">
         <app-icono [nombre]="s.semaforo === 'cerrada' ? 'circle-check' : 'hourglass'" />
         <div>@if (s.semaforo === 'cerrada') { <b>{{ estadoNombre(s.estado) }}</b>@if (s.respondidaEn) { el {{ s.respondidaEn | fecha }} } }
-          @else { <b>{{ plazo(s) }}.</b> Vence el {{ s.vence | fecha: false }} ({{ s.plazoDias }} días hábiles desde el {{ s.recibidaEn | fecha: false }}@if (s.prorrogaDias) { , más {{ s.prorrogaDias }} de prórroga }). }</div>
+          @else if (s.semaforo === 'prevenida') { <b>Prevenida.</b> La persona tiene hasta el {{ s.subsanarAntes | fecha: false }} para subsanar; si no lo hace, la solicitud se archiva sola (Ley 10554). Cuando subsane, el plazo de {{ s.plazoDias }} días hábiles corre completo desde ese día. }
+          @else { <b>{{ plazo(s) }}.</b> Vence el {{ s.vence | fecha: false }} ({{ s.plazoDias }} días hábiles desde el {{ (s.subsanadaEn ?? s.recibidaEn) | fecha: false }}@if (s.subsanadaEn) { , cuando se subsanó }@if (s.prorrogaDias) { , más {{ s.prorrogaDias }} de prórroga }). }</div>
       </div>
+
+      @if (s.puedeSubsanar) {
+        <form class="tarjeta" (ngSubmit)="subsanar(s)" novalidate style="margin-bottom:1rem">
+          <div class="tarjeta-cab"><div><h2>Registrar la subsanación</h2><p class="pequeno tenue">Si la persona trajo lo que se le previno por otro medio (ventanilla, correo), regístrelo aquí. Desde el portal lo hace ella misma.</p></div></div>
+          <label class="campo"><span>Qué aportó <em>*</em></span><textarea name="subTexto" rows="3" maxlength="4000" [ngModel]="subTexto()" (ngModelChange)="subTexto.set($event)"></textarea></label>
+          <button class="btn" type="submit" [disabled]="subTexto().trim().length < 3"><app-icono nombre="check" [tam]="16" />Registrar subsanación</button>
+        </form>
+      }
 
       <div class="rejilla r-principal">
         <div class="pila">
           <section class="tarjeta">
             <div class="tarjeta-cab"><h2>Solicitud</h2></div>
             <p style="white-space:pre-line;margin-bottom:1rem">{{ s.detalle }}</p>
+            @if (s.prevencion) {
+              <div class="aviso-banda aviso pequeno" style="margin-bottom:.8rem"><app-icono nombre="circle-alert" />
+                <div><b>Prevención del {{ s.prevenidaEn | fecha }}:</b> {{ s.prevencion }}
+                  @if (s.subsanacion) { <br /><b>Subsanó el {{ s.subsanadaEn | fecha }}:</b> {{ s.subsanacion }} }</div></div>
+            }
             @if (s.adjuntos?.length) {
               <ul class="lista" aria-label="Archivos que adjuntó la persona" style="margin-bottom:1rem">
                 @for (a of s.adjuntos; track a.id) {
@@ -443,6 +495,13 @@ export class Solicitudes implements OnInit {
                 <button class="btn sec" type="submit" [disabled]="!destino()"><app-icono nombre="send" [tam]="16" />Asignar@if (destino(); as d) { a {{ d.nombre }} }</button>
               </form>
             }
+            @if (s.puedePrevenir) {
+              <form class="tarjeta" (ngSubmit)="prevenir(s)" novalidate>
+                <div class="tarjeta-cab"><div><h2>Prevenir</h2><p class="pequeno tenue">Si la solicitud no es clara o le falta algo, pídale a la persona que la aclare o complete. Solo dentro de los 3 días hábiles desde que se recibió y una sola vez (Ley 10554); tendrá 5 días hábiles para subsanar.</p></div></div>
+                <label class="campo"><span>Qué debe aclarar o completar <em>*</em></span><textarea name="prevTexto" rows="3" maxlength="2000" [ngModel]="prevTexto()" (ngModelChange)="prevTexto.set($event)"></textarea></label>
+                <button class="btn sec" type="submit" [disabled]="prevTexto().trim().length < 10"><app-icono nombre="circle-alert" [tam]="16" />Enviar prevención</button>
+              </form>
+            }
             @if (s.puedeProrrogar && s.prorrogaMaxima > 0) {
               <form class="tarjeta" (ngSubmit)="prorrogar(s)" novalidate>
                 <div class="tarjeta-cab"><div><h2>Prórroga</h2><p class="pequeno tenue">Una sola vez, antes del vencimiento y con motivo; comuníquela a la persona.</p></div></div>
@@ -506,6 +565,8 @@ export class Solicitud implements OnInit {
   protected readonly destino = signal<Sujeto | null>(null);
   protected readonly unidades = signal<Unidad[]>([]);
   protected readonly pDias = signal(5);
+  protected readonly prevTexto = signal('');
+  protected readonly subTexto = signal('');
   protected readonly pMotivo = signal('');
   protected readonly rResultado = signal<Resultado>('Concedida');
   protected readonly rTexto = signal('');
@@ -560,6 +621,15 @@ export class Solicitud implements OnInit {
     if (await this.accion(firstValueFrom(this.http.post(`/api/solicitudes/${s.id}/asignar`, cuerpo)), `Solicitud asignada a ${d.nombre}.`)) {
       this.destino.set(null); this.sujetos.set([]); this.buscar.set('');
     }
+  }
+
+  protected async prevenir(s: SolicitudDetalle): Promise<void> {
+    if (!await preguntar('¿Enviar la prevención? El plazo se detiene hasta que la persona subsane, y solo se puede prevenir una vez.')) return;
+    if (await this.accion(firstValueFrom(this.http.post(`/api/solicitudes/${s.id}/prevenir`, { texto: this.prevTexto().trim() })), 'Prevención enviada a la persona.')) this.prevTexto.set('');
+  }
+
+  protected async subsanar(s: SolicitudDetalle): Promise<void> {
+    if (await this.accion(firstValueFrom(this.http.post(`/api/solicitudes/${s.id}/subsanar`, { texto: this.subTexto().trim() })), 'Subsanación registrada: el plazo corre de nuevo.')) this.subTexto.set('');
   }
 
   protected async prorrogar(s: SolicitudDetalle): Promise<void> {

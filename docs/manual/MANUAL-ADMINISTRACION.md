@@ -17,7 +17,8 @@ SGDI y qué parametrizar, cómo gestionar la seguridad y cómo operar el servido
 9. [Bitácora y auditoría](#9-bitacora-y-auditoria)
 10. [Migración de datos](#10-migracion-de-datos)
 11. [Operación del servidor](#11-operacion-del-servidor)
-12. [Lista de verificación antes de salir a producción](#12-lista-de-verificacion-antes-de-salir-a-produccion)
+12. [Cumplimiento normativo y automatización](#12-cumplimiento-normativo-y-automatizacion)
+13. [Lista de verificación antes de salir a producción](#13-lista-de-verificacion-antes-de-salir-a-produccion)
 
 ---
 
@@ -231,7 +232,50 @@ Resumen. El detalle está en [deploy/LEAME.md](../../deploy/LEAME.md).
   prueba de penetración externa.
 - **Carga.** `deploy/carga/carga.js` (k6) mide los tiempos de respuesta con volumen real en un ambiente de pruebas.
 
-## 12. Lista de verificación antes de salir a producción
+## 12. Cumplimiento normativo y automatización
+
+| Tema | Dónde | Fundamento |
+|---|---|---|
+| Prevención (3 días hábiles), subsanación (5), prórroga de hasta un mes y estadística anual | Solicitudes | Ley 10554 |
+| Publicación de oficio en formatos abiertos (CSV y JSON, licencia CC BY 4.0) | Portal › Datos abiertos | Ley 10554; Ley 8968 en lo que se excluye |
+| Aviso de privacidad, consentimientos, vulneraciones y entrega de los datos de una persona | Datos personales | Ley 8968 y su reglamento |
+| Sello electrónico obligatorio del índice y metadatos que no cambian tras el cierre | Parametrización › Firma digital | Ley 8454; NTN del Archivo Nacional |
+| Copia certificada del expediente, completa o por tomo | Expedientes | CPCA, art. 51 |
+| Conversión automática a PDF/A de los formatos de oficina (cada noche, hasta 50 archivos) | Preservación | Política de formatos del Archivo Nacional |
+| Copia auténtica de lo digitalizado: mínimo 300 ppi y una hoja de certificación con su huella | Digitalización | NTN de digitalización |
+| Notificación formal con constancia y acuse | Ficha del documento | LGAP, arts. 239-247; Ley 8687, art. 38 |
+| Solicitud de autorización a la CNSED y aval obligatorio antes de eliminar | Retención › acta de eliminación | Ley 7202, art. 33, y su reglamento |
+| PDF/UA en los documentos que emite el sistema y revisión automática de accesibilidad en cada compilación | Todo el sistema; CI | Ley 7600; Ley 8661; WCAG 2.2 AA |
+
+**Tareas automáticas.** Cada 10 minutos el servidor revisa:
+
+- las prevenciones vencidas;
+- las vulneraciones de datos sin aviso, una vez al día;
+- los reportes programados (los semanales el lunes y los mensuales el día 1);
+- los buzones de captura;
+- la migración a PDF/A, una vez al día después de las 3:00;
+- la **disposición del mes**: el primer día del mes avisa a Archivo y al Comité qué ya cumplió su plazo, y recuerda las
+  transferencias del cronograma 15, 7 y 1 día antes.
+
+**Buzones de captura** (Administración › Buzones de captura). Configure el servidor IMAP, la cuenta y una **contraseña de
+aplicación**, que se guarda cifrada. Indique también la persona responsable, la serie donde quedan los correos sin número
+de expediente y, si quiere, los remitentes aceptados (dominios o direcciones). **Revisar ahora** prueba la conexión.
+
+**Parámetros nuevos** (Parametrización):
+
+- **Folios por tomo** (200);
+- **Consultar cédulas en Hacienda** (activo);
+- **La eliminación requiere aval externo** (ahora activo por defecto);
+- **Migrar a PDF/A automáticamente** (activo).
+
+**Por confirmar en el SCIJ antes de citarlas en documentos formales:**
+
+- si ya existe el reglamento de la Ley 10554;
+- si la NTN-006 de 2025 está vigente;
+- si hay una Política de Formatos posterior a la 1.0;
+- el plazo para avisar una vulneración según el Decreto 37554-JP (el sistema usa 5 días hábiles).
+
+## 13. Lista de verificación antes de salir a producción
 
 - [ ] *Preparación para producción* sin pendientes.
 - [ ] `admin` con la contraseña cambiada y MFA, o desactivada.

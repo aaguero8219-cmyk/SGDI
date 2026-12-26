@@ -63,6 +63,7 @@ public static class Permisos
     public const string PreservacionGestionar = "preservacion.gestionar";
     public const string DescripcionGestionar = "descripcion.gestionar";
     public const string FlujosGestionar = "flujos.gestionar";
+    public const string PrivacidadGestionar = "privacidad.gestionar";
 
     public sealed record Definicion(string Codigo, string Modulo, string Nombre, string Descripcion, bool Critico = false);
 
@@ -116,6 +117,7 @@ public static class Permisos
         new(FirmaDigitalAdministrar, "Producción documental", "Administrar la firma digital certificada", "Ver el servicio de firma, sus anclas de confianza y el inventario de sellos, y volver a sellar."),
         new(SolicitudesGestionar, "Transparencia", "Gestionar solicitudes de información", "Registrar, asignar, prorrogar y responder solicitudes de información pública, de petición y de datos personales; administrar los días no hábiles.", true),
         new(SolicitudesAtender, "Transparencia", "Atender solicitudes asignadas", "Ver y responder las solicitudes asignadas a la persona o a su unidad."),
+        new(PrivacidadGestionar, "Transparencia", "Proteger los datos personales", "Publicar el aviso de privacidad, consultar los consentimientos, registrar vulneraciones de datos y avisar a las personas afectadas, y exportar los datos de una persona (Ley 8968).", true),
         new(VersionPublica, "Transparencia", "Generar versiones públicas", "Crear copias de un documento con los datos confidenciales o personales tachados de forma irreversible.", true),
         new(FlujosGestionar, "Producción documental", "Diseñar flujos de trabajo", "Crear y modificar los flujos de revisión, aprobación y visto bueno, y cancelar flujos en curso."),
         new(DescripcionGestionar, "Archivo", "Describir el archivo", "Redactar las descripciones ISAD(G) del fondo, las series y los expedientes y los registros de autoridad ISAAR(CPF), exportarlos en EAD y EAC-CPF y publicarlos en el portal de consulta."),

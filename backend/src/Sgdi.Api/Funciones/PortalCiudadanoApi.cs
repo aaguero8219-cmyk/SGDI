@@ -51,7 +51,8 @@ public sealed record CiudadanoSolicitudDto(string Codigo, TipoSolicitud Tipo, st
 public sealed record CiudadanoDocumentoDto(Guid Id, string Codigo, string Titulo, string? NombreArchivo, long Tamano);
 public sealed record CiudadanoSolicitudDetalleDto(string Codigo, TipoSolicitud Tipo, string TipoNombre, string Asunto, string Detalle, EstadoSolicitud Estado,
     ResultadoSolicitud? Resultado, DateTimeOffset RecibidaEn, DateOnly Vence, int ProrrogaDias, string? MotivoProrroga, DateTimeOffset? RespondidaEn,
-    string? Respuesta, string? Fundamento, IReadOnlyList<CiudadanoDocumentoDto> Documentos, bool PuedeOpinar = false);
+    string? Respuesta, string? Fundamento, IReadOnlyList<CiudadanoDocumentoDto> Documentos, bool PuedeOpinar = false,
+    string? Prevencion = null, DateOnly? SubsanarAntes = null, string? Subsanacion = null);
 
 /// <summary>
 /// Portal ciudadano: las personas externas crean su cuenta (con verificación del correo), presentan solicitudes de
@@ -105,9 +106,11 @@ public static class PortalCiudadanoApi
             .RequireAuthorization(new AuthorizationPolicyBuilder(Esquema).RequireAuthenticatedUser().RequireClaim(ReclamoTipo, "ciudadano").Build());
         g.MapGet("/yo", Yo);
         g.MapPut("/yo/avisos", CambiarAvisos);
+        g.MapGet("/yo/datos", (HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora, CancellationToken ct) => PrivacidadApi.MisDatosAsync(Cuenta(http.User), db, bitacora, ct));
         g.MapGet("/solicitudes", MisSolicitudes);
         g.MapPost("/solicitudes", Solicitar).RequireRateLimiting("auth");
         g.MapGet("/solicitudes/{codigo}", MiSolicitud);
+        g.MapPost("/solicitudes/{codigo}/subsanar", Subsanar);
         g.MapGet("/solicitudes/{codigo}/documentos/{documentoId:guid}", Descargar);
         // Gobiernos locales: acceso a expedientes (lista de municipalidades, solicitud, consulta).
         AccesosMunicipalesApi.MapearPortal(p, g);
@@ -335,6 +338,8 @@ public static class PortalCiudadanoApi
         c.HashContrasena = Hasher.HashPassword(c, s.Contrasena);
         var codigo = NuevoCodigo(c, "verificar", ahora);
         await db.SaveChangesAsync(ct);
+        await PrivacidadApi.RegistrarConsentimientoAsync(db, c.Id, correo, "Cuenta del portal ciudadano: atender sus solicitudes y avisarle de su trámite",
+            http.Connection.RemoteIpAddress?.ToString(), reloj.GetUtcNow(), ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Seguridad, "ciudadano.registro", Descripcion: $"Registro en el portal ciudadano de {correo}.",
             EntidadTipo: "CuentaCiudadana", EntidadId: c.Id.ToString(), Usuario: "ciudadano:" + correo), ct);
         if (codigo is not null) await EnviarAsync(http, c.Correo, c.NombreCompleto, "Active su cuenta del portal", "Active su cuenta", "Use este código para confirmar su correo y activar la cuenta:", codigo, null, ct, "cuenta.activacion", c.Id, null);
@@ -534,7 +539,7 @@ public static class PortalCiudadanoApi
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "solicitud.registro",
             Descripcion: $"Solicitud {sol.Codigo} ({SolicitudesApi.NombreTipo(sol.Tipo)}) presentada en el portal ciudadano por {c.Correo}; vence el {sol.Vence:yyyy-MM-dd} ({plazo} días hábiles).",
             EntidadTipo: "SolicitudInformacion", EntidadId: sol.Id.ToString(), Usuario: "ciudadano:" + c.Correo), ct);
-        await avisos.APermisoAsync(Permisos.SolicitudesGestionar, new Aviso("solicitud.portal", $"Solicitud nueva del portal: {sol.Codigo}",
+        await avisos.APermisoAsync(Permisos.SolicitudesGestionar, new Aviso("solicitud.portal", (ClasificadorUrgencia.Evaluar(sol.Asunto, sol.Detalle) is (true, var urg) ? $"URGENTE ({urg}): " : "") + $"Solicitud nueva del portal: {sol.Codigo}",
             $"{SolicitudesApi.NombreTipo(sol.Tipo)}: {sol.Asunto}. Vence el {sol.Vence:dd/MM/yyyy}.", $"/solicitudes/{sol.Id}"), null, ct);
         await EnviarAsync(http, c.Correo, c.NombreCompleto, $"Recibimos su solicitud {sol.Codigo}", $"Solicitud {sol.Codigo} recibida",
             $"Registramos su solicitud «{sol.Asunto}». El plazo de respuesta vence el {sol.Vence:dd/MM/yyyy}. Le avisaremos por correo cuando esté atendida.", null, $"/portal/solicitudes/{sol.Codigo}", ct, "solicitud.recibo", c.Id, sol.Id);
@@ -565,7 +570,8 @@ public static class PortalCiudadanoApi
         }
         return new CiudadanoSolicitudDetalleDto(s.Codigo, s.Tipo, SolicitudesApi.NombreTipo(s.Tipo), s.Asunto, s.Detalle, s.Estado, s.Resultado, s.RecibidaEn, s.Vence,
             s.ProrrogaDias, s.ProrrogaDias > 0 ? s.MotivoProrroga : null, s.RespondidaEn, cerrada ? s.Respuesta : null, cerrada ? s.Fundamento : null, docs,
-            s.Estado is EstadoSolicitud.Atendida or EstadoSolicitud.Rechazada && !await db.Encuestas.AnyAsync(e => e.SolicitudId == s.Id, ct));
+            s.Estado is EstadoSolicitud.Atendida or EstadoSolicitud.Rechazada && !await db.Encuestas.AnyAsync(e => e.SolicitudId == s.Id, ct),
+            s.Prevencion, s.SubsanarAntes, s.Subsanacion);
     }
 
     /// <summary>Solo documentos entregados en una solicitud atendida de la propia cuenta, de nivel público y vigentes.</summary>
@@ -687,10 +693,12 @@ public static class PortalCiudadanoApi
         pr.SolicitudId = sol.Id;
         foreach (var a in await db.AdjuntosSolicitud.Where(a => a.PresentacionId == pr.Id).ToListAsync(ct)) a.SolicitudId = sol.Id;
         await db.SaveChangesAsync(ct);
+        await PrivacidadApi.RegistrarConsentimientoAsync(db, null, pr.Correo, $"Solicitud {sol.Codigo} presentada sin cuenta: atenderla y comunicar la respuesta",
+            http.Connection.RemoteIpAddress?.ToString(), ahora, ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "solicitud.registro",
             Descripcion: $"Solicitud {sol.Codigo} ({SolicitudesApi.NombreTipo(sol.Tipo)}) presentada en el portal sin cuenta por {pr.Correo} (correo confirmado); vence el {sol.Vence:yyyy-MM-dd} ({plazo} días hábiles).",
             EntidadTipo: "SolicitudInformacion", EntidadId: sol.Id.ToString(), Usuario: "ciudadano:" + pr.Correo), ct);
-        await avisos.APermisoAsync(Permisos.SolicitudesGestionar, new Aviso("solicitud.portal", $"Solicitud nueva del portal: {sol.Codigo}",
+        await avisos.APermisoAsync(Permisos.SolicitudesGestionar, new Aviso("solicitud.portal", (ClasificadorUrgencia.Evaluar(sol.Asunto, sol.Detalle) is (true, var urg) ? $"URGENTE ({urg}): " : "") + $"Solicitud nueva del portal: {sol.Codigo}",
             $"{SolicitudesApi.NombreTipo(sol.Tipo)}: {sol.Asunto}. Vence el {sol.Vence:dd/MM/yyyy}.", $"/solicitudes/{sol.Id}"), null, ct);
         await EnviarAsync(http, pr.Correo, pr.Nombre, $"Recibimos su solicitud {sol.Codigo}", $"Solicitud {sol.Codigo} recibida",
             $"Registramos su solicitud «{sol.Asunto}». El plazo de respuesta vence el {sol.Vence:dd/MM/yyyy}. Para consultar su estado sin cuenta use el número {sol.Codigo} y la clave {Formato(clave)}. Guárdela: no se la volveremos a mostrar. Le avisaremos por correo cuando esté atendida.",
@@ -906,6 +914,28 @@ public static class PortalCiudadanoApi
     }
 
     /// <summary>La persona se entera de la prórroga y de la nueva fecha (la ley exige comunicarla antes del vencimiento).</summary>
+    /// <summary>La persona responde la prevención desde el portal: el plazo de respuesta corre de nuevo desde hoy.</summary>
+    private static async Task<IResult> Subsanar(string codigo, SolicitudSubsanacion s, HttpContext http, SgdiDbContext db, IServicioParametros parametros,
+        IRegistroBitacora bitacora, ServicioNotificaciones avisos, TimeProvider reloj, CancellationToken ct)
+    {
+        var id = Cuenta(http.User);
+        var sol = await db.Solicitudes.Include(x => x.Documentos).ThenInclude(d => d.Documento).FirstOrDefaultAsync(x => x.Codigo == codigo && x.CuentaCiudadanaId == id, ct);
+        if (sol is null) return Respuestas.NoEncontrado("La solicitud");
+        var r = await SolicitudesApi.SubsanarAsync(sol, s.Texto, http.User.FindFirstValue("unique_name"), db, parametros, bitacora, avisos, reloj, ct);
+        return r is IStatusCodeHttpResult { StatusCode: >= 400 } ? r : Results.Ok(await DetalleAsync(db, sol, ct));
+    }
+
+    /// <summary>Correo a la persona con la prevención (qué aclarar o completar y hasta cuándo).</summary>
+    public static async Task AvisarPrevencionAsync(IServiceProvider sp, SolicitudInformacion sol, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(sol.SolicitanteCorreo)) return;
+        await EnviarAsync(sp, sol.SolicitanteCorreo, sol.SolicitanteNombre, $"Su solicitud {sol.Codigo} necesita una aclaración", $"Solicitud {sol.Codigo}: prevención",
+            $"Para atender su solicitud «{sol.Asunto}» necesitamos que aclare o complete lo siguiente: {sol.Prevencion} Tiene hasta el {sol.SubsanarAntes:dd/MM/yyyy} (5 días hábiles). " +
+            "El plazo de respuesta empieza a correr de nuevo cuando lo haga; si no lo hace a tiempo, la solicitud se archivará (Ley 10554)." +
+            (sol.CuentaCiudadanaId is null ? " Puede responder en la ventanilla o por el mismo medio en que la presentó." : " Puede responder desde el portal, en «Mis solicitudes»."),
+            null, Enlace(sol), ct, "solicitud.prevencion", sol.CuentaCiudadanaId, sol.Id);
+    }
+
     public static async Task AvisarProrrogaAsync(HttpContext http, SolicitudInformacion sol, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(sol.SolicitanteCorreo)) return;

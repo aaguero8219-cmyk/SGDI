@@ -157,6 +157,10 @@ public static class FirmaDigitalApi
         "PAdES_BASELINE_LT" => "B-LT: con sello de tiempo y validación incrustada; falta el sello de archivo.",
         "PAdES_BASELINE_T" => "B-T: con sello de tiempo, sin validación incrustada.",
         "PAdES_BASELINE_B" => "B-B: firma básica, sin sello de tiempo.",
+        "XAdES_BASELINE_LTA" or "CAdES_BASELINE_LTA" or "JAdES_BASELINE_LTA" => $"{nivel[..5]} B-LTA: con sello de tiempo, validación incrustada y sello de archivo (conservación a largo plazo).",
+        "XAdES_BASELINE_LT" or "CAdES_BASELINE_LT" or "JAdES_BASELINE_LT" => $"{nivel[..5]} B-LT: con sello de tiempo y validación incrustada; falta el sello de archivo.",
+        "XAdES_BASELINE_T" or "CAdES_BASELINE_T" or "JAdES_BASELINE_T" => $"{nivel[..5]} B-T: con sello de tiempo, sin validación incrustada.",
+        "XAdES_BASELINE_B" or "CAdES_BASELINE_B" or "JAdES_BASELINE_B" => $"{nivel[..5]} B-B: firma básica, sin sello de tiempo.",
         null => null,
         _ => nivel.Replace('_', ' '),
     };
@@ -496,6 +500,9 @@ public static class FirmaDigitalApi
         return Results.Ok(new { resultado = ok == items.Count ? "Válida" : $"{ok} de {items.Count} firmados", documentos = resultados });
     }
 
+    private static async Task<bool> ExigeSelloAsync(SgdiDbContext db, CancellationToken ct)
+        => await db.Parametros.AsNoTracking().Where(p => p.Clave == ClavesParametro.FirmaDigitalExigirSello).Select(p => p.Valor).FirstOrDefaultAsync(ct) is not "false";
+
     /// <summary>Arma la firma de un documento, la valida con la política del verificador y solo entonces guarda la versión nueva.</summary>
     internal static async Task<ResultadoItemLote> FirmarItemAsync(SesionFirmaDigital s, ItemLoteFirma item, string valorFirma, List<string> cadena, X509Certificate2 cert,
         Usuario usuario, SgdiDbContext db, ClienteFirmaDigital cliente, VersionesFirmadas versiones, IRegistroBitacora bitacora, CancellationToken ct)
@@ -520,6 +527,14 @@ public static class FirmaDigitalApi
                 var error = $"La firma resultante es {resultado.ToLowerInvariant()}: {explicacion}";
                 await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "documento.firma_certificada", ResultadoEvento.Fallo, SeveridadEvento.Alta,
                     $"Firma certificada de {doc.Codigo} rechazada: {error}", "Documento", doc.Id.ToString()), ct);
+                return Mal(error);
+            }
+            // Política de Formatos del MICITT: la firma lleva sello de tiempo de una TSA. Sin sello no se acepta (salvo que se desactive).
+            if ((mia.Sellos.Count == 0 || (mia.Nivel ?? "").EndsWith("_B", StringComparison.Ordinal)) && await ExigeSelloAsync(db, ct))
+            {
+                const string error = "La firma no trae sello de tiempo. La Política de Formatos Oficiales exige firmas con sello de una TSA (en Costa Rica, la del BCCR): revise la configuración de la TSA del servicio de firma.";
+                await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "documento.firma_certificada", ResultadoEvento.Fallo, SeveridadEvento.Alta,
+                    $"Firma certificada de {doc.Codigo} rechazada: sin sello de tiempo.", "Documento", doc.Id.ToString()), ct);
                 return Mal(error);
             }
             var nueva = await versiones.GuardarAsync(doc, firmado, FormatosFirma.NombreFirmado(v.NombreArchivo, item.Formato), usuario.Id,

@@ -36,7 +36,7 @@ public static class PortalAcuerdosApi
     public sealed record ActaPublica(Guid Id, string Organo, string CodigoOrgano, string Sesion, TipoSesionOrgano Tipo, DateOnly Fecha, DateTimeOffset Publicada, bool Firmada);
 
     /// <summary>Actas aprobadas que la Secretaría publicó (o se publicaron solas al aprobarse) en órganos que publican en el portal.</summary>
-    private static IQueryable<SesionOrgano> ActasPublicadas(SgdiDbContext db)
+    internal static IQueryable<SesionOrgano> ActasPublicadas(SgdiDbContext db)
         => from s in db.SesionesOrgano.AsNoTracking()
            join o in db.OrganosColegiados.AsNoTracking() on s.OrganoId equals o.Id
            where o.PublicarEnPortal && o.Activo && s.ActaAprobada && s.ActaPublicadaEn != null && s.ActaPublica != null
@@ -83,7 +83,7 @@ public static class PortalAcuerdosApi
         _ => "En ejecución",
     };
 
-    private static IQueryable<Acuerdo> Base(SgdiDbContext db)
+    internal static IQueryable<Acuerdo> Base(SgdiDbContext db)
         => from a in db.Acuerdos.AsNoTracking()
            join o in db.OrganosColegiados.AsNoTracking() on a.OrganoId equals o.Id
            where o.PublicarEnPortal && o.Activo && a.NivelAcceso == NivelesAcceso.Publico && a.Firme && !a.RetiradoDelPortal && Publicables.Contains(a.Estado)

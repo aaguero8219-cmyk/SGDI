@@ -222,6 +222,18 @@ public static class BusquedaReportes
     /// <summary>Exporta una sección del resumen en CSV (UTF-8 con BOM). La exportación queda en la bitácora.</summary>
     private static async Task<IResult> Exportar(string seccion, SgdiDbContext db, TimeProvider reloj, IRegistroBitacora bitacora, CancellationToken ct, int meses = 12)
     {
+        var csv = await CsvAsync(seccion, db, reloj, meses, ct);
+        if (csv is null) return Respuestas.Validacion("seccion", "Sección desconocida.");
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "reporte.exportacion", Descripcion: $"Exportación del reporte «{seccion}»."), ct);
+        return Results.File(csv, "text/csv; charset=utf-8", $"reporte-{seccion}.csv");
+    }
+
+    internal static readonly string[] Secciones = ["documentos", "tipos", "niveles", "unidades", "fases", "prestamos", "distribucion", "productores"];
+
+    /// <summary>Una sección del resumen en CSV (UTF-8 con BOM); null si la sección no existe.</summary>
+    internal static async Task<byte[]?> CsvAsync(string seccion, SgdiDbContext db, TimeProvider reloj, int meses, CancellationToken ct)
+    {
+        if (!Secciones.Contains(seccion)) return null;
         var r = await CalcularAsync(db, reloj, Math.Clamp(meses, 1, 36), ct);
         var sb = new StringBuilder();
         void Series(string col, IReadOnlyList<SerieDato> s) { sb.Append($"Clave;{col};Valor\r\n"); foreach (var x in s) sb.Append($"{C(x.Clave)};{C(x.Etiqueta)};{x.Valor}\r\n"); }
@@ -244,10 +256,9 @@ public static class BusquedaReportes
                 sb.Append("Estructura;Código;Área o proceso;Ruta;Expedientes;Abiertos;Documentos;Por transferir\r\n");
                 foreach (var f in r.Productores ?? []) sb.Append($"{(f.Dimension == "Organica" ? "Orgánica" : "Procesos")};{C(f.Codigo)};{C(f.Nombre)};{C(f.Ruta)};{f.Expedientes};{f.Abiertos};{f.Documentos};{f.PorTransferir}\r\n");
                 break;
-            default: return Respuestas.Validacion("seccion", "Sección desconocida.");
+            default: return null;
         }
-        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "reporte.exportacion", Descripcion: $"Exportación del reporte «{seccion}»."), ct);
-        return Results.File(Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(sb.ToString())).ToArray(), "text/csv; charset=utf-8", $"reporte-{seccion}.csv");
+        return Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
     }
 
     private static double? Promedio(IEnumerable<double> horas) => horas.Any() ? Math.Round(horas.Average(), 1) : null;

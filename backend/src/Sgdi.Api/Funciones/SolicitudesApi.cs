@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using System.Text;
@@ -27,6 +28,11 @@ public sealed record SolicitudRespuesta(ResultadoSolicitud Resultado, [Required,
     [MaxLength(30)] string? DocumentoRespuesta);
 public sealed record SolicitudAdjunto([Required, MaxLength(30)] string Codigo);
 public sealed record SolicitudComplemento([Required, MinLength(1), MaxLength(20)] string[] Codigos, [MaxLength(1000)] string? Nota);
+public sealed record SolicitudPrevencion([Required, MinLength(10), MaxLength(2000)] string Texto);
+public sealed record SolicitudSubsanacion([Required, MinLength(3), MaxLength(4000)] string Texto);
+public sealed record EstadisticaTipoDto(string Tipo, int Recibidas, int Atendidas, int Rechazadas, int Desistidas, int Abiertas, int EnPlazo, int FueraDePlazo,
+    int Prorrogas, int Prevenciones, double? PromedioDiasHabiles);
+public sealed record EstadisticaSolicitudesDto(int Anio, IReadOnlyList<EstadisticaTipoDto> PorTipo, EstadisticaTipoDto Total, string Fundamento);
 public sealed record SolicitudDesistir([Required, MinLength(5), MaxLength(1000)] string Motivo);
 public sealed record FeriadoNuevo(DateOnly Fecha, [Required, MaxLength(120)] string Nombre, bool Anual);
 
@@ -49,6 +55,9 @@ public static class SolicitudesApi
         g.MapGet("/{id:guid}", Obtener).RequiereAlgunPermiso(Permisos.SolicitudesGestionar, Permisos.SolicitudesAtender);
         g.MapPost("/", Crear).RequierePermiso(Permisos.SolicitudesGestionar);
         g.MapPost("/{id:guid}/asignar", Asignar).RequierePermiso(Permisos.SolicitudesGestionar);
+        g.MapPost("/{id:guid}/prevenir", Prevenir).RequiereAlgunPermiso(Permisos.SolicitudesGestionar, Permisos.SolicitudesAtender);
+        g.MapPost("/{id:guid}/subsanar", SubsanarInterno).RequiereAlgunPermiso(Permisos.SolicitudesGestionar, Permisos.SolicitudesAtender);
+        g.MapGet("/estadistica", Estadistica).RequiereAlgunPermiso(Permisos.SolicitudesGestionar, Permisos.SolicitudesAtender);
         g.MapPost("/{id:guid}/prorroga", Prorrogar).RequiereAlgunPermiso(Permisos.SolicitudesGestionar, Permisos.SolicitudesAtender);
         g.MapPost("/{id:guid}/documentos", Adjuntar).RequiereAlgunPermiso(Permisos.SolicitudesGestionar, Permisos.SolicitudesAtender);
         g.MapPost("/{id:guid}/complementar", Complementar).RequiereAlgunPermiso(Permisos.SolicitudesGestionar, Permisos.SolicitudesAtender);
@@ -118,7 +127,7 @@ public static class SolicitudesApi
     }
 
     private static string Semaforo(EstadoSolicitud e, int restantes, int aviso)
-        => !Abierta(e) ? "cerrada" : restantes < 0 ? "vencida" : restantes <= aviso ? "por-vencer" : "en-plazo";
+        => e == EstadoSolicitud.Prevenida ? "prevenida" : !Abierta(e) ? "cerrada" : restantes < 0 ? "vencida" : restantes <= aviso ? "por-vencer" : "en-plazo";
 
     private static async Task<IResult> Listar(HttpContext http, SgdiDbContext db, IServicioParametros parametros, TimeProvider reloj, CancellationToken ct,
         EstadoSolicitud? estado = null, TipoSolicitud? tipo = null, string? vista = null, string? q = null)
@@ -126,7 +135,8 @@ public static class SolicitudesApi
         var consulta = await VisiblesAsync(http, db, ct);
         if (estado is { } e) consulta = consulta.Where(s => s.Estado == e);
         if (tipo is { } t) consulta = consulta.Where(s => s.Tipo == t);
-        if (vista == "abiertas" || vista == "vencidas" || vista == "por-vencer") consulta = consulta.Where(s => s.Estado == EstadoSolicitud.Recibida || s.Estado == EstadoSolicitud.EnTramite);
+        if (vista == "abiertas") consulta = consulta.Where(s => s.Estado == EstadoSolicitud.Recibida || s.Estado == EstadoSolicitud.EnTramite || s.Estado == EstadoSolicitud.Prevenida);
+        if (vista == "vencidas" || vista == "por-vencer") consulta = consulta.Where(s => s.Estado == EstadoSolicitud.Recibida || s.Estado == EstadoSolicitud.EnTramite);
         if (vista == "mias") { var yo = http.User.IdObligatorio(); consulta = consulta.Where(s => s.AsignadaA == yo); }
         if (!string.IsNullOrWhiteSpace(q))
         {
@@ -199,6 +209,9 @@ public static class SolicitudesApi
             Adjuntos = await db.AdjuntosSolicitud.AsNoTracking().Where(a => a.SolicitudId == s.Id).OrderBy(a => a.CreadoEn)
                 .Select(a => new { a.Id, a.NombreArchivo, a.TipoContenido, a.Archivo.Tamano }).ToListAsync(ct),
             ProrrogaMaxima = await parametros.EnteroAsync(ClavesParametro.SolicitudesProrrogaMaxima, 10, ct),
+            s.Prevencion, s.PrevenidaEn, s.SubsanarAntes, s.Subsanacion, s.SubsanadaEn,
+            PuedePrevenir = Abierta(s.Estado) && s.PrevenidaEn == null && hoy <= CalendarioHabil.Sumar(DateOnly.FromDateTime(s.RecibidaEn.UtcDateTime), DiasPrevencion, feriados),
+            PuedeSubsanar = s.Estado == EstadoSolicitud.Prevenida,
         });
     }
 
@@ -263,6 +276,14 @@ public static class SolicitudesApi
         if (await HoyAsync(parametros, reloj, ct) > sol.Vence) return Respuestas.Error("La prórroga se pide antes del vencimiento.", 409);
         var feriados = await db.Feriados.AsNoTracking().ToListAsync(ct);
         var antes = sol.Vence;
+        if (sol.Tipo == TipoSolicitud.InformacionPublica)
+        {
+            // Ley 10554: la prórroga es motivada, se comunica dentro del plazo y no puede pasar de un mes desde que empezó a correr el plazo.
+            var inicio = DateOnly.FromDateTime((sol.SubsanadaEn ?? sol.RecibidaEn).UtcDateTime);
+            var tope = inicio.AddMonths(1);
+            if (CalendarioHabil.Sumar(sol.Vence, s.Dias, feriados) > tope)
+                return Respuestas.Validacion("dias", $"Con esa prórroga se pasaría del máximo legal de un mes (Ley 10554): la respuesta debe darse a más tardar el {tope:dd/MM/yyyy}.");
+        }
         sol.ProrrogaDias = s.Dias; sol.MotivoProrroga = s.Motivo.Trim(); sol.Vence = CalendarioHabil.Sumar(sol.Vence, s.Dias, feriados);
         await db.SaveChangesAsync(ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "solicitud.prorroga", Severidad: SeveridadEvento.Media,
@@ -270,6 +291,114 @@ public static class SolicitudesApi
             EntidadTipo: "SolicitudInformacion", EntidadId: id.ToString()), ct);
         await PortalCiudadanoApi.AvisarProrrogaAsync(http, sol, ct);
         return Results.Ok(new { sol.Vence });
+    }
+
+    /// <summary>Días hábiles para prevenir y para subsanar (Ley 10554).</summary>
+    internal const int DiasPrevencion = 3, DiasSubsanar = 5;
+
+    /// <summary>
+    /// Prevención (Ley 10554): dentro de los 3 días hábiles siguientes a la recepción se pide a la persona aclarar o completar la
+    /// solicitud; tiene 5 días hábiles para subsanar y el plazo de respuesta corre completo desde que lo hace. Una sola vez.
+    /// </summary>
+    private static async Task<IResult> Prevenir(Guid id, SolicitudPrevencion s, HttpContext http, SgdiDbContext db, IServicioParametros parametros, IRegistroBitacora bitacora,
+        TimeProvider reloj, CancellationToken ct)
+    {
+        var sol = await PropiaAsync(id, http, db, ct);
+        if (sol is null) return Respuestas.NoEncontrado("La solicitud");
+        if (!Abierta(sol.Estado)) return Respuestas.Error("La solicitud ya está cerrada o prevenida.", 409);
+        if (sol.PrevenidaEn is not null) return Respuestas.Error("La solicitud ya tuvo su prevención: solo se previene una vez.", 409);
+        var feriados = await db.Feriados.AsNoTracking().ToListAsync(ct);
+        var hoy = await HoyAsync(parametros, reloj, ct);
+        var limite = CalendarioHabil.Sumar(DateOnly.FromDateTime(sol.RecibidaEn.UtcDateTime), DiasPrevencion, feriados);
+        if (hoy > limite) return Respuestas.Error($"La prevención debía hacerse a más tardar el {limite:dd/MM/yyyy} (3 días hábiles desde la recepción, Ley 10554).", 409);
+        sol.Prevencion = s.Texto.Trim(); sol.PrevenidaEn = reloj.GetUtcNow(); sol.SubsanarAntes = CalendarioHabil.Sumar(hoy, DiasSubsanar, feriados);
+        sol.Estado = EstadoSolicitud.Prevenida; sol.Vence = sol.SubsanarAntes.Value;
+        await db.SaveChangesAsync(ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "solicitud.prevencion", Severidad: SeveridadEvento.Media,
+            Descripcion: $"Prevención de {sol.Codigo}: la persona tiene hasta el {sol.SubsanarAntes:yyyy-MM-dd} para subsanar. {sol.Prevencion}",
+            EntidadTipo: "SolicitudInformacion", EntidadId: id.ToString()), ct);
+        await PortalCiudadanoApi.AvisarPrevencionAsync(http.RequestServices, sol, ct);
+        return Results.Ok(new { sol.SubsanarAntes });
+    }
+
+    /// <summary>Subsanación registrada en ventanilla (la persona trajo lo que faltaba).</summary>
+    private static async Task<IResult> SubsanarInterno(Guid id, SolicitudSubsanacion s, HttpContext http, SgdiDbContext db, IServicioParametros parametros, IRegistroBitacora bitacora,
+        ServicioNotificaciones avisos, TimeProvider reloj, CancellationToken ct)
+    {
+        var sol = await PropiaAsync(id, http, db, ct);
+        if (sol is null) return Respuestas.NoEncontrado("La solicitud");
+        return await SubsanarAsync(sol, s.Texto, http.User.FindFirstValue("unique_name"), db, parametros, bitacora, avisos, reloj, ct);
+    }
+
+    /// <summary>Registra la subsanación (desde el portal o la ventanilla) y vuelve a correr el plazo completo desde hoy.</summary>
+    internal static async Task<IResult> SubsanarAsync(SolicitudInformacion sol, string texto, string? quien, SgdiDbContext db, IServicioParametros parametros,
+        IRegistroBitacora bitacora, ServicioNotificaciones avisos, TimeProvider reloj, CancellationToken ct)
+    {
+        if (sol.Estado != EstadoSolicitud.Prevenida) return Respuestas.Error("La solicitud no está esperando una subsanación.", 409);
+        var feriados = await db.Feriados.AsNoTracking().ToListAsync(ct);
+        var hoy = await HoyAsync(parametros, reloj, ct);
+        if (sol.SubsanarAntes is { } antes && hoy > antes) return Respuestas.Error($"El plazo para subsanar venció el {antes:dd/MM/yyyy}.", 409);
+        sol.Subsanacion = texto.Trim(); sol.SubsanadaEn = reloj.GetUtcNow();
+        sol.Estado = sol.AsignadaA is not null || sol.UnidadId is not null ? EstadoSolicitud.EnTramite : EstadoSolicitud.Recibida;
+        sol.Vence = CalendarioHabil.Sumar(hoy, sol.PlazoDias, feriados);
+        await db.SaveChangesAsync(ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "solicitud.subsanacion",
+            Descripcion: $"Subsanación de {sol.Codigo}: el plazo corre de nuevo y vence el {sol.Vence:yyyy-MM-dd}.", EntidadTipo: "SolicitudInformacion", EntidadId: sol.Id.ToString(),
+            Usuario: quien), ct);
+        var aviso = new Aviso("solicitud.subsanada", $"Solicitud subsanada: {sol.Codigo}", $"La persona aportó lo que se le previno. Vence el {sol.Vence:dd/MM/yyyy}.", $"/solicitudes/{sol.Id}");
+        if (sol.UnidadId is { } unidad) await avisos.ADestinoAsync(unidad, sol.AsignadaA, aviso, null, ct);
+        else if (sol.AsignadaA is { } persona) await avisos.AUsuariosAsync([persona], aviso, null, ct);
+        else await avisos.APermisoAsync(Permisos.SolicitudesGestionar, aviso, null, ct);
+        return Results.Ok(new { sol.Vence });
+    }
+
+    /// <summary>Las prevenciones no subsanadas a tiempo se archivan (Ley 10554). Lo llama la tarea periódica.</summary>
+    public static async Task RevisarPrevencionesAsync(IServiceProvider sp, CancellationToken ct)
+    {
+        var db = sp.GetRequiredService<SgdiDbContext>();
+        var hoy = await HoyAsync(sp.GetRequiredService<IServicioParametros>(), sp.GetRequiredService<TimeProvider>(), ct);
+        var vencidas = await db.Solicitudes.Where(s => s.Estado == EstadoSolicitud.Prevenida && s.SubsanarAntes < hoy).Take(200).ToListAsync(ct);
+        if (vencidas.Count == 0) return;
+        var bitacora = sp.GetRequiredService<IRegistroBitacora>();
+        var ahora = sp.GetRequiredService<TimeProvider>().GetUtcNow();
+        foreach (var s in vencidas)
+        {
+            s.Estado = EstadoSolicitud.Desistida; s.RespondidaEn = ahora;
+            s.Respuesta = $"Se archivó porque no se subsanó la prevención dentro del plazo (vencía el {s.SubsanarAntes:dd/MM/yyyy}), conforme a la Ley 10554.";
+        }
+        await db.SaveChangesAsync(ct);
+        foreach (var s in vencidas)
+            await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "solicitud.archivo_sin_subsanar", Descripcion: $"{s.Codigo}: {s.Respuesta}",
+                EntidadTipo: "SolicitudInformacion", EntidadId: s.Id.ToString()), ct);
+    }
+
+    /// <summary>Estadística anual de solicitudes y plazos de atención (Ley 10554, art. 17).</summary>
+    private static async Task<IResult> Estadistica(SgdiDbContext db, IServicioParametros parametros, TimeProvider reloj, CancellationToken ct, int? anio = null)
+        => Results.Ok(await EstadisticaAsync(db, anio ?? (await HoyAsync(parametros, reloj, ct)).Year, ct));
+
+    private sealed record FilaEstadistica(TipoSolicitud Tipo, EstadoSolicitud Estado, DateTimeOffset RecibidaEn, DateTimeOffset? RespondidaEn, DateOnly Vence,
+        int ProrrogaDias, DateTimeOffset? PrevenidaEn, DateTimeOffset? SubsanadaEn);
+
+    internal static async Task<EstadisticaSolicitudesDto> EstadisticaAsync(SgdiDbContext db, int anio, CancellationToken ct)
+    {
+        var desde = new DateTimeOffset(anio, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var l = await db.Solicitudes.AsNoTracking().Where(s => s.RecibidaEn >= desde && s.RecibidaEn < desde.AddYears(1))
+            .Select(s => new FilaEstadistica(s.Tipo, s.Estado, s.RecibidaEn, s.RespondidaEn, s.Vence, s.ProrrogaDias, s.PrevenidaEn, s.SubsanadaEn)).ToListAsync(ct);
+        var feriados = await db.Feriados.AsNoTracking().ToListAsync(ct);
+        static DateOnly Dia(DateTimeOffset d) => DateOnly.FromDateTime(d.UtcDateTime);
+        EstadisticaTipoDto Fila(string nombre, IEnumerable<FilaEstadistica> xs)
+        {
+            var g = xs.ToList();
+            var respondidas = g.Where(x => x.RespondidaEn is not null && x.Estado is EstadoSolicitud.Atendida or EstadoSolicitud.Rechazada).ToList();
+            var dias = respondidas.Select(x => (double)CalendarioHabil.Dias(Dia(x.SubsanadaEn ?? x.RecibidaEn), Dia(x.RespondidaEn!.Value), feriados)).ToList();
+            return new EstadisticaTipoDto(nombre, g.Count, g.Count(x => x.Estado == EstadoSolicitud.Atendida), g.Count(x => x.Estado == EstadoSolicitud.Rechazada),
+                g.Count(x => x.Estado == EstadoSolicitud.Desistida), g.Count(x => x.Estado is EstadoSolicitud.Recibida or EstadoSolicitud.EnTramite or EstadoSolicitud.Prevenida),
+                respondidas.Count(x => Dia(x.RespondidaEn!.Value) <= x.Vence), respondidas.Count(x => Dia(x.RespondidaEn!.Value) > x.Vence),
+                g.Count(x => x.ProrrogaDias > 0), g.Count(x => x.PrevenidaEn is not null), dias.Count == 0 ? null : Math.Round(dias.Average(), 1));
+        }
+        var porTipo = Enum.GetValues<TipoSolicitud>().Select(t => Fila(NombreTipo(t), l.Where(x => x.Tipo == t))).Where(f => f.Recibidas > 0).ToList();
+        return new EstadisticaSolicitudesDto(anio, porTipo, Fila("Total", l),
+            "Ley 10554 (Ley Marco de Acceso a la Información Pública), art. 17: estadísticas anuales de solicitudes y de los plazos de atención.");
     }
 
     /// <summary>Solo se entregan documentos públicos (o versiones públicas, que siempre lo son).</summary>

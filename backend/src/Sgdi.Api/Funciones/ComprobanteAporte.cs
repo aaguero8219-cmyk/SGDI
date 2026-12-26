@@ -1,6 +1,7 @@
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
 using QuestPDF.Infrastructure;
+using Sgdi.Infraestructura.Produccion;
 using Sgdi.Dominio.Archivo;
 using Sgdi.Infraestructura.Parametrizacion;
 
@@ -85,6 +86,6 @@ public static class ComprobanteAporte
                 });
             });
             p.Footer().AlignRight().Text($"Comprobante emitido el {DateTimeOffset.UtcNow.ToOffset(cr):dd/MM/yyyy HH:mm}").FontSize(8).FontColor("#9ca3af");
-        })).WithMetadata(new DocumentMetadata { Title = "Comprobante " + Recibo(s.Codigo, a.Id), Creator = "SGDI · portal", Producer = "SGDI" }).GeneratePdf();
+        })).GenerarAccesible("Comprobante " + Recibo(s.Codigo, a.Id));
     }
 }

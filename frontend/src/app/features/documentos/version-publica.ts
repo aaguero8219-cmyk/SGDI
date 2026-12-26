@@ -206,7 +206,12 @@ export class VersionPublica implements OnInit, OnDestroy {
       if (!pdf) { this.error.set('El documento no tiene una versión en PDF.'); return; }
       this.version = pdf.numero;
       this.info.set(await firstValueFrom(this.http.get<InfoPaginas>(`/api/documentos/${this.id()}/versiones/${pdf.numero}/paginas`)));
-      if (this.info()?.render) await this.ir(1);
+      if (this.info()?.render) {
+        await this.ir(1);
+        // Propuesta automática: cédulas, correos y teléfonos se marcan solos y los demás datos personales detectados quedan
+        // listos para elegir. Nada se tacha sin que la persona revise y genere la versión.
+        if (this.info()?.paginas.some((p) => p.conTexto)) { await this.sugerir(); void this.detectar(); }
+      }
     } catch (e) {
       this.error.set(mensajeError(e, 'No se pudo abrir el documento.'));
     }

@@ -98,8 +98,9 @@ public static class PreparacionApi
         Agregar("sello", "Firma", "Clave de sello de firmas electrónicas", !string.IsNullOrEmpty(sello) && !string.IsNullOrEmpty(config[$"Firma:Claves:Lista:{sello}"]) ? EstadoChequeo.Ok : EstadoChequeo.Error,
             string.IsNullOrEmpty(sello) ? "Sin clave: no se pueden emitir ni verificar documentos firmados." : $"Activa: «{sello}».", string.IsNullOrEmpty(sello) ? "SGDI_FIRMA (ver .env.ejemplo)." : null);
         var pades = !string.IsNullOrEmpty(config["Firma:Certificado:Archivo"]) || !string.IsNullOrEmpty(config["Firma:Certificado:Base64"]);
-        Agregar("pades", "Firma", "Certificado PAdES de la organización", pades ? EstadoChequeo.Ok : EstadoChequeo.Aviso,
-            pades ? "Configurado: los PDF emitidos llevan firma incrustada." : "Sin certificado: los PDF emitidos llevan solo el sello verificable.");
+        Agregar("pades", "Firma", "Sello electrónico institucional (certificado de persona jurídica)", pades ? EstadoChequeo.Ok : EstadoChequeo.Error,
+            pades ? "Configurado: los PDF emitidos y el índice de cada expediente al cerrarse llevan firma incrustada." : "Sin certificado: el índice electrónico de los expedientes no queda firmado al cierre, como exige la NTN-001 del Archivo Nacional, y los PDF emitidos llevan solo el sello verificable.",
+            pades ? null : "Configure el certificado de sello electrónico de la organización (Firma:Certificado), emitido por la jerarquía nacional.");
         var fdHabilitada = await parametros.BooleanoAsync(ClavesParametro.FirmaDigitalHabilitada, false, ct);
         var servicio = config["FirmaDigital:Servicio"];
         if (!fdHabilitada) Agregar("firma-digital", "Firma", "Firma digital certificada", EstadoChequeo.Aviso, "Deshabilitada en Parametrización.");

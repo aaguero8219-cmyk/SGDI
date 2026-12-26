@@ -23,7 +23,11 @@ public sealed record PuntoActa(int Capitulo, string Numero, string Titulo, strin
 public sealed record FirmanteActa(string Nombre, string Calidad);
 
 public sealed record DatosActa(MarcaActa Marca, string Organo, string CodigoOrgano, SesionOrgano Sesion, ModalidadActa Modalidad, int Integrantes,
-    IReadOnlyList<AsistenteActa> Asistentes, IReadOnlyList<PuntoActa> Puntos, IReadOnlyList<FirmanteActa> Firmantes, bool Borrador);
+    IReadOnlyList<AsistenteActa> Asistentes, IReadOnlyList<PuntoActa> Puntos, IReadOnlyList<FirmanteActa> Firmantes, bool Borrador,
+    IReadOnlyList<GrabacionActa>? Grabaciones = null);
+
+/// <summary>Grabación de la sesión que respalda el acta (LGAP art. 56, reformado por la Ley 10053): documento, archivo y huella.</summary>
+public sealed record GrabacionActa(string Documento, string Archivo, string Huella);
 
 public sealed record AsientoIndice(int Numero, string Titulo, DateOnly Fecha, string Documento, int Version, string Huella, DateTimeOffset Asentado, bool? Integro, bool Anulado = false,
     DateTimeOffset? SelloVence = null);
@@ -217,6 +221,10 @@ internal static class DocumentosActas
             r.Add(P(s.HoraFin is { } horaFin
                 ? $"Sin más asuntos que tratar, se levanta la sesión a las {ReglasActas.HoraEnLetras(horaFin)}."
                 : "Sin más asuntos que tratar, se levanta la sesión.", antes: 10));
+        // Constancia de la grabación (LGAP art. 56): identifica el respaldo y su huella, para comprobar su integridad.
+        if (d.Grabaciones is { Count: > 0 } gs)
+            r.Add(P(6, new("Constancia de grabación: ", EstiloTramo.Negrita),
+                new($"la sesión se grabó y su respaldo íntegro consta en {string.Join("; ", gs.Select(g => $"{g.Documento} ({g.Archivo}, huella SHA-256 {g.Huella.ToLowerInvariant()})"))}.")));
         if (conNota && !string.IsNullOrWhiteSpace(s.NotaCorreccion))
             r.Add(P(6, new("Nota de corrección: ", EstiloTramo.Negrita), new(s.NotaCorreccion!)));
         return r;

@@ -43,6 +43,7 @@ export interface Lote {
   id: string; codigo: string; descripcion: string; estado: EstadoLote; expedienteId: string | null; expediente: string | null; tipoDocumental: string;
   nivelAcceso: string; serie: string | null; creadoPor: string; creador: string | null; controlador: string | null; creadoEn: string; cerradoEn: string | null;
   items: ItemLote[]; areaProductora?: string | null; procesoProductor?: string | null;
+  copiaAutentica?: boolean; resolucionPpi?: number | null; modoColor?: string | null; escaner?: string | null;
 }
 const NOMBRE_ESTADO: Record<EstadoLote, string> = { Abierto: 'En carga', EnControl: 'En control de calidad', Cerrado: 'Cerrado', Anulado: 'Anulado' };
 const CLASE_ESTADO: Record<EstadoLote, string> = { Abierto: '', EnControl: 'aviso', Cerrado: 'ok', Anulado: 'error' };
@@ -106,9 +107,18 @@ const CLASE_ESTADO: Record<EstadoLote, string> = { Abierto: '', EnControl: 'avis
                 @for (x of niveles(); track x.codigo) { <option [value]="x.codigo">{{ x.nombre }}</option> }</select>
               @if (errores()['nivelAcceso']) { <small class="error-campo">{{ errores()['nivelAcceso'] }}</small> }</label>
           </div>
+          <label class="interruptor"><input type="checkbox" name="autentica" [ngModel]="autentica()" (ngModelChange)="autentica.set($event)" />
+            <span>Copia auténtica con valor legal: al cerrar el lote, cada documento recibe la certificación sellada de digitalización (NTN).</span></label>
+          <div class="fila-form">
+            <label class="campo"><span>Resolución (ppi)@if (autentica()) { <em>*</em> }</span><input type="number" name="ppi" min="75" max="2400" step="50" [ngModel]="ppi()" (ngModelChange)="ppi.set($event)" [attr.aria-invalid]="!!errores()['resolucionPpi']" />
+              @if (errores()['resolucionPpi']) { <small class="error-campo">{{ errores()['resolucionPpi'] }}</small> } @else { <small class="ayuda">300 ppi o más; 600 para planos, fotos y documentos deteriorados.</small> }</label>
+            <label class="campo"><span>Modo de color</span><select name="color" [ngModel]="color()" (ngModelChange)="color.set($event)">
+              <option value="Color">Color</option><option value="Escala de grises">Escala de grises</option><option value="Blanco y negro">Blanco y negro</option></select></label>
+            <label class="campo"><span>Escáner</span><input name="escaner" maxlength="120" placeholder="Marca y modelo" [ngModel]="escaner()" (ngModelChange)="escaner.set($event)" /></label>
+          </div>
         </div>
         <div class="dlg-pie"><button class="btn sec" type="button" (click)="dlg.close()">Cancelar</button>
-          <button class="btn" type="submit" [disabled]="!descripcion().trim() || !tipo() || !nivel()"><app-icono nombre="plus" [tam]="16" />Crear lote</button></div>
+          <button class="btn" type="submit" [disabled]="!descripcion().trim() || !tipo() || !nivel() || (autentica() && (ppi() ?? 0) < 300)"><app-icono nombre="plus" [tam]="16" />Crear lote</button></div>
       </form>
     </dialog>
   `,
@@ -137,6 +147,10 @@ export class Digitalizacion {
   protected readonly proceso = signal('');
   protected readonly tipo = signal('');
   protected readonly nivel = signal('');
+  protected readonly autentica = signal(false);
+  protected readonly ppi = signal<number | null>(300);
+  protected readonly color = signal('Color');
+  protected readonly escaner = signal('');
   protected readonly errores = signal<Record<string, string>>({});
   protected readonly expedientes = signal<OpcionExpediente[]>([]);
   protected readonly series = signal<OpcionSerie[]>([]);
@@ -165,6 +179,7 @@ export class Digitalizacion {
         descripcion: this.descripcion().trim(), expedienteId: this.expedienteId() || null, tipoDocumental: this.tipo(), nivelAcceso: this.nivel(),
         serie: this.expedienteId() ? null : this.serie() || null,
         areaProductoraId: this.expedienteId() ? null : this.area() || null, procesoProductorId: this.expedienteId() ? null : this.proceso() || null,
+        copiaAutentica: this.autentica(), resolucionPpi: this.ppi() || null, modoColor: this.color(), escaner: this.escaner().trim() || null,
       }));
       this.dlg()?.nativeElement.close();
       void this.router.navigate(['/digitalizacion', r.id]);
@@ -190,6 +205,7 @@ export class Digitalizacion {
           <a class="btn fantasma chico" routerLink="/digitalizacion" style="margin-left:-.6rem"><app-icono nombre="arrow-left" [tam]="14" />Lotes</a>
           <div class="ceja">Lote <span class="mono">{{ l.codigo }}</span> · {{ l.expediente ?? 'Documentos sueltos' }}</div>
           <h1>{{ l.descripcion }}</h1>
+          @if (l.copiaAutentica) { <p class="pequeno"><span class="pastilla ok">Copia auténtica</span> {{ l.resolucionPpi }} ppi · {{ l.modoColor }}@if (l.escaner) { · {{ l.escaner }} }</p> }
           <div class="fila-btn" style="margin-top:6px"><app-nivel [codigo]="l.nivelAcceso" />
             <span [class]="'pastilla ' + clase(l.estado)">{{ nombre(l.estado) }}</span>
             <span class="pastilla">{{ l.items.length }} ítems · {{ cuenta().aprobados }} aprobados · {{ cuenta().rechazados }} rechazados · {{ cuenta().pendientes }} pendientes</span></div>
@@ -593,6 +609,6 @@ export class LoteDigitalizacion {
   protected async cerrar(): Promise<void> {
     const c = this.cuenta();
     if (!await preguntar(`¿Cerrar el lote? Se registrarán ${c.aprobados} documento(s)${c.rechazados ? ` y se destruirán ${c.rechazados} escaneo(s) rechazado(s)` : ''}.`)) return;
-    void this.accion(() => firstValueFrom(this.http.post(`/api/lotes/${this.id()}/cerrar`, {})), 'Lote cerrado: documentos registrados.');
+    void this.accion(() => firstValueFrom(this.http.post(`/api/lotes/${this.id()}/cerrar`, {})), this.lote()?.copiaAutentica ? 'Lote cerrado: documentos registrados con su certificación de copia auténtica.' : 'Lote cerrado: documentos registrados.');
   }
 }

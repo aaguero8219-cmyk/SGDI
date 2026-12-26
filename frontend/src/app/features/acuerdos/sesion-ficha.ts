@@ -630,7 +630,7 @@ function pestanaInicial(d: FichaSesion): Pestana {
                       <label><input type="radio" [name]="'v' + i" [checked]="v.sentido === 'EnContra'" (change)="votar(i, 'EnContra')" />En contra</label>
                       <label><input type="radio" [name]="'v' + i" [checked]="v.sentido === 'Inhibido'" (change)="votar(i, 'Inhibido')" />Se inhibe</label></span>
                     @if (v.sentido !== 'AFavor' || v.razonamiento) {
-                      <input type="text" class="entrada" [name]="'r' + i" maxlength="10000" [ngModel]="v.razonamiento" (ngModelChange)="razonar(i, $event)"
+                      <input type="text" class="entrada" [attr.aria-label]="'Razonamiento del voto ' + (i + 1)" [name]="'r' + i" maxlength="10000" [ngModel]="v.razonamiento" (ngModelChange)="razonar(i, $event)"
                         [placeholder]="v.sentido === 'EnContra' ? 'Voto salvado: motivos (art. 57 LGAP, opcional)' : v.sentido === 'Inhibido' ? 'Motivo del impedimento (obligatorio)' : 'Voto razonado'" />
                     }
                   </div>

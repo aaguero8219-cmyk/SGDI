@@ -54,6 +54,11 @@ let siguiente = 0;
             <button class="cerrar" type="button" (click)="dlg.close()" aria-label="Cerrar"><app-icono nombre="x" /></button></div>
           <div class="dlg-cuerpo">
             <div class="rejilla-campos">
+              <div class="campo" style="grid-column:1/-1"><label [for]="idTitulo + '-ced'">Cédula física o jurídica</label>
+                <div class="fila-btn"><input [id]="idTitulo + '-ced'" inputmode="numeric" maxlength="14" placeholder="Ej.: 3101123456" [ngModelOptions]="{ standalone: true }" [ngModel]="cedula()" (ngModelChange)="cedula.set($event)" />
+                  <button class="btn sec chico" type="button" (click)="consultarHacienda()" [disabled]="consultando() || cedula().replace(/\D/g, '').length < 9">
+                    <app-icono [nombre]="consultando() ? 'refresh-cw' : 'search'" [tam]="14" [class.giro]="consultando()" />Traer de Hacienda</button></div>
+                @if (hacienda(); as h) { <small class="ayuda">{{ h }}</small> }</div>
               <label class="campo"><span>Institución, empresa o persona <em>*</em></span>
                 <input name="nombre" maxlength="200" [ngModelOptions]="{ standalone: true }" [ngModel]="n.nombre" (ngModelChange)="campo('nombre', $event)" [attr.aria-invalid]="!!errores()['nombre']" />
                 @if (errores()['nombre']) { <small class="error-campo">{{ errores()['nombre'] }}</small> }</label>
@@ -122,8 +127,22 @@ export class Corresponsales implements ControlValueAccessor {
     this.alTocar();
   }
 
+  protected readonly cedula = signal('');
+  protected readonly consultando = signal(false);
+  protected readonly hacienda = signal('');
+
+  /** Trae el nombre del registro de Hacienda para no transcribirlo a mano. */
+  protected async consultarHacienda(): Promise<void> {
+    this.consultando.set(true); this.hacienda.set('');
+    try {
+      const r = await firstValueFrom(this.http.get<{ nombre: string; tipo: string; estado: string | null; moroso: boolean; omiso: boolean }>(`/api/registros/hacienda/${this.cedula().replace(/\D/g, '')}`));
+      this.campo('nombre', r.nombre);
+      this.hacienda.set(`Hacienda: ${r.tipo}${r.estado ? ' · ' + r.estado : ''}${r.moroso ? ' · morosa' : ''}${r.omiso ? ' · omisa' : ''}.`);
+    } catch (e) { this.hacienda.set(mensajeError(e)); } finally { this.consultando.set(false); }
+  }
+
   protected abrirNuevo(): void {
-    this.errores.set({});
+    this.errores.set({}); this.cedula.set(''); this.hacienda.set('');
     this.nuevo.set({ nombre: '', siglas: '', contacto: '', cargo: '', correo: '', telefono: '' });
     this.dlg().nativeElement.showModal();
   }

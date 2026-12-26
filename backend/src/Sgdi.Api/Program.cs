@@ -157,7 +157,9 @@ builder.Services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationM
 // Red de seguridad: una ruta nueva que olvide declarar su permiso exige al menos una sesión (las públicas llevan AllowAnonymous).
 builder.Services.AddAuthorization(o => o.FallbackPolicy = new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
 builder.Services.AddHttpClient("oidc", c => c.Timeout = TimeSpan.FromSeconds(15));
+builder.Services.AddHttpClient("registros", c => c.Timeout = TimeSpan.FromSeconds(10));
 builder.Services.AddScoped<ServicioIndice>();
+builder.Services.AddScoped<CopiaAutenticaDigital>();
 builder.Services.AddScoped<ServicioAcuerdos>();
 builder.Services.AddScoped<ServicioActas>();
 builder.Services.AddScoped<ServicioMigracion>();
@@ -348,6 +350,16 @@ Oidc.Mapear(app);
 Accesos.Mapear(app);
 ReglasAccesoTipoApi.Mapear(app);
 IndiceExpediente.Mapear(app);
+CopiaCertificadaExpediente.Mapear(app);
+DatosAbiertosApi.Mapear(app);
+PrivacidadApi.Mapear(app);
+ReportesProgramadosApi.Mapear(app);
+MigracionFormatos.Mapear(app);
+BuzonesCapturaApi.Mapear(app);
+SolicitudCnsed.Mapear(app);
+NotificacionesFormalesApi.Mapear(app);
+TomosExpediente.Mapear(app);
+RegistrosEstadoApi.Mapear(app);
 ArchivoFisico.Mapear(app);
 Digitalizacion.Mapear(app);
 DigitalizacionCaptura.Mapear(app);

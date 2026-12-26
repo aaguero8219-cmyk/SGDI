@@ -164,11 +164,11 @@ public sealed class ServicioOficina(IConfiguration config, IHttpClientFactory fa
     }
 
     /// <summary>Convierte un archivo (accesible para ONLYOFFICE en la URL dada) a PDF y devuelve el PDF.</summary>
-    public async Task<byte[]> ConvertirAPdfAsync(string url, string tipoOrigen, string titulo, CancellationToken ct)
+    public async Task<byte[]> ConvertirAPdfAsync(string url, string tipoOrigen, string titulo, CancellationToken ct, string salida = "pdf")
     {
         var cuerpo = new JsonObject
         {
-            ["async"] = false, ["filetype"] = tipoOrigen, ["outputtype"] = "pdf", ["key"] = Guid.NewGuid().ToString("N"), ["title"] = titulo, ["url"] = url,
+            ["async"] = false, ["filetype"] = tipoOrigen, ["outputtype"] = salida, ["key"] = Guid.NewGuid().ToString("N"), ["title"] = titulo, ["url"] = url,
         };
         cuerpo["token"] = FirmarJwt(cuerpo.DeepClone());
         using var c = fabrica.CreateClient(ClienteHttp);

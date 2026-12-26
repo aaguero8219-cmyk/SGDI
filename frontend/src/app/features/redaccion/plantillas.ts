@@ -484,7 +484,7 @@ function escapar(t: string): string {
                         <span class="sep"></span>
                         <span class="pequeno tenue">Haga clic en una variable para insertarla donde está el cursor.</span>
                       </div>
-                      <textarea #txt name="cuerpo" rows="16" class="entrada pl-editor" maxlength="50000" spellcheck="true" [ngModel]="f.cuerpo" (ngModelChange)="campo('cuerpo', $event)"></textarea>
+                      <textarea #txt name="cuerpo" aria-label="Cuerpo de la plantilla" rows="16" class="entrada pl-editor" maxlength="50000" spellcheck="true" [ngModel]="f.cuerpo" (ngModelChange)="campo('cuerpo', $event)"></textarea>
                       @if (errores()['cuerpo']) { <small class="error-campo">{{ errores()['cuerpo'] }}</small> }
                     </div>
                     @if (!esWord(f.id)) {

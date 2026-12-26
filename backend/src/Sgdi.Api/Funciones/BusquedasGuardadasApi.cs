@@ -178,6 +178,17 @@ public sealed class AlertasBusqueda(IServiceScopeFactory fabrica, ILogger<Alerta
                 await Acuerdos.AcuerdosApi.RevisarAsync(alcance.ServiceProvider, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException) { log.LogWarning(ex, "Fallo al revisar los vencimientos de acuerdos."); }
+            try
+            {
+                await using var alcance = fabrica.CreateAsyncScope();
+                await SolicitudesApi.RevisarPrevencionesAsync(alcance.ServiceProvider, ct);
+                await PrivacidadApi.RevisarAsync(alcance.ServiceProvider, ct);
+                await ReportesProgramadosApi.RevisarAsync(alcance.ServiceProvider, ct);
+                await BuzonesCapturaApi.RevisarAsync(alcance.ServiceProvider, ct);
+                await MigracionFormatos.RevisarAsync(alcance.ServiceProvider, ct);
+                await DisposicionAutomatica.RevisarAsync(alcance.ServiceProvider, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException) { log.LogWarning(ex, "Fallo al archivar las prevenciones no subsanadas."); }
             await Task.Delay(TimeSpan.FromMinutes(10), ct);
         }
     }

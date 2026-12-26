@@ -34,7 +34,12 @@ public static class TranscripcionActasApi
     {
         [".mp3"] = "audio/mpeg", [".wav"] = "audio/wav", [".m4a"] = "audio/mp4", [".mp4"] = "video/mp4", [".aac"] = "audio/aac", [".ogg"] = "audio/ogg",
         [".opus"] = "audio/ogg", [".oga"] = "audio/ogg", [".webm"] = "audio/webm", [".flac"] = "audio/flac", [".wma"] = "audio/x-ms-wma", [".amr"] = "audio/amr",
+        // Video (LGAP art. 56: las sesiones se graban en audio y video). Se guardan como respaldo; la transcripción usa el audio.
+        [".mov"] = "video/quicktime", [".avi"] = "video/x-msvideo", [".mkv"] = "video/x-matroska",
     };
+
+    /// <summary>Máximo de una grabación en video (el audio se limita a lo que admite el servicio de transcripción).</summary>
+    private const long MaximoVideo = 2L * 1024 * 1024 * 1024 - 64L * 1024 * 1024;
 
     public static void Mapear(IEndpointRouteBuilder app)
     {
@@ -214,7 +219,9 @@ public static class TranscripcionActasApi
         var ext = Path.GetExtension(archivo.FileName);
         if (!Formatos.TryGetValue(ext, out var tipo)) return Respuestas.Validacion("archivo", $"Formato no admitido. Use {string.Join(", ", Formatos.Keys)}.");
         if (archivo.Length == 0) return Respuestas.Validacion("archivo", "El archivo está vacío.");
-        if (archivo.Length > ClienteTranscripcion.MaximoSpeech) return Respuestas.Validacion("archivo", "La grabación supera los 500 MB: divídala en partes o comprímala (MP3 mono de 64 kbps alcanza para la voz).");
+        var esVideo = tipo.StartsWith("video/", StringComparison.Ordinal);
+        if (archivo.Length > (esVideo ? MaximoVideo : ClienteTranscripcion.MaximoSpeech))
+            return Respuestas.Validacion("archivo", esVideo ? "El video supera los 2 GB: divídalo en partes." : "La grabación supera los 500 MB: divídala en partes o comprímala (MP3 mono de 64 kbps alcanza para la voz).");
         var s = ctx.Sesion;
         var o = ctx.Organo;
         // La grabación es apoyo para redactar: no entra en el expediente de la sesión (NTN-006 5.6); queda ligada a la sesión y pasa a valoración documental.
@@ -229,7 +236,7 @@ public static class TranscripcionActasApi
         await db.SaveChangesAsync(ct);
         await ActasApi.BitacoraAsync(bitacora, "sesion.grabacion", $"Se agregó la grabación {doc.Codigo} a la sesión {o.Codigo}-{s.Numero}.", s, ct);
         Guid? transcripcion = null;
-        if (cliente.Configurado && archivo.Length <= cliente.Maximo) transcripcion = await CrearAsync(db, s, doc.Id, cliente.Proveedor, ctx.Ambito.UsuarioId, ct);
+        if (cliente.Configurado && archivo.Length <= cliente.Maximo && tipo is not ("video/quicktime" or "video/x-msvideo" or "video/x-matroska")) transcripcion = await CrearAsync(db, s, doc.Id, cliente.Proveedor, ctx.Ambito.UsuarioId, ct);
         return Results.Ok(new { documentoId = doc.Id, doc.Codigo, transcripcionId = transcripcion });
     }
 

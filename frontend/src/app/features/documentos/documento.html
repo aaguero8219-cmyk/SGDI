@@ -6,6 +6,13 @@
     <a class="btn" routerLink="/buscar"><app-icono nombre="search" [tam]="16" />Ir a documentos</a>
   </section>
 } @else if (doc(); as d) {
+  @if (cola.activa()) {
+    <div class="aviso-banda info" role="region" aria-label="Atender en orden" style="margin-bottom:1rem">
+      <app-icono nombre="list-ordered" /><div style="flex:1">Atendiendo su bandeja en orden. Cuando termine con este documento, pase al siguiente.</div>
+      <div class="fila-btn"><button class="btn chico" type="button" (click)="cola.siguiente(d.id)" [disabled]="cola.buscando()"><app-icono nombre="arrow-right" [tam]="14" />Siguiente pendiente</button>
+        <button class="btn fantasma chico" type="button" (click)="cola.salir()">Salir</button></div>
+    </div>
+  }
   <div class="pagina-cab">
     <div>
       <button class="btn fantasma chico" type="button" (click)="volver()" style="margin-left:-.6rem"><app-icono nombre="arrow-left" [tam]="14" />Volver</button>
@@ -248,6 +255,26 @@
             }
           </section>
         }
+      }
+      @if (d.estado === 'Registrado' && d.miNivel && ['Descargar', 'Editar', 'Administrar'].includes(d.miNivel)) {
+        <section class="tarjeta">
+          <div class="tarjeta-cab"><div><h2>Notificación formal</h2><p>Envía el documento al medio que señaló la persona, con enlace de acuse y constancia (LGAP arts. 239-247; Ley 8687, art. 38).</p></div></div>
+          <form class="rejilla-campos" (ngSubmit)="notificar()" novalidate style="align-items:end">
+            <label class="campo"><span>Persona <em>*</em></span><input name="nDest" maxlength="200" [ngModel]="nDestinatario()" (ngModelChange)="nDestinatario.set($event)" /></label>
+            <label class="campo"><span>Correo señalado <em>*</em></span><input type="email" name="nCorreo" maxlength="254" [ngModel]="nCorreo()" (ngModelChange)="nCorreo.set($event)" /></label>
+            <label class="campo" style="grid-column:1/-1"><span>Mensaje</span><input name="nMsg" maxlength="2000" placeholder="Opcional: plazo para recurrir, instrucciones…" [ngModel]="nMensaje()" (ngModelChange)="nMensaje.set($event)" /></label>
+            <button class="btn sec" type="submit" [disabled]="notificando() || !nDestinatario().trim() || !nCorreo().includes('@')"><app-icono nombre="send" [tam]="16" />Notificar</button>
+          </form>
+          @if (notificaciones().length) {
+            <ul class="lista" style="margin-top:.8rem">
+              @for (n of notificaciones(); track n.id) {
+                <li class="fila-entre"><span><b class="mono">{{ n.codigo }}</b> · {{ n.destinatario }} &lt;{{ n.correo }}&gt;<br />
+                  <small class="tenue">@if (n.error) { <span style="color:var(--error)">No se envió: {{ n.error }}</span> } @else { Enviada {{ n.enviadaEn | fecha }} · notificada el {{ n.tenidaPorNotificadaEl | fecha: false }} · {{ n.abiertaEn ? 'acuse ' + (n.abiertaEn | fecha) : 'sin acuse todavía' }} }</small></span>
+                  <button class="btn fantasma chico" type="button" (click)="constancia(n)"><app-icono nombre="file-down" [tam]="14" />Constancia</button></li>
+              }
+            </ul>
+          }
+        </section>
       }
       <section class="tarjeta">
         <div class="tarjeta-cab"><h2>Versiones</h2><p>Cada versión se cifra con su propia clave; la integridad se comprueba al descifrar.</p></div>

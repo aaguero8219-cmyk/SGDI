@@ -55,6 +55,8 @@ public static class ClavesParametro
     public const string DigitosDocumento = "documentos.digitos";
     public const string PrefijoExpediente = "expedientes.prefijo";
     public const string DigitosExpediente = "expedientes.digitos";
+    public const string FoliosPorTomo = "expedientes.folios_por_tomo";
+    public const string RegistrosHacienda = "registros.hacienda";
     public const string ExigirExpediente = "documentos.exigir_expediente";
     public const string PrefijoActa = "archivo.prefijo_acta";
     public const string PrefijoPrestamo = "archivo.prefijo_prestamo";
@@ -85,6 +87,7 @@ public static class ClavesParametro
     public const string CodigoPais = "descripcion.codigo_pais";
     public const string CodigoInstitucion = "descripcion.codigo_institucion";
     public const string PreservacionCicloDias = "preservacion.ciclo_dias";
+    public const string PreservacionMigrarAuto = "preservacion.migrar_automatico";
     public const string PreservacionHora = "preservacion.hora";
     public const string PreservacionInstitucion = "preservacion.institucion";
     public const string CorreoHoraResumen = "correo.hora_resumen";
@@ -122,6 +125,7 @@ public static class ClavesParametro
     public const string FirmaDigitalConfirmacionReforzada = "firma_digital.confirmacion_reforzada";
     public const string FirmaDigitalMinutosSesion = "firma_digital.minutos_sesion";
     public const string FirmaDigitalDiasResellado = "firma_digital.dias_resellado";
+    public const string FirmaDigitalExigirSello = "firma_digital.exigir_sello";
     public const string FirmaDigitalMostrarIdentificacion = "firma_digital.mostrar_identificacion";
     public const string FirmaDigitalVersionAgente = "firma_digital.version_agente";
     public const string RubricaIngreso = "firma_digital.rubrica_ingreso";

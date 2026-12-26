@@ -75,7 +75,7 @@ const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
                 <small class="ayuda">Al menos 10 caracteres, con letras y números.</small>
                 @if (errores()['contrasena']) { <small class="error-campo">{{ errores()['contrasena'] }}</small> }</label>
               <label class="pt-check"><input type="checkbox" name="acepta" [ngModel]="acepta()" (ngModelChange)="acepta.set($event)" />
-                <span>Acepto que {{ config.empresa() }} use mis datos para atender mis solicitudes y comunicarme las respuestas.</span></label>
+                <span>Acepto que {{ config.empresa() }} use mis datos para atender mis solicitudes y comunicarme las respuestas, según el <a routerLink="/portal/privacidad" target="_blank">aviso de privacidad</a>.</span></label>
               @if (errores()['aceptaCondiciones']) { <small class="error-campo">{{ errores()['aceptaCondiciones'] }}</small> }
               <button class="btn" type="submit" [disabled]="ocupado()"><app-icono nombre="user-plus" [tam]="16" />{{ ocupado() ? 'Creando…' : 'Crear cuenta' }}</button>
               <p class="pt-alterno">¿Ya tiene cuenta? <a routerLink="/portal/ingresar">Ingrese</a></p>
@@ -126,7 +126,10 @@ const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
         @case ('solicitudes') {
           <div class="pt-cab">
             <div><h1>Mis solicitudes</h1><p>Hola {{ ciudadano.sesion()?.nombre }}. Aquí aparece cada trámite y, cuando se atiende, su respuesta.</p></div>
-            <a class="btn" routerLink="/portal/solicitudes/nueva"><app-icono nombre="plus" [tam]="16" />Nueva solicitud</a>
+            <div class="fila" style="gap:.5rem;flex-wrap:wrap">
+              <button class="btn sec" type="button" (click)="misDatos()" title="Todo lo que el portal guarda sobre usted (Ley 8968, art. 7)"><app-icono nombre="download" [tam]="16" />Descargar mis datos</button>
+              <a class="btn" routerLink="/portal/solicitudes/nueva"><app-icono nombre="plus" [tam]="16" />Nueva solicitud</a>
+            </div>
           </div>
           @if (canales().length) {
             <form class="pt-tarjeta pt-avisos" (ngSubmit)="guardarAvisos()" novalidate>
@@ -239,7 +242,7 @@ const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
                       <button type="button" class="chip" [class.activo]="resuelto() === true" (click)="resuelto.set(true)">Sí</button>
                       <button type="button" class="chip" [class.activo]="resuelto() === false" (click)="resuelto.set(false)">No</button>
                     </div>
-                    <textarea class="entrada" rows="2" maxlength="1000" placeholder="Comentario (opcional)" [ngModel]="comentarioEnc()" (ngModelChange)="comentarioEnc.set($event)" name="comentarioEnc"></textarea>
+                    <textarea class="entrada" rows="2" maxlength="1000" aria-label="Comentario (opcional)" placeholder="Comentario (opcional)" [ngModel]="comentarioEnc()" (ngModelChange)="comentarioEnc.set($event)" name="comentarioEnc"></textarea>
                     <button class="btn prim chico" type="button" style="margin-top:.6rem" [disabled]="!puntaje() || ocupado()" (click)="opinar(dc.codigo)">Enviar opinión</button>
                   </section>
                 } @else if (opinado()) {
@@ -360,7 +363,7 @@ const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
                     </fieldset>
                   }
                   <label class="pt-check"><input type="checkbox" name="acepta" [ngModel]="acepta()" (ngModelChange)="acepta.set($event)" />
-                    <span>Acepto que {{ config.empresa() }} use mis datos para atender la solicitud y comunicarme la respuesta.</span></label>
+                    <span>Acepto que {{ config.empresa() }} use mis datos para atender la solicitud y comunicarme la respuesta, según el <a routerLink="/portal/privacidad" target="_blank">aviso de privacidad</a>.</span></label>
                   @if (errores()['aceptaCondiciones']) { <small class="error-campo">{{ errores()['aceptaCondiciones'] }}</small> }
                   <button class="btn" type="submit" [disabled]="ocupado()"><app-icono nombre="send" [tam]="16" />{{ ocupado() ? 'Enviando…' : 'Continuar' }}</button>
                 </div>
@@ -410,6 +413,19 @@ const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
                 } @else {
                   <section class="pt-tarjeta"><div class="aviso-banda info"><app-icono nombre="hourglass" /><div>Su solicitud está en trámite. Le avisaremos por correo cuando tenga respuesta; también aparecerá {{ vista() === 'consulta' ? 'en esta consulta' : 'aquí' }}.</div></div></section>
                 }
+                @if (s.estado === 'Prevenida') {
+                  <section class="pt-tarjeta" aria-labelledby="prev-t">
+                    <div class="pt-aviso-mal" role="status"><app-icono nombre="circle-alert" [tam]="18" /><span><b id="prev-t">Necesitamos que aclare o complete su solicitud.</b> {{ s.prevencion }}</span></div>
+                    <p class="pequeno tenue" style="margin:.6rem 0">Tiene hasta el {{ s.subsanarAntes | date: 'dd/MM/yyyy' }}. Cuando responda, el plazo para atenderla empieza a correr de nuevo; si no responde a tiempo, la solicitud se archivará (Ley 10554).</p>
+                    @if (vista() !== 'consulta') {
+                      <label class="campo"><span>Su respuesta <em>*</em></span>
+                        <textarea name="subsanacion" rows="4" maxlength="4000" [ngModel]="subsanacion()" (ngModelChange)="subsanacion.set($event)"></textarea></label>
+                      <button class="btn prim" type="button" style="margin-top:.6rem" [disabled]="subsanacion().trim().length < 3 || ocupado()" (click)="subsanar(s.codigo)">Enviar respuesta</button>
+                    } @else { <p class="pequeno">Para responder, ingrese al portal con su cuenta o acuda a la ventanilla.</p> }
+                  </section>
+                } @else if (s.subsanacion) {
+                  <section class="pt-tarjeta"><h2 style="margin:0 0 .4rem;font-size:1rem">Su aclaración</h2><p class="pt-texto">{{ s.subsanacion }}</p></section>
+                }
                 <section class="pt-tarjeta"><h2 style="margin:0 0 .4rem;font-size:1rem">Lo que solicitó</h2><p class="pt-texto">{{ s.detalle }}</p></section>
                 @if (s.puedeOpinar && !opinado()) {
                   <section class="pt-tarjeta encuesta" aria-labelledby="enc-t">
@@ -426,7 +442,7 @@ const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
                       <button type="button" class="chip" [class.activo]="resuelto() === true" (click)="resuelto.set(true)">Sí</button>
                       <button type="button" class="chip" [class.activo]="resuelto() === false" (click)="resuelto.set(false)">No</button>
                     </div>
-                    <textarea class="entrada" rows="2" maxlength="1000" placeholder="Comentario (opcional)" [ngModel]="comentarioEnc()" (ngModelChange)="comentarioEnc.set($event)" name="comentarioEnc"></textarea>
+                    <textarea class="entrada" rows="2" maxlength="1000" aria-label="Comentario (opcional)" placeholder="Comentario (opcional)" [ngModel]="comentarioEnc()" (ngModelChange)="comentarioEnc.set($event)" name="comentarioEnc"></textarea>
                     <button class="btn prim chico" type="button" style="margin-top:.6rem" [disabled]="!puntaje() || ocupado()" (click)="opinar(s.codigo)">Enviar opinión</button>
                   </section>
                 } @else if (opinado()) {
@@ -505,6 +521,7 @@ export class Portal {
   protected readonly resuelto = signal<boolean | null>(null);
   protected readonly comentarioEnc = signal('');
   protected readonly opinado = signal(false);
+  protected readonly subsanacion = signal('');
   protected readonly adjuntos = signal<{ id: string; nombreArchivo: string; tamano: number }[]>([]);
   protected readonly subiendo = signal(false);
 
@@ -673,6 +690,24 @@ export class Portal {
     } catch (e) { if (!this.sinSesion(e)) this.error.set(mensajeError(e, 'No se pudo descargar el documento.')); }
   }
 
+  /** Derecho de acceso (Ley 8968, art. 7): descarga en JSON todo lo que el portal guarda sobre la persona. */
+  protected async misDatos(): Promise<void> {
+    try {
+      const datos = await this.ciudadano.misDatos();
+      const enlace = URL.createObjectURL(new Blob([JSON.stringify(datos, null, 2)], { type: 'application/json' }));
+      Object.assign(document.createElement('a'), { href: enlace, download: 'mis-datos.json' }).click();
+      setTimeout(() => URL.revokeObjectURL(enlace), 60_000);
+    } catch (e) { this.fallo(e); }
+  }
+
+  protected async subsanar(codigo: string): Promise<void> {
+    this.ocupado.set(true);
+    try {
+      this.actual.set(await this.ciudadano.subsanar(codigo, this.subsanacion().trim()));
+      this.subsanacion.set('');
+    } catch (e) { this.fallo(e); } finally { this.ocupado.set(false); }
+  }
+
   protected async opinar(codigo: string): Promise<void> {
     this.ocupado.set(true);
     try {
@@ -766,12 +801,13 @@ export class Portal {
   protected nombreEstado(e: EstadoSolicitud, r: ResultadoSolicitud | null): string {
     if (e === 'Atendida') return r === 'Parcial' ? 'Aprobada parcialmente' : 'Aprobada';
     if (e === 'Rechazada') return r === 'Inadmisible' ? 'Inadmisible' : 'Denegada';
-    return { Recibida: 'Recibida', EnTramite: 'En trámite', Desistida: 'Archivada' }[e] ?? e;
+    return { Recibida: 'Recibida', EnTramite: 'En trámite', Desistida: 'Archivada', Prevenida: 'Requiere su aclaración' }[e] ?? e;
   }
 
   protected claseEstado(e: EstadoSolicitud, r: ResultadoSolicitud | null): string {
     if (e === 'Atendida') return r === 'Parcial' ? 'aviso' : 'ok';
     if (e === 'Rechazada' || e === 'Desistida') return 'neutro';
+    if (e === 'Prevenida') return 'aviso';
     return '';
   }
 

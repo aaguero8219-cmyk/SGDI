@@ -13,6 +13,7 @@ using Sgdi.Infraestructura.Parametrizacion;
 
 namespace Sgdi.Api.Funciones;
 
+public sealed record MotivoReapertura([Required, MinLength(10), MaxLength(1000)] string Motivo);
 public sealed record ExpedienteListaDto(Guid Id, string Codigo, string Titulo, string? Serie, string NivelAcceso, string? Unidad, string? Responsable,
     EstadoExpediente Estado, int Documentos, DateTimeOffset CreadoEn, DateTimeOffset? CerradoEn, FaseArchivo Fase, bool BloqueoLegal,
     string? AreaProductora = null, string? ProcesoProductor = null);
@@ -42,7 +43,7 @@ public static class Expedientes
         g.MapPut("/{id:guid}", Editar).RequierePermiso(Permisos.ExpedientesGestionar);
         g.MapPost("/{id:guid}/evento", RegistrarEvento).RequierePermiso(Permisos.ExpedientesGestionar);
         g.MapPost("/{id:guid}/cerrar", (Guid id, HttpContext h, SgdiDbContext db, ControlAccesoDocumentos c, IRegistroBitacora b, TimeProvider r, ServicioIndice i, IServicioParametros p, CancellationToken ct) => CambiarEstado(id, true, h, db, c, b, r, i, p, ct)).RequierePermiso(Permisos.ExpedientesGestionar);
-        g.MapPost("/{id:guid}/reabrir", (Guid id, HttpContext h, SgdiDbContext db, ControlAccesoDocumentos c, IRegistroBitacora b, TimeProvider r, ServicioIndice i, IServicioParametros p, CancellationToken ct) => CambiarEstado(id, false, h, db, c, b, r, i, p, ct)).RequierePermiso(Permisos.ExpedientesGestionar);
+        g.MapPost("/{id:guid}/reabrir", (Guid id, MotivoReapertura m, HttpContext h, SgdiDbContext db, ControlAccesoDocumentos c, IRegistroBitacora b, TimeProvider r, ServicioIndice i, IServicioParametros p, CancellationToken ct) => CambiarEstado(id, false, h, db, c, b, r, i, p, ct, m.Motivo)).RequierePermiso(Permisos.ExpedientesGestionar);
     }
 
     private static async Task<IResult> Listar(HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, ServicioProductor productor,
@@ -243,8 +244,10 @@ public static class Expedientes
     }
 
     private static async Task<IResult> CambiarEstado(Guid id, bool cerrar, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, IRegistroBitacora bitacora,
-        TimeProvider reloj, ServicioIndice indices, IServicioParametros parametros, CancellationToken ct)
+        TimeProvider reloj, ServicioIndice indices, IServicioParametros parametros, CancellationToken ct, string? motivo = null)
     {
+        // NTN-001: tras el cierre los metadatos no cambian; reabrir es excepcional y siempre lleva motivo.
+        if (!cerrar && (motivo is null || motivo.Trim().Length < 10)) return Respuestas.Validacion("motivo", "Indique el motivo de la reapertura (al menos 10 caracteres).");
         var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
         var e = await ControlAccesoDocumentos.Filtrar(db.Expedientes, sol).FirstOrDefaultAsync(x => x.Id == id, ct);
         if (e is null) return await Documentos.NoVisibleAsync(bitacora, "Expediente", id, ct);
@@ -257,7 +260,7 @@ public static class Expedientes
         e.CerradoEn = cerrar ? reloj.GetUtcNow() : null;
         await db.SaveChangesAsync(ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, cerrar ? "expediente.cierre" : "expediente.reapertura",
-            Severidad: cerrar ? SeveridadEvento.Info : SeveridadEvento.Media, Descripcion: $"{(cerrar ? "Cierre" : "Reapertura")} del expediente {e.Codigo}.",
+            Severidad: cerrar ? SeveridadEvento.Info : SeveridadEvento.Media, Descripcion: $"{(cerrar ? "Cierre" : "Reapertura")} del expediente {e.Codigo}." + (cerrar ? "" : $" Motivo: {motivo!.Trim()}"),
             EntidadTipo: "Expediente", EntidadId: id.ToString()), ct);
         // Al cerrar se genera el índice electrónico (foliado y sellado). Si falla, el cierre se mantiene y se puede regenerar.
         if (cerrar)

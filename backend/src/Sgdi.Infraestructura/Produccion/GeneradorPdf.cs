@@ -131,7 +131,7 @@ public static partial class GeneradorPdf
                     });
                 });
             });
-        })).WithSettings(new DocumentSettings { PDFA_Conformance = PDFA_Conformance.PDFA_2B }).GeneratePdf();
+        })).GenerarAccesible(string.IsNullOrWhiteSpace(d.Codigo) ? d.Titulo : $"{d.Codigo} · {d.Titulo}", d.Empresa, archivo: true);
     }
 
     private sealed record Bloque(string? Texto, IReadOnlyList<string>? Vinetas);

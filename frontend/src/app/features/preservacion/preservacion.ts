@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, signa
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
+import { preguntar } from '@shared/pregunta';
 import { descargarProtegido } from '@core/documentos';
 import { erroresCampo, mensajeError } from '@core/interceptor';
 import { NotificacionesService } from '@core/notificaciones.service';
@@ -154,6 +155,8 @@ const ESTADO: Record<Entrega['estado'], string> = { Preparada: 'aviso', Entregad
           <div class="fila-btn">
             <label class="interruptor"><input type="checkbox" [ngModel]="aceptables()" (ngModelChange)="aceptables.set($event); cargarPlan()" /><span>Incluir aceptables del central e histórico</span></label>
             <button class="btn sec" type="button" (click)="exportarPlan()"><app-icono nombre="file-down" [tam]="16" />Exportar CSV</button>
+            <button class="btn" type="button" (click)="migrar()" [disabled]="migrando() || !plan().length" title="Convierte a PDF/A los archivos de oficina del plan (Word, Excel, PowerPoint, RTF, ODF); el original se conserva">
+              <app-icono [nombre]="migrando() ? 'refresh-cw' : 'stamp'" [tam]="16" [class.giro]="migrando()" />Migrar a PDF/A</button>
           </div>
         </div>
         <div class="tabla-envoltura"><table class="tabla apilable">
@@ -354,6 +357,22 @@ export class Preservacion {
     } catch (e) {
       this.error.set(mensajeError(e));
     }
+  }
+
+  protected readonly migrando = signal(false);
+
+  /** Ejecuta el motor de migración sobre los documentos del plan (hasta 50 por vez). */
+  protected async migrar(): Promise<void> {
+    if (!await preguntar('¿Convertir a PDF/A los archivos de oficina del plan? Cada conversión queda como versión nueva y el original se conserva.')) return;
+    this.migrando.set(true);
+    try {
+      const r = await firstValueFrom(this.http.post<{ migrados: number; fallidos: number; detalle: string[] }>('/api/preservacion/migracion/ejecutar',
+        { documentos: this.plan().map((p) => p.documentoId), maximo: 50 }));
+      if (r.migrados + r.fallidos === 0) this.avisos.ok('No hay archivos de oficina convertibles en el plan.');
+      else if (r.fallidos) this.avisos.error(`Migrados ${r.migrados}; con error ${r.fallidos}: ${r.detalle.filter((d) => !d.includes('PDF/A')).slice(0, 3).join(' · ')}`);
+      else this.avisos.ok(`Se migraron ${r.migrados} archivo(s) a PDF/A.`);
+      await this.cargarPlan();
+    } catch (e) { this.avisos.error(mensajeError(e)); } finally { this.migrando.set(false); }
   }
 
   protected async exportarPlan(): Promise<void> {

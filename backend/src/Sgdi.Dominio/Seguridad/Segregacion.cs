@@ -137,7 +137,7 @@ public static class RolesSistema
         new(Transparencia, "Oficial de acceso a la información", Categorias.Negocio,
             "Recibe, asigna y responde las solicitudes de información pública, de petición y de datos personales.",
             [Permisos.DocumentosVer, Permisos.DocumentosCrear, Permisos.DocumentosDescargar, Permisos.ExpedientesVer, Permisos.SolicitudesGestionar,
-             Permisos.SolicitudesAtender, Permisos.ReportesVer]),
+             Permisos.SolicitudesAtender, Permisos.PrivacidadGestionar, Permisos.ReportesVer]),
         new(Jefatura, "Jefatura", Categorias.Negocio,
             "Revisa y firma los documentos de su unidad, ve toda su información (explorador de la unidad), atiende las solicitudes asignadas y consulta reportes.",
             [Permisos.DocumentosVer, Permisos.DocumentosCrear, Permisos.DocumentosDescargar, Permisos.ExpedientesVer, Permisos.ExpedientesGestionar,

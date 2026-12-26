@@ -18,6 +18,7 @@ import { Icono } from '@shared/icono';
   encapsulation: ViewEncapsulation.None,
   template: `
     <a class="saltar" href="#contenido-portal">Ir al contenido</a>
+    <a class="salto" href="#contenido-portal">Saltar al contenido</a>
     <header class="pt-barra" [class.abierta]="menu()">
       <div class="pt-ancho pt-barra-in">
         <a class="pt-marca" routerLink="/portal" (click)="menu.set(false)">
@@ -61,6 +62,9 @@ import { Icono } from '@shared/icono';
           <a [routerLink]="ciudadano.activa() ? '/portal/solicitudes' : '/portal/ingresar'">Mis solicitudes</a>
           @if (hayAcuerdos()) { <a routerLink="/portal/acuerdos">Acuerdos de los órganos colegiados</a> }
           <a routerLink="/consulta">Archivo histórico</a>
+          <a routerLink="/portal/datos-abiertos">Datos abiertos</a>
+          <a routerLink="/portal/privacidad">Aviso de privacidad</a>
+          <a routerLink="/portal/accesibilidad">Accesibilidad</a>
           <a routerLink="/verificar">Verificar un documento firmado</a>
           @if (config.citas()) { <a routerLink="/portal/cita">Cita para la ventanilla</a> }
         </nav>

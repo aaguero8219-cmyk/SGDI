@@ -1,3 +1,4 @@
+import { ColaPendientes } from '@core/cola-pendientes';
 import { rechazaArchivo, revisarFirmas } from '@core/revision-firmas';
 import { HttpClient } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, input, signal, viewChild } from '@angular/core';
@@ -49,6 +50,11 @@ import { SuplenciasService } from '@core/suplencias.service';
 import { Corresponsales } from '@shared/corresponsales';
 import { FuentesService, opcionDe } from '@core/fuentes';
 import { preguntar } from '@shared/pregunta';
+interface NotificacionFormal {
+  id: string; codigo: string; version: number; destinatario: string; correo: string; enviadaEn: string; error: string | null;
+  tenidaPorNotificadaEl: string | null; abiertaEn: string | null; aperturas: number;
+}
+
 @Component({
   selector: 'app-documento',
   imports: [FormsModule, RouterLink, Icono, FechaPipe, HacePipe, Nivel, Distribuir, Reautenticar, Compartir, Visor, AgenteFirma, ResultadoFirmas, Productor, Declaratoria, Selector, Corresponsales, CorrespondenciaUnidad, DatosTipo, FirmasExternas, SobresFirma, SalasDatos],
@@ -63,6 +69,7 @@ export class Documento {
   private readonly router = inject(Router);
   protected readonly comoBase = inject(UsarComoBase);
   private readonly avisos = inject(NotificacionesService);
+  protected readonly cola = inject(ColaPendientes);
   private readonly catalogos = inject(CatalogosService);
   protected readonly sesion = inject(SesionService);
   protected readonly suplencias = inject(SuplenciasService);
@@ -319,12 +326,39 @@ export class Documento {
       if (this.sesion.tiene('recepcion.gestionar') && this.doc()?.canalRecepcion)
         this.claveDoc.set(await firstValueFrom(this.http.get<{ disponible: boolean; conClave: boolean }>(`/api/documentos/${this.id()}/clave-consulta`)).catch(() => null));
       this.firmasCert.set(await firstValueFrom(this.http.get<FirmaCertificada[]>(`/api/documentos/${this.id()}/firmas-certificadas`)).catch(() => []));
+      this.notificaciones.set(await firstValueFrom(this.http.get<NotificacionFormal[]>(`/api/documentos/${this.id()}/notificaciones`)).catch(() => []));
       this.publicas.set(this.doc()?.valoracion?.versionesPublicas
         ? await firstValueFrom(this.http.get<VersionPublicaResumen[]>(`/api/documentos/${this.id()}/versiones-publicas`)).catch(() => [])
         : []);
     } catch (e) {
       this.error.set(mensajeError(e, 'No se pudo cargar el documento.'));
     }
+  }
+
+  protected readonly notificaciones = signal<NotificacionFormal[]>([]);
+  protected readonly nDestinatario = signal('');
+  protected readonly nCorreo = signal('');
+  protected readonly nMensaje = signal('');
+  protected readonly notificando = signal(false);
+
+  /** Notificación formal con acuse y constancia (LGAP arts. 239-247; Ley 8687, art. 38). */
+  protected async notificar(): Promise<void> {
+    this.notificando.set(true);
+    try {
+      const r = await firstValueFrom(this.http.post<{ codigo: string; tenidaPorNotificadaEl: string }>(`/api/documentos/${this.id()}/notificaciones`,
+        { destinatario: this.nDestinatario().trim(), correo: this.nCorreo().trim(), mensaje: this.nMensaje().trim() || null }));
+      this.avisos.ok(`Notificación ${r.codigo} enviada; se tiene por notificada el ${r.tenidaPorNotificadaEl.split('-').reverse().join('/')}.`);
+      this.nDestinatario.set(''); this.nCorreo.set(''); this.nMensaje.set('');
+    } catch (e) { this.avisos.error(mensajeError(e)); }
+    finally {
+      this.notificando.set(false);
+      this.notificaciones.set(await firstValueFrom(this.http.get<NotificacionFormal[]>(`/api/documentos/${this.id()}/notificaciones`)).catch(() => []));
+    }
+  }
+
+  protected async constancia(n: NotificacionFormal): Promise<void> {
+    try { await descargarProtegido(this.http, `/api/documentos/${this.id()}/notificaciones/${n.id}/constancia`, `constancia-${n.codigo}.pdf`); }
+    catch (e) { this.avisos.error(mensajeError(e)); }
   }
 
   async descargar(v: VersionDocumento, abrir = false): Promise<void> {

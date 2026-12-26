@@ -25,7 +25,8 @@ public sealed class Feriado : Entidad, IAuditable, IConFechas
 /// </summary>
 public enum TipoSolicitud { InformacionPublica, Peticion, AccesoDatos, Rectificacion, Cancelacion, Oposicion }
 
-public enum EstadoSolicitud { Recibida, EnTramite, Atendida, Rechazada, Desistida }
+/// <summary>Prevenida: se pidió a la persona aclarar o completar la solicitud (Ley 10554); el plazo se detiene hasta que subsane.</summary>
+public enum EstadoSolicitud { Recibida, EnTramite, Atendida, Rechazada, Desistida, Prevenida }
 
 public enum ResultadoSolicitud { Concedida, Parcial, Denegada, Inadmisible }
 
@@ -59,6 +60,13 @@ public sealed class SolicitudInformacion : Entidad, IAuditable, IConFechas
     public DateOnly Vence { get; set; }
     public int ProrrogaDias { get; set; }
     public string? MotivoProrroga { get; set; }
+    /// <summary>Prevención (Ley 10554): qué se pidió aclarar o completar, cuándo y hasta cuándo puede subsanar (días hábiles).</summary>
+    public string? Prevencion { get; set; }
+    public DateTimeOffset? PrevenidaEn { get; set; }
+    public DateOnly? SubsanarAntes { get; set; }
+    /// <summary>Lo que la persona aportó al subsanar; desde ese día corre de nuevo el plazo completo.</summary>
+    public string? Subsanacion { get; set; }
+    public DateTimeOffset? SubsanadaEn { get; set; }
     public ResultadoSolicitud? Resultado { get; set; }
     public string? Respuesta { get; set; }
     /// <summary>Fundamento legal cuando se deniega o se entrega parcialmente (confidencialidad, datos personales…).</summary>

@@ -79,7 +79,7 @@ let siguienteId = 0;
     '(click)': '$event.preventDefault()'
   },
   template: `
-    <div #caja class="sel-caja" [class.invalida]="invalido()" (click)="enfocar()">
+    <div #caja class="sel-caja" data-raton [class.invalida]="invalido()" (click)="enfocar()">
       @if (multiple()) {
         @for (o of elegidas(); track o.id) {
           <span class="sel-ficha" [title]="o.detalle ?? ''">
@@ -92,7 +92,7 @@ let siguienteId = 0;
         }
       } @else if (elegidas()[0]; as o) {
         @if (!abierto()) {
-          <span class="sel-valor" (click)="abrir()">
+          <span class="sel-valor" data-raton (click)="abrir()">
             @if (o.icono) { <app-icono [nombre]="o.icono" [tam]="15" /> }
             @if (o.codigo) { <span class="mono">{{ o.codigo }}</span> }
             <span class="sel-valor-txt">{{ o.etiqueta }}</span>

@@ -76,6 +76,11 @@ public sealed class LoteDigitalizacion : Entidad, IAuditable, IConFechas
     public Guid? AreaProductoraId { get; set; }
     public Guid? ProcesoProductorId { get; set; }
     public EstadoLote Estado { get; set; } = EstadoLote.Abierto;
+    /// <summary>Digitalización con valor legal (copia auténtica, NTN de digitalización): exige 300 ppi o más y certifica cada documento al cerrar.</summary>
+    public bool CopiaAutentica { get; set; }
+    public int? ResolucionPpi { get; set; }
+    public string? ModoColor { get; set; }
+    public string? Escaner { get; set; }
     public Guid CreadoPor { get; set; }
     public Usuario? Creador { get; set; }
     public Guid? ControladoPor { get; set; }

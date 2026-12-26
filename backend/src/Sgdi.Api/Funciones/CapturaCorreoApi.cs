@@ -49,12 +49,25 @@ public static class CapturaCorreoApi
 
         byte[] bytes;
         using (var ms = new MemoryStream()) { await archivo.CopyToAsync(ms, ct); bytes = ms.ToArray(); }
+        var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
+        return await CapturarAsync(bytes, archivo.FileName, d, sol, db, acceso, consecutivos, almacenamiento, parametros, bitacora, productor, null, ct);
+    }
+
+    /// <summary>
+    /// Registra un correo (.eml o .msg) ya leído: lo usan la captura manual y los buzones de captura automática.
+    /// <paramref name="alCrear"/> recibe el documento del mensaje cuando se registra.
+    /// </summary>
+    internal static async Task<IResult> CapturarAsync(byte[] bytes, string nombreArchivo, DatosCaptura d, Solicitante sol, SgdiDbContext db, ControlAccesoDocumentos acceso,
+        ServicioConsecutivos consecutivos, ServicioAlmacenamiento almacenamiento, IServicioParametros parametros, IRegistroBitacora bitacora, ServicioProductor productor,
+        Action<Documento>? alCrear, CancellationToken ct)
+    {
+        var ext = Path.GetExtension(nombreArchivo).ToLowerInvariant();
+        var maxMb = await parametros.EnteroAsync(ClavesParametro.TamanoMaximoMb, 50, ct);
         MensajeCapturado m;
-        try { m = LectorCorreo.Leer(bytes, archivo.FileName); }
+        try { m = LectorCorreo.Leer(bytes, nombreArchivo); }
         catch (FormatException ex) { return Respuestas.Validacion("archivo", ex.Message); }
 
         // Validación de la clasificación (la misma que al registrar un documento).
-        var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
         if (!await db.Catalogos.AnyAsync(c => c.Catalogo == "nivel_acceso" && c.Codigo == d.NivelAcceso && c.Activo, ct)) return Respuestas.Validacion("nivelAcceso", "Nivel de acceso no válido.");
         if (!ControlAccesoDocumentos.PuedeClasificar(d.NivelAcceso, sol)) return Respuestas.Validacion("nivelAcceso", "No puede clasificar como restringido sin el permiso correspondiente.");
         var tipo = string.IsNullOrWhiteSpace(d.TipoDocumental) ? "COR" : d.TipoDocumental.Trim();
@@ -125,7 +138,7 @@ public static class CapturaCorreoApi
         var mensaje = Nuevo(asunto, $"De: {m.De}\nPara: {m.Para}" + (m.Cc is null ? "" : $"\nCC: {m.Cc}") + (m.Fecha is { } mf ? $"\nFecha: {mf:yyyy-MM-dd HH:mm} UTC" : "")
             + (adjuntos.Count > 0 ? $"\nAdjuntos: {string.Join(", ", adjuntos.Select(a => a.Nombre))}" : "") + (cuerpo is null ? "" : $"\n\n{cuerpo}"), tipo);
         mensaje.ReferenciaExterna = referencia;
-        var nombreMensaje = Documentos.NombreSeguro(archivo.FileName);
+        var nombreMensaje = Documentos.NombreSeguro(nombreArchivo);
         await GuardarAsync(mensaje, bytes, nombreMensaje, ext == ".eml" ? "message/rfc822" : "application/vnd.ms-outlook", $"Correo capturado ({m.Formato})");
         var creados = new List<Documento>();
         foreach (var a in adjuntos)
@@ -135,6 +148,7 @@ public static class CapturaCorreoApi
             creados.Add(await GuardarAsync(doc, a.Contenido, Documentos.NombreSeguro(a.Nombre), Documentos.TipoSeguro(a.Nombre), $"Adjunto de {mensaje.Codigo}"));
         }
         await db.SaveChangesAsync(ct);
+        alCrear?.Invoke(mensaje);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "documento.captura_correo",
             Descripcion: $"Captura del correo «{Corto(asunto, 120)}» como {mensaje.Codigo} con {creados.Count} adjunto(s)" + (exp is null ? "." : $" en {exp.Codigo}.")
                 + (omitidos.Count > 0 ? $" Omitidos: {string.Join("; ", omitidos)}." : ""),

@@ -1,3 +1,4 @@
+import { ColaPendientes } from '@core/cola-pendientes';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -30,6 +31,10 @@ interface RespuestaTipo { id: string; uso: string; titulo: string; texto: string
     <div class="pagina-cab">
       <div><div class="ceja">Mi trabajo</div><h1>Mi bandeja</h1>
         <p>Documentos distribuidos a usted o a su unidad. Acuse el recibo, atiéndalos con una respuesta o devuélvalos si no le corresponden.</p></div>
+      @if (resumen()?.pendientes) {
+        <div class="fila-btn"><button class="btn" type="button" (click)="cola.iniciar()" [disabled]="cola.buscando()" title="Abre el primer pendiente y, desde cada documento, pasa al siguiente sin volver a la lista">
+          <app-icono nombre="list-ordered" [tam]="16" />Atender en orden</button></div>
+      }
     </div>
     @for (a of suplencias.atiende(); track a.delegacionId) {
       <p class="tarjeta" role="status" style="margin:0 0 1rem;display:flex;gap:.6rem;align-items:center;padding:.8rem 1rem;font-size:.9rem"><app-icono nombre="user-check" [tam]="18" />
@@ -191,6 +196,7 @@ export class Bandeja {
   protected readonly atenderTras = signal(true);
   protected readonly errorExp = signal('');
   protected readonly filtros: { v: Filtro; t: string }[] = [{ v: 'pendientes', t: 'Pendientes' }, { v: 'atendidas', t: 'Atendidas' }, { v: 'devueltas', t: 'Devueltas' }, { v: 'todas', t: 'Todas' }];
+  protected readonly cola = inject(ColaPendientes);
   protected readonly filtro = signal<Filtro>('pendientes');
   protected readonly pagina = signal(1);
   protected readonly tamano = computed(() => this.config.filasPorPagina());

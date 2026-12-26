@@ -61,6 +61,8 @@ jobs:
         run: npx ng build
       - name: Pruebas
         run: npx ng test --watch=false
+      - name: Accesibilidad (WCAG 2.2 AA)
+        run: node scripts/revisar-accesibilidad.mjs --estricto
       - name: Auditoría de dependencias (producción)
         run: npm audit --omit=dev --audit-level=high
 

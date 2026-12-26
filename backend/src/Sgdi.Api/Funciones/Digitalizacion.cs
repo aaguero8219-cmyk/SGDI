@@ -26,9 +26,10 @@ public sealed record ItemLoteDto(Guid Id, int Orden, string Titulo, DateOnly? Fe
     string? NotaIa = null, Guid? CapturaId = null, int? PaginaDesde = null, int? PaginaHasta = null);
 public sealed record LoteDto(Guid Id, string Codigo, string Descripcion, EstadoLote Estado, Guid? ExpedienteId, string? Expediente, string TipoDocumental, string NivelAcceso,
     string? Serie, Guid CreadoPor, string? Creador, string? Controlador, DateTimeOffset CreadoEn, DateTimeOffset? CerradoEn, IReadOnlyList<ItemLoteDto> Items,
-    string? AreaProductora = null, string? ProcesoProductor = null);
+    string? AreaProductora = null, string? ProcesoProductor = null, bool CopiaAutentica = false, int? ResolucionPpi = null, string? ModoColor = null, string? Escaner = null);
 public sealed record SolicitudLote([Required, MaxLength(500)] string Descripcion, Guid? ExpedienteId, [Required, MaxLength(60)] string TipoDocumental,
-    [Required, MaxLength(10)] string NivelAcceso, [MaxLength(60)] string? Serie, Guid? UnidadId, Guid? AreaProductoraId = null, Guid? ProcesoProductorId = null);
+    [Required, MaxLength(10)] string NivelAcceso, [MaxLength(60)] string? Serie, Guid? UnidadId, Guid? AreaProductoraId = null, Guid? ProcesoProductorId = null,
+    bool CopiaAutentica = false, [Range(75, 2400)] int? ResolucionPpi = null, [MaxLength(20)] string? ModoColor = null, [MaxLength(120)] string? Escaner = null);
 public sealed record SolicitudItem([Required, MaxLength(300)] string Titulo, DateOnly? FechaDocumento, [MaxLength(60)] string? TipoDocumental = null,
     [MaxLength(2000)] string? Asunto = null, [MaxLength(300)] string? Remitente = null, [MaxLength(500)] string? PalabrasClave = null, bool DatosCompletos = false);
 public sealed record SolicitudControl(bool Aprobado, [MaxLength(500)] string? Observacion);
@@ -105,7 +106,8 @@ public static class Digitalizacion
                 i.Alertas, i.Estado, i.Observacion, i.DocumentoId, i.HuellaSha256, i.TipoDocumental, i.Asunto, i.Remitente, i.PalabrasClave, i.SugeridoIa,
                 i.ConfianzaIa, i.NotaIa, i.CapturaId, i.PaginaDesde, i.PaginaHasta)).ToList(),
             db.NodosProductores.Where(n => n.Id == (l.Expediente != null ? l.Expediente.AreaProductoraId : l.AreaProductoraId)).Select(n => n.Nombre).FirstOrDefault(),
-            db.NodosProductores.Where(n => n.Id == (l.Expediente != null ? l.Expediente.ProcesoProductorId : l.ProcesoProductorId)).Select(n => n.Nombre).FirstOrDefault())).FirstOrDefaultAsync(ct);
+            db.NodosProductores.Where(n => n.Id == (l.Expediente != null ? l.Expediente.ProcesoProductorId : l.ProcesoProductorId)).Select(n => n.Nombre).FirstOrDefault(),
+            l.CopiaAutentica, l.ResolucionPpi, l.ModoColor, l.Escaner)).FirstOrDefaultAsync(ct);
 
     private static async Task<IResult> Obtener(Guid id, HttpContext http, ControlAccesoDocumentos acceso, SgdiDbContext db, CancellationToken ct)
         => await db.Lotes.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct) is { } lote && await VeAsync(http, acceso, lote, ct)
@@ -125,6 +127,8 @@ public static class Digitalizacion
         }
         else if (s.Serie is not null && !await db.Clasificacion.AnyAsync(n => n.Codigo == s.Serie && n.Activo && n.Tipo != TipoNodoClasificacion.Seccion, ct))
             return Respuestas.Validacion("serie", "Serie no válida.");
+        if (s.CopiaAutentica && (s.ResolucionPpi ?? 0) < CopiaAutenticaDigital.PpiMinimo)
+            return Respuestas.Validacion("resolucionPpi", $"Para que la copia tenga valor legal, digitalice a {CopiaAutenticaDigital.PpiMinimo} ppi o más (NTN de digitalización).");
         // Lo digitalizado queda ligado a su productor: el del expediente destino o el que se indica para los sueltos.
         var prod = await productor.ResolverAsync(s.AreaProductoraId, s.ProcesoProductorId, s.ExpedienteId, s.UnidadId ?? sol.UnidadId, s.ExpedienteId is null ? s.Serie : null, ct);
         if (!prod.Ok) return Respuestas.Validacion(prod.Campo!, prod.Error!);
@@ -133,6 +137,7 @@ public static class Digitalizacion
             AreaProductoraId = s.ExpedienteId is null ? prod.AreaId : null, ProcesoProductorId = s.ExpedienteId is null ? prod.ProcesoId : null,
             Codigo = await consecutivos.SiguienteAsync("lote", ct), Descripcion = s.Descripcion.Trim(), ExpedienteId = s.ExpedienteId, TipoDocumental = s.TipoDocumental,
             NivelAcceso = s.NivelAcceso, Serie = s.ExpedienteId is null ? s.Serie : null, UnidadId = s.UnidadId ?? sol.UnidadId, CreadoPor = sol.UsuarioId,
+            CopiaAutentica = s.CopiaAutentica, ResolucionPpi = s.ResolucionPpi, ModoColor = s.ModoColor?.Trim(), Escaner = s.Escaner?.Trim(),
         };
         db.Lotes.Add(lote);
         await db.SaveChangesAsync(ct);
@@ -322,7 +327,7 @@ public static class Digitalizacion
     /// en el expediente destino; los rechazados se destruyen. No se cierra con ítems sin controlar.
     /// </summary>
     private static async Task<IResult> Cerrar(Guid id, HttpContext http, SgdiDbContext db, ServicioConsecutivos consecutivos, ServicioAlmacenamiento almacenamiento,
-        IServicioParametros parametros, IRegistroBitacora bitacora, TimeProvider reloj, ControlAccesoDocumentos acceso, CancellationToken ct)
+        IServicioParametros parametros, IRegistroBitacora bitacora, TimeProvider reloj, ControlAccesoDocumentos acceso, CopiaAutenticaDigital certificacion, CancellationToken ct)
     {
         var yo = http.User.IdObligatorio();
         var lote = await db.Lotes.Include(l => l.Items).FirstOrDefaultAsync(l => l.Id == id, ct);
@@ -367,9 +372,10 @@ public static class Digitalizacion
         }
         lote.Estado = EstadoLote.Cerrado; lote.CerradoEn = reloj.GetUtcNow(); lote.ControladoPor = yo;
         await db.SaveChangesAsync(ct);
+        var certificados = lote.CopiaAutentica ? await certificacion.CertificarAsync(lote, yo, ct) : 0;
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "lote.cierre", Severidad: SeveridadEvento.Media,
             Descripcion: $"Cierre del lote {lote.Codigo}: {registrados.Count} documento(s) registrados, {destruidos} rechazado(s) descartados.",
-            EntidadTipo: "LoteDigitalizacion", EntidadId: id.ToString(), Detalle: new { registrados, destruidos }), ct);
-        return Results.Ok(new { registrados, descartados = destruidos });
+            EntidadTipo: "LoteDigitalizacion", EntidadId: id.ToString(), Detalle: new { registrados, destruidos, certificados }), ct);
+        return Results.Ok(new { registrados, descartados = destruidos, certificados });
     }
 }

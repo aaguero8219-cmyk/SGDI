@@ -174,7 +174,16 @@ public sealed class ServicioActas(SgdiDbContext db, ServicioAlmacenamiento almac
         var firmantes = await FirmantesAsync(s, o, ct);
         return new DatosActa(await MarcaAsync(ct), o.Nombre, o.Codigo, s, o.ModalidadActa, await IntegrantesAsync(o, ct),
             asistentes.Select(a => new AsistenteActa(a.Nombre, a.Cargo, a.Tipo, a.Estado, a.Justificacion, a.Modalidad, a.Ubicacion, a.HoraIngreso, a.HoraSalida, a.ConVoto)).ToList(),
-            await PuntosAsync(s.Id, ct), firmantes.Select(f => new FirmanteActa(f.Nombre, f.Calidad)).ToList(), borrador);
+            await PuntosAsync(s.Id, ct), firmantes.Select(f => new FirmanteActa(f.Nombre, f.Calidad)).ToList(), borrador, await GrabacionesAsync(s.Id, ct));
+    }
+
+    private async Task<List<GrabacionActa>> GrabacionesAsync(Guid sesionId, CancellationToken ct)
+    {
+        var docs = await db.DocumentosSesion.AsNoTracking().Where(x => x.SesionId == sesionId && x.Tipo == TipoDocumentoSesion.Grabacion)
+            .Select(x => x.DocumentoId).ToListAsync(ct);
+        if (docs.Count == 0) return [];
+        return await db.Versiones.AsNoTracking().Where(v => docs.Contains(v.DocumentoId) && v.DestruidaEn == null && v.Numero == 1)
+            .OrderBy(v => v.CreadoEn).Select(v => new GrabacionActa(v.Documento!.Codigo, v.NombreArchivo, v.HuellaSha256)).ToListAsync(ct);
     }
 
     /// <summary>
