@@ -369,6 +369,7 @@ IntegracionesApi.Mapear(app);
 SistemasApi.Mapear(app);
 ScimApi.Mapear(app);
 MigracionApi.Mapear(app);
+MigracionSharePoint.Mapear(app);
 EstructuraApi.Mapear(app);
 PreparacionApi.Mapear(app);
 PlazosApi.Mapear(app);

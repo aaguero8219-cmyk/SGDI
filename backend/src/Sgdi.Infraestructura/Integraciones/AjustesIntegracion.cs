@@ -31,6 +31,7 @@ public static partial class CatalogoAjustes
     public const string GrupoAgente = "Agente";
     public const string GrupoIa = "Ia:AzureOpenAI";
     public const string GrupoOffice = "Office:Microsoft365";
+    public const string GrupoMigracionSharePoint = "Migracion:SharePoint";
     public const string GrupoTranscripcion = "Transcripcion";
     public const string PrefijoOidc = "Autenticacion:Oidc:Proveedores";
 
@@ -90,6 +91,11 @@ public static partial class CatalogoAjustes
         new(GrupoOffice, "SitioId", "Id del sitio de SharePoint", TipoAjuste.Texto, "Las personas que editan necesitan acceso a este sitio con su cuenta de Microsoft 365."),
         new(GrupoOffice, "BibliotecaId", "Id de la biblioteca (drive)", TipoAjuste.Texto),
         new(GrupoOffice, "Carpeta", "Carpeta de las copias de trabajo", TipoAjuste.Texto, PorDefecto: "SGDI-edicion"),
+
+        new(GrupoMigracionSharePoint, "InquilinoId", "Inquilino (tenant) de Entra ID", TipoAjuste.Texto, Destino: true),
+        new(GrupoMigracionSharePoint, "ClienteId", "Id de la aplicación", TipoAjuste.Texto, "Aplicación con permiso Sites.Selected (lectura) sobre el sitio de origen, o Sites.Read.All.", Destino: true),
+        new(GrupoMigracionSharePoint, "ClienteSecreto", "Secreto de la aplicación", TipoAjuste.Secreto),
+        new(GrupoMigracionSharePoint, "Sitio", "Dirección del sitio de origen", TipoAjuste.Url, "Por ejemplo https://empresa.sharepoint.com/sites/Expedientes. Solo se lee: nada se borra ni se cambia en SharePoint.", Destino: true),
 
         new(GrupoIa, "Endpoint", "URL del recurso de Azure OpenAI", TipoAjuste.Url, "Por ejemplo https://mi-recurso.openai.azure.com", Destino: true),
         new(GrupoIa, "Clave", "Clave de la API", TipoAjuste.Secreto, "Vacío = identidad administrada o Entra ID del servidor (rol Cognitive Services OpenAI User)."),

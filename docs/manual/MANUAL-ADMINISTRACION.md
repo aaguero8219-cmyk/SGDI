@@ -216,6 +216,50 @@ maestra (KEK)** del servidor.
 3. Las fechas y el foliado se conservan.
 4. Las columnas `area` y `proceso` ligan cada registro a su productor.
 
+### 10.1 Desde SharePoint
+
+La pestaña **Desde SharePoint** trae expedientes que hoy viven como carpetas con documentos en una biblioteca de
+SharePoint Online, sin armar el ZIP a mano. En SharePoint solo se lee: nada se borra, se mueve ni se cambia.
+
+**Preparación (una sola vez, con TI).**
+
+1. Registrar en Entra ID una aplicación con un secreto y el permiso de aplicación **Sites.Selected** de Microsoft Graph.
+2. Darle a esa aplicación el rol **read** sobre el sitio de origen. También sirve **Sites.Read.All**, pero da lectura sobre
+   todos los sitios.
+3. En **Administración › Integraciones › Migración desde SharePoint**, anotar el inquilino, el id de la aplicación, el secreto
+   y la dirección del sitio (por ejemplo `https://empresa.sharepoint.com/sites/Expedientes`). **Probar** confirma el
+   acceso y cuántas bibliotecas se ven.
+
+**Migración.**
+
+1. Elija la biblioteca y navegue hasta la carpeta raíz.
+2. Indique en qué **nivel** están las carpetas de expediente:
+   - nivel 1: cada carpeta de la raíz es un expediente;
+   - nivel 2: hay un nivel intermedio, por ejemplo una carpeta por año.
+3. **Leer el sitio** hace el inventario: carpetas, archivos, tamaño y rango de fechas. Las subcarpetas dentro de un
+   expediente se aplanan y su nombre queda en el asunto del documento. Los archivos sueltos por encima del nivel se
+   avisan y no se migran.
+4. Indique los valores por defecto: serie, unidad, responsable, nivel de acceso, tipo documental y estado. Si la
+   biblioteca tiene columnas propias, puede tomar de ellas el tipo documental, la fecha del documento o el asunto.
+5. En la tabla, excluya carpetas o ajuste por carpeta el título, el estado y el nivel de acceso.
+6. **Simule.** No descarga nada: valida todo contra los catálogos y muestra los errores.
+7. **Importe.** Corre en el servidor por lotes de hasta 1 GB y la pantalla muestra el avance.
+
+**Qué queda registrado.**
+
+- Cada carpeta es un expediente con código propio. Si se marca como cerrado, la fecha de cierre es la última modificación.
+- Cada archivo es un documento con su nombre como título y la fecha del archivo original, o la de la columna elegida.
+- Dentro de cada expediente los documentos se **folian en orden de fecha** y el índice electrónico calcula los folios
+  por páginas.
+- Las versiones anteriores de SharePoint quedan como versiones del documento, si se marcó esa opción.
+- El autor se reconoce cuando su correo coincide con una cuenta del sistema.
+- Cada archivo pasa por el antivirus antes de entrar. Uno infectado se rechaza y se informa, y el resto del lote sigue.
+- Todo se cifra como cualquier documento y queda en la bitácora (`migracion.sharepoint`).
+- La referencia de cada registro es el id del elemento en SharePoint. Volver a importar **omite lo ya migrado**, así que
+  se puede migrar por partes o repetir tras un error.
+
+Si la migración automática de formatos está activa, los Word y Excel que lleguen se convierten después a PDF/A.
+
 ## 11. Operación del servidor
 
 Resumen. El detalle está en [deploy/LEAME.md](../../deploy/LEAME.md).

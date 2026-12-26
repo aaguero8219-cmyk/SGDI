@@ -44,6 +44,7 @@ public static class ProbadorIntegraciones
                 CatalogoAjustes.GrupoFirmaRemota => await CscAsync(v, ct),
                 CatalogoAjustes.GrupoIa => await Ia.ClienteIa.ProbarAsync(v, ct),
                 CatalogoAjustes.GrupoOffice => await OfficeAsync(v, ct),
+                CatalogoAjustes.GrupoMigracionSharePoint => await MigracionSharePointAsync(v, ct),
                 CatalogoAjustes.GrupoTranscripcion => await Ia.ClienteTranscripcion.ProbarAsync(v, ct),
                 _ when grupo.StartsWith(CatalogoAjustes.PrefijoOidc + ":", StringComparison.Ordinal) => await OidcAsync(v, ct),
                 _ => throw new InvalidOperationException("No hay prueba para este grupo."),
@@ -175,6 +176,36 @@ public static class ProbadorIntegraciones
         var r = await c.GetAsync($"https://graph.microsoft.com/v1.0/sites/{Uri.EscapeDataString(v["SitioId"]!)}/drives/{Uri.EscapeDataString(v["BibliotecaId"]!)}?$select=name", ct);
         if (!r.IsSuccessStatusCode) throw new InvalidOperationException($"Graph respondió {(int)r.StatusCode}: revise el permiso Sites.Selected (escritura) sobre el sitio.");
         return "La aplicación accede a la biblioteca de edición.";
+    }
+
+    private static async Task<string> MigracionSharePointAsync(IReadOnlyDictionary<string, string?> v, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(v["InquilinoId"]) || string.IsNullOrEmpty(v["ClienteId"]) || string.IsNullOrEmpty(v["ClienteSecreto"]))
+            throw new InvalidOperationException("Faltan el inquilino, la aplicación o su secreto.");
+        var ruta = RutaSitioGraph(v["Sitio"]) ?? throw new InvalidOperationException("Falta la dirección del sitio (https://empresa.sharepoint.com/sites/...).");
+        var token = await new ClientSecretCredential(v["InquilinoId"], v["ClienteId"], v["ClienteSecreto"]).GetTokenAsync(new TokenRequestContext(["https://graph.microsoft.com/.default"]), ct);
+        using var c = Cliente();
+        c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.Token);
+        var r = await c.GetAsync($"https://graph.microsoft.com/v1.0/sites/{ruta}?$select=id,displayName", ct);
+        if (!r.IsSuccessStatusCode) throw new InvalidOperationException($"Graph respondió {(int)r.StatusCode}: revise el permiso Sites.Selected (lectura) sobre el sitio.");
+        var id = (await r.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(ct)).GetProperty("id").GetString();
+        var d = await c.GetAsync($"https://graph.microsoft.com/v1.0/sites/{id}/drives?$select=name", ct);
+        if (!d.IsSuccessStatusCode) throw new InvalidOperationException($"Se ve el sitio, pero no sus bibliotecas (Graph {(int)d.StatusCode}).");
+        var n = (await d.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(ct)).GetProperty("value").GetArrayLength();
+        return $"La aplicación lee el sitio: {n} biblioteca(s) de documentos.";
+    }
+
+    /// <summary>
+    /// Convierte la dirección de un sitio (https://empresa.sharepoint.com/sites/X, con o sin la ruta de una biblioteca detrás)
+    /// en la forma que entiende Graph: «empresa.sharepoint.com:/sites/X» o solo el host para el sitio raíz.
+    /// </summary>
+    public static string? RutaSitioGraph(string? direccion)
+    {
+        if (!Uri.TryCreate(direccion?.Trim(), UriKind.Absolute, out var u) || u.Scheme != Uri.UriSchemeHttps) return null;
+        var partes = u.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return partes.Length >= 2 && partes[0].ToLowerInvariant() is "sites" or "teams"
+            ? $"{u.Host}:/{partes[0]}/{Uri.EscapeDataString(Uri.UnescapeDataString(partes[1]))}:"
+            : u.Host;
     }
 
     private static async Task<string> FirmaAsync(IReadOnlyDictionary<string, string?> v, CancellationToken ct)
