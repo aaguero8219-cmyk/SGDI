@@ -53,6 +53,7 @@ public sealed record BorradorDto(Guid Id, Guid? PlantillaId, string? Plantilla, 
 /// <summary>Nuevo borrador; con <paramref name="RespondeA"/> nace como respuesta a ese documento (título, asunto, destinatario y expediente).</summary>
 /// <summary>Borrador nuevo a partir de otro borrador o de un documento emitido desde la redacción.</summary>
 public sealed record SolicitudCopiaBorrador(Guid? BorradorId, Guid? DocumentoId);
+public sealed record SolicitudModeloPersonal([Required, MinLength(3), MaxLength(120)] string Nombre, Guid? BorradorId, Guid? DocumentoId);
 public sealed record SolicitudNuevoBorrador(Guid? PlantillaId, [MaxLength(300)] string? Titulo, Guid? ExpedienteId, Guid? RespondeA = null);
 public sealed record SolicitudBorrador([MaxLength(300)] string? Titulo, [Required, MaxLength(60)] string TipoDocumental, [Required, MaxLength(10)] string NivelAcceso,
     [MaxLength(1000)] string? Destinatario, [MaxLength(500)] string? Asunto, [MaxLength(100000)] string Cuerpo, Guid? ExpedienteId, Guid? FirmanteId, int Revision,
@@ -82,12 +83,16 @@ public static class Redaccion
         var b = app.MapGroup("/api/borradores").WithTags("Producción documental");
         b.MapGet("/", Listar).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.DocumentosRevisar, Permisos.DocumentosFirmar);
         b.MapGet("/tipos-frecuentes", TiposFrecuentes).RequierePermiso(Permisos.DocumentosCrear);
+        b.MapGet("/destinos-frecuentes", DestinosFrecuentes).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.RecepcionGestionar);
         b.MapGet("/personas", Personas).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.DocumentosRevisar, Permisos.DocumentosFirmar);
         b.MapGet("/{id:guid}", Obtener).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.DocumentosRevisar, Permisos.DocumentosFirmar);
         b.MapGet("/{id:guid}/historial", Historial).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.DocumentosRevisar, Permisos.DocumentosFirmar);
         b.MapGet("/{id:guid}/vista-previa", VistaPrevia).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.DocumentosRevisar, Permisos.DocumentosFirmar);
         b.MapPost("/", Crear).RequierePermiso(Permisos.DocumentosCrear);
         b.MapPost("/copia", Copiar).RequierePermiso(Permisos.DocumentosCrear);
+        b.MapGet("/modelos", ModelosPersonales).RequierePermiso(Permisos.DocumentosCrear);
+        b.MapPost("/modelos", GuardarModelo).RequierePermiso(Permisos.DocumentosCrear);
+        b.MapDelete("/modelos/{id:guid}", QuitarModelo).RequierePermiso(Permisos.DocumentosCrear);
         // Guarda el autor mientras redacta, o quien firma cuando corrige lo que le enviaron.
         b.MapPut("/{id:guid}", Guardar).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.DocumentosFirmar);
         b.MapPost("/{id:guid}/enviar", Enviar).RequierePermiso(Permisos.DocumentosCrear);
@@ -251,6 +256,33 @@ public static class Redaccion
 
     /// <summary>Personas activas que pueden revisar o firmar (para elegir en el borrador).</summary>
     /// <summary>Tipos documentales que la persona redactó en el último año, del más usado al menos usado (para ofrecerlos primero).</summary>
+    /// <summary>
+    /// Unidades y personas a las que esta persona envía más (último año): lo que distribuyó y los destinos internos de lo que
+    /// redactó. La redacción y la distribución las muestran primero para elegirlas con un clic.
+    /// </summary>
+    internal static async Task<IResult> DestinosFrecuentes(HttpContext http, SgdiDbContext db, TimeProvider reloj, CancellationToken ct)
+    {
+        var yo = http.User.IdObligatorio();
+        var desde = reloj.GetUtcNow().AddYears(-1);
+        var cuenta = new Dictionary<(Guid Unidad, Guid? Usuario), int>();
+        void Sumar(Guid u, Guid? p) => cuenta[(u, p)] = cuenta.GetValueOrDefault((u, p)) + 1;
+        var enviadas = await db.Distribuciones.AsNoTracking().Where(d => d.EnviadoPor == yo && !d.Asignacion && d.CreadoEn >= desde)
+            .GroupBy(d => new { d.UnidadDestinoId, d.UsuarioDestinoId }).Select(g => new { g.Key.UnidadDestinoId, g.Key.UsuarioDestinoId, N = g.Count() }).ToListAsync(ct);
+        foreach (var e in enviadas) cuenta[(e.UnidadDestinoId, e.UsuarioDestinoId)] = cuenta.GetValueOrDefault((e.UnidadDestinoId, e.UsuarioDestinoId)) + e.N;
+        var redactados = await db.Borradores.AsNoTracking().Where(b => b.AutorId == yo && b.CreadoEn >= desde && b.Destinos != null)
+            .OrderByDescending(b => b.CreadoEn).Take(300).Select(b => b.Destinos).ToListAsync(ct);
+        foreach (var d in redactados.SelectMany(j => RedaccionFormulario.Lista<DestinoEnvio>(j))) Sumar(d.UnidadId, d.UsuarioId);
+        if (cuenta.Count == 0) return Results.Ok(Array.Empty<object>());
+        // Solo unidades y personas que siguen activas.
+        var unidades = cuenta.Keys.Select(k => k.Unidad).Distinct().ToList();
+        var usuarios = cuenta.Keys.Where(k => k.Usuario != null).Select(k => k.Usuario!.Value).Distinct().ToList();
+        var uActivas = (await db.Unidades.AsNoTracking().Where(u => unidades.Contains(u.Id) && u.Activa).Select(u => u.Id).ToListAsync(ct)).ToHashSet();
+        var pActivas = (await db.Usuarios.AsNoTracking().Where(u => usuarios.Contains(u.Id) && u.Activo).Select(u => u.Id).ToListAsync(ct)).ToHashSet();
+        return Results.Ok(cuenta.Where(c => uActivas.Contains(c.Key.Unidad) && (c.Key.Usuario is null || pActivas.Contains(c.Key.Usuario.Value)))
+            .OrderByDescending(c => c.Value).Take(8)
+            .Select(c => new { unidadId = c.Key.Unidad, usuarioId = c.Key.Usuario, usos = c.Value }));
+    }
+
     private static async Task<IResult> TiposFrecuentes(HttpContext http, SgdiDbContext db, TimeProvider reloj, CancellationToken ct)
     {
         var yo = http.User.IdObligatorio();
@@ -544,16 +576,7 @@ public static class Redaccion
     {
         var yo = http.User.IdObligatorio();
         var sol = await acceso.SolicitanteAsync(yo, ct);
-        Borrador? o = null;
-        if (s.BorradorId is { } bid)
-        {
-            o = await db.Borradores.AsNoTracking().FirstOrDefaultAsync(x => x.Id == bid, ct);
-            if (o is not null && o.AutorId != yo && !RedaccionFormulario.RemitentesDe(o).Contains(yo)
-                && !(o.DocumentoId is { } did0 && await ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), sol).AnyAsync(d => d.Id == did0, ct)))
-                o = null;
-        }
-        else if (s.DocumentoId is { } did && await ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), sol).AnyAsync(d => d.Id == did, ct))
-            o = await db.Borradores.AsNoTracking().FirstOrDefaultAsync(x => x.DocumentoId == did, ct);
+        var o = await OrigenVisibleAsync(db, sol, s.BorradorId, s.DocumentoId, ct);
         if (o is null) return Respuestas.NoEncontrado(s.DocumentoId is not null ? "La redacción de ese documento" : "El borrador");
 
         // El expediente solo si sigue abierto y la persona puede agregarle documentos; la plantilla, si sigue activa.
@@ -585,6 +608,66 @@ public static class Redaccion
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "borrador.copia",
             Descripcion: $"Borrador nuevo a partir de «{o.Titulo}».", EntidadTipo: "Borrador", EntidadId: b.Id.ToString()), ct);
         return Results.Created($"/api/borradores/{b.Id}", new { b.Id });
+    }
+
+    /// <summary>
+    /// Borrador del que se puede partir: uno propio (autor o remitente) o la redacción de un documento que la persona puede ver.
+    /// </summary>
+    private static async Task<Borrador?> OrigenVisibleAsync(SgdiDbContext db, Solicitante sol, Guid? borradorId, Guid? documentoId, CancellationToken ct)
+    {
+        var yo = sol.UsuarioId;
+        if (borradorId is { } bid)
+        {
+            var o = await db.Borradores.AsNoTracking().FirstOrDefaultAsync(x => x.Id == bid, ct);
+            if (o is null) return null;
+            if (o.AutorId == yo || RedaccionFormulario.RemitentesDe(o).Contains(yo)) return o;
+            return o.DocumentoId is { } did0 && await ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), sol).AnyAsync(d => d.Id == did0, ct) ? o : null;
+        }
+        if (documentoId is { } did && await ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), sol).AnyAsync(d => d.Id == did, ct))
+            return await db.Borradores.AsNoTracking().FirstOrDefaultAsync(x => x.DocumentoId == did, ct);
+        return null;
+    }
+
+    /// <summary>Modelos personales de quien redacta, con el tipo y el asunto de su origen (para reconocerlos).</summary>
+    private static async Task<IResult> ModelosPersonales(HttpContext http, SgdiDbContext db, CancellationToken ct)
+    {
+        var yo = http.User.IdObligatorio();
+        var l = await (from m in db.ModelosPersonales.AsNoTracking()
+                       join b in db.Borradores.AsNoTracking() on m.BorradorId equals b.Id
+                       where m.UsuarioId == yo
+                       orderby m.Nombre
+                       select new { id = m.Id, nombre = m.Nombre, borradorId = m.BorradorId, tipoDocumental = b.TipoDocumental, asunto = b.Asunto ?? b.Titulo }).ToListAsync(ct);
+        return Results.Ok(l);
+    }
+
+    /// <summary>Guarda un borrador (o la redacción de un documento emitido) como modelo personal con un nombre.</summary>
+    private static async Task<IResult> GuardarModelo(SolicitudModeloPersonal s, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, CancellationToken ct)
+    {
+        var yo = http.User.IdObligatorio();
+        var o = await OrigenVisibleAsync(db, await acceso.SolicitanteAsync(yo, ct), s.BorradorId, s.DocumentoId, ct);
+        if (o is null) return Respuestas.NoEncontrado(s.DocumentoId is not null ? "La redacción de ese documento" : "El borrador");
+        var nombre = s.Nombre.Trim();
+        var mismo = await db.ModelosPersonales.FirstOrDefaultAsync(m => m.UsuarioId == yo && m.Nombre == nombre, ct);
+        // El mismo nombre reemplaza al anterior (se actualiza el modelo).
+        if (mismo is not null) mismo.BorradorId = o.Id;
+        else
+        {
+            if (await db.ModelosPersonales.CountAsync(m => m.UsuarioId == yo, ct) >= 30)
+                return Respuestas.Error("Tiene 30 modelos personales: quite alguno antes de guardar otro.", 409);
+            db.ModelosPersonales.Add(new ModeloPersonal { UsuarioId = yo, Nombre = nombre, BorradorId = o.Id });
+        }
+        await db.SaveChangesAsync(ct);
+        return Results.Ok(new { reemplazado = mismo is not null });
+    }
+
+    private static async Task<IResult> QuitarModelo(Guid id, HttpContext http, SgdiDbContext db, CancellationToken ct)
+    {
+        var yo = http.User.IdObligatorio();
+        var m = await db.ModelosPersonales.FirstOrDefaultAsync(x => x.Id == id && x.UsuarioId == yo, ct);
+        if (m is null) return Respuestas.NoEncontrado("El modelo");
+        db.ModelosPersonales.Remove(m);
+        await db.SaveChangesAsync(ct);
+        return Results.NoContent();
     }
 
     private sealed record RespuestaBase(Guid Id, string Codigo, string Titulo, string? Asunto, string? Remitente, string NivelAcceso, Guid? ExpedienteId);

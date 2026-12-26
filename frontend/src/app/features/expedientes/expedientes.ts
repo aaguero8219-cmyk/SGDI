@@ -470,6 +470,9 @@ export class Expedientes extends ConFormulario {
         <div class="fila-btn">
           @if (alcanza(e.miNivel, 'Editar')) {
             <button class="btn sec" type="button" (click)="compartir()?.abrir()"><app-icono nombre="users" [tam]="16" />Compartir</button> }
+          @if (!e.porPrestamo && e.fase === 'Gestion' && e.nivelAcceso !== 'RES' && alcanza(e.miNivel, 'Editar')) {
+            <a class="btn sec" routerLink="/accesos-municipales" [queryParams]="alcanza(e.miNivel, 'Administrar') ? { expediente: e.id, habilitar: 1 } : { expediente: e.id }"
+              title="Personas de municipalidades que lo consultan desde el portal y los documentos que le suben"><app-icono nombre="landmark" [tam]="16" />Municipalidades</a> }
           @if (!e.porPrestamo && e.fase === 'Gestion' && alcanza(e.miNivel, 'Editar')) {
             @if (e.estado === 'Abierto' && sesion.tiene('documentos.crear')) {
               <a class="btn" routerLink="/captura" [queryParams]="{ expediente: e.id }"><app-icono nombre="file-plus-2" [tam]="16" />Agregar documento</a>

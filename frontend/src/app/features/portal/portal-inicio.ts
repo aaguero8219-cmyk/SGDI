@@ -83,6 +83,10 @@ const MESES_LARGO = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'jul
           <span class="pt-ico"><app-icono nombre="inbox" [tam]="20" /></span><b>Mis solicitudes</b>
           <p>Vea en qué etapa está cada trámite y lea las respuestas.</p><span class="pt-ir">{{ ciudadano.activa() ? 'Ver mis solicitudes' : 'Ingresar' }} <app-icono nombre="arrow-right" [tam]="14" /></span>
         </a>
+        <a class="pt-acceso" [routerLink]="ciudadano.activa() ? '/portal/expedientes' : '/portal/ingresar'" [queryParams]="ciudadano.activa() ? null : { volver: '/portal/expedientes' }">
+          <span class="pt-ico"><app-icono nombre="folder-open" [tam]="20" /></span><b>Gobiernos locales</b>
+          <p>Municipalidades y concejos: pida acceso para consultar un expediente.</p><span class="pt-ir">{{ ciudadano.activa() ? 'Solicitar acceso' : 'Ingresar' }} <app-icono nombre="arrow-right" [tam]="14" /></span>
+        </a>
         @if (config.citas()) {
           <a class="pt-acceso" routerLink="/portal/cita">
             <span class="pt-ico"><app-icono nombre="calendar-clock" [tam]="20" /></span><b>Cita para la ventanilla</b>

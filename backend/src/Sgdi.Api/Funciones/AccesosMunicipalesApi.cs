@@ -1,0 +1,514 @@
+using System.ComponentModel.DataAnnotations;
+using System.Security.Claims;
+using Microsoft.EntityFrameworkCore;
+using Sgdi.Api.Web;
+using Sgdi.Dominio.Archivo;
+using Sgdi.Dominio.Bitacora;
+using Sgdi.Dominio.Documentos;
+using Sgdi.Dominio.Seguridad;
+using Sgdi.Infraestructura.Almacenamiento;
+using Sgdi.Infraestructura.Bitacora;
+using Sgdi.Infraestructura.Archivo;
+using Sgdi.Infraestructura.Datos;
+using Sgdi.Infraestructura.Documentos;
+using Sgdi.Infraestructura.FirmaDigital;
+using Sgdi.Infraestructura.Parametrizacion;
+using Sgdi.Infraestructura.Notificaciones;
+using Sgdi.Infraestructura.Seguridad;
+
+namespace Sgdi.Api.Funciones;
+
+public sealed record SolicitudAccesoPortal([Required, MaxLength(60)] string Municipalidad, [Required, MinLength(3), MaxLength(150)] string Cargo,
+    [Required, MinLength(3), MaxLength(60)] string Expediente, [Required, MinLength(20), MaxLength(2000)] string Motivo);
+public sealed record AprobacionAcceso(DateOnly VenceEl, bool IncluyeConfidenciales, [MaxLength(1000)] string? Observacion, bool PermiteSubir = false);
+public sealed record HabilitacionAcceso(Guid ExpedienteId, [Required, EmailAddress, MaxLength(200)] string Correo, [Required, MaxLength(60)] string Municipalidad,
+    [Required, MinLength(3), MaxLength(150)] string Cargo, DateOnly VenceEl, bool IncluyeConfidenciales, bool PermiteSubir, [MaxLength(1000)] string? Observacion);
+public sealed record IncorporacionAporte([Required, MaxLength(300)] string Titulo, [MaxLength(2000)] string? Asunto, [Required, MaxLength(60)] string TipoDocumental,
+    [Required, MaxLength(10)] string NivelAcceso, DateOnly? FechaDocumento, [MaxLength(500)] string? PalabrasClave, IReadOnlyDictionary<string, string?>? Metadatos = null);
+public sealed record AportePortalDto(Guid Id, string Titulo, string NombreArchivo, string Estado, string? Documento, string? Observacion, DateTimeOffset CreadoEn);
+public sealed record AporteInternoDto(Guid Id, string Titulo, string? Descripcion, string NombreArchivo, long Tamano, string Estado, string Persona, string Cargo,
+    string Municipalidad, string Acceso, Guid ExpedienteId, string Expediente, string TituloExpediente, Guid? DocumentoId, string? Documento, string? Observacion,
+    string? RevisadoPor, DateTimeOffset? RevisadoEn, DateTimeOffset CreadoEn, bool PuedeIncorporar);
+public sealed record MotivoAcceso([Required, MinLength(5), MaxLength(1000)] string Motivo);
+
+public sealed record MunicipalidadDto(string Codigo, string Nombre, string? Provincia);
+public sealed record AccesoPortalDto(string Codigo, string Municipalidad, string Cargo, string Expediente, string? TituloExpediente, string Estado,
+    DateOnly? VenceEl, bool Vigente, string? Observacion, DateTimeOffset CreadoEn, DateTimeOffset? ResueltaEn, bool PermiteSubir = false);
+public sealed record DocumentoAccesoDto(Guid Id, string Codigo, string Titulo, string? TipoDocumental, DateOnly? Fecha, int? Folio, string? NombreArchivo, long Tamano);
+public sealed record AccesoInternoDto(Guid Id, string Codigo, string Persona, string Correo, string? Identificacion, string Municipalidad, string Cargo,
+    Guid ExpedienteId, string Expediente, string TituloExpediente, string? Unidad, string Motivo, string Estado, DateOnly? VenceEl, bool IncluyeConfidenciales,
+    string? Observacion, string? ResueltaPor, DateTimeOffset? ResueltaEn, DateTimeOffset CreadoEn, bool PuedeResolver, bool PermiteSubir, bool HabilitadaPorGestor);
+
+/// <summary>
+/// Acceso de gobiernos locales a expedientes: una persona con cuenta en el portal elige su municipalidad (catálogo «municipalidad»),
+/// indica su cargo, el expediente y el motivo. La jefatura de la unidad dueña del expediente la aprueba (con fecha de vencimiento)
+/// o la rechaza; aprobada, la persona consulta el expediente en el portal en solo lectura. Todo queda en la bitácora.
+/// </summary>
+public static class AccesosMunicipalesApi
+{
+    public const string Catalogo = "municipalidad";
+    private const int MaxDiasVigencia = 366;
+
+    /// <summary>Rutas del portal: la lista pública de municipalidades y, con sesión de ciudadano, las solicitudes.</summary>
+    public static void MapearPortal(RouteGroupBuilder publico, RouteGroupBuilder conCuenta)
+    {
+        publico.MapGet("/municipalidades", Municipalidades);
+        conCuenta.MapGet("/accesos", MisAccesos);
+        conCuenta.MapPost("/accesos", Solicitar);
+        conCuenta.MapGet("/accesos/{codigo}", MiAcceso);
+        conCuenta.MapGet("/accesos/{codigo}/documentos/{documentoId:guid}", Consultar);
+        conCuenta.MapPost("/accesos/{codigo}/aportes", Subir).DisableAntiforgery();
+    }
+
+    /// <summary>Rutas internas: la jefatura dueña (o quien gestiona solicitudes) revisa, aprueba, rechaza o revoca.</summary>
+    public static void Mapear(IEndpointRouteBuilder app)
+    {
+        var g = app.MapGroup("/api/accesos-municipales").WithTags("Accesos de municipalidades").RequireAuthorization();
+        g.MapGet("/", Listar);
+        g.MapPost("/{id:guid}/aprobar", Aprobar);
+        g.MapPost("/{id:guid}/rechazar", Rechazar);
+        g.MapPost("/{id:guid}/revocar", Revocar);
+        g.MapGet("/cuenta", BuscarCuenta);
+        g.MapPost("/habilitar", Habilitar);
+        g.MapGet("/aportes", Aportes);
+        g.MapGet("/aportes/{id:guid}/archivo", ArchivoAporte);
+        g.MapPost("/aportes/{id:guid}/incorporar", Incorporar);
+        g.MapPost("/aportes/{id:guid}/rechazar", RechazarAporte);
+    }
+
+    // ───────────── Portal ─────────────
+
+    private static async Task<IResult> Municipalidades(SgdiDbContext db, CancellationToken ct)
+        => Results.Ok(await db.Catalogos.AsNoTracking().Where(c => c.Catalogo == Catalogo && c.Activo).OrderBy(c => c.Nombre)
+            .Select(c => new MunicipalidadDto(c.Codigo, c.Nombre, c.Descripcion)).ToListAsync(ct));
+
+    private static Guid Cuenta(ClaimsPrincipal u) => PortalCiudadanoApi.CuentaDe(u);
+
+    private static bool Vigente(SolicitudAccesoExpediente s, DateOnly hoy) => s.Estado == EstadoAccesoExpediente.Aprobada && s.VenceEl is { } v && v >= hoy;
+
+    private static DateOnly Hoy(TimeProvider reloj) => DateOnly.FromDateTime(reloj.GetLocalNow().DateTime);
+
+    private static async Task<IResult> MisAccesos(HttpContext http, SgdiDbContext db, TimeProvider reloj, CancellationToken ct)
+    {
+        var id = Cuenta(http.User);
+        var hoy = Hoy(reloj);
+        var l = await db.AccesosExpediente.AsNoTracking().Include(x => x.Expediente).Where(x => x.CuentaCiudadanaId == id)
+            .OrderByDescending(x => x.CreadoEn).Take(100).ToListAsync(ct);
+        return Results.Ok(l.Select(x => DtoPortal(x, hoy)));
+    }
+
+    private static AccesoPortalDto DtoPortal(SolicitudAccesoExpediente x, DateOnly hoy)
+    {
+        var vigente = Vigente(x, hoy);
+        var estado = x.Estado == EstadoAccesoExpediente.Aprobada && !vigente ? "Vencida" : x.Estado.ToString();
+        // El título del expediente solo se muestra si la solicitud se aprobó (pedir un código no revela de qué trata).
+        return new AccesoPortalDto(x.Codigo, x.Municipalidad, x.Cargo, x.Expediente?.Codigo ?? "", x.Estado == EstadoAccesoExpediente.Aprobada ? x.Expediente?.Titulo : null,
+            estado, x.VenceEl, vigente, x.Observacion, x.CreadoEn, x.ResueltaEn, vigente && x.PermiteSubir);
+    }
+
+    private static async Task<IResult> Solicitar(SolicitudAccesoPortal s, HttpContext http, SgdiDbContext db, TimeProvider reloj, IRegistroBitacora bitacora,
+        ServicioNotificaciones avisos, CancellationToken ct)
+    {
+        var id = Cuenta(http.User);
+        var muni = await db.Catalogos.AsNoTracking().FirstOrDefaultAsync(c => c.Catalogo == Catalogo && c.Codigo == s.Municipalidad && c.Activo, ct);
+        if (muni is null) return Respuestas.Validacion("municipalidad", "Elija su municipalidad de la lista.");
+        var codigoExp = s.Expediente.Trim().ToUpperInvariant();
+        // Los restringidos no se pueden pedir desde el portal; la respuesta es la misma que si no existiera.
+        var exp = await db.Expedientes.AsNoTracking().Where(e => e.Codigo.ToUpper() == codigoExp && e.NivelAcceso != NivelesAcceso.Restringido)
+            .Select(e => new { e.Id, e.Codigo, e.Titulo, e.UnidadId, e.ResponsableId }).FirstOrDefaultAsync(ct);
+        if (exp is null) return Respuestas.Validacion("expediente", "No encontramos un expediente con ese código que se pueda solicitar. Revise el código que le indicaron.");
+        if (await db.AccesosExpediente.AnyAsync(x => x.CuentaCiudadanaId == id && x.ExpedienteId == exp.Id && x.Estado == EstadoAccesoExpediente.Pendiente, ct))
+            return Respuestas.Error("Ya tiene una solicitud pendiente para ese expediente.", 409);
+        if (await db.AccesosExpediente.CountAsync(x => x.CuentaCiudadanaId == id && x.Estado == EstadoAccesoExpediente.Pendiente, ct) >= 10)
+            return Respuestas.Error("Tiene 10 solicitudes pendientes: espere a que se resuelvan antes de presentar otra.", 409);
+
+        var ahora = reloj.GetUtcNow();
+        var prefijo = $"AEX-{ahora.Year}-";
+        var n = await db.AccesosExpediente.CountAsync(x => x.Codigo.StartsWith(prefijo), ct) + 1;
+        var sol = new SolicitudAccesoExpediente
+        {
+            Codigo = $"{prefijo}{n:0000}", CuentaCiudadanaId = id, MunicipalidadCodigo = muni.Codigo, Municipalidad = muni.Nombre,
+            Cargo = s.Cargo.Trim(), ExpedienteId = exp.Id, Motivo = s.Motivo.Trim(),
+        };
+        db.AccesosExpediente.Add(sol);
+        await db.SaveChangesAsync(ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "acceso_municipal.solicitud",
+            Descripcion: $"{sol.Municipalidad} ({sol.Cargo}) pide acceso a {exp.Codigo} con {sol.Codigo}.", EntidadTipo: "Expediente", EntidadId: exp.Id.ToString(),
+            Usuario: http.User.FindFirstValue("unique_name")), ct);
+        var resolutores = await ResolutoresAsync(db, exp.UnidadId, exp.ResponsableId, ahora, ct);
+        await avisos.AUsuariosAsync(resolutores, new Aviso("acceso.municipal", $"Acceso solicitado a {exp.Codigo}",
+            $"{sol.Municipalidad} ({sol.Cargo}) pide consultar «{exp.Titulo}». Apruébelo o rechácelo.", "/accesos-municipales"), null, ct);
+        return Results.Created($"/api/ciudadano/accesos/{sol.Codigo}", new AccesoPortalDto(sol.Codigo, sol.Municipalidad, sol.Cargo, exp.Codigo, null,
+            sol.Estado.ToString(), null, false, null, sol.CreadoEn, null));
+    }
+
+    private static async Task<IResult> MiAcceso(string codigo, HttpContext http, SgdiDbContext db, TimeProvider reloj, CancellationToken ct)
+    {
+        var id = Cuenta(http.User);
+        var x = await db.AccesosExpediente.AsNoTracking().Include(a => a.Expediente).FirstOrDefaultAsync(a => a.Codigo == codigo && a.CuentaCiudadanaId == id, ct);
+        if (x is null) return Respuestas.NoEncontrado("La solicitud");
+        var hoy = Hoy(reloj);
+        var dto = DtoPortal(x, hoy);
+        var documentos = Vigente(x, hoy)
+            ? await DocumentosVisibles(db, x).OrderBy(d => d.Folio ?? int.MaxValue).ThenBy(d => d.CreadoEn)
+                .Select(d => new DocumentoAccesoDto(d.Id, d.NumeroOficial ?? d.Codigo, d.Titulo, d.TipoDocumental, d.FechaDocumento, d.Folio,
+                    d.Versiones.Where(v => v.DestruidaEn == null).OrderByDescending(v => v.Numero).Select(v => v.NombreArchivo).FirstOrDefault(),
+                    d.Versiones.Where(v => v.DestruidaEn == null).OrderByDescending(v => v.Numero).Select(v => v.Tamano).FirstOrDefault()))
+                .ToListAsync(ct)
+            : [];
+        var aportes = await db.AportesMunicipales.AsNoTracking().Where(a => a.AccesoId == x.Id).OrderByDescending(a => a.CreadoEn)
+            .Select(a => new AportePortalDto(a.Id, a.Titulo, a.NombreArchivo, a.Estado.ToString(),
+                a.DocumentoId == null ? null : db.Documentos.Where(d => d.Id == a.DocumentoId).Select(d => d.Codigo).FirstOrDefault(), a.Observacion, a.CreadoEn))
+            .ToListAsync(ct);
+        return Results.Ok(new { solicitud = dto, documentos, aportes });
+    }
+
+    /// <summary>Documentos vigentes del expediente que la aprobación deja ver: públicos y de uso interno, y confidenciales si se incluyeron.</summary>
+    private static IQueryable<Documento> DocumentosVisibles(SgdiDbContext db, SolicitudAccesoExpediente x)
+        => db.Documentos.AsNoTracking().Where(d => d.ExpedienteId == x.ExpedienteId && d.Estado == EstadoDocumento.Registrado
+            && (d.NivelAcceso == NivelesAcceso.Publico || d.NivelAcceso == NivelesAcceso.Interno || (x.IncluyeConfidenciales && d.NivelAcceso == NivelesAcceso.Confidencial)));
+
+    /// <summary>Consulta en línea (se abre en el navegador, no como descarga). Cada apertura queda en la bitácora.</summary>
+    private static async Task<IResult> Consultar(string codigo, Guid documentoId, HttpContext http, SgdiDbContext db, ServicioAlmacenamiento almacenamiento,
+        IRegistroBitacora bitacora, TimeProvider reloj, CancellationToken ct)
+    {
+        var id = Cuenta(http.User);
+        var x = await db.AccesosExpediente.AsNoTracking().FirstOrDefaultAsync(a => a.Codigo == codigo && a.CuentaCiudadanaId == id, ct);
+        if (x is null || !Vigente(x, Hoy(reloj)) || !await DocumentosVisibles(db, x).AnyAsync(d => d.Id == documentoId, ct)) return Respuestas.NoEncontrado("El documento");
+        var v = await db.Versiones.AsNoTracking().Include(a => a.Documento).Where(a => a.DocumentoId == documentoId && a.DestruidaEn == null)
+            .OrderByDescending(a => a.Numero).FirstOrDefaultAsync(ct);
+        if (v is null) return Respuestas.NoEncontrado("El documento");
+        using var ms = new MemoryStream();
+        var huella = await almacenamiento.LeerAsync(v, ms, ct);
+        if (huella != v.HuellaSha256) return Respuestas.Error("El archivo no pasó la verificación de integridad. Intente más tarde.", 500);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "acceso_municipal.consulta",
+            Descripcion: $"Consulta en el portal de {v.Documento!.Codigo} v{v.Numero} por {x.Municipalidad} ({x.Codigo}).",
+            EntidadTipo: "Documento", EntidadId: documentoId.ToString(), Usuario: http.User.FindFirstValue("unique_name")), ct);
+        http.Response.Headers.CacheControl = "no-store";
+        http.Response.Headers.ContentDisposition = $"inline; filename*=UTF-8''{Uri.EscapeDataString(v.NombreArchivo)}";
+        return Results.Bytes(ms.ToArray(), v.TipoContenido);
+    }
+
+    // ───────────── Interno ─────────────
+
+    /// <summary>Jefaturas de la unidad dueña; sin jefatura, la persona responsable del expediente.</summary>
+    private static async Task<List<Guid>> ResolutoresAsync(SgdiDbContext db, Guid? unidadId, Guid? responsableId, DateTimeOffset ahora, CancellationToken ct)
+    {
+        var l = unidadId is { } u ? await Acuerdos.AmbitoAcuerdos.JefaturasAsync(db, u, ahora, ct) : [];
+        if (l.Count == 0 && responsableId is { } r) l.Add(r);
+        return l;
+    }
+
+    private static async Task<bool> GestionaAsync(HttpContext http, CancellationToken ct)
+        => (await http.RequestServices.GetRequiredService<ServicioPermisos>().EstadoAsync(http.User.IdObligatorio(), ct)).Permisos.Contains(Permisos.SolicitudesGestionar);
+
+    private static async Task<bool> PuedeResolverAsync(SgdiDbContext db, HttpContext http, Guid? unidadExpediente, DateTimeOffset ahora, CancellationToken ct)
+    {
+        var u = http.User;
+        if (await GestionaAsync(http, ct)) return true;
+        return unidadExpediente is { } un && (await Acuerdos.AmbitoAcuerdos.JefaturasAsync(db, un, ahora, ct)).Contains(u.IdObligatorio());
+    }
+
+    private static async Task<IResult> Listar(HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, TimeProvider reloj, CancellationToken ct,
+        string estado = "pendientes", Guid? expedienteId = null)
+    {
+        var yo = http.User.IdObligatorio();
+        var ahora = reloj.GetUtcNow();
+        var gestiona = await GestionaAsync(http, ct);
+        // Las unidades donde la persona es jefatura vigente.
+        var miUnidad = await db.Usuarios.AsNoTracking().Where(x => x.Id == yo).Select(x => x.UnidadId).FirstOrDefaultAsync(ct);
+        var jefe = miUnidad is { } mu && (await Acuerdos.AmbitoAcuerdos.JefaturasAsync(db, mu, ahora, ct)).Contains(yo);
+        var q = db.AccesosExpediente.AsNoTracking().Include(x => x.Cuenta).Include(x => x.Expediente).ThenInclude(e => e!.Unidad).AsQueryable();
+        // Con un expediente indicado, quien lo gestiona (nivel Administrar) ve todos sus accesos.
+        var gestorExp = expedienteId is { } eid && await NivelAsync(acceso, yo, eid, ct) >= NivelPermiso.Administrar;
+        if (expedienteId is { } fid) q = q.Where(x => x.ExpedienteId == fid);
+        if (!gestiona && !gestorExp) q = q.Where(x => (jefe && x.Expediente!.UnidadId == miUnidad) || x.Expediente!.ResponsableId == yo || x.ResueltaPor == yo);
+        if (estado == "pendientes") q = q.Where(x => x.Estado == EstadoAccesoExpediente.Pendiente);
+        var l = await q.OrderByDescending(x => x.CreadoEn).Take(300).ToListAsync(ct);
+        var ids = l.Where(x => x.ResueltaPor != null).Select(x => x.ResueltaPor!.Value).Distinct().ToList();
+        var nombres = await db.Usuarios.AsNoTracking().Where(u => ids.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.NombreCompleto, ct);
+        return Results.Ok(l.Select(x => new AccesoInternoDto(x.Id, x.Codigo, x.Cuenta!.NombreCompleto, x.Cuenta.Correo, x.Cuenta.Identificacion, x.Municipalidad, x.Cargo,
+            x.ExpedienteId, x.Expediente!.Codigo, x.Expediente.Titulo, x.Expediente.Unidad?.Nombre, x.Motivo,
+            x.Estado == EstadoAccesoExpediente.Aprobada && !Vigente(x, Hoy(reloj)) ? "Vencida" : x.Estado.ToString(), x.VenceEl, x.IncluyeConfidenciales,
+            x.Observacion, x.ResueltaPor is { } r ? nombres.GetValueOrDefault(r) : null, x.ResueltaEn, x.CreadoEn,
+            gestiona || gestorExp || (jefe && x.Expediente.UnidadId == miUnidad) || x.Expediente.ResponsableId == yo || x.ResueltaPor == yo,
+            x.PermiteSubir, x.HabilitadaPorGestor)));
+    }
+
+    private static async Task<(SolicitudAccesoExpediente? S, IResult? Error)> CargarParaResolverAsync(Guid id, HttpContext http, SgdiDbContext db, TimeProvider reloj, CancellationToken ct)
+    {
+        var s = await db.AccesosExpediente.Include(x => x.Expediente).Include(x => x.Cuenta).FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (s is null) return (null, Respuestas.NoEncontrado("La solicitud"));
+        var yo = http.User.IdObligatorio();
+        var puede = s.Expediente!.ResponsableId == yo || s.ResueltaPor == yo || await PuedeResolverAsync(db, http, s.Expediente.UnidadId, reloj.GetUtcNow(), ct)
+            || await NivelAsync(http.RequestServices.GetRequiredService<ControlAccesoDocumentos>(), yo, s.ExpedienteId, ct) >= NivelPermiso.Administrar;
+        return puede ? (s, null) : (null, Respuestas.Error("Solo la jefatura de la unidad dueña o quien gestiona el expediente puede resolver esta solicitud.", 403));
+    }
+
+    private static async Task<IResult> Aprobar(Guid id, AprobacionAcceso a, HttpContext http, SgdiDbContext db, TimeProvider reloj, IRegistroBitacora bitacora, CancellationToken ct)
+    {
+        var (s, error) = await CargarParaResolverAsync(id, http, db, reloj, ct);
+        if (s is null) return error!;
+        if (s.Estado != EstadoAccesoExpediente.Pendiente) return Respuestas.Error("La solicitud ya se resolvió.", 409);
+        var hoy = Hoy(reloj);
+        if (a.VenceEl < hoy || a.VenceEl > hoy.AddDays(MaxDiasVigencia)) return Respuestas.Validacion("venceEl", "La fecha de vencimiento debe estar entre hoy y un año.");
+        s.Estado = EstadoAccesoExpediente.Aprobada; s.VenceEl = a.VenceEl; s.IncluyeConfidenciales = a.IncluyeConfidenciales && s.Expediente!.NivelAcceso != NivelesAcceso.Restringido;
+        s.Observacion = string.IsNullOrWhiteSpace(a.Observacion) ? null : a.Observacion.Trim();
+        s.PermiteSubir = a.PermiteSubir && s.Expediente!.Estado == EstadoExpediente.Abierto;
+        s.ResueltaPor = http.User.IdObligatorio(); s.ResueltaEn = reloj.GetUtcNow();
+        await db.SaveChangesAsync(ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "acceso_municipal.aprobada",
+            Descripcion: $"Acceso a {s.Expediente!.Codigo} aprobado a {s.Municipalidad} ({s.Codigo}) hasta el {a.VenceEl:dd/MM/yyyy}{(s.IncluyeConfidenciales ? ", con confidenciales" : "")}{(s.PermiteSubir ? ", con carga de documentos" : "")}.",
+            EntidadTipo: "Expediente", EntidadId: s.ExpedienteId.ToString()), ct);
+        await AvisarAsync(http, s, $"Acceso aprobado: {s.Expediente.Codigo}",
+            $"Puede consultar el expediente «{s.Expediente.Titulo}» en el portal hasta el {a.VenceEl:dd/MM/yyyy}." + (s.PermiteSubir ? " También puede subirle documentos." : "") + (s.Observacion is null ? "" : $" Observación: {s.Observacion}"), ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> Rechazar(Guid id, MotivoAcceso m, HttpContext http, SgdiDbContext db, TimeProvider reloj, IRegistroBitacora bitacora, CancellationToken ct)
+    {
+        var (s, error) = await CargarParaResolverAsync(id, http, db, reloj, ct);
+        if (s is null) return error!;
+        if (s.Estado != EstadoAccesoExpediente.Pendiente) return Respuestas.Error("La solicitud ya se resolvió.", 409);
+        s.Estado = EstadoAccesoExpediente.Rechazada; s.Observacion = m.Motivo.Trim(); s.ResueltaPor = http.User.IdObligatorio(); s.ResueltaEn = reloj.GetUtcNow();
+        await db.SaveChangesAsync(ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "acceso_municipal.rechazada",
+            Descripcion: $"Acceso a {s.Expediente!.Codigo} rechazado a {s.Municipalidad} ({s.Codigo}): {s.Observacion}", EntidadTipo: "Expediente", EntidadId: s.ExpedienteId.ToString()), ct);
+        await AvisarAsync(http, s, $"Solicitud {s.Codigo} rechazada", $"Su solicitud de acceso al expediente {s.Expediente.Codigo} fue rechazada. Motivo: {s.Observacion}", ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<IResult> Revocar(Guid id, MotivoAcceso m, HttpContext http, SgdiDbContext db, TimeProvider reloj, IRegistroBitacora bitacora, CancellationToken ct)
+    {
+        var (s, error) = await CargarParaResolverAsync(id, http, db, reloj, ct);
+        if (s is null) return error!;
+        if (s.Estado != EstadoAccesoExpediente.Aprobada) return Respuestas.Error("Solo se revoca un acceso aprobado.", 409);
+        s.Estado = EstadoAccesoExpediente.Revocada; s.Observacion = m.Motivo.Trim(); s.ResueltaPor = http.User.IdObligatorio(); s.ResueltaEn = reloj.GetUtcNow();
+        await db.SaveChangesAsync(ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "acceso_municipal.revocada",
+            Descripcion: $"Acceso a {s.Expediente!.Codigo} revocado a {s.Municipalidad} ({s.Codigo}): {s.Observacion}", EntidadTipo: "Expediente", EntidadId: s.ExpedienteId.ToString()), ct);
+        await AvisarAsync(http, s, $"Acceso revocado: {s.Expediente.Codigo}", $"Ya no puede consultar el expediente {s.Expediente.Codigo}. Motivo: {s.Observacion}", ct);
+        return Results.NoContent();
+    }
+
+    private static async Task<NivelPermiso> NivelAsync(ControlAccesoDocumentos acceso, Guid usuario, Guid expedienteId, CancellationToken ct)
+        => await acceso.NivelExpedienteAsync(await acceso.SolicitanteAsync(usuario, ct), expedienteId, ct);
+
+    // ───────────── Habilitación directa por el gestor ─────────────
+
+    /// <summary>Busca una cuenta del portal por su correo exacto (no se listan cuentas: evita exponer a quienes usan el portal).</summary>
+    private static async Task<IResult> BuscarCuenta(string correo, SgdiDbContext db, CancellationToken ct)
+    {
+        var c = (correo ?? "").Trim().ToLowerInvariant();
+        if (c.Length < 5 || !c.Contains('@')) return Respuestas.Validacion("correo", "Escriba el correo con el que la persona se registró en el portal.");
+        var cuenta = await db.CuentasCiudadanas.AsNoTracking().Where(x => x.Correo.ToLower() == c)
+            .Select(x => new { x.NombreCompleto, x.Identificacion, verificada = x.CorreoVerificadoEn != null }).FirstOrDefaultAsync(ct);
+        return cuenta is null ? Respuestas.NoEncontrado("Una cuenta del portal con ese correo") : Results.Ok(cuenta);
+    }
+
+    /// <summary>
+    /// Quien gestiona el expediente (nivel Administrar: decide quién tiene acceso) habilita directamente a una persona con cuenta en
+    /// el portal, con fecha de vencimiento y, si quiere, con permiso para subir documentos.
+    /// </summary>
+    private static async Task<IResult> Habilitar(HabilitacionAcceso h, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, TimeProvider reloj,
+        IRegistroBitacora bitacora, CancellationToken ct)
+    {
+        var yo = http.User.IdObligatorio();
+        if (await NivelAsync(acceso, yo, h.ExpedienteId, ct) < NivelPermiso.Administrar)
+            return Respuestas.Error("Solo quien gestiona el expediente (nivel Administrar) puede habilitar el acceso desde el portal.", 403);
+        var exp = await db.Expedientes.FirstOrDefaultAsync(e => e.Id == h.ExpedienteId, ct);
+        if (exp is null) return Respuestas.NoEncontrado("El expediente");
+        if (exp.NivelAcceso == NivelesAcceso.Restringido) return Respuestas.Validacion("expedienteId", "Un expediente restringido no se puede consultar desde el portal.");
+        var correo = h.Correo.Trim().ToLowerInvariant();
+        var cuenta = await db.CuentasCiudadanas.FirstOrDefaultAsync(x => x.Correo.ToLower() == correo, ct);
+        if (cuenta is null) return Respuestas.Validacion("correo", "No hay una cuenta del portal con ese correo. Pida a la persona que se registre primero.");
+        if (cuenta.CorreoVerificadoEn is null) return Respuestas.Validacion("correo", "La persona aún no confirmó su correo en el portal.");
+        var muni = await db.Catalogos.AsNoTracking().FirstOrDefaultAsync(c => c.Catalogo == Catalogo && c.Codigo == h.Municipalidad && c.Activo, ct);
+        if (muni is null) return Respuestas.Validacion("municipalidad", "Elija la municipalidad de la lista.");
+        var hoy = Hoy(reloj);
+        if (h.VenceEl < hoy || h.VenceEl > hoy.AddDays(MaxDiasVigencia)) return Respuestas.Validacion("venceEl", "La fecha de vencimiento debe estar entre hoy y un año.");
+        if (await db.AccesosExpediente.AnyAsync(x => x.CuentaCiudadanaId == cuenta.Id && x.ExpedienteId == exp.Id
+                && (x.Estado == EstadoAccesoExpediente.Pendiente || (x.Estado == EstadoAccesoExpediente.Aprobada && x.VenceEl >= hoy)), ct))
+            return Respuestas.Error("Esa persona ya tiene un acceso vigente o una solicitud pendiente para este expediente.", 409);
+
+        var ahora = reloj.GetUtcNow();
+        var prefijo = $"AEX-{ahora.Year}-";
+        var n = await db.AccesosExpediente.CountAsync(x => x.Codigo.StartsWith(prefijo), ct) + 1;
+        var s = new SolicitudAccesoExpediente
+        {
+            Codigo = $"{prefijo}{n:0000}", CuentaCiudadanaId = cuenta.Id, Cuenta = cuenta, MunicipalidadCodigo = muni.Codigo, Municipalidad = muni.Nombre,
+            Cargo = h.Cargo.Trim(), ExpedienteId = exp.Id, Expediente = exp, Motivo = "Habilitada por quien gestiona el expediente.",
+            Estado = EstadoAccesoExpediente.Aprobada, VenceEl = h.VenceEl, IncluyeConfidenciales = h.IncluyeConfidenciales,
+            PermiteSubir = h.PermiteSubir && exp.Estado == EstadoExpediente.Abierto, HabilitadaPorGestor = true,
+            Observacion = string.IsNullOrWhiteSpace(h.Observacion) ? null : h.Observacion.Trim(), ResueltaPor = yo, ResueltaEn = ahora,
+        };
+        db.AccesosExpediente.Add(s);
+        await db.SaveChangesAsync(ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "acceso_municipal.habilitada",
+            Descripcion: $"Acceso a {exp.Codigo} habilitado a {cuenta.NombreCompleto} ({s.Municipalidad}) hasta el {h.VenceEl:dd/MM/yyyy}{(s.PermiteSubir ? ", con carga de documentos" : "")} ({s.Codigo}).",
+            EntidadTipo: "Expediente", EntidadId: exp.Id.ToString()), ct);
+        await AvisarAsync(http, s, $"Tiene acceso al expediente {exp.Codigo}",
+            $"Puede consultar el expediente «{exp.Titulo}» en el portal hasta el {h.VenceEl:dd/MM/yyyy}." + (s.PermiteSubir ? " También puede subirle documentos; se incorporan cuando el responsable los revisa." : "")
+            + (s.Observacion is null ? "" : $" Observación: {s.Observacion}"), ct);
+        return Results.Created($"/api/accesos-municipales?expedienteId={exp.Id}", new { s.Id, s.Codigo });
+    }
+
+    // ───────────── Aportes: documentos que suben desde el portal ─────────────
+
+    public const int MaxAporteMb = 20;
+    public const int MaxAportesPendientes = 20;
+
+    /// <summary>La persona sube un documento: queda pendiente (fuera del expediente) hasta que el responsable lo revisa y lo incorpora.</summary>
+    private static async Task<IResult> Subir(string codigo, HttpRequest req, HttpContext http, SgdiDbContext db, ServicioAlmacenamiento almacenamiento, TimeProvider reloj,
+        IRegistroBitacora bitacora, ServicioNotificaciones avisos, CancellationToken ct)
+    {
+        var id = Cuenta(http.User);
+        var x = await db.AccesosExpediente.Include(a => a.Expediente).FirstOrDefaultAsync(a => a.Codigo == codigo && a.CuentaCiudadanaId == id, ct);
+        if (x is null || !Vigente(x, Hoy(reloj)) || !x.PermiteSubir) return Respuestas.Error("Su acceso no le permite subir documentos a este expediente.", 403);
+        if (x.Expediente!.Estado != EstadoExpediente.Abierto) return Respuestas.Error("El expediente está cerrado: ya no recibe documentos.", 409);
+        if (!req.HasFormContentType) return Respuestas.Validacion("archivo", "Adjunte un archivo.");
+        var form = await req.ReadFormAsync(ct);
+        var titulo = form["titulo"].ToString().Trim();
+        var descripcion = form["descripcion"].ToString().Trim();
+        if (titulo.Length is < 3 or > 300) return Respuestas.Validacion("titulo", "Indique de qué se trata el documento (de 3 a 300 caracteres).");
+        if (descripcion.Length > 2000) return Respuestas.Validacion("descripcion", "La descripción admite hasta 2000 caracteres.");
+        var archivo = form.Files.GetFile("archivo");
+        if (archivo is null || archivo.Length == 0) return Respuestas.Validacion("archivo", "Adjunte un archivo.");
+        if (archivo.Length > MaxAporteMb * 1024L * 1024L) return Respuestas.Validacion("archivo", $"El archivo supera el máximo de {MaxAporteMb} MB.");
+        if (await db.AportesMunicipales.CountAsync(a => a.AccesoId == x.Id && a.Estado == EstadoAporte.Pendiente, ct) >= MaxAportesPendientes)
+            return Respuestas.Error($"Tiene {MaxAportesPendientes} documentos esperando revisión: espere a que los revisen antes de subir más.", 409);
+        using var ms = new MemoryStream();
+        await archivo.CopyToAsync(ms, ct);
+        var bytes = ms.ToArray();
+        if (PortalCiudadanoApi.TipoAdjunto(bytes) is not { } tipo) return Respuestas.Validacion("archivo", "Solo se aceptan archivos PDF, JPG o PNG.");
+        var nombre = Documentos.NombreSeguro(archivo.FileName);
+        if (!nombre.EndsWith("." + tipo.Ext, StringComparison.OrdinalIgnoreCase) && !(tipo.Ext == "jpg" && nombre.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase)))
+            nombre = Path.GetFileNameWithoutExtension(nombre) + "." + tipo.Ext;
+        var cifrado = await almacenamiento.GuardarArchivoAsync(bytes, NivelesAcceso.Confidencial, ct);
+        var a = new AporteMunicipal
+        {
+            AccesoId = x.Id, ExpedienteId = x.ExpedienteId, Titulo = titulo, Descripcion = descripcion.Length == 0 ? null : descripcion,
+            NombreArchivo = nombre, TipoContenido = tipo.Tipo, Archivo = cifrado,
+        };
+        db.AportesMunicipales.Add(a);
+        await db.SaveChangesAsync(ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "acceso_municipal.aporte",
+            Descripcion: $"{x.Municipalidad} subió «{titulo}» ({nombre}, {bytes.Length:N0} bytes) al expediente {x.Expediente.Codigo}; queda pendiente de revisión.",
+            EntidadTipo: "Expediente", EntidadId: x.ExpedienteId.ToString(), Detalle: new { acceso = x.Codigo, sha256 = cifrado.HuellaSha256 }, Usuario: http.User.FindFirstValue("unique_name")), ct);
+        var revisores = await ResolutoresAsync(db, x.Expediente.UnidadId, x.Expediente.ResponsableId, reloj.GetUtcNow(), ct);
+        if (x.Expediente.ResponsableId is { } resp && !revisores.Contains(resp)) revisores.Add(resp);
+        if (x.ResueltaPor is { } quien && !revisores.Contains(quien)) revisores.Add(quien);
+        await avisos.AUsuariosAsync(revisores, new Aviso("acceso.aporte", $"Documento por revisar en {x.Expediente.Codigo}",
+            $"{x.Municipalidad} subió «{titulo}». Revíselo, complete sus datos e incorpórelo al expediente.", "/accesos-municipales?vista=aportes"), null, ct);
+        return Results.Ok(new AportePortalDto(a.Id, a.Titulo, a.NombreArchivo, a.Estado.ToString(), null, null, a.CreadoEn));
+    }
+
+    private static async Task<IResult> Aportes(HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, TimeProvider reloj, CancellationToken ct,
+        string estado = "pendientes", Guid? expedienteId = null)
+    {
+        var yo = http.User.IdObligatorio();
+        var ahora = reloj.GetUtcNow();
+        var gestiona = await GestionaAsync(http, ct);
+        var miUnidad = await db.Usuarios.AsNoTracking().Where(u => u.Id == yo).Select(u => u.UnidadId).FirstOrDefaultAsync(ct);
+        var jefe = miUnidad is { } mu && (await Acuerdos.AmbitoAcuerdos.JefaturasAsync(db, mu, ahora, ct)).Contains(yo);
+        var editorExp = expedienteId is { } eid && await NivelAsync(acceso, yo, eid, ct) >= NivelPermiso.Editar;
+        var q = db.AportesMunicipales.AsNoTracking().Include(a => a.Acceso).ThenInclude(s => s!.Cuenta).Include(a => a.Acceso).ThenInclude(s => s!.Expediente).AsQueryable();
+        if (expedienteId is { } fid) q = q.Where(a => a.ExpedienteId == fid);
+        if (!gestiona && !editorExp)
+            q = q.Where(a => a.Acceso!.Expediente!.ResponsableId == yo || a.Acceso.ResueltaPor == yo || (jefe && a.Acceso.Expediente!.UnidadId == miUnidad));
+        if (estado == "pendientes") q = q.Where(a => a.Estado == EstadoAporte.Pendiente);
+        var l = await q.OrderByDescending(a => a.CreadoEn).Take(300).ToListAsync(ct);
+        var docs = l.Where(a => a.DocumentoId != null).Select(a => a.DocumentoId!.Value).ToList();
+        var codigos = await db.Documentos.AsNoTracking().Where(d => docs.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => d.Codigo, ct);
+        var revisores = l.Where(a => a.RevisadoPor != null).Select(a => a.RevisadoPor!.Value).Distinct().ToList();
+        var nombres = await db.Usuarios.AsNoTracking().Where(u => revisores.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.NombreCompleto, ct);
+        // Incorpora quien puede agregar documentos al expediente (nivel Editar), como en cualquier registro.
+        var sol = await acceso.SolicitanteAsync(yo, ct);
+        var niveles = new Dictionary<Guid, NivelPermiso>();
+        foreach (var e in l.Select(a => a.ExpedienteId).Distinct()) niveles[e] = await acceso.NivelExpedienteAsync(sol, e, ct);
+        return Results.Ok(l.Select(a => new AporteInternoDto(a.Id, a.Titulo, a.Descripcion, a.NombreArchivo, a.Archivo.Tamano, a.Estado.ToString(),
+            a.Acceso!.Cuenta!.NombreCompleto, a.Acceso.Cargo, a.Acceso.Municipalidad, a.Acceso.Codigo, a.ExpedienteId, a.Acceso.Expediente!.Codigo, a.Acceso.Expediente.Titulo,
+            a.DocumentoId, a.DocumentoId is { } d ? codigos.GetValueOrDefault(d) : null, a.Observacion, a.RevisadoPor is { } r ? nombres.GetValueOrDefault(r) : null, a.RevisadoEn,
+            a.CreadoEn, a.Estado == EstadoAporte.Pendiente && niveles[a.ExpedienteId] >= NivelPermiso.Editar)));
+    }
+
+    private static async Task<(AporteMunicipal? A, IResult? Error)> CargarAporteAsync(Guid id, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso,
+        NivelPermiso minimo, CancellationToken ct)
+    {
+        var a = await db.AportesMunicipales.Include(x => x.Acceso).ThenInclude(s => s!.Cuenta).Include(x => x.Acceso).ThenInclude(s => s!.Expediente)
+            .FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (a is null) return (null, Respuestas.NoEncontrado("El documento subido"));
+        if (await NivelAsync(acceso, http.User.IdObligatorio(), a.ExpedienteId, ct) < minimo)
+            return (null, Respuestas.Error("Su acceso al expediente no le permite revisar los documentos que le suben.", 403));
+        return (a, null);
+    }
+
+    private static async Task<IResult> ArchivoAporte(Guid id, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, ServicioAlmacenamiento almacenamiento,
+        IRegistroBitacora bitacora, CancellationToken ct)
+    {
+        var (a, error) = await CargarAporteAsync(id, http, db, acceso, NivelPermiso.Descargar, ct);
+        if (a is null) return error!;
+        var bytes = await almacenamiento.LeerArchivoAsync(a.Archivo, ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "acceso_municipal.aporte_consulta",
+            Descripcion: $"Revisión del archivo «{a.Titulo}» subido por {a.Acceso!.Municipalidad} a {a.Acceso.Expediente!.Codigo}.", EntidadTipo: "Expediente", EntidadId: a.ExpedienteId.ToString()), ct);
+        http.Response.Headers.CacheControl = "no-store";
+        http.Response.Headers.ContentDisposition = $"inline; filename*=UTF-8''{Uri.EscapeDataString(a.NombreArchivo)}";
+        return Results.Bytes(bytes, a.TipoContenido);
+    }
+
+    /// <summary>
+    /// El responsable completa los datos y lo aprueba: se registra como documento del expediente (folio, cifrado, bitácora) con las
+    /// mismas validaciones que un registro normal. Remitente: la persona y su municipalidad; canal: portal web.
+    /// </summary>
+    private static async Task<IResult> Incorporar(Guid id, IncorporacionAporte i, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso,
+        ServicioConsecutivos consecutivos, ServicioAlmacenamiento almacenamiento, IServicioParametros parametros, IRegistroBitacora bitacora, ServicioProductor productor,
+        ClienteFirmaDigital firmas, ILogger<AporteMunicipal> log, TimeProvider reloj, CancellationToken ct)
+    {
+        var (a, error) = await CargarAporteAsync(id, http, db, acceso, NivelPermiso.Editar, ct);
+        if (a is null) return error!;
+        if (a.Estado != EstadoAporte.Pendiente) return Respuestas.Error("Ese documento ya se revisó.", 409);
+        var s = a.Acceso!;
+        var exp = s.Expediente!;
+        var remitente = $"{s.Cuenta!.NombreCompleto} ({s.Cargo}, {s.Municipalidad})";
+        if (remitente.Length > 250) remitente = remitente[..250];
+        var canal = await db.Catalogos.AnyAsync(c => c.Catalogo == "canal_recepcion" && c.Codigo == "WEB" && c.Activo, ct) ? "WEB" : null;
+        var para = exp.UnidadId is { } un ? await db.Unidades.AsNoTracking().Where(u => u.Id == un).Select(u => u.Nombre).FirstOrDefaultAsync(ct) : null;
+        var datos = new DatosDocumento(i.Titulo.Trim(), string.IsNullOrWhiteSpace(i.Asunto) ? a.Descripcion : i.Asunto.Trim(), i.TipoDocumental, i.NivelAcceso, "ELE", canal,
+            remitente, para ?? exp.Titulo, i.FechaDocumento, i.PalabrasClave, exp.Id, exp.UnidadId,
+            // Entra desde fuera (una municipalidad): es correspondencia dirigida a la unidad dueña del expediente.
+            EsCorrespondencia: true, UnidadesDestino: exp.UnidadId is { } ud ? [ud] : null, Metadatos: i.Metadatos);
+        var bytes = await almacenamiento.LeerArchivoAsync(a.Archivo, ct);
+        using var flujo = new MemoryStream(bytes);
+        var archivo = new FormFile(flujo, 0, bytes.Length, "archivo", a.NombreArchivo) { Headers = new HeaderDictionary(), ContentType = a.TipoContenido };
+        var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
+        var (doc, err) = await Documentos.RegistrarNucleoAsync(datos, archivo, sol, db, acceso, consecutivos, almacenamiento, parametros, bitacora, productor, firmas, log,
+            null, ct, estricto: true);
+        if (doc is null) return err!;
+        a.Estado = EstadoAporte.Incorporado; a.DocumentoId = doc.Id; a.RevisadoPor = sol.UsuarioId; a.RevisadoEn = reloj.GetUtcNow();
+        await db.SaveChangesAsync(ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "acceso_municipal.aporte_incorporado",
+            Descripcion: $"«{a.Titulo}», subido por {s.Municipalidad} ({s.Codigo}), se incorporó a {exp.Codigo} como {doc.Codigo}, folio {doc.Folio}.",
+            EntidadTipo: "Documento", EntidadId: doc.Id.ToString()), ct);
+        await AvisarAsync(http, s, $"Documento incorporado a {exp.Codigo}", $"Su documento «{a.Titulo}» se revisó y quedó incorporado al expediente como {doc.Codigo}.", ct);
+        return Results.Ok(new { doc.Id, doc.Codigo, doc.Folio });
+    }
+
+    private static async Task<IResult> RechazarAporte(Guid id, MotivoAcceso m, HttpContext http, SgdiDbContext db, ControlAccesoDocumentos acceso, TimeProvider reloj,
+        IRegistroBitacora bitacora, CancellationToken ct)
+    {
+        var (a, error) = await CargarAporteAsync(id, http, db, acceso, NivelPermiso.Editar, ct);
+        if (a is null) return error!;
+        if (a.Estado != EstadoAporte.Pendiente) return Respuestas.Error("Ese documento ya se revisó.", 409);
+        a.Estado = EstadoAporte.Rechazado; a.Observacion = m.Motivo.Trim(); a.RevisadoPor = http.User.IdObligatorio(); a.RevisadoEn = reloj.GetUtcNow();
+        await db.SaveChangesAsync(ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "acceso_municipal.aporte_rechazado",
+            Descripcion: $"No se incorporó «{a.Titulo}», subido por {a.Acceso!.Municipalidad} a {a.Acceso.Expediente!.Codigo}: {a.Observacion}", EntidadTipo: "Expediente", EntidadId: a.ExpedienteId.ToString()), ct);
+        await AvisarAsync(http, a.Acceso, $"Documento no incorporado a {a.Acceso.Expediente.Codigo}", $"Su documento «{a.Titulo}» no se incorporó al expediente. Motivo: {a.Observacion}", ct);
+        return Results.NoContent();
+    }
+
+    /// <summary>Correo a la persona del portal con el enlace a su solicitud.</summary>
+    private static Task<bool> AvisarAsync(HttpContext http, SolicitudAccesoExpediente s, string titulo, string cuerpo, CancellationToken ct)
+        => PortalCiudadanoApi.EnviarAsync(http.RequestServices, s.Cuenta!.Correo, s.Cuenta.NombreCompleto, titulo, titulo, cuerpo, null, $"/portal/expedientes/{s.Codigo}", ct,
+            tipo: "acceso.municipal", cuenta: s.CuentaCiudadanaId, textoBoton: "Ver en el portal");
+}

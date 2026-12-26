@@ -28,6 +28,7 @@ import { HistorialRevision } from './historial-revision';
 
 import { preguntar } from '@shared/pregunta';
 import { UsarComoBase } from './usar-como-base';
+import { DestinosFrecuentesService } from '@core/destinos-frecuentes';
 interface DestinatarioResuelto {
   texto: string; tipo: 'interno' | 'externo' | 'libre'; nombre: string; correo: string | null; usuarioId: string | null; unidadId: string | null; unidad: string | null;
 }
@@ -77,7 +78,9 @@ interface EnteCorreo { id: string; nombre: string; correo: string | null; contac
         </div>
         @if (sesion.tiene('documentos.crear')) {
           <div class="fila-btn"><button class="btn sec" type="button" (click)="usarComoBase()" title="Borrador nuevo con el mismo tipo, destinatarios, datos y cuerpo">
-            <app-icono nombre="copy" [tam]="16" />Usar como base</button></div> }
+            <app-icono nombre="copy" [tam]="16" />Usar como base</button>
+            <button class="btn fantasma" type="button" (click)="guardarModelo()" title="Guardarlo con un nombre para empezar desde él en «Nuevo documento»">
+            <app-icono nombre="star" [tam]="16" />Guardar como modelo</button></div> }
       </div>
 
       @if (b.estado === 'Devuelto' && b.observacionRevision) {
@@ -276,6 +279,11 @@ interface EnteCorreo { id: string; nombre: string; correo: string | null; contac
             } @else { <p class="pequeno tenue" style="margin:0">Elija las personas o entes en «Destinatarios» (paso Datos): el sistema les envía el documento.</p> }
             <h3 class="pequeno" style="margin:.8rem 0 0">Otras unidades o personas dentro de la organización</h3>
             @if (editable()) {
+              @if (frecuentes().length) {
+                <div class="tipos-recientes" role="group" aria-label="Destinos que usa más"><span class="pequeno tenue">Los que más usa:</span>
+                  @for (x of frecuentes(); track x.clave) { <button type="button" class="chip" (click)="agregarDestinos([x.clave])" [title]="'Agregar ' + x.nombre">{{ x.nombre }}</button> }
+                </div>
+              }
               <label class="campo"><span>Agregar unidades o personas</span>
                 <app-selector name="rapido" multiple [opciones]="optRapido()" placeholder="Busque y elija varias de una vez" [ngModel]="rapido()" (ngModelChange)="agregarDestinos($event)" /></label>
             }
@@ -459,6 +467,16 @@ export class BorradorFormulario {
   private readonly firmantes = signal<PersonaOpcion[]>([]);
   private readonly unidades = signal<Unidad[]>([]);
   private readonly personas = signal<Destinatario[]>([]);
+  private readonly frec = inject(DestinosFrecuentesService);
+  /** Los que más usa (lo que distribuye y lo que redacta), sin los que ya son destinos. */
+  protected readonly frecuentes = computed(() => {
+    const elegidos = new Set(this.f().destinos.map((d) => DestinosFrecuentesService.clave(d)));
+    return this.frec.lista().map((d) => {
+      const u = this.unidades().find((x) => x.id === d.unidadId);
+      const p = d.usuarioId ? this.personas().find((x) => x.id === d.usuarioId) : null;
+      return { clave: DestinosFrecuentesService.clave(d), nombre: p ? p.nombre : u ? `${u.nombre} (unidad)` : '' };
+    }).filter((x) => x.nombre && !elegidos.has(x.clave)).slice(0, 6);
+  });
   private readonly entes = signal<EnteCorreo[]>([]);
   protected readonly rapido = signal<string[]>([]);
   protected readonly nuevoNombre = signal('');
@@ -643,6 +661,7 @@ export class BorradorFormulario {
     lista<Unidad[]>('/api/unidades', {}, (u) => this.unidades.set(u.filter((x) => x.activa)));
     lista<Destinatario[]>('/api/recepcion/destinatarios', {}, (p) => this.personas.set(p));
     lista<EnteCorreo[]>('/api/entes-externos', {}, (e) => this.entes.set(e));
+    if (this.sesion.tiene('documentos.crear')) this.frec.cargar();
     // Guardado automático 1,5 s después del último cambio.
     effect(() => {
       this.f();
@@ -733,6 +752,11 @@ export class BorradorFormulario {
   protected atajoGuardar(ev: Event): void {
     ev.preventDefault();
     if (this.editable()) void this.guardar();
+  }
+
+  protected async guardarModelo(): Promise<void> {
+    if (this.editable() && this.sucio() && !(await this.guardar())) return;
+    await this.comoBase.guardarModelo({ borradorId: this.id() }, this.f().titulo || this.f().asunto || '');
   }
 
   /** Copia lo guardado: si hay cambios pendientes, se guardan antes. */

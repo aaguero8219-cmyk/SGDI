@@ -52,7 +52,8 @@ interface Form {
         </div>
         <div class="fila-btn">
           @if (sesion.tiene('documentos.crear')) {
-            <button class="btn sec" type="button" (click)="usarComoBase()" title="Borrador nuevo con el mismo tipo, destinatarios y cuerpo"><app-icono nombre="copy" [tam]="16" />Usar como base</button> }
+            <button class="btn sec" type="button" (click)="usarComoBase()" title="Borrador nuevo con el mismo tipo, destinatarios y cuerpo"><app-icono nombre="copy" [tam]="16" />Usar como base</button>
+            <button class="btn fantasma" type="button" (click)="guardarModelo()" title="Guardarlo con un nombre para empezar desde él en «Nuevo documento»"><app-icono nombre="star" [tam]="16" />Guardar como modelo</button> }
           <button class="btn sec" type="button" (click)="vistaPrevia()"><app-icono nombre="eye" [tam]="16" />Vista previa</button>
           @if (editable()) { <button class="btn sec" type="button" (click)="guardar()" [disabled]="!sucio() || guardando()"><app-icono nombre="save" [tam]="16" />Guardar</button> }
         </div>
@@ -304,6 +305,11 @@ export class Borrador {
   protected atajoGuardar(ev: Event): void {
     ev.preventDefault();
     if (this.editable()) void this.guardar();
+  }
+
+  protected async guardarModelo(): Promise<void> {
+    if (this.editable() && this.sucio() && !(await this.guardar())) return;
+    await this.comoBase.guardarModelo({ borradorId: this.id() }, this.f().titulo || '');
   }
 
   /** Copia lo guardado: si hay cambios pendientes, se guardan antes. */

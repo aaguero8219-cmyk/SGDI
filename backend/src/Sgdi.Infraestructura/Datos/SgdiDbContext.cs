@@ -83,6 +83,9 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<Plantilla> Plantillas => Set<Plantilla>();
     public DbSet<Borrador> Borradores => Set<Borrador>();
     public DbSet<EventoBorrador> EventosBorrador => Set<EventoBorrador>();
+    public DbSet<ModeloPersonal> ModelosPersonales => Set<ModeloPersonal>();
+    public DbSet<SolicitudAccesoExpediente> AccesosExpediente => Set<SolicitudAccesoExpediente>();
+    public DbSet<AporteMunicipal> AportesMunicipales => Set<AporteMunicipal>();
     public DbSet<Firma> Firmas => Set<Firma>();
     public DbSet<ContenidoTexto> Contenidos => Set<ContenidoTexto>();
     public DbSet<Notificacion> Notificaciones => Set<Notificacion>();
@@ -815,6 +818,44 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.HasOne(x => x.Documento).WithMany().HasForeignKey(x => x.DocumentoId).OnDelete(DeleteBehavior.Restrict);
         });
 
+        m.Entity<AporteMunicipal>(e =>
+        {
+            e.ToTable("aportes_municipales");
+            e.Property(x => x.Titulo).HasMaxLength(300);
+            e.Property(x => x.Descripcion).HasMaxLength(2000);
+            e.Property(x => x.NombreArchivo).HasMaxLength(200);
+            e.Property(x => x.TipoContenido).HasMaxLength(100);
+            e.Property(x => x.Observacion).HasMaxLength(1000);
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(20);
+            e.OwnsOne(x => x.Archivo, a => Archivo(a, "archivo_"));
+            e.HasIndex(x => new { x.ExpedienteId, x.Estado });
+            e.HasIndex(x => x.AccesoId);
+            e.HasOne(x => x.Acceso).WithMany().HasForeignKey(x => x.AccesoId).OnDelete(DeleteBehavior.Cascade);
+        });
+        m.Entity<SolicitudAccesoExpediente>(e =>
+        {
+            e.ToTable("accesos_expediente");
+            e.Property(x => x.Codigo).HasMaxLength(30);
+            e.HasIndex(x => x.Codigo).IsUnique();
+            e.Property(x => x.MunicipalidadCodigo).HasMaxLength(60);
+            e.Property(x => x.Municipalidad).HasMaxLength(200);
+            e.Property(x => x.Cargo).HasMaxLength(150);
+            e.Property(x => x.Motivo).HasMaxLength(2000);
+            e.Property(x => x.Observacion).HasMaxLength(1000);
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(20);
+            e.HasIndex(x => new { x.CuentaCiudadanaId, x.CreadoEn });
+            e.HasIndex(x => new { x.ExpedienteId, x.Estado });
+            e.HasOne(x => x.Cuenta).WithMany().HasForeignKey(x => x.CuentaCiudadanaId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Expediente).WithMany().HasForeignKey(x => x.ExpedienteId).OnDelete(DeleteBehavior.Restrict);
+        });
+        m.Entity<ModeloPersonal>(e =>
+        {
+            e.ToTable("modelos_personales");
+            e.Property(x => x.Nombre).HasMaxLength(120);
+            e.HasIndex(x => new { x.UsuarioId, x.Nombre }).IsUnique();
+            e.HasOne<Usuario>().WithMany().HasForeignKey(x => x.UsuarioId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Borrador>().WithMany().HasForeignKey(x => x.BorradorId).OnDelete(DeleteBehavior.Cascade);
+        });
         m.Entity<EventoBorrador>(e =>
         {
             e.ToTable("eventos_borrador");

@@ -184,3 +184,63 @@ public sealed class CuentaCiudadana : Entidad, IConFechas
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }
 }
+
+public enum EstadoAccesoExpediente { Pendiente, Aprobada, Rechazada, Revocada }
+
+/// <summary>
+/// Solicitud de una persona de un gobierno local (cuenta del portal) para consultar un expediente. La resuelve la jefatura de
+/// la unidad dueña del expediente; si la aprueba, la persona lo consulta en el portal (solo lectura) hasta la fecha de vencimiento.
+/// </summary>
+public sealed class SolicitudAccesoExpediente : Entidad, IAuditable, IConFechas
+{
+    public required string Codigo { get; set; }
+    public Guid CuentaCiudadanaId { get; set; }
+    public CuentaCiudadana? Cuenta { get; set; }
+    /// <summary>Código del catálogo «municipalidad» y su nombre al momento de pedir (por si luego se edita el catálogo).</summary>
+    public required string MunicipalidadCodigo { get; set; }
+    public required string Municipalidad { get; set; }
+    public required string Cargo { get; set; }
+    public Guid ExpedienteId { get; set; }
+    public Expediente? Expediente { get; set; }
+    public required string Motivo { get; set; }
+    public EstadoAccesoExpediente Estado { get; set; } = EstadoAccesoExpediente.Pendiente;
+    /// <summary>Último día en que puede consultarlo (incluido).</summary>
+    public DateOnly? VenceEl { get; set; }
+    /// <summary>Además de los públicos y de uso interno, ve los confidenciales del expediente. Los restringidos nunca.</summary>
+    public bool IncluyeConfidenciales { get; set; }
+    /// <summary>Puede además subir documentos al expediente; entran como aportes pendientes hasta que el responsable los incorpora.</summary>
+    public bool PermiteSubir { get; set; }
+    /// <summary>La habilitó directamente el gestor del expediente (sin que la persona la pidiera).</summary>
+    public bool HabilitadaPorGestor { get; set; }
+    public Guid? ResueltaPor { get; set; }
+    public DateTimeOffset? ResueltaEn { get; set; }
+    public string? Observacion { get; set; }
+    public DateTimeOffset CreadoEn { get; set; }
+    public DateTimeOffset? ModificadoEn { get; set; }
+}
+
+public enum EstadoAporte { Pendiente, Incorporado, Rechazado }
+
+/// <summary>
+/// Documento que una persona de un gobierno local sube desde el portal a un expediente al que tiene acceso con carga. Queda
+/// como borrador (fuera del expediente) hasta que el responsable lo revisa, completa sus datos y lo aprueba: ahí se registra
+/// como documento del expediente con su folio. El archivo se guarda cifrado desde que se sube.
+/// </summary>
+public sealed class AporteMunicipal : Entidad, IAuditable, IConCreacion
+{
+    public Guid AccesoId { get; set; }
+    public SolicitudAccesoExpediente? Acceso { get; set; }
+    public Guid ExpedienteId { get; set; }
+    public required string Titulo { get; set; }
+    public string? Descripcion { get; set; }
+    public required string NombreArchivo { get; set; }
+    public required string TipoContenido { get; set; }
+    public required Sgdi.Dominio.Produccion.ArchivoCifrado Archivo { get; set; }
+    public EstadoAporte Estado { get; set; } = EstadoAporte.Pendiente;
+    public Guid? DocumentoId { get; set; }
+    public Guid? RevisadoPor { get; set; }
+    public DateTimeOffset? RevisadoEn { get; set; }
+    public string? Observacion { get; set; }
+    public DateTimeOffset CreadoEn { get; set; }
+}
+

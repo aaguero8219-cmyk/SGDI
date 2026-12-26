@@ -363,6 +363,7 @@ PlazosApi.Mapear(app);
 ValoracionApi.Mapear(app);
 SolicitudesApi.Mapear(app);
 PortalCiudadanoApi.Mapear(app);
+AccesosMunicipalesApi.Mapear(app);
 ResumenIngresoApi.Mapear(app);
 TransparenciaPublicaApi.Mapear(app);
 Sgdi.Api.Funciones.AltaInstitucion.AltaInstitucionApi.Mapear(app);

@@ -12,6 +12,7 @@ import { Unidad } from '@core/modelos';
 import { Icono } from '@shared/icono';
 import { OpcionSel, Selector } from '@shared/selector';
 import { opcionDe } from '@core/fuentes';
+import { DestinosFrecuentesService } from '@core/destinos-frecuentes';
 
 export interface DestinoSugerido { reglaId: string; regla: string; unidadId: string; unidad: string; tipo: TipoDistribucion; plazoDias: number | null; instruccion: string | null; }
 export interface FilaDestino { unidadId: string; usuarioId: string; tipo: TipoDistribucion; instruccion: string; fechaLimite: string; }
@@ -37,6 +38,11 @@ export function fechaEnDias(dias: number): string {
         <div class="aviso-banda info pequeno"><app-icono nombre="signpost" /><div>Destinos sugeridos por las reglas de distribución:
           @for (r of sugeridas(); track r.reglaId; let ultima = $last) { <b>{{ r.unidad }}</b> <span class="tenue">({{ r.regla }})</span>{{ ultima ? '.' : ', ' }} }
           Puede cambiarlos o quitarlos.</div></div>
+      }
+      @if (frecuentes().length) {
+        <div class="tipos-recientes" role="group" aria-label="Destinos que usa más"><span class="pequeno tenue">Los que más usa:</span>
+          @for (x of frecuentes(); track x.clave) { <button type="button" class="chip" (click)="agregarVarios([x.clave])" [title]="'Agregar ' + x.nombre">{{ x.nombre }}</button> }
+        </div>
       }
       <label class="campo"><span>Agregar destinos</span>
         <app-selector name="rapido" multiple [opciones]="optRapido()" placeholder="Busque unidades o personas y elija varias de una vez"
@@ -80,8 +86,19 @@ export class Destinos {
   protected readonly unidades = signal<Unidad[]>([]);
   private readonly personas = signal<Destinatario[]>([]);
   readonly filas = signal<FilaDestino[]>([]);
+  private readonly frec = inject(DestinosFrecuentesService);
+  /** Los que más usa, sin los que ya están elegidos (hasta seis). */
+  protected readonly frecuentes = computed(() => {
+    const elegidos = new Set(this.filas().map((f) => (f.usuarioId ? `p:${f.usuarioId}` : f.unidadId)));
+    return this.frec.lista().map((d) => {
+      const u = this.unidades().find((x) => x.id === d.unidadId);
+      const p = d.usuarioId ? this.personas().find((x) => x.id === d.usuarioId) : null;
+      return { clave: DestinosFrecuentesService.clave(d), nombre: p ? p.nombre : u ? `${u.nombre} (unidad)` : '' };
+    }).filter((x) => x.nombre && !elegidos.has(x.clave)).slice(0, 6);
+  });
 
   constructor() {
+    this.frec.cargar();
     this.reiniciar();
     void this.calendario.cargar();
     void firstValueFrom(this.http.get<Unidad[]>('/api/unidades')).then((u) => this.unidades.set(u.filter((x) => x.activa)));
@@ -213,7 +230,7 @@ export class Destinos {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <dialog #dlg aria-labelledby="tit-dist" style="max-width:880px">
-      <div class="dlg-cab"><div><h2 id="tit-dist">Distribuir {{ codigo() }}</h2>
+      <div class="dlg-cab"><div><h2 id="tit-dist">{{ lote().length > 1 ? 'Redistribuir ' + lote().length + ' documentos' : 'Distribuir ' + codigo() }}</h2>
         <p>Quien lo recibe podrá consultarlo aunque sea confidencial; los restringidos siguen exigiendo su permiso.</p></div>
         <button class="cerrar" type="button" (click)="dlg.close()" aria-label="Cerrar"><app-icono nombre="x" /></button></div>
       <div class="dlg-cuerpo">
@@ -221,7 +238,7 @@ export class Destinos {
         @if (error()) { <div class="aviso-banda error pequeno" role="alert" style="margin-top:.8rem"><app-icono nombre="circle-alert" /><div style="white-space:pre-line">{{ error() }}</div></div> }
       </div>
       <div class="dlg-pie"><button class="btn sec" type="button" (click)="dlg.close()">Cancelar</button>
-        <button class="btn" type="button" (click)="enviar()" [disabled]="enviando() || !hayDestinos()"><app-icono nombre="send" [tam]="16" />Distribuir</button></div>
+        <button class="btn" type="button" (click)="enviar()" [disabled]="enviando() || !hayDestinos()"><app-icono nombre="send" [tam]="16" />{{ enviando() && lote().length > 1 ? 'Distribuyendo ' + avance() + ' de ' + lote().length + '…' : 'Distribuir' }}</button></div>
     </dialog>
   `,
 })
@@ -234,9 +251,24 @@ export class Distribuir {
   protected readonly error = signal('');
   protected readonly enviando = signal(false);
   private documentoId = '';
+  /** Varios documentos a la vez (desde Mi bandeja): los mismos destinos para todos. */
+  protected readonly lote = signal<{ id: string; codigo: string }[]>([]);
+  protected readonly avance = signal(0);
+  /** Al terminar un lote: cuántos salieron y qué documentos se distribuyeron. */
+  readonly distribuidoVarios = output<string[]>();
   protected readonly hayDestinos = computed(() => this.dest().filas().some((f) => f.unidadId));
 
+  abrirVarios(docs: { id: string; codigo: string }[]): void {
+    this.lote.set(docs);
+    this.documentoId = docs[0]?.id ?? '';
+    this.codigo.set(docs[0]?.codigo ?? '');
+    this.error.set('');
+    void this.dest().reiniciar();
+    this.dlg().nativeElement.showModal();
+  }
+
   abrir(documentoId: string, codigo: string, tipoDocumental?: string | null): void {
+    this.lote.set([]);
     this.documentoId = documentoId;
     this.codigo.set(codigo);
     this.error.set('');
@@ -247,6 +279,28 @@ export class Distribuir {
   protected async enviar(): Promise<void> {
     this.enviando.set(true);
     this.error.set('');
+    if (this.lote().length > 1) {
+      // Uno por uno (cada distribución con su bitácora y sus avisos); quedan en el diálogo solo los que fallen.
+      const destinos = this.dest().destinos();
+      const fallos: { d: { id: string; codigo: string }; m: string }[] = [];
+      const listos: string[] = [];
+      this.avance.set(0);
+      for (const d of this.lote()) {
+        try { await firstValueFrom(this.http.post(`/api/documentos/${d.id}/distribuciones`, { destinos })); listos.push(d.id); }
+        catch (e) {
+          const lista = (e as { error?: { errors?: Record<string, string[]> } })?.error?.errors;
+          fallos.push({ d, m: lista ? Object.values(lista).flat().join(' ') : mensajeError(e) });
+        }
+        this.avance.update((n) => n + 1);
+      }
+      this.enviando.set(false);
+      if (listos.length) this.distribuidoVarios.emit(listos);
+      if (fallos.length) {
+        this.lote.set(fallos.map((f) => f.d));
+        this.error.set(`${listos.length ? listos.length + ' distribuidos. ' : ''}No se pudieron distribuir ${fallos.length}:\n` + fallos.map((f) => `${f.d.codigo}: ${f.m}`).join('\n'));
+      } else this.dlg().nativeElement.close();
+      return;
+    }
     try {
       const r = await firstValueFrom(this.http.post<{ distribuidas: number }>(`/api/documentos/${this.documentoId}/distribuciones`, { destinos: this.dest().destinos() }));
       this.dlg().nativeElement.close();

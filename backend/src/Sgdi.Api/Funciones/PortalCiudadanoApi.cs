@@ -109,6 +109,8 @@ public static class PortalCiudadanoApi
         g.MapPost("/solicitudes", Solicitar).RequireRateLimiting("auth");
         g.MapGet("/solicitudes/{codigo}", MiSolicitud);
         g.MapGet("/solicitudes/{codigo}/documentos/{documentoId:guid}", Descargar);
+        // Gobiernos locales: acceso a expedientes (lista de municipalidades, solicitud, consulta).
+        AccesosMunicipalesApi.MapearPortal(p, g);
     }
 
     // ───────────── Cuenta ─────────────
@@ -461,6 +463,7 @@ public static class PortalCiudadanoApi
     }
 
     private static Guid Cuenta(ClaimsPrincipal u) => Guid.Parse(u.FindFirstValue(ReclamoCuenta)!);
+    internal static Guid CuentaDe(ClaimsPrincipal u) => Cuenta(u);
 
     // ───────────── Solicitudes ─────────────
 

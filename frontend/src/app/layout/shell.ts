@@ -1,7 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, NavigationError, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { filter } from 'rxjs';
 import { ConfiguracionService, Tema } from '@core/configuracion.service';
 import { SesionService } from '@core/sesion.service';
 import { Icono } from '@shared/icono';
@@ -11,7 +10,20 @@ import { ResumenIngreso } from './resumen-ingreso';
 import { Campana } from './campana';
 import { Recorrido, RecorridoService } from '@shared/recorrido';
 import { VersionService } from '@core/version';
-import { OpcionMenu } from '@core/modelos';
+import { OpcionMenu, Pagina } from '@core/modelos';
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { filter, firstValueFrom } from 'rxjs';
+
+/** Elemento de la paleta: una opción del menú, una acción directa o un documento/expediente encontrado por su código. */
+interface ItemPaleta { codigo: string; titulo: string; grupo: string; ruta: string; icono: string; }
+
+/** Acciones directas de la paleta (aparecen al escribir; cada una con el permiso que exige). */
+const ACCIONES_PALETA: (ItemPaleta & { permiso: string; claves: string })[] = [
+  { codigo: 'acc:nuevo', titulo: 'Nuevo documento', grupo: 'Acción · redactar un oficio, memorando…', ruta: '/redactar?nuevo=1', icono: 'pen-line', permiso: 'documentos.crear', claves: 'nuevo redactar oficio memorando crear escribir' },
+  { codigo: 'acc:registrar', titulo: 'Registrar documento', grupo: 'Acción · subir un archivo', ruta: '/captura', icono: 'file-text', permiso: 'documentos.crear', claves: 'registrar subir cargar archivo capturar' },
+  { codigo: 'acc:varios', titulo: 'Registrar varios documentos', grupo: 'Acción · subir muchos archivos a la vez', ruta: '/captura/varios', icono: 'files', permiso: 'documentos.crear', claves: 'registrar varios lote masivo subir' },
+  { codigo: 'acc:bandeja', titulo: 'Mi bandeja', grupo: 'Acción · lo que le distribuyeron', ruta: '/bandeja', icono: 'inbox', permiso: 'documentos.ver', claves: 'bandeja pendientes atender recibidos' },
+];
 
 /** Segundos antes del cierre por inactividad en que se avisa y se ofrece seguir conectado (WCAG 2.2.1). */
 const AVISO_SESION = 120;
@@ -99,12 +111,22 @@ export class Shell {
   protected readonly consulta = signal('');
   protected readonly seleccion = signal(0);
   private foco: HTMLElement | null = null;
-  protected readonly resultados = computed(() => {
-    const q = Shell.normalizar(this.consulta().trim());
+  private readonly http = inject(HttpClient);
+  /** Documentos y expedientes cuyo código o número coincide con lo escrito (consulta con pausa). */
+  protected readonly encontrados = signal<ItemPaleta[]>([]);
+  private esperaCodigo: ReturnType<typeof setTimeout> | undefined;
+  protected readonly resultados = computed<ItemPaleta[]>(() => {
+    const bruto = this.consulta().trim();
+    const q = Shell.normalizar(bruto);
     const todas = this.sesion.menu();
     if (!q) return [...this.favoritas(), ...todas.filter((o) => !this.esFavorita(o.codigo))];
     const palabras = q.split(/\s+/);
-    return todas
+    const rutasMenu = new Set(todas.map((o) => o.ruta));
+    const acciones = ACCIONES_PALETA.filter((a) => this.sesion.tiene(a.permiso) && !rutasMenu.has(a.ruta)
+      && palabras.every((p) => Shell.normalizar(a.titulo + ' ' + a.claves).includes(p)));
+    const buscarTodo: ItemPaleta[] = this.sesion.tiene('documentos.ver') && bruto.length >= 2
+      ? [{ codigo: 'acc:buscar', titulo: `Buscar «${bruto}» en documentos`, grupo: 'Búsqueda por título, código, asunto o remitente', ruta: `/buscar?q=${encodeURIComponent(bruto)}`, icono: 'search' }] : [];
+    const menu = todas
       .map((o) => {
         const t = Shell.normalizar(o.titulo), g = Shell.normalizar(o.grupo);
         if (!palabras.every((p) => t.includes(p) || g.includes(p))) return null;
@@ -113,7 +135,31 @@ export class Shell {
       .filter((x): x is { o: OpcionMenu; puntos: number } => !!x)
       .sort((a, b) => a.puntos - b.puntos)
       .map((x) => x.o);
+    // Un código escrito (DOC-2026-…, OFI-0001-2026, EXP-…) pone primero lo encontrado.
+    return Shell.pareceCodigo(bruto) ? [...this.encontrados(), ...menu, ...acciones, ...buscarTodo] : [...menu, ...acciones, ...this.encontrados(), ...buscarTodo];
   });
+
+  private static pareceCodigo(t: string): boolean { return t.length >= 3 && /\d/.test(t) && /^[\p{L}\d][\p{L}\d\-\/ .]*$/u.test(t); }
+
+  /** Busca por código o número: documentos (5) y, si puede verlos, expedientes (3). */
+  private buscarCodigo(t: string): void {
+    clearTimeout(this.esperaCodigo);
+    this.encontrados.set([]);
+    if (!Shell.pareceCodigo(t)) return;
+    this.esperaCodigo = setTimeout(async () => {
+      const params = new HttpParams().set('texto', t).set('pagina', 1).set('tamano', 5);
+      type Fila = { id: string; codigo: string; titulo: string; numeroOficial?: string | null };
+      const [docs, exps] = await Promise.all([
+        this.sesion.tiene('documentos.ver') ? firstValueFrom(this.http.get<Pagina<Fila>>('/api/documentos', { params })).catch(() => null) : null,
+        this.sesion.tiene('expedientes.ver') ? firstValueFrom(this.http.get<Pagina<Fila>>('/api/expedientes', { params: params.set('tamano', 3) })).catch(() => null) : null,
+      ]);
+      if (this.consulta().trim() !== t) return;
+      this.encontrados.set([
+        ...(docs?.elementos ?? []).map((d) => ({ codigo: 'doc:' + d.id, titulo: d.titulo, grupo: `Documento · ${d.numeroOficial ?? d.codigo}`, ruta: `/documentos/${d.id}`, icono: 'file-text' })),
+        ...(exps?.elementos ?? []).map((e) => ({ codigo: 'exp:' + e.id, titulo: e.titulo, grupo: `Expediente · ${e.codigo}`, ruta: `/expedientes/${e.id}`, icono: 'folder' })),
+      ]);
+    }, 250);
+  }
   protected atajoPaleta(e: Event): void {
     e.preventDefault();
     if (this.dlgPaleta()?.nativeElement.open) this.dlgPaleta()?.nativeElement.close();
@@ -124,6 +170,7 @@ export class Shell {
     if (!dlg || dlg.open) return;
     this.foco = document.activeElement as HTMLElement | null;
     this.consulta.set('');
+    this.encontrados.set([]);
     this.seleccion.set(0);
     this.menuAbierto.set(false);
     dlg.showModal();
@@ -139,6 +186,7 @@ export class Shell {
   protected buscar(v: string): void {
     this.consulta.set(v);
     this.seleccion.set(0);
+    this.buscarCodigo(v.trim());
   }
   protected teclaPaleta(e: KeyboardEvent): void {
     const n = this.resultados().length;

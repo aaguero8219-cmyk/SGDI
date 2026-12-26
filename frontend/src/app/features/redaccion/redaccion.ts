@@ -13,6 +13,7 @@ import { SesionService } from '@core/sesion.service';
 import { HacePipe, Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { Nivel } from '@shared/nivel';
+import { ModeloPersonal, UsarComoBase } from './usar-como-base';
 
 type Bandeja = 'mios' | 'revisar' | 'firmar' | 'emitidos';
 
@@ -27,6 +28,9 @@ type Bandeja = 'mios' | 'revisar' | 'firmar' | 'emitidos';
     .tipo-tarjeta .acceso { width: 100%; text-align: left; justify-content: flex-start; align-items: flex-start; }
     .tipo-tarjeta:has(.otra-plantilla) .acceso { padding-bottom: 2rem; }
     .otra-plantilla { position: absolute; right: .4rem; bottom: .3rem; font-size: .75rem; }
+    .modelo .acceso { padding-right: 2.2rem; }
+    .quitar-modelo { position: absolute; top: .35rem; right: .35rem; border: 0; background: transparent; color: var(--texto-tenue); border-radius: 6px; padding: .2rem; cursor: pointer; line-height: 0; }
+    .quitar-modelo:hover { background: var(--sup-2); color: var(--texto); }
   `,
   template: `
     <div class="pagina-cab">
@@ -73,6 +77,20 @@ type Bandeja = 'mios' | 'revisar' | 'firmar' | 'emitidos';
             <label class="campo buscar-tipo"><span class="sr">Buscar tipo documental</span>
               <input name="buscarTipo" type="search" placeholder="Buscar el tipo de documento (oficio, informe, constancia…)" autocomplete="off"
                 [ngModel]="filtro()" (ngModelChange)="filtro.set($event)" (keydown.enter)="$event.preventDefault(); primero()" /></label>
+          }
+          @if (modelos().length && !respondeA()) {
+            <h3 class="grupo-tipos">Mis modelos</h3>
+            <div class="tarjetas-tipo" role="list" aria-label="Modelos personales">
+              @for (m of modelos(); track m.id) {
+                <div class="tipo-tarjeta modelo" role="listitem">
+                  <button type="button" class="acceso" (click)="usarModelo(m)" [disabled]="creando()">
+                    <span class="ico-c"><app-icono nombre="copy" /></span>
+                    <span><b>{{ m.nombre }}</b><small class="tenue">{{ tipo(m.tipoDocumental) }}@if (m.asunto) { · {{ m.asunto }} }</small></span>
+                  </button>
+                  <button type="button" class="quitar-modelo" (click)="comoBase.quitarModelo(m)" [attr.aria-label]="'Quitar el modelo ' + m.nombre" title="Quitar el modelo"><app-icono nombre="x" [tam]="14" /></button>
+                </div>
+              }
+            </div>
           }
           @if (frecuentes().length && !filtro().trim()) {
             <h3 class="grupo-tipos">Los que más usa</h3>
@@ -125,6 +143,8 @@ type Bandeja = 'mios' | 'revisar' | 'firmar' | 'emitidos';
 export class Redaccion {
   private readonly http = inject(HttpClient);
   private readonly router = inject(Router);
+  protected readonly comoBase = inject(UsarComoBase);
+  protected readonly modelos = this.comoBase.modelos;
   private readonly avisos = inject(NotificacionesService);
   protected readonly sesion = inject(SesionService);
   protected readonly dlg = viewChild.required<ElementRef<HTMLDialogElement>>('dlg');
@@ -174,6 +194,8 @@ export class Redaccion {
     const responde = this.consulta.get('responde');
     if (responde && this.sesion.tiene('documentos.crear'))
       queueMicrotask(() => void this.abrirNuevo({ id: responde, codigo: this.consulta.get('codigo') ?? 'el documento' }));
+    // «Nuevo documento» desde la paleta (Ctrl+K): abre directo el diálogo para elegir el tipo.
+    else if (this.consulta.get('nuevo') && this.sesion.tiene('documentos.crear')) queueMicrotask(() => void this.abrirNuevo());
   }
 
   private async cargar(b: Bandeja): Promise<void> {
@@ -205,11 +227,22 @@ export class Redaccion {
     this.tipoElegido.set(null);
     this.filtro.set('');
     this.dlg().nativeElement.showModal();
+    void this.comoBase.cargarModelos();
     void firstValueFrom(this.http.get<{ tipo: string; usos: number }[]>('/api/borradores/tipos-frecuentes')).then((u) => this.usos.set(u)).catch(() => undefined);
     if (!this.plantillas().length) {
       this.cargandoPlantillas.set(true);
       this.plantillas.set(await firstValueFrom(this.http.get<Plantilla[]>('/api/plantillas', { params: { soloActivas: true } })).catch(() => []));
       this.cargandoPlantillas.set(false);
+    }
+  }
+
+  protected async usarModelo(m: ModeloPersonal): Promise<void> {
+    this.creando.set(true);
+    try {
+      this.dlg().nativeElement.close();
+      await this.comoBase.crear({ borradorId: m.borradorId });
+    } finally {
+      this.creando.set(false);
     }
   }
 

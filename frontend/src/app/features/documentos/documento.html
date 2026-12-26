@@ -25,7 +25,9 @@
           title="Redactar la respuesta ligada a este documento"><app-icono nombre="reply" [tam]="16" />Responder</a> }
       @if (d.redactado && sesion.tiene('documentos.crear')) {
         <button class="btn sec" type="button" (click)="comoBase.crear({ documentoId: d.id })"
-          title="Borrador nuevo con el mismo tipo, destinatarios, datos y cuerpo"><app-icono nombre="copy" [tam]="16" />Usar como base</button> }
+          title="Borrador nuevo con el mismo tipo, destinatarios, datos y cuerpo"><app-icono nombre="copy" [tam]="16" />Usar como base</button>
+        <button class="btn fantasma" type="button" (click)="comoBase.guardarModelo({ documentoId: d.id }, d.titulo)"
+          title="Guardarlo con un nombre para empezar desde él en «Nuevo documento»"><app-icono nombre="star" [tam]="16" />Guardar como modelo</button> }
       @if (editable() && d.fase === 'Gestion' && sesion.tiene('documentos.crear') && alcanza(nivel(), 'Editar')) {
         <button class="btn sec" type="button" (click)="abrirEditar()"><app-icono nombre="pencil" [tam]="16" />Editar ficha</button> }
       @if (editable() && sesion.tiene('documentos.crear') && alcanza(nivel(), 'Administrar')) {

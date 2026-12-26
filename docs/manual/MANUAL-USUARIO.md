@@ -51,6 +51,9 @@ actividad: un aviso le permite seguir conectado antes de que ocurra.
 - **Apariencia**: tema claro u oscuro, alto contraste, tamaño del texto y la opción de reducir el movimiento.
 - **Inicio**: resumen de su trabajo pendiente (borradores, bandeja, préstamos).
 
+**Ir rápido (Ctrl+K).** Escriba el nombre de una pantalla, una acción («nuevo», «registrar», «bandeja») o el código de
+un documento o expediente (DOC-2026-…, OFI-0001-2026, EXP-…) y pulse Enter para abrirlo.
+
 ## 3. Registrar un documento
 
 **Trabajo › Registrar documento.**
@@ -183,6 +186,10 @@ un borrador o la ficha de un documento emitido desde la redacción y pulse **Usa
 con el mismo tipo, plantilla, destinatarios, datos y cuerpo, listo para ajustar. No copia el número, las firmas ni el
 historial de revisión.
 
+**Mis modelos.** Con **Guardar como modelo** (en el borrador o en la ficha) le pone un nombre, por ejemplo «Informe
+mensual a Finanzas». Sus modelos aparecen primero al pulsar **Nuevo documento**: un clic abre un borrador listo para
+ajustar. Si guarda otro con el mismo nombre, lo reemplaza; la «x» lo quita de la lista.
+
 Cualquier persona puede comprobar un documento emitido en la página pública de verificación, con el código impreso o
 subiendo el archivo.
 
@@ -226,7 +233,11 @@ cualquier versión.
 - **Mi bandeja**: lo que le distribuyeron a usted o a su unidad. Marque **recibido** y, cuando lo resuelva,
   **atendido** con su respuesta. Lo vencido se resalta. Con varios pendientes, marque las casillas (o «Seleccionar
   todos») para **acusar recibo**, **atender o archivar** con una misma respuesta, o **devolver** con un mismo motivo,
-  todos de una vez. Si alguno falla, el diálogo queda abierto solo con esos para reintentar.
+  todos de una vez. También puede **archivarlos en un expediente** (y marcarlos como atendidos) o **redistribuirlos**
+  a otras unidades o personas con los mismos destinos. Si alguno falla, el diálogo queda abierto solo con esos para
+  reintentar.
+- **Los que más usa**: al redactar o distribuir, las unidades y personas a las que usted envía más aparecen primero;
+  un clic las agrega.
 
 ## 10. Préstamos
 
@@ -281,6 +292,17 @@ de la copia. La copia es un documento público nuevo, ligado al original.
 
 Si la ficha de un documento advierte que su serie **contiene datos personales**, prepare una versión pública antes de
 entregarlo a terceros.
+
+### Accesos de municipalidades a expedientes
+
+Las personas de gobiernos locales (las 84 municipalidades y los concejos municipales de distrito) pueden consultar expedientes de la empresa desde el portal y, si se les permite, subirles documentos.
+
+- **Cómo lo pide la persona:** con su cuenta del portal entra a **Gobiernos locales** (o **Expedientes** en el menú del portal), elige su municipalidad, indica su cargo, el código del expediente y el motivo. Los expedientes restringidos no se pueden pedir.
+- **Quién lo resuelve:** la jefatura de la unidad dueña del expediente (o su responsable, o quien gestiona el expediente con nivel Administrar) recibe el aviso y lo resuelve en **Transparencia › Accesos de municipalidades**: aprueba con una fecha de vencimiento (máximo un año), decide si incluye los confidenciales y si la persona **puede subir documentos**, o rechaza con un motivo. Puede revocarlo en cualquier momento.
+- **Habilitar directamente:** quien gestiona el expediente puede habilitar a una persona sin que ella lo pida: en la ficha del expediente, botón **Municipalidades** (o **Habilitar persona** en la pantalla). Se busca la cuenta por el correo exacto con el que la persona se registró en el portal.
+- **Qué ve la persona:** los documentos vigentes del expediente, en solo lectura, hasta la fecha de vencimiento. Cada consulta queda en la bitácora.
+- **Documentos que suben:** entran como borrador, fuera del expediente. En la pestaña **Documentos subidos**, el responsable los ve, completa el título, el tipo documental, el nivel de acceso y la fecha, y pulsa **Aprobar e incorporar**: quedan registrados en el expediente con su folio, como correspondencia de la municipalidad dirigida a la unidad. También puede **No incorporar** con un motivo. La persona recibe el aviso por correo en ambos casos.
+- **La lista de municipalidades** se mantiene en **Parametrización › Catálogos › Municipalidades y gobiernos locales** (agregar, renombrar o desactivar).
 
 ## 13. Mi perfil y seguridad de la cuenta
 

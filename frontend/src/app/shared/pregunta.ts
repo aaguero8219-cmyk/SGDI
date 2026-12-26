@@ -4,7 +4,10 @@ import { Icono } from './icono';
 /** Opciones de una pregunta de confirmación. */
 export interface OpcionesPregunta { titulo?: string; aceptar?: string; peligro?: boolean; }
 
-interface Pedido extends OpcionesPregunta { texto: string; resolver: (ok: boolean) => void; }
+/** Campo de texto opcional del diálogo (para pedir un nombre, por ejemplo). */
+export interface EntradaPregunta { etiqueta: string; valor?: string; minimo?: number; maximo?: number; ayuda?: string; }
+
+interface Pedido extends OpcionesPregunta { texto: string; entrada?: EntradaPregunta; resolver: (ok: boolean, valor?: string) => void; }
 const pendiente = signal<Pedido | null>(null);
 const cola: Pedido[] = [];
 let montado = 0;
@@ -17,6 +20,15 @@ export function preguntar(texto: string, opciones: OpcionesPregunta = {}): Promi
   if (!montado) return Promise.resolve(window.confirm(texto));
   return new Promise<boolean>((resolver) => {
     const p: Pedido = { ...opciones, texto, resolver };
+    if (pendiente()) cola.push(p); else pendiente.set(p);
+  });
+}
+
+/** Pide un texto corto con el diálogo del sistema; devuelve null si la persona cancela. */
+export function pedirTexto(texto: string, entrada: EntradaPregunta, opciones: OpcionesPregunta = {}): Promise<string | null> {
+  if (!montado) return Promise.resolve(window.prompt(texto, entrada.valor ?? ''));
+  return new Promise<string | null>((resolver) => {
+    const p: Pedido = { ...opciones, texto, entrada, resolver: (ok, valor) => resolver(ok ? (valor ?? '').trim() : null) };
     if (pendiente()) cola.push(p); else pendiente.set(p);
   });
 }
@@ -53,16 +65,23 @@ export function partesPregunta(texto: string, op: OpcionesPregunta = {}): { titu
       @if (partes(); as p) {
         <div class="dlg-cab"><div><h2 id="tit-pregunta">{{ p.titulo }}</h2></div>
           <button class="cerrar" type="button" (click)="responder(false)" aria-label="Cerrar"><app-icono nombre="x" /></button></div>
-        @if (p.detalle) {
+        @if (p.detalle || entrada()) {
           <div class="dlg-cuerpo">
-            <p id="det-pregunta" class="pregunta-detalle">
-              @if (p.peligro) { <app-icono nombre="triangle-alert" [tam]="18" /> }
-              <span>{{ p.detalle }}</span></p>
+            @if (p.detalle) {
+              <p id="det-pregunta" class="pregunta-detalle">
+                @if (p.peligro) { <app-icono nombre="triangle-alert" [tam]="18" /> }
+                <span>{{ p.detalle }}</span></p>
+            }
+            @if (entrada(); as e) {
+              <label class="campo"><span>{{ e.etiqueta }}</span>
+                <input #campo [value]="valor()" (input)="valor.set($any($event.target).value)" (keydown.enter)="valida() && responder(true)" [attr.maxlength]="e.maximo ?? 200" />
+                @if (e.ayuda) { <small class="ayuda">{{ e.ayuda }}</small> }</label>
+            }
           </div>
         }
         <div class="dlg-pie">
           <button class="btn sec" type="button" (click)="responder(false)">{{ p.descartar }}</button>
-          <button class="btn" type="button" [class.peligro]="p.peligro" (click)="responder(true)" #aceptar>{{ p.aceptar }}</button>
+          <button class="btn" type="button" [class.peligro]="p.peligro" [disabled]="!valida()" (click)="responder(true)" #aceptar>{{ p.aceptar }}</button>
         </div>
       }
     </dialog>
@@ -71,7 +90,11 @@ export function partesPregunta(texto: string, op: OpcionesPregunta = {}): { titu
 export class Pregunta {
   private readonly dlg = viewChild.required<ElementRef<HTMLDialogElement>>('dlg');
   private readonly btnAceptar = viewChild<ElementRef<HTMLButtonElement>>('aceptar');
+  private readonly campo = viewChild<ElementRef<HTMLInputElement>>('campo');
   protected readonly partes = computed(() => { const p = pendiente(); return p ? partesPregunta(p.texto, p) : null; });
+  protected readonly entrada = computed(() => pendiente()?.entrada ?? null);
+  protected readonly valor = signal('');
+  protected readonly valida = computed(() => { const e = this.entrada(); return !e || this.valor().trim().length >= (e.minimo ?? 1); });
 
   constructor() {
     montado++;
@@ -79,8 +102,10 @@ export class Pregunta {
       const p = pendiente();
       const d = this.dlg().nativeElement;
       untracked(() => {
+        if (p) this.valor.set(p.entrada?.valor ?? '');
         if (p && !d.open) {
           d.showModal();
+          if (p.entrada) { setTimeout(() => { this.campo()?.nativeElement.focus(); this.campo()?.nativeElement.select(); }); return; }
           // En lo peligroso el foco queda en «Cancelar»; en lo demás, en la acción.
           setTimeout(() => (this.partes()?.peligro ? d.querySelector<HTMLButtonElement>('.dlg-pie .sec') : this.btnAceptar()?.nativeElement)?.focus());
         } else if (!p && d.open) d.close();
@@ -93,7 +118,8 @@ export class Pregunta {
   protected responder(ok: boolean): void {
     const p = pendiente();
     if (!p) return;
+    const valor = this.valor();
     pendiente.set(cola.shift() ?? null);
-    p.resolver(ok);
+    p.resolver(ok, valor);
   }
 }

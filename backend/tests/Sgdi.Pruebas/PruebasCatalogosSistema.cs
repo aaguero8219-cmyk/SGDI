@@ -13,6 +13,21 @@ public sealed class PruebasCatalogosSistema
             Assert.Equal(d.Valores.Length, d.Valores.Select(v => v.Codigo).Distinct().Count());
     }
 
+    [Fact]
+    public void LasMunicipalidadesSonLas84DeCostaRicaMasLosConcejosYSeMantienenLibremente()
+    {
+        var d = CatalogosSistema.De("municipalidad")!;
+        Assert.False(d.Sistema);
+        Assert.Equal(84, d.Valores.Count(v => v.Nombre.StartsWith("Municipalidad de ")));
+        Assert.Equal(6, d.Valores.Count(v => v.Nombre.StartsWith("Concejo Municipal de Distrito de ")));
+        Assert.All(d.Valores, v => Assert.False(string.IsNullOrWhiteSpace(v.Descripcion)));
+        // Siete provincias; San José con 20 cantones y Limón con 6.
+        Assert.Equal(7, d.Valores.Select(v => v.Descripcion).Distinct().Count());
+        Assert.Equal(20, d.Valores.Count(v => v.Codigo.StartsWith('1') && v.Codigo.Length == 3));
+        Assert.Contains(d.Valores, v => v.Codigo == "706" && v.Nombre == "Municipalidad de Guácimo");
+        Assert.Contains(d.Valores, v => v.Codigo == "216" && v.Nombre == "Municipalidad de Río Cuarto");
+    }
+
     [Theory]
     [InlineData("tipo_prestamo", true)]
     [InlineData("nivel_acceso", true)]

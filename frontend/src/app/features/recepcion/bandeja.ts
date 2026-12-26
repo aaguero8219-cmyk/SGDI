@@ -13,6 +13,10 @@ import { FechaPipe, Paginador, Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { Nivel } from '@shared/nivel';
 import { AcuerdosBandeja } from '@features/acuerdos/acuerdos-bandeja';
+import { Distribuir } from './distribuir';
+import { FuentesService } from '@core/fuentes';
+import { SesionService } from '@core/sesion.service';
+import { Selector } from '@shared/selector';
 
 type Filtro = 'pendientes' | 'atendidas' | 'devueltas' | 'todas';
 
@@ -20,7 +24,7 @@ interface RespuestaTipo { id: string; uso: string; titulo: string; texto: string
 
 @Component({
   selector: 'app-bandeja',
-  imports: [FormsModule, RouterLink, Icono, Paginador, Vacio, FechaPipe, Nivel, AcuerdosBandeja],
+  imports: [FormsModule, RouterLink, Icono, Paginador, Vacio, FechaPipe, Nivel, AcuerdosBandeja, Distribuir, Selector],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pagina-cab">
@@ -57,6 +61,10 @@ interface RespuestaTipo { id: string; uso: string; titulo: string; texto: string
               @if (porRecibir().length) { <button class="btn sec chico" type="button" [disabled]="enviando()" (click)="recibirVarios()"><app-icono nombre="check" [tam]="14" />Acusar recibo ({{ porRecibir().length }})</button> }
               <button class="btn chico" type="button" [disabled]="enviando()" (click)="abrirLote('atender')"><app-icono nombre="reply" [tam]="14" />Atender o archivar ({{ marcadas().length }})</button>
               <button class="btn fantasma chico" type="button" [disabled]="enviando()" (click)="abrirLote('devolver')">Devolver ({{ marcadas().length }})</button>
+              @if (sesion.tiene('documentos.crear')) {
+                <button class="btn fantasma chico" type="button" [disabled]="enviando()" (click)="abrirArchivar()"><app-icono nombre="folder-input" [tam]="14" />Archivar en expediente</button> }
+              @if (sesion.tiene('documentos.crear') || sesion.tiene('recepcion.gestionar')) {
+                <button class="btn fantasma chico" type="button" [disabled]="enviando()" (click)="redistribuir()"><app-icono nombre="send" [tam]="14" />Redistribuir</button> }
               <button class="btn fantasma chico" type="button" (click)="marca.set([])">Quitar selección</button>
             </span>
           }
@@ -98,6 +106,27 @@ interface RespuestaTipo { id: string; uso: string; titulo: string; texto: string
       </ul>
       <app-paginador [pagina]="pagina()" (paginaChange)="pagina.set($event)" [total]="datos()?.total ?? 0" [tamano]="tamano()" />
     </section>
+
+    <app-distribuir #dist (distribuidoVarios)="trasRedistribuir($event)" (distribuido)="trasRedistribuir(marcadas().slice(0, 1).map(d => d.documentoId))" />
+
+    <dialog #dlgExp aria-labelledby="tit-exp">
+      <form (ngSubmit)="archivar()" novalidate>
+        <div class="dlg-cab"><div><h2 id="tit-exp">Archivar {{ loteExp().length }} documento{{ loteExp().length === 1 ? '' : 's' }} en un expediente</h2>
+          <p>Cada uno queda foliado en el expediente; si ya estaba en otro, se mueve.</p></div>
+          <button class="cerrar" type="button" (click)="dlgExp.close()" aria-label="Cerrar"><app-icono nombre="x" /></button></div>
+        <div class="dlg-cuerpo">
+          <label class="campo"><span>Expediente <em>*</em></span>
+            <app-selector name="exp" [fuente]="expedientes" placeholder="Busque el expediente por código o título" [ngModel]="expediente()" (ngModelChange)="expediente.set($event)" />
+            <small class="ayuda">Solo expedientes abiertos en los que usted puede agregar documentos.</small></label>
+          <label class="campo"><span>Motivo <em>*</em></span>
+            <input name="motivoExp" maxlength="500" [ngModel]="motivoExp()" (ngModelChange)="motivoExp.set($event)" placeholder="Ej.: Pertenece al trámite de la licitación 2026-LN-004" /></label>
+          <label class="casilla"><input type="checkbox" name="atenderExp" [ngModel]="atenderTras()" (ngModelChange)="atenderTras.set($event)" />Marcarlos además como atendidos</label>
+          @if (errorExp()) { <div class="aviso-banda error pequeno" role="alert"><app-icono nombre="circle-alert" /><div style="white-space:pre-line">{{ errorExp() }}</div></div> }
+        </div>
+        <div class="dlg-pie"><button class="btn sec" type="button" (click)="dlgExp.close()">Cancelar</button>
+          <button class="btn" type="submit" [disabled]="enviando() || !expediente() || motivoExp().trim().length < 3">{{ enviando() ? 'Archivando ' + avance() + ' de ' + loteExp().length + '…' : 'Archivar' }}</button></div>
+      </form>
+    </dialog>
 
     <dialog #dlg aria-labelledby="tit-band">
       @if (sel(); as s) {
@@ -152,6 +181,15 @@ export class Bandeja {
   protected readonly suplencias = inject(SuplenciasService);
   protected readonly corto = diaCorto;
   protected readonly dlg = viewChild<ElementRef<HTMLDialogElement>>('dlg');
+  protected readonly dlgExp = viewChild<ElementRef<HTMLDialogElement>>('dlgExp');
+  private readonly dist = viewChild<Distribuir>('dist');
+  protected readonly sesion = inject(SesionService);
+  protected readonly expedientes = inject(FuentesService).expedientes({ estado: 'Abierto' });
+  protected readonly loteExp = signal<Distribucion[]>([]);
+  protected readonly expediente = signal('');
+  protected readonly motivoExp = signal('');
+  protected readonly atenderTras = signal(true);
+  protected readonly errorExp = signal('');
   protected readonly filtros: { v: Filtro; t: string }[] = [{ v: 'pendientes', t: 'Pendientes' }, { v: 'atendidas', t: 'Atendidas' }, { v: 'devueltas', t: 'Devueltas' }, { v: 'todas', t: 'Todas' }];
   protected readonly filtro = signal<Filtro>('pendientes');
   protected readonly pagina = signal(1);
@@ -237,6 +275,50 @@ export class Bandeja {
     } finally {
       this.enviando.set(false);
     }
+  }
+
+  protected abrirArchivar(): void {
+    this.loteExp.set(this.marcadas());
+    this.expediente.set(''); this.motivoExp.set(''); this.errorExp.set(''); this.atenderTras.set(true);
+    this.dlgExp()?.nativeElement.showModal();
+  }
+
+  /** Mueve cada documento al expediente y, si se pidió, cierra su distribución con esa gestión como respuesta. */
+  protected async archivar(): Promise<void> {
+    const lista = this.loteExp();
+    const exp = this.expediente();
+    const motivo = this.motivoExp().trim();
+    this.enviando.set(true);
+    this.errorExp.set('');
+    try {
+      const fallos = await this.enLote(lista, async (d) => {
+        await firstValueFrom(this.http.post(`/api/documentos/${d.documentoId}/mover`, { expedienteId: exp, motivo }));
+        if (this.atenderTras()) await firstValueFrom(this.http.post(`/api/bandeja/${d.id}/atender`, { respuesta: `Archivado en expediente. ${motivo}`.slice(0, 2000) }));
+      });
+      if (fallos.length) {
+        this.loteExp.set(lista.filter((d) => fallos.some((f) => f.startsWith(`${d.documento}:`))));
+        this.errorExp.set(`${lista.length - fallos.length ? (lista.length - fallos.length) + ' archivados. ' : ''}No se pudieron archivar ${fallos.length}:\n${fallos.join('\n')}`);
+      } else {
+        this.dlgExp()?.nativeElement.close();
+        this.marca.set([]);
+        this.avisos.ok(`${lista.length} documento${lista.length === 1 ? '' : 's'} archivado${lista.length === 1 ? '' : 's'} en el expediente.`);
+      }
+      await this.cargar();
+    } finally {
+      this.enviando.set(false);
+    }
+  }
+
+  protected redistribuir(): void {
+    const docs = this.marcadas();
+    if (docs.length === 1) this.dist()?.abrir(docs[0].documentoId, docs[0].documento);
+    else this.dist()?.abrirVarios(docs.map((d) => ({ id: d.documentoId, codigo: d.documento })));
+  }
+
+  protected async trasRedistribuir(documentos: string[]): Promise<void> {
+    this.avisos.ok(`Redistribuido${documentos.length === 1 ? '' : 's'} ${documentos.length} documento${documentos.length === 1 ? '' : 's'}.`);
+    this.marca.update((m) => m.filter((id) => !this.marcadas().some((d) => d.id === id && documentos.includes(d.documentoId))));
+    await this.cargar();
   }
 
   protected abrirLote(modo: 'atender' | 'devolver'): void {

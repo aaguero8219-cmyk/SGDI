@@ -215,3 +215,15 @@ public sealed class Firma : Entidad, IAuditable, IConCreacion
     public string Canonico(string codigoDocumento)
         => $"SGDI-FIRMA|v1|{codigoDocumento}|{VersionNumero}|{HuellaSha256}|{FirmanteId}|{NombreFirmante}|{Calidad}|{MetodoAutenticacion}|{FirmadoEn.UtcDateTime:O}|{CodigoVerificacion}";
 }
+
+/// <summary>
+/// Modelo personal: un borrador o documento redactado que la persona guardó con un nombre («Informe mensual a Finanzas») para
+/// empezar desde él con un clic. Al usarlo se crea un borrador nuevo con su tipo, destinatarios, datos y cuerpo.
+/// </summary>
+public sealed class ModeloPersonal : Entidad, IConCreacion
+{
+    public Guid UsuarioId { get; set; }
+    public required string Nombre { get; set; }
+    public Guid BorradorId { get; set; }
+    public DateTimeOffset CreadoEn { get; set; }
+}

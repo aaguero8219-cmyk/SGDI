@@ -393,7 +393,7 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
             {
                 var v = d.Valores[i];
                 if (existentes.Contains(d.Catalogo + "/" + v.Codigo)) continue;
-                db.Catalogos.Add(new ElementoCatalogo { Catalogo = d.Catalogo, Codigo = v.Codigo, Nombre = v.Nombre, Color = v.Color, Orden = i + 1 });
+                db.Catalogos.Add(new ElementoCatalogo { Catalogo = d.Catalogo, Codigo = v.Codigo, Nombre = v.Nombre, Color = v.Color, Descripcion = v.Descripcion, Orden = i + 1 });
             }
         await db.SaveChangesAsync(ct);
     }
@@ -545,6 +545,7 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         ("descripcion", "Descripción archivística", GruposMenu.Archivo, "/descripcion", "book-text", Permisos.DescripcionGestionar, false),
         ("preservacion", "Preservación digital", GruposMenu.Archivo, "/preservacion", "shield-check", Permisos.PreservacionGestionar, false),
         ("solicitudes", "Solicitudes de información", GruposMenu.Transparencia, "/solicitudes", "message-square-text", Permisos.SolicitudesGestionar + "|" + Permisos.SolicitudesAtender, false),
+        ("accesos_municipales", "Accesos de municipalidades", GruposMenu.Transparencia, "/accesos-municipales", "landmark", Permisos.ExpedientesVer + "|" + Permisos.SolicitudesGestionar, false),
         ("usuarios", "Usuarios", GruposMenu.Seguridad, "/usuarios", "users", Permisos.UsuariosVer, false),
         ("roles", "Roles y segregación", GruposMenu.Seguridad, "/roles", "shield-half", Permisos.RolesVer, false),
         ("accesos_tipo", "Accesos por tipo documental", GruposMenu.Seguridad, "/accesos-tipo", "key-round", Permisos.AccesosGestionarTodos + "|" + Permisos.RolesGestionar, false),
