@@ -28,7 +28,7 @@ public static class DisposicionAutomatica
         var avisos = sp.GetRequiredService<ServicioNotificaciones>();
 
         // Propuesta mensual: una sola vez por mes (se comprueba en los avisos ya enviados, sobrevive a reinicios).
-        var inicioMes = new DateTimeOffset(hoy.Year, hoy.Month, 1, 0, 0, 0, TimeSpan.FromHours(-6));
+        var inicioMes = new DateTimeOffset(hoy.Year, hoy.Month, 1, 0, 0, 0, TimeSpan.FromHours(-6)).ToUniversalTime(); // Npgsql solo acepta offset 0
         if (!await db.Notificaciones.AnyAsync(n => n.Tipo == "disposicion.mensual" && n.CreadoEn >= inicioMes, ct))
         {
             var r = await Disposicion.ResumenAsync(db, ahora, ct);
