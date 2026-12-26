@@ -11,6 +11,7 @@ import { Icono } from '@shared/icono';
 import { NOMBRE_NIVEL, NivelPermiso } from '@shared/compartir';
 import { FuenteSel, OpcionSel, Selector } from '@shared/selector';
 
+import { preguntar } from '@shared/pregunta';
 type TipoSujeto = 'Usuario' | 'Unidad' | 'Rol';
 interface Regla {
   id: string; sujetoTipo: TipoSujeto; sujetoId: string; sujeto: string; detalle: string | null; tipoDocumental: string; tipoNombre: string;
@@ -195,7 +196,7 @@ export class AccesosTipo {
   }
 
   protected async quitar(r: Regla): Promise<void> {
-    if (!confirm(`¿Quitar el acceso de ${r.sujeto} a ${r.tipoNombre} (${r.unidadDocumento ?? 'todas las unidades'})?`)) return;
+    if (!await preguntar(`¿Quitar el acceso de ${r.sujeto} a ${r.tipoNombre} (${r.unidadDocumento ?? 'todas las unidades'})?`)) return;
     try {
       await firstValueFrom(this.http.delete(`/api/accesos/por-tipo/${r.id}`));
       this.avisos.ok('Acceso quitado.');

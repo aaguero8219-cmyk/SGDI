@@ -8,6 +8,7 @@ import { Cajon, FechaPipe } from './comunes';
 import { Icono } from './icono';
 import { FuenteSel, OpcionSel, Selector } from './selector';
 
+import { preguntar } from './pregunta';
 export type NivelPermiso = 'Ninguno' | 'Ver' | 'Descargar' | 'Editar' | 'Administrar';
 type TipoSujeto = 'Usuario' | 'Unidad' | 'Rol';
 interface Entrada {
@@ -183,7 +184,7 @@ export class Compartir {
   }
 
   protected async quitar(e: Entrada): Promise<void> {
-    if (!confirm(`¿Quitar ${e.negado ? 'la negación' : 'el acceso'} de ${e.sujeto}?`)) return;
+    if (!await preguntar(`¿Quitar ${e.negado ? 'la negación' : 'el acceso'} de ${e.sujeto}?`)) return;
     try {
       await firstValueFrom(this.http.delete(`${this.base()}/accesos/${e.id}`));
       await this.cargar();

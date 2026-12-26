@@ -11,6 +11,7 @@ import { Icono } from '@shared/icono';
 import { Selector } from '@shared/selector';
 import { Organo, Sesion, Tema, fuenteDocumentos, fuentePersonas } from './modelo';
 
+import { hoyLocal } from '@core/hoy';
 interface Miembro { id: string; usuarioId: string; nombre: string; nombreUsuario: string; rol: 'Secretaria' | 'Presidencia' | 'Miembro' | 'Auditoria'; cargo: string | null; sinVoto: boolean; orden: number }
 interface Unidad { id: string; codigo: string; nombre: string; activa: boolean }
 
@@ -215,7 +216,7 @@ export class Organos {
   protected readonly mCargo = signal(''); protected readonly mSinVoto = signal(false); protected readonly mOrden = signal(0);
   protected readonly oIntegrantes = signal(0); protected readonly oModalidadActa = signal<'TranscripcionLiteral' | 'ResumenFiel'>('TranscripcionLiteral');
   protected readonly oFirmaSecretaria = signal(true);
-  protected readonly sNumero = signal(''); protected readonly sTipo = signal('Ordinaria'); protected readonly sFecha = signal(new Date().toISOString().slice(0, 10));
+  protected readonly sNumero = signal(''); protected readonly sTipo = signal('Ordinaria'); protected readonly sFecha = signal(hoyLocal());
   protected readonly documento = signal<string | null>(null);
   protected readonly sesionActa = signal<Sesion | null>(null); protected readonly aprobadaEn = signal('');
   protected readonly tNombre = signal('');

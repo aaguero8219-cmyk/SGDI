@@ -9,6 +9,7 @@ import { SesionService } from '@core/sesion.service';
 import { FechaPipe } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 
+import { preguntar } from '@shared/pregunta';
 interface Variable { codigo: string; descripcion: string; ejemplo: string; }
 export interface PlantillaNotificacion {
   tipo: string; nombre: string; descripcion: string; categoria: string; categoriaNombre: string; color: string; correoObligatorio: boolean;
@@ -244,7 +245,7 @@ export class PlantillasNotificacion {
 
   protected async restaurar(): Promise<void> {
     const p = this.sel();
-    if (!p || !confirm(`¿Volver a la plantilla predeterminada de «${p.nombre}»?`)) return;
+    if (!p || !await preguntar(`¿Volver a la plantilla predeterminada de «${p.nombre}»?`)) return;
     this.guardando.set(true);
     try {
       await firstValueFrom(this.http.delete(`/api/plantillas-notificacion/${p.tipo}`));

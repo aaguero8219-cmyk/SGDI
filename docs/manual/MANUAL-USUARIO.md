@@ -58,15 +58,17 @@ actividad: un aviso le permite seguir conectado antes de que ocurra.
 1. Arrastre el archivo a la zona de carga o haga clic para elegirlo. Se aceptan los tipos y el tamaño que defina la
    organización (se indican debajo de la zona).
 2. Complete los datos:
-   - **Título** (obligatorio), asunto, remitente, destinatario y fecha del documento.
-   - **Tipo documental** (oficio, informe, contrato…) y **nivel de acceso**: *Público*, *Interno*, *Confidencial* o
-     *Restringido*. El nivel decide quién puede verlo.
-   - **Expediente**: si el documento pertenece a un trámite, elíjalo; recibe el folio siguiente del expediente y hereda
-     su productor y su serie.
-   - **Área productora y proceso productor**: todo documento queda ligado a quien lo produce. Si va en un expediente,
-     los hereda; si es suelto, el sistema propone el área de su unidad.
-   - **Serie documental** (para documentos sueltos): define cuánto tiempo se conserva. Se ofrecen primero las series
-     del área o proceso elegido.
+   - **Tipo documental** (oficio, informe, contrato…). Debajo aparecen **los que más usa**, para elegirlos con un clic,
+     y la descripción del tipo. Si el tipo tiene datos propios (número de factura, monto…), se piden ahí mismo.
+   - **Título** y asunto: el título es opcional; si lo deja vacío, se usa el asunto. Luego remitente, destinatario y
+     unidades destino.
+   - **Más opciones** (plegado, con un resumen como «Uso interno · Sin expediente · Electrónico»): nivel de acceso,
+     fecha, soporte, expediente, área y proceso productor, serie y palabras clave. Ya vienen con valores razonables; se
+     abre solo si alguno necesita corrección.
+     - El **nivel de acceso** (*Público*, *Interno*, *Confidencial* o *Restringido*) decide quién puede verlo.
+     - **Expediente**: si el documento pertenece a un trámite, elíjalo; recibe el folio siguiente y hereda su productor
+       y su serie. Si la organización exige expediente, este campo queda a la vista.
+     - **Serie documental** (para documentos sueltos): define cuánto tiempo se conserva.
 3. Pulse **Registrar documento**. El archivo se cifra antes de guardarse y el documento recibe un código consecutivo
    (por ejemplo `DOC-2026-000123`).
 
@@ -184,6 +186,10 @@ subiendo el archivo.
 
 El recuadro **Para dejarlo listo** indica lo que falta: una descripción, una plantilla activa o, con varias, cuál es la
 predeterminada. **Nuevo tipo documental** lo crea y lleva directo a definir su plantilla.
+
+- En la pestaña **Plantillas**, **Hacer predeterminada** deja la plantilla que se abre directo al elegir el tipo.
+- Si un dato del tipo no tiene lugar en el diseño de una plantilla, el editor lo avisa y ofrece ubicarlo con un clic.
+  Si no se ubica, el dato igual se imprime: se agrega solo al inicio del cuerpo del documento.
 
 ## 8. Firma digital certificada
 

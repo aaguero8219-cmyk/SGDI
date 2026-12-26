@@ -15,6 +15,7 @@ import { Icono } from '@shared/icono';
 import { Selector } from '@shared/selector';
 import { FuentesService } from '@core/fuentes';
 
+import { preguntar } from '@shared/pregunta';
 type EstadoPropuesta = 'Borrador' | 'EnRevision' | 'Aprobada' | 'Rechazada' | 'PorAval';
 interface PropuestaLista { id: string; codigo: string; justificacion: string; estado: EstadoPropuesta; creador: string; creadoEn: string; enviadaEn: string | null; resueltaEn: string | null; acuerdo: string | null; vigenteDesde: string | null; series: number; }
 interface Cambio {
@@ -299,13 +300,13 @@ export class Plazos {
     await this.accion(() => this.http.post(`/api/plazos/${p.id}/enviar`, {}), 'Propuesta enviada al comité.', p.id);
   }
   protected async descartar(p: Propuesta): Promise<void> {
-    if (!confirm(`¿Descartar el borrador ${p.codigo}?`)) return;
+    if (!await preguntar(`¿Descartar el borrador ${p.codigo}?`)) return;
     await this.accion(() => this.http.delete(`/api/plazos/${p.id}`), 'Borrador descartado.', null);
   }
   protected async resolver(p: Propuesta, aprobar: boolean): Promise<void> {
     const motivo = aprobar ? null : prompt('Motivo del rechazo (mínimo 10 caracteres):');
     if (!aprobar && motivo === null) return;
-    if (aprobar && !confirm(`¿Aprobar ${p.codigo}?${this.config.parametro('archivo.tablas_requieren_aval_externo') === 'true' ? ' Regirá cuando se registre el aval del ente rector.' : ' Los plazos nuevos rigen desde hoy.'}`)) return;
+    if (aprobar && !await preguntar(`¿Aprobar ${p.codigo}?${this.config.parametro('archivo.tablas_requieren_aval_externo') === 'true' ? ' Regirá cuando se registre el aval del ente rector.' : ' Los plazos nuevos rigen desde hoy.'}`)) return;
     await this.accion(() => this.http.post(`/api/plazos/${p.id}/${aprobar ? 'aprobar' : 'rechazar'}`, { motivo }), aprobar ? (this.config.parametro('archivo.tablas_requieren_aval_externo') === 'true' ? 'Propuesta aprobada: rige cuando se registre el aval del ente rector.' : 'Propuesta aprobada: los plazos nuevos ya rigen.') : 'Propuesta rechazada.', p.id);
   }
 

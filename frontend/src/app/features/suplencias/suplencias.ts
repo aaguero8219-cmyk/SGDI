@@ -11,6 +11,7 @@ import { FechaPipe, Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { FuenteSel, OpcionSel, Selector } from '@shared/selector';
 
+import { preguntar } from '@shared/pregunta';
 export interface Suplencia {
   id: string; titularId: string; titular: string; unidadTitular: string | null; suplenteId: string; suplente: string; desde: string; hasta: string;
   jefatura: boolean; motivo: string; estado: 'vigente' | 'programada' | 'finalizada' | 'terminada'; creadaPor: string | null; creadaEn: string;
@@ -238,7 +239,7 @@ export class Suplencias {
   }
 
   protected async terminar(s: Suplencia): Promise<void> {
-    if (!confirm(`¿Terminar la suplencia de ${s.titular} a cargo de ${s.suplente}? ${s.suplente} dejará de ver la bandeja de ${s.titular} de inmediato.`)) return;
+    if (!await preguntar(`¿Terminar la suplencia de ${s.titular} a cargo de ${s.suplente}? ${s.suplente} dejará de ver la bandeja de ${s.titular} de inmediato.`)) return;
     this.enviando.set(true);
     try {
       await firstValueFrom(this.http.post(`/api/suplencias/${s.id}/terminar`, {}));

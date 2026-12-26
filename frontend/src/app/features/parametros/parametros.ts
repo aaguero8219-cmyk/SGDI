@@ -17,6 +17,7 @@ import { Selector } from '@shared/selector';
 import { opcionDe } from '@core/fuentes';
 import { NumeracionDocumental } from './numeracion';
 
+import { preguntar } from '@shared/pregunta';
 type Pestana = 'parametros' | 'catalogos' | 'numeracion' | 'menu' | 'unidades' | 'entes';
 
 /** Institución, empresa o persona externa que envía o recibe correspondencia. */
@@ -255,7 +256,7 @@ export class Parametros {
   }
 
   async eliminarElemento(e: ElementoCatalogo): Promise<void> {
-    if (!confirm(`¿Eliminar «${e.nombre}»? Si ya se usa, mejor desactívelo.`)) return;
+    if (!await preguntar(`¿Eliminar «${e.nombre}»? Si ya se usa, mejor desactívelo.`)) return;
     try {
       await firstValueFrom(this.http.delete(`/api/catalogos/${e.catalogo}/${e.id}`));
     } catch (err) {

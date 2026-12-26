@@ -11,6 +11,7 @@ import { Icono } from '@shared/icono';
 import { PortalMarco } from './marco';
 
 
+import { preguntar } from '@shared/pregunta';
 interface Espacio { hora: string; libres: number; }
 interface Dia { fecha: string; espacios: Espacio[]; }
 interface Agenda { habilitadas: boolean; minutos: number; motivos: string[]; dias: Dia[]; }
@@ -189,7 +190,7 @@ export class CitaPortal {
   }
 
   protected async cancelar(): Promise<void> {
-    if (!confirm('¿Cancelar la cita? El espacio queda libre para otra persona.')) return;
+    if (!await preguntar('¿Cancelar la cita? El espacio queda libre para otra persona.')) return;
     this.ocupado.set(true);
     try {
       await firstValueFrom(this.http.post('/api/ciudadano/citas/cancelar', { codigo: this.numero().trim(), clave: this.clave().trim() }));

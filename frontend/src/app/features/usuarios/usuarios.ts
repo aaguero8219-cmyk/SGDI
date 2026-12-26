@@ -12,6 +12,8 @@ import { Icono } from '@shared/icono';
 import { Selector } from '@shared/selector';
 import { opcionDe } from '@core/fuentes';
 
+import { preguntar } from '@shared/pregunta';
+import { hoyLocal } from '@core/hoy';
 interface Formulario {
   id: string | null;
   nombreUsuario: string;
@@ -82,7 +84,7 @@ export class Usuarios {
   }
   protected readonly puedeRestablecer = computed(() => this.sesion.tiene('usuarios.restablecer'));
   protected readonly puedeRevocar = computed(() => this.sesion.tiene('sesiones.revocar'));
-  protected readonly hoy = new Date().toISOString().slice(0, 10);
+  protected readonly hoy = hoyLocal();
 
   private espera: ReturnType<typeof setTimeout> | undefined;
 
@@ -212,7 +214,7 @@ export class Usuarios {
       revocar: `¿Cerrar todas las sesiones abiertas de ${u.nombreCompleto}?`,
       restablecer: `¿Restablecer la contraseña de ${u.nombreCompleto}? Se generará una temporal y se cerrarán sus sesiones.`,
     };
-    if (mensajes[que] && !confirm(mensajes[que])) return;
+    if (mensajes[que] && !await preguntar(mensajes[que])) return;
     try {
       if (que === 'restablecer') {
         const r = await firstValueFrom(this.http.post<{ contrasena: string }>(`/api/usuarios/${u.id}/restablecer`, {}));

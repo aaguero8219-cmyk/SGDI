@@ -75,6 +75,7 @@ public static class Redaccion
             .RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.PlantillasGestionar);
         p.MapPost("/", CrearPlantilla).RequierePermiso(Permisos.PlantillasGestionar);
         p.MapPut("/{id:guid}", EditarPlantilla).RequierePermiso(Permisos.PlantillasGestionar);
+        p.MapPost("/{id:guid}/predeterminada", HacerPredeterminada).RequierePermiso(Permisos.PlantillasGestionar);
 
         var b = app.MapGroup("/api/borradores").WithTags("Producción documental");
         b.MapGet("/", Listar).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.DocumentosRevisar, Permisos.DocumentosFirmar);
@@ -153,6 +154,18 @@ public static class Redaccion
         p.Codigo = s.Codigo.Trim().ToUpperInvariant(); p.Nombre = s.Nombre.Trim(); p.Descripcion = s.Descripcion?.Trim(); p.TipoDocumental = s.TipoDocumental;
         p.NivelAccesoSugerido = s.NivelAccesoSugerido; p.AsuntoSugerido = s.AsuntoSugerido?.Trim(); p.Cuerpo = s.Cuerpo; p.Activa = s.Activa;
         AplicarFormulario(p, s);
+        await QuitarOtrasPredeterminadasAsync(p, db, ct);
+        await db.SaveChangesAsync(ct);
+        return Results.NoContent();
+    }
+
+    /// <summary>La plantilla queda como la que se abre directo al elegir su tipo documental; las demás del tipo dejan de serlo.</summary>
+    private static async Task<IResult> HacerPredeterminada(Guid id, SgdiDbContext db, CancellationToken ct)
+    {
+        var p = await db.Plantillas.FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (p is null) return Respuestas.NoEncontrado("La plantilla");
+        if (!p.Activa) return Respuestas.Validacion("activa", "Active la plantilla antes de hacerla predeterminada.");
+        p.Predeterminada = true;
         await QuitarOtrasPredeterminadasAsync(p, db, ct);
         await db.SaveChangesAsync(ct);
         return Results.NoContent();

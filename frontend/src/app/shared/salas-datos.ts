@@ -7,6 +7,7 @@ import { NotificacionesService } from '@core/notificaciones.service';
 import { FechaPipe } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 
+import { preguntar } from './pregunta';
 export interface SalaDatos {
   id: string; entidadTipo: string; entidadId: string; nombre: string; correo: string; organizacion: string | null; motivo: string | null;
   creadoEn: string; venceEn: string; vigente: boolean; revocadaEn: string | null; creadoPor: string | null; accesos: number; ultimoAcceso: string | null;
@@ -176,7 +177,7 @@ export class SalasDatos {
   }
 
   protected async revocar(s: SalaDatos): Promise<void> {
-    if (!confirm(`¿Quitar el acceso de ${s.nombre}? El enlace dejará de servir de inmediato.`)) return;
+    if (!await preguntar(`¿Quitar el acceso de ${s.nombre}? El enlace dejará de servir de inmediato.`)) return;
     try {
       await firstValueFrom(this.http.post(`/api/salas/${s.id}/revocar`, {}));
       this.avisos.info(`Se revocó el acceso de ${s.nombre}.`);

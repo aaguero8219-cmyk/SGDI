@@ -8,6 +8,7 @@ import { FechaPipe, HacePipe } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { ArchivadoSistema } from './archivado';
 
+import { preguntar } from '@shared/pregunta';
 interface Cliente {
   id: string; nombre: string; descripcion: string | null; tipo: 'Api' | 'Scim'; prefijo: string; activo: boolean; venceEn: string | null; ipsPermitidas: string | null;
   ultimoUso: string | null; ultimaIp: string | null; creadoEn: string; cuentaServicio: string; roles: string[]; webhooks: number;
@@ -251,7 +252,7 @@ export class Sistemas {
   }
 
   protected async regenerar(c: Cliente): Promise<void> {
-    if (!confirm(`¿Generar una clave nueva para «${c.nombre}»? La actual deja de funcionar de inmediato.`)) return;
+    if (!await preguntar(`¿Generar una clave nueva para «${c.nombre}»? La actual deja de funcionar de inmediato.`)) return;
     try {
       const r = await firstValueFrom(this.http.post<{ clave: string }>(`/api/sistemas/${c.id}/clave`, {}));
       this.mostrarSecreto(`Nueva clave de ${c.nombre}`, r.clave);
@@ -311,7 +312,7 @@ export class Sistemas {
   }
 
   protected async quitarWebhook(w: Webhook): Promise<void> {
-    if (!confirm('¿Quitar la suscripción? Dejarán de enviarse estos eventos.')) return;
+    if (!await preguntar('¿Quitar la suscripción? Dejarán de enviarse estos eventos.')) return;
     await firstValueFrom(this.http.delete(`/api/sistemas/webhooks/${w.id}`));
     await this.cargarWebhooks();
     void this.cargar();

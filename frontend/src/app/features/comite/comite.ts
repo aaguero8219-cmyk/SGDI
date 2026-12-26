@@ -12,6 +12,7 @@ import { FechaPipe, Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { Selector } from '@shared/selector';
 
+import { preguntar } from '@shared/pregunta';
 type Estado = 'Convocada' | 'Abierta' | 'Cerrada' | 'Anulada';
 type Sentido = 'AFavor' | 'EnContra' | 'Abstencion';
 interface Miembro { id: string; usuarioId: string; nombre: string; puesto: string | null; cargo: string; secretaria: boolean; activo: boolean; }
@@ -243,7 +244,7 @@ export class Comite {
   }
 
   protected async cerrar(s: Sesion): Promise<void> {
-    if (!confirm(`¿Cerrar ${s.codigo} y adoptar los acuerdos? Con quórum, cada punto queda aprobado o rechazado según los votos.`)) return;
+    if (!await preguntar(`¿Cerrar ${s.codigo} y adoptar los acuerdos? Con quórum, cada punto queda aprobado o rechazado según los votos.`)) return;
     const obs = prompt('Observaciones de la sesión (opcional):') ?? '';
     await this.accion(() => this.http.post(`/api/comite/sesiones/${s.id}/cerrar`, { observaciones: obs || null }), 'Sesión cerrada: los acuerdos ya se aplicaron.', s.id);
   }

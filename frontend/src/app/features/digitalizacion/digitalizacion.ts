@@ -18,6 +18,7 @@ import { Visor } from '@shared/visor';
 import { Selector } from '@shared/selector';
 import { FuentesService, opcionDe, opcionesSeries } from '@core/fuentes';
 
+import { preguntar } from '@shared/pregunta';
 type EstadoLote = 'Abierto' | 'EnControl' | 'Cerrado' | 'Anulado';
 type EstadoItem = 'Pendiente' | 'Aprobado' | 'Rechazado' | 'Registrado';
 export interface LoteLista {
@@ -566,8 +567,8 @@ export class LoteDigitalizacion {
     void this.accion(() => firstValueFrom(this.http.post(`/api/lotes/${this.id()}/items/${i.id}/reemplazar`, form)), 'Escaneo reemplazado.');
   }
 
-  protected quitar(i: ItemLote): void {
-    if (!confirm(`¿Quitar «${i.titulo}» del lote? El archivo cifrado se destruye.`)) return;
+  protected async quitar(i: ItemLote): Promise<void> {
+    if (!await preguntar(`¿Quitar «${i.titulo}» del lote? El archivo cifrado se destruye.`)) return;
     if (this.viendo()?.id === i.id) this.viendo.set(null);
     void this.accion(() => firstValueFrom(this.http.delete(`/api/lotes/${this.id()}/items/${i.id}`)), 'Ítem quitado.');
   }
@@ -589,9 +590,9 @@ export class LoteDigitalizacion {
     void this.accion(() => firstValueFrom(this.http.post(`/api/lotes/${this.id()}/devolver`, {})), 'Lote devuelto a quien digitalizó.');
   }
 
-  protected cerrar(): void {
+  protected async cerrar(): Promise<void> {
     const c = this.cuenta();
-    if (!confirm(`¿Cerrar el lote? Se registrarán ${c.aprobados} documento(s)${c.rechazados ? ` y se destruirán ${c.rechazados} escaneo(s) rechazado(s)` : ''}.`)) return;
+    if (!await preguntar(`¿Cerrar el lote? Se registrarán ${c.aprobados} documento(s)${c.rechazados ? ` y se destruirán ${c.rechazados} escaneo(s) rechazado(s)` : ''}.`)) return;
     void this.accion(() => firstValueFrom(this.http.post(`/api/lotes/${this.id()}/cerrar`, {})), 'Lote cerrado: documentos registrados.');
   }
 }

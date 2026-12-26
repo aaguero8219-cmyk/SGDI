@@ -918,3 +918,15 @@ details.mas-opciones[open] > summary { border-bottom: 1px solid var(--borde, #e2
 /* Plantillas: datos que aporta el tipo documental */
 .pl-del-tipo { list-style: none; margin: .4rem 0 .5rem; padding: 0; display: grid; gap: .3rem; }
 .pl-del-tipo li { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; font-size: .85rem; padding: .35rem .6rem; border-radius: 8px; background: var(--fondo-suave, #f5f7fb); }
+
+/* Registrar documento: tipos usados hace poco */
+.tipos-recientes { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; margin-top: .45rem; }
+.tipos-recientes .chip { cursor: pointer; padding: .25rem .7rem; border: 1px solid var(--borde, #e2e7f0); font-family: inherit; }
+.tipos-recientes .chip.activo { background: var(--azul, #1D2958); color: #fff; border-color: transparent; }
+
+/* Diálogo de confirmación del sistema */
+dialog.dlg-pregunta { width: min(460px, calc(100vw - 32px)); }
+.pregunta-detalle { display: flex; gap: .55rem; align-items: flex-start; margin: 0; line-height: 1.5; white-space: pre-line; }
+.pregunta-detalle app-icono { color: var(--error); flex: none; margin-top: .1rem; }
+.btn.peligro { background: var(--error, #b42318); border-color: var(--error, #b42318); color: #fff; }
+.btn.peligro:hover { filter: brightness(.93); }

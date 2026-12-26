@@ -223,6 +223,7 @@ export class TiposDocumentales extends BaseTipos {
     .plantilla-fila { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .6rem; align-items: center; padding: .65rem 0; border-bottom: 1px solid var(--borde, #e2e7f0); }
     .plantilla-fila:last-child { border-bottom: 0; }
     .plantilla-fila p { margin: .15rem 0 0; font-size: .83rem; }
+    @media (max-width: 720px) { .plantilla-fila { grid-template-columns: 1fr; } }
   `,
   template: `
     @if (r(); as r) {
@@ -284,7 +285,7 @@ export class TiposDocumentales extends BaseTipos {
           <div class="aviso-banda info pequeno" style="margin-bottom:1rem"><app-icono nombre="info" />
             <div>Estos datos se piden al <b>registrar</b> y al <b>redactar</b> un {{ r.tipo.nombre.toLowerCase() }}, se ven en su ficha y sirven en «Buscar por datos del tipo».
               En la plantilla se ubican con su variable entre llaves dobles.</div></div>
-          <app-campos-tipo-documental [tipoFijo]="r.tipo.codigo" />
+          <app-campos-tipo-documental [tipoFijo]="r.tipo.codigo" (cambio)="campos.set($event)" />
         }
         @case ('plantillas') {
           <section class="tarjeta" role="tabpanel">
@@ -298,14 +299,21 @@ export class TiposDocumentales extends BaseTipos {
                   @if (p.predeterminada && p.activa) { <span class="pastilla ok">Predeterminada</span> }
                   @if (!p.activa) { <span class="pastilla">Inactiva</span> }
                   <p class="tenue">{{ p.descripcion ?? (p.soloCuerpo ? 'Formulario: datos, remitentes y cuerpo' : p.word ? 'Documento completo en Word' : 'Texto') }}@if (p.requiereFirma) { · firma digital }@if (p.campos?.length) { · {{ p.campos!.length }} dato(s) extra }</p></div>
-                @if (gestionaPlantillas()) { <a class="btn sec chico" [routerLink]="['/plantillas']" [queryParams]="{ editar: p.id }"><app-icono nombre="pen-line" [tam]="14" />Editar</a> }
+                @if (gestionaPlantillas()) {
+                  <div class="fila-btn">
+                    @if (p.activa && !p.predeterminada && r.activas > 1) {
+                      <button class="btn sec chico" type="button" [disabled]="marcando()" (click)="hacerPredeterminada(p)"><app-icono nombre="check" [tam]="14" />Hacer predeterminada</button>
+                    }
+                    <a class="btn sec chico" [routerLink]="['/plantillas']" [queryParams]="{ editar: p.id }"><app-icono nombre="pen-line" [tam]="14" />Editar</a>
+                  </div>
+                }
               </div>
             } @empty {
               <app-vacio icono="file-text" titulo="Sin plantillas" [texto]="'Sin plantilla, un ' + r.tipo.nombre.toLowerCase() + ' solo se puede redactar en blanco. Cree una: puede partir del modelo sugerido o de un oficio en Word.'" />
             }
             @if (r.activas > 1 && !r.predeterminada) {
               <div class="aviso-banda aviso pequeno" style="margin-top:.6rem"><app-icono nombre="triangle-alert" />
-                <div>Hay {{ r.activas }} plantillas activas y ninguna es la predeterminada: quien redacta tiene que escoger cada vez. Marque una como predeterminada al editarla.</div></div>
+                <div>Hay {{ r.activas }} plantillas activas y ninguna es la predeterminada: quien redacta tiene que escoger cada vez. Use «Hacer predeterminada» en la que más se usa.</div></div>
             }
           </section>
         }
@@ -337,6 +345,7 @@ export class TipoDocumental extends BaseTipos {
   protected readonly g = signal<General>({ nombre: '', descripcion: '', plazoDias: null, orden: 0, activo: true });
   protected readonly erroresG = signal<Record<string, string>>({});
   protected readonly guardando = signal(false);
+  protected readonly marcando = signal(false);
   protected readonly cambioG = computed(() => {
     const t = this.r()?.tipo, g = this.g();
     return !!t && (g.nombre !== t.nombre || (g.descripcion || null) !== (t.descripcion || null) || (g.plazoDias || null) !== (t.plazoDias || null)
@@ -357,6 +366,20 @@ export class TipoDocumental extends BaseTipos {
     if (this.pestana() === 'datos' && p !== 'datos') void this.metadatos.todos().then((c) => this.campos.set(c)).catch(() => undefined);
     this.pestana.set(p);
     void this.router.navigate([], { relativeTo: this.ruta, queryParams: { pestana: p === 'general' ? null : p }, replaceUrl: true });
+  }
+
+  /** Deja esta plantilla como la que se abre directo al elegir el tipo (las demás dejan de serlo). */
+  protected async hacerPredeterminada(p: Plantilla): Promise<void> {
+    this.marcando.set(true);
+    try {
+      await firstValueFrom(this.http.post(`/api/plantillas/${p.id}/predeterminada`, {}));
+      this.plantillas.update((l) => l.map((x) => (x.tipoDocumental === p.tipoDocumental ? { ...x, predeterminada: x.id === p.id } : x)));
+      this.avisos.ok(`«${p.nombre}» es ahora la plantilla predeterminada.`);
+    } catch (err) {
+      this.avisos.error(mensajeError(err));
+    } finally {
+      this.marcando.set(false);
+    }
   }
 
   protected ponerG<K extends keyof General>(k: K, v: General[K]): void {

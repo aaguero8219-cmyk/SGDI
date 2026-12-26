@@ -7,6 +7,7 @@ import { ConfiguracionService } from '@core/configuracion.service';
 import { mensajeError } from '@core/interceptor';
 import { Icono } from '@shared/icono';
 
+import { preguntar } from '@shared/pregunta';
 interface UnidadS { codigo: string; nombre: string; padre: string | null; }
 interface SerieS { codigo: string; nombre: string; tipo: 'Seccion' | 'Serie' | 'Subserie'; padre: string | null; unidad: string | null; gestion: number; central: number;
   disposicion: 'Conservacion' | 'Eliminacion' | 'Seleccion'; nivel: string; justificacion: string | null; }
@@ -316,10 +317,10 @@ export class Alta {
     this.cuadro.update((l) => [...l, { codigo: '', nombre: '', tipo, padre: tipo === 'Serie' ? seccion : null, unidad: null, gestion: tipo === 'Serie' ? 5 : 0,
       central: tipo === 'Serie' ? 10 : 0, disposicion: 'Conservacion', nivel: 'INT', justificacion: null }]);
   }
-  protected quitarSerie(i: number): void {
+  protected async quitarSerie(i: number): Promise<void> {
     const c = this.cuadro()[i].codigo;
     const hijos = this.cuadro().filter((n) => n.padre === c).length;
-    if (hijos && !confirm(`${c} tiene ${hijos} elemento(s) dentro, que también se quitarán. ¿Continuar?`)) return;
+    if (hijos && !await preguntar(`${c} tiene ${hijos} elemento(s) dentro, que también se quitarán. ¿Continuar?`)) return;
     const quitar = new Set([c]);
     let creció = true;
     while (creció) { creció = false; for (const n of this.cuadro()) if (n.padre && quitar.has(n.padre) && !quitar.has(n.codigo)) { quitar.add(n.codigo); creció = true; } }

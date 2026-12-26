@@ -7,6 +7,7 @@ import { NotificacionesService } from '@core/notificaciones.service';
 import { FechaPipe } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 
+import { preguntar } from '@shared/pregunta';
 interface Informe {
   id: string; simulacion: boolean; estado: string; expedientesNuevos: number; documentosNuevos: number; versiones: number; omitidos: number;
   errores: { archivo: string; fila: number; referencia: string | null; mensaje: string }[]; totalErrores: number;
@@ -97,10 +98,10 @@ export class Migracion {
     try { await descargarProtegido(this.http, '/api/migracion/plantilla', 'plantilla-migracion-sgdi.zip'); } catch (e) { this.avisos.error(mensajeError(e)); }
   }
 
-  protected ejecutar(accion: 'simular' | 'importar'): void {
+  protected async ejecutar(accion: 'simular' | 'importar'): Promise<void> {
     const f = this.archivo();
     if (!f) return;
-    if (accion === 'importar' && !confirm('¿Importar el paquete? Se crearán los expedientes y documentos, y cada archivo se cifrará.')) return;
+    if (accion === 'importar' && !await preguntar('¿Importar el paquete? Se crearán los expedientes y documentos, y cada archivo se cifrará.')) return;
     this.ocupado.set(true);
     this.progreso.set(0);
     this.http.post<Informe>(`/api/migracion/${accion}`, f, {

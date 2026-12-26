@@ -56,4 +56,16 @@ public sealed class PruebasTiposDocumentalesRedaccion
         Assert.Equal(["Cuerpo del documento"], RedaccionFormulario.Faltantes([], vacio, "", "Informe mensual"));
         Assert.Equal(["Cuerpo del documento"], RedaccionFormulario.Faltantes([], vacio, ""));
     }
+
+    [Fact]
+    public void Los_datos_que_el_diseno_no_ubica_van_al_inicio_del_cuerpo()
+    {
+        var defs = RedaccionFormulario.Unir([Campo("ambito", "Ámbito", TipoCampoDocumental.Texto), Campo("monto", "Monto <MN>", TipoCampoDocumental.Texto)], []);
+        var valores = new Dictionary<string, string?> { ["ambito"] = "Internacional", ["monto"] = "5 & 6" };
+
+        var html = RedaccionFormulario.SinUbicar(defs, valores, new HashSet<string>(["ambito"], StringComparer.OrdinalIgnoreCase));
+
+        Assert.Equal("<p><strong>Monto &lt;MN&gt;:</strong> 5 &amp; 6</p>", html);
+        Assert.Equal("", RedaccionFormulario.SinUbicar(defs, new Dictionary<string, string?>(), new HashSet<string>()));
+    }
 }

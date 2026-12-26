@@ -18,6 +18,7 @@ import {
 import { NIVELES, NOMBRE_TIPO, TIPOS, TipoAcuerdo, fuenteDocumentos, fuentePersonas } from './modelo';
 import { TranscripcionSesion } from './transcripcion-sesion';
 
+import { preguntar } from '@shared/pregunta';
 type Pestana = 'preparacion' | 'asistencia' | 'desarrollo' | 'acta' | 'expediente';
 type Dialogo = 'punto' | 'urgente' | 'documento' | 'convocar' | 'iniciar' | 'votar' | 'finalizar' | 'circular' | 'cancelar' | 'observacion' | 'resolver' | 'intervencion' | 'retirar';
 
@@ -998,8 +999,8 @@ export class SesionFicha {
     });
   }
 
-  protected quitarPunto(p: Punto): void {
-    if (!confirm(`¿Quitar el punto ${p.numero} «${p.titulo}» del orden del día?`)) return;
+  protected async quitarPunto(p: Punto): Promise<void> {
+    if (!await preguntar(`¿Quitar el punto ${p.numero} «${p.titulo}» del orden del día?`)) return;
     void this.accion(() => firstValueFrom(this.http.delete(`${this.base}/puntos/${p.id}`)));
   }
 
@@ -1100,8 +1101,8 @@ export class SesionFicha {
   protected todosAFavor(): void { this.votos.update((l) => l.map((v) => ({ ...v, sentido: 'AFavor' as Sentido }))); }
   protected alternarActa(id: string): void { this.actasSel.update((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id])); }
 
-  protected anularVotacion(v: Votacion): void {
-    if (!confirm(`¿Anular la votación «${v.objeto}»?${v.acuerdoNumero ? ` También se elimina el registro del acuerdo ${v.acuerdoNumero}.` : ''}`)) return;
+  protected async anularVotacion(v: Votacion): Promise<void> {
+    if (!await preguntar(`¿Anular la votación «${v.objeto}»?${v.acuerdoNumero ? ` También se elimina el registro del acuerdo ${v.acuerdoNumero}.` : ''}`)) return;
     void this.accion(() => firstValueFrom(this.http.delete(`${this.base}/votaciones/${v.id}`)), 'Votación anulada.');
   }
 
@@ -1118,8 +1119,8 @@ export class SesionFicha {
     if (a) this.inOrador.set(a.cargo ? `${a.nombre}, ${a.cargo}` : a.nombre);
   }
 
-  protected quitarIntervencion(id: string): void {
-    if (!confirm('¿Quitar esta intervención?')) return;
+  protected async quitarIntervencion(id: string): Promise<void> {
+    if (!await preguntar('¿Quitar esta intervención?')) return;
     void this.accion(() => firstValueFrom(this.http.delete(`${this.base}/intervenciones/${id}`)));
   }
 
@@ -1141,8 +1142,8 @@ export class SesionFicha {
     });
   }
 
-  protected emitir(): void {
-    if (!confirm('Se emite el acta aprobada como documento para firma digital y se avisa a quienes deben firmarla. ¿Continuar?')) return;
+  protected async emitir(): Promise<void> {
+    if (!await preguntar('Se emite el acta aprobada como documento para firma digital y se avisa a quienes deben firmarla. ¿Continuar?')) return;
     void this.accion(() => firstValueFrom(this.http.post(`${this.base}/acta/emitir`, {})), 'Acta emitida para firma.');
   }
 
@@ -1193,12 +1194,12 @@ export class SesionFicha {
     } catch (e) { this.avisos.error(mensajeError(e)); }
   }
 
-  protected subirWord(ev: Event): void {
+  protected async subirWord(ev: Event): Promise<void> {
     const input = ev.target as HTMLInputElement;
     const f = input.files?.[0];
     input.value = '';
     if (!f) return;
-    if (!confirm(`Se reemplaza el texto del acta con «${f.name}». ¿Continuar?`)) return;
+    if (!await preguntar(`Se reemplaza el texto del acta con «${f.name}». ¿Continuar?`)) return;
     const fd = new FormData();
     fd.append('archivo', f);
     void this.accion(async () => {
@@ -1207,16 +1208,16 @@ export class SesionFicha {
     }, 'Word del acta cargado.');
   }
 
-  protected regenerarWord(): void {
-    if (!confirm('Se vuelve a generar el Word con los datos actuales de la sesión y se pierde lo editado en él. ¿Continuar?')) return;
+  protected async regenerarWord(): Promise<void> {
+    if (!await preguntar('Se vuelve a generar el Word con los datos actuales de la sesión y se pierde lo editado en él. ¿Continuar?')) return;
     void this.accion(async () => {
       await firstValueFrom(this.http.post(`${this.base}/acta/word?regenerar=true`, {}));
       this.recargaEditor.update((n) => n + 1);
     }, 'Word del acta generado de nuevo.');
   }
 
-  protected descartarWord(): void {
-    if (!confirm('Se descarta el Word y el acta vuelve a armarse sola con los datos de la sesión. ¿Continuar?')) return;
+  protected async descartarWord(): Promise<void> {
+    if (!await preguntar('Se descarta el Word y el acta vuelve a armarse sola con los datos de la sesión. ¿Continuar?')) return;
     this.editorAbierto.set(false);
     void this.accion(() => firstValueFrom(this.http.delete(`${this.base}/acta/word`)), 'Se descartó el Word del acta.');
   }

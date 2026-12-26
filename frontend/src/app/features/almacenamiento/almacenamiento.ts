@@ -10,6 +10,7 @@ import { Icono } from '@shared/icono';
 import { FechaPipe } from '@shared/comunes';
 import { Nivel } from '@shared/nivel';
 
+import { preguntar } from '@shared/pregunta';
 interface EstadoFirmaDigital {
   servicio: { anclas: string[]; tsa: string | null; puedeFirmar: boolean } | null; error: string | null; inventario: number; firmas: number; sinIdentificacion: number;
   porVencer: { documentoId: string; codigo: string | null; versionNumero: number; selloVence: string; ultimoError: string | null; intentos: number }[];
@@ -223,7 +224,7 @@ export class Almacenamiento {
   }
 
   async reindexar(estado: string | null): Promise<void> {
-    if (!estado && !confirm('¿Reindexar todas las versiones? Puede tardar si hay muchos escaneos.')) return;
+    if (!estado && !await preguntar('¿Reindexar todas las versiones? Puede tardar si hay muchos escaneos.')) return;
     this.reindexando.set(true);
     try {
       const r = await firstValueFrom(this.http.post<{ encoladas: number }>('/api/busqueda/reindexar', { estado }));

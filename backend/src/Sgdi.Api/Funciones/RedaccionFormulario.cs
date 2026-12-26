@@ -165,7 +165,11 @@ public static partial class RedaccionFormulario
         var vacias = defs.Where(c => string.IsNullOrWhiteSpace(valores.GetValueOrDefault(c.Clave))).Select(c => c.Clave).ToList();
         if (string.IsNullOrWhiteSpace(b.Destinatario)) vacias.Add("destinatario");
         if (string.IsNullOrWhiteSpace(b.Asunto)) vacias.Add("asunto");
-        var docx = DocumentoWord.QuitarLineasVacias(await almacenamiento.LeerArchivoAsync(b.Docx!, ct), vacias);
+        var original = await almacenamiento.LeerArchivoAsync(b.Docx!, ct);
+        // Datos llenados que el diseño no ubica: van solos al inicio del cuerpo, para que no se pierdan del documento.
+        var enDiseno = DocumentoWord.Variables(original).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var sueltos = SinUbicar(defs, valores, enDiseno);
+        var docx = DocumentoWord.QuitarLineasVacias(original, vacias);
         var todo = new Dictionary<string, string?>(variables);
         foreach (var c in defs) todo[c.Clave] = valores.GetValueOrDefault(c.Clave) is { Length: > 0 } v ? Visible(c, v) : "";
         // Los destinatarios llegan ya en bloques (nombre, abajo el área) en las variables; si no, el texto tal cual.
@@ -176,8 +180,13 @@ public static partial class RedaccionFormulario
         // El cuerpo va al final: lo que la persona escribió nunca se toma como variable.
         return b.CuerpoWord is { } cw
             ? CuerpoWord.Insertar(docx, await almacenamiento.LeerArchivoAsync(cw, ct))
-            : CuerpoHtml.Insertar(docx, b.CuerpoHtml);
+            : CuerpoHtml.Insertar(docx, sueltos + b.CuerpoHtml);
     }
+
+    /// <summary>Párrafos «Dato: valor» de los datos con valor cuya variable no está en el diseño de la plantilla.</summary>
+    public static string SinUbicar(IReadOnlyList<CampoPlantilla> defs, IReadOnlyDictionary<string, string?> valores, IReadOnlySet<string> enDiseno)
+        => string.Concat(defs.Where(c => !enDiseno.Contains(c.Clave) && valores.GetValueOrDefault(c.Clave) is { Length: > 0 })
+            .Select(c => $"<p><strong>{WebUtility.HtmlEncode(c.Etiqueta)}:</strong> {WebUtility.HtmlEncode(Visible(c, valores[c.Clave]!))}</p>"));
 
     /// <summary>Texto para el PDF sin editor de oficina: los datos y el cuerpo.</summary>
     public static string TextoPlano(Borrador b, IReadOnlyList<CampoPlantilla> defs)

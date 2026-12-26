@@ -12,6 +12,7 @@ import { FechaPipe, Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { Selector } from '@shared/selector';
 
+import { preguntar } from '@shared/pregunta';
 interface Form { nombre: string; referencia: string; motivo: string; series: string[]; unidadId: string | null; desde: string; hasta: string; incluyeNuevos: boolean; expedientes: string[]; documentos: string[]; }
 const VACIO: Form = { nombre: '', referencia: '', motivo: '', series: [], unidadId: null, desde: '', hasta: '', incluyeNuevos: true, expedientes: [], documentos: [] };
 
@@ -276,7 +277,7 @@ export class Congelamientos {
   }
 
   protected async levantar(c: Congelamiento): Promise<void> {
-    if (!confirm(`¿Levantar ${c.codigo}? Lo que retiene vuelve a seguir su plazo de conservación (salvo que otro congelamiento lo retenga).`)) return;
+    if (!await preguntar(`¿Levantar ${c.codigo}? Lo que retiene vuelve a seguir su plazo de conservación (salvo que otro congelamiento lo retenga).`)) return;
     try {
       await firstValueFrom(this.http.post(`/api/congelamientos/${c.id}/levantar`, { motivo: this.motivoLevantar().trim() }));
       this.avisos.ok(`${c.codigo} levantado.`);

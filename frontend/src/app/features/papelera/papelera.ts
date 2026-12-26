@@ -7,6 +7,7 @@ import { NotificacionesService } from '@core/notificaciones.service';
 import { FechaPipe, Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 
+import { preguntar } from '@shared/pregunta';
 interface BorradorEnPapelera { id: string; titulo: string; tipoDocumental: string; descartadoEn: string; vence: string; }
 interface DocumentoEnPapelera { id: string; codigo: string; titulo: string | null; motivo: string | null; anuladoPor: string | null; anuladoEn: string; vence: string; }
 interface DocumentoBorrado { id: string; codigo: string; titulo: string | null; motivo: string | null; borradoPor: string | null; borradoEn: string; vence: string; }
@@ -158,7 +159,7 @@ export class Papelera {
   }
 
   protected async restaurarDocumento(x: DocumentoEnPapelera): Promise<void> {
-    if (!confirm(`¿Restaurar ${x.codigo}? Vuelve a estar vigente y queda registrado en la bitácora.`)) return;
+    if (!await preguntar(`¿Restaurar ${x.codigo}? Vuelve a estar vigente y queda registrado en la bitácora.`)) return;
     await this.accion(x.id, `/api/papelera/documentos/${x.id}/restaurar`, `${x.codigo} se restauró.`);
   }
 
@@ -167,12 +168,12 @@ export class Papelera {
   }
 
   protected async eliminarBorrado(x: DocumentoBorrado): Promise<void> {
-    if (!confirm(`¿Eliminar ${x.codigo} de la papelera? Ya no podrá restaurarlo usted: solo la administración podrá recuperarlo.`)) return;
+    if (!await preguntar(`¿Eliminar ${x.codigo} de la papelera? Ya no podrá restaurarlo usted: solo la administración podrá recuperarlo.`)) return;
     await this.accion(x.id, `/api/papelera/borrados/${x.id}/eliminar`, `${x.codigo} pasó a la papelera de la administración.`);
   }
 
   protected async recuperar(x: EnSegunda): Promise<void> {
-    if (!confirm(`¿Recuperar ${x.codigo}? Vuelve a estar vigente donde estaba y queda registrado en la bitácora.`)) return;
+    if (!await preguntar(`¿Recuperar ${x.codigo}? Vuelve a estar vigente donde estaba y queda registrado en la bitácora.`)) return;
     await this.accion(x.id, `/api/papelera/administracion/${x.id}/recuperar`, `${x.codigo} se recuperó.`);
   }
 

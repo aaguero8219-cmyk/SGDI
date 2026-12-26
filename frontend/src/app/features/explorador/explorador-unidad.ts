@@ -13,6 +13,8 @@ import { Icono } from '@shared/icono';
 import { Nivel } from '@shared/nivel';
 import { OpcionSel, Selector } from '@shared/selector';
 
+import { preguntar } from '@shared/pregunta';
+import { hoyLocal } from '@core/hoy';
 type TipoCampo = 'texto' | 'lista' | 'fecha' | 'si_no';
 export interface Campo { codigo: string; nombre: string; tipo: TipoCampo; operadores: string[]; ayuda?: string | null; }
 export interface Condicion { campo: string; operador: string; valor?: string | null; valor2?: string | null; valores?: string[] | null; }
@@ -435,7 +437,7 @@ export class ExploradorUnidad {
   }
   protected async eliminarVista(v: VistaGuardada, ev: Event): Promise<void> {
     ev.stopPropagation();
-    if (!confirm(`¿Eliminar la vista «${v.nombre}»?${v.compartida ? ' Su unidad dejará de verla.' : ''}`)) return;
+    if (!await preguntar(`¿Eliminar la vista «${v.nombre}»?${v.compartida ? ' Su unidad dejará de verla.' : ''}`)) return;
     try {
       await firstValueFrom(this.http.delete(`/api/explorador/vistas/${v.id}`));
       if (this.vistaActual()?.id === v.id) this.vistaActual.set(null);
@@ -455,7 +457,7 @@ export class ExploradorUnidad {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `explorador-${new Date().toISOString().slice(0, 10)}.xlsx`;
+      a.download = `explorador-${hoyLocal()}.xlsx`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 2000);
     } catch (e) {

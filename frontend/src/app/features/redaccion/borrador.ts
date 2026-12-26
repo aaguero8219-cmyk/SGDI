@@ -22,6 +22,7 @@ import { Corresponsales } from '@shared/corresponsales';
 import { BorradorFormulario } from './borrador-formulario';
 import { HistorialRevision } from './historial-revision';
 
+import { preguntar } from '@shared/pregunta';
 interface Form {
   titulo: string; tipoDocumental: string; nivelAcceso: string; destinatario: string; asunto: string; cuerpo: string; expedienteId: string; firmanteId: string;
   areaProductoraId: string; procesoProductorId: string;
@@ -389,7 +390,7 @@ export class Borrador {
     const archivo = entrada.files?.[0];
     entrada.value = '';
     if (!archivo) return;
-    if (!confirm(`¿Reemplazar el contenido del borrador con «${archivo.name}»? Lo que haya en el editor se sustituye por ese archivo.`)) return;
+    if (!await preguntar(`¿Reemplazar el contenido del borrador con «${archivo.name}»? Lo que haya en el editor se sustituye por ese archivo.`)) return;
     const datos = new FormData();
     datos.append('archivo', archivo);
     await this.accion(() => firstValueFrom(this.http.put(`/api/borradores/${this.id()}/word`, datos)), 'Documento de Word cargado.');
@@ -420,7 +421,7 @@ export class Borrador {
   }
 
   protected async descartar(): Promise<void> {
-    if (!confirm('¿Descartar este borrador?')) return;
+    if (!await preguntar('¿Descartar este borrador?')) return;
     await this.accion(() => firstValueFrom(this.http.post(`/api/borradores/${this.id()}/descartar`, {})), 'Borrador descartado.');
     void this.router.navigate(['/redactar']);
   }

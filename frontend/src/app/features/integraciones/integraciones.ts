@@ -7,6 +7,7 @@ import { NotificacionesService } from '@core/notificaciones.service';
 import { FechaPipe } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 
+import { preguntar } from '@shared/pregunta';
 interface Ajuste {
   clave: string; grupo: string; campo: string; nombre: string; tipo: string; valor: string | null; secreto: boolean; configurado: boolean;
   origen: 'Pantalla' | 'Archivo del servidor' | 'Sin configurar'; ayuda: string | null; opciones: string | null; destino: boolean; porDefecto: string | null;
@@ -180,7 +181,7 @@ export class Integraciones {
 
   protected async guardar(g: Grupo): Promise<void> {
     if (g.codigo === 'Almacenamiento:SistemaArchivos' && 'Almacenamiento:SistemaArchivos:Ruta' in this.editados()
-      && !confirm('Cambiar la ruta del NAS deja inaccesibles los archivos guardados en la anterior hasta que se copien a la nueva. ¿Continuar?')) return;
+      && !await preguntar('Cambiar la ruta del NAS deja inaccesibles los archivos guardados en la anterior hasta que se copien a la nueva. ¿Continuar?')) return;
     this.ocupado.set(true);
     try {
       await firstValueFrom(this.http.put('/api/integraciones', { valores: this.valoresDe(g, true) }));
@@ -211,7 +212,7 @@ export class Integraciones {
   }
 
   protected async quitar(g: Grupo): Promise<void> {
-    if (!confirm('¿Quitar lo guardado en pantalla para esta integración? Volverá a regir la configuración del servidor (si la hay).')) return;
+    if (!await preguntar('¿Quitar lo guardado en pantalla para esta integración? Volverá a regir la configuración del servidor (si la hay).')) return;
     try {
       await firstValueFrom(this.http.delete(`/api/integraciones/${encodeURIComponent(g.codigo)}`));
       this.avisos.ok('Se volvió a la configuración del servidor.');

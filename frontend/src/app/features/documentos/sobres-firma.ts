@@ -8,6 +8,7 @@ import { FechaPipe } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { FuenteSel, OpcionSel, Selector } from '@shared/selector';
 
+import { preguntar } from '@shared/pregunta';
 export interface FirmanteSobre {
   id: string; orden: number; nombre: string; correo: string; interno: boolean;
   estado: 'Pendiente' | 'Firmada' | 'Rechazada' | 'Cancelada' | 'Vencida'; enviada: boolean; enviadaEn: string | null;
@@ -246,7 +247,7 @@ export class SobresFirma {
   }
 
   protected async cancelar(s: SobreFirma): Promise<void> {
-    if (!confirm(`¿Cancelar el sobre «${s.titulo}»? Los enlaces pendientes dejarán de servir.`)) return;
+    if (!await preguntar(`¿Cancelar el sobre «${s.titulo}»? Los enlaces pendientes dejarán de servir.`)) return;
     try {
       await firstValueFrom(this.http.post(`/api/sobres-firma/${s.id}/cancelar`, {}));
       this.avisos.info('Se canceló el sobre.');

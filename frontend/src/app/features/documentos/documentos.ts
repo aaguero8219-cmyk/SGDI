@@ -22,6 +22,7 @@ import { Agrupacion, Explorador, SeleccionGrupo } from '@shared/explorador';
 import { Selector } from '@shared/selector';
 import { opcionDe } from '@core/fuentes';
 
+import { preguntar } from '@shared/pregunta';
 interface BusquedaGuardada { id: string; nombre: string; filtros: string; alerta: boolean; }
 
 @Component({
@@ -387,7 +388,7 @@ export class Documentos {
   }
 
   protected async borrarGuardada(b: BusquedaGuardada): Promise<void> {
-    if (!confirm(`¿Borrar la búsqueda «${b.nombre}»?`)) return;
+    if (!await preguntar(`¿Borrar la búsqueda «${b.nombre}»?`)) return;
     try { await firstValueFrom(this.http.delete(`/api/busquedas-guardadas/${b.id}`)); this.guardadas.update((l) => l.filter((x) => x.id !== b.id)); }
     catch (e) { this.avisos.error(mensajeError(e)); }
   }

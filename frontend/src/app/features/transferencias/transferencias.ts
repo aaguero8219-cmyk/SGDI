@@ -13,6 +13,7 @@ import { Icono } from '@shared/icono';
 import { OpcionSel, Selector } from '@shared/selector';
 import { opcionDe } from '@core/fuentes';
 
+import { preguntar } from '@shared/pregunta';
 interface FilaCronograma {
   id: string; anio: number; areaId: string; area: string | null; codigo: string | null; fechaProgramada: string; observaciones: string | null; actaId: string | null;
   acta: string | null; recibida: boolean; estado: 'Programada' | 'Atrasada' | 'En curso' | 'Transferida' | 'Recibida'; listos: number;
@@ -232,7 +233,7 @@ export class Transferencias {
   }
 
   protected async quitar(c: FilaCronograma): Promise<void> {
-    if (!confirm('¿Quitar esta transferencia del cronograma?')) return;
+    if (!await preguntar('¿Quitar esta transferencia del cronograma?')) return;
     try {
       await firstValueFrom(this.http.delete(`/api/transferencias/cronograma/${c.id}`));
       await this.cargar();

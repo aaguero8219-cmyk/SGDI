@@ -16,6 +16,7 @@ import { descargarProtegido } from '@core/documentos';
 import { OficinaService } from '@core/oficina';
 import { EditorOficinaComponente } from '@shared/editor-oficina';
 
+import { preguntar } from '@shared/pregunta';
 interface CampoForm extends CampoPlantilla { opcionesTexto: string; claveManual?: boolean; }
 
 /** Letras para distinguir variables repetidas (las variables no llevan dígitos). */
@@ -504,7 +505,7 @@ function escapar(t: string): string {
                         <div class="pl-alerta error" role="alert"><app-icono nombre="circle-alert" [tam]="16" /><div>Variables que el sistema no conoce: <b class="mono">{{ pr.desconocidas.join(', ') }}</b>. Corríjalas o agréguelas como dato.</div></div>
                       }
                       @if (pr.sinUbicar.length) {
-                        <div class="pl-alerta"><app-icono nombre="triangle-alert" [tam]="16" /><div>Estos datos se piden pero no aparecen en el documento: <b>{{ pr.sinUbicar.map(nombreCampo).join(', ') }}</b>.
+                        <div class="pl-alerta"><app-icono nombre="triangle-alert" [tam]="16" /><div>Estos datos se piden pero no tienen lugar en el diseño: <b>{{ pr.sinUbicar.map(nombreCampo).join(', ') }}</b>. Si no los ubica, se agregan solos al inicio del cuerpo.
                           <div class="fila-btn"><button class="btn sec chico" type="button" (click)="ubicarFaltantes()">Agregarlos antes del cuerpo</button></div></div></div>
                       }
                     }
@@ -512,6 +513,10 @@ function escapar(t: string): string {
                       @if (f.soloCuerpo) {
                         <div><small>Lo que escribe quien redacta</small>
                           <div class="chips"><button type="button" class="chip clave" title="Donde va el cuerpo que escribe la persona" (click)="insertar(llave('cuerpo'))">{{ llave('cuerpo') }}</button></div></div>
+                        @if (camposTipo().length) {
+                          <div><small>Datos de {{ tipo(f.tipoDocumental) }}</small><div class="chips">
+                            @for (c of camposTipo(); track c.id) { <button type="button" class="chip propio" [title]="c.etiqueta" (click)="insertar(llave(c.clave))">{{ c.etiqueta }}</button> }</div></div>
+                        }
                         @if (f.campos.length) {
                           <div><small>Datos de esta plantilla</small><div class="chips">
                             @for (c of f.campos; track c.clave) { <button type="button" class="chip propio" [title]="c.etiqueta" (click)="insertar(llave(c.clave))">{{ c.etiqueta || c.clave }}</button> }</div></div>
@@ -722,11 +727,13 @@ export class Plantillas {
     const f = this.form();
     if (!f) return null;
     const usadas = this.usadasEn(f.cuerpo);
-    const conocidas = new Set([...this.reservadas(), ...(f.soloCuerpo ? f.campos.map((c) => c.clave) : [])]);
+    const delTipo = f.soloCuerpo ? this.camposTipo().map((c) => c.clave) : [];
+    const conocidas = new Set([...this.reservadas(), ...delTipo, ...(f.soloCuerpo ? f.campos.map((c) => c.clave) : [])]);
     return {
       faltaCuerpo: f.soloCuerpo && !usadas.has('cuerpo'),
       desconocidas: [...usadas].filter((v) => !conocidas.has(v)).map((v) => this.llave(v)),
-      sinUbicar: f.soloCuerpo ? f.campos.map((c) => c.clave).filter((c) => !usadas.has(c)) : [],
+      // Los del tipo primero: si no se ubican, el sistema los pone solos al inicio del cuerpo.
+      sinUbicar: f.soloCuerpo ? [...new Set([...delTipo, ...f.campos.map((c) => c.clave)])].filter((c) => !usadas.has(c)) : [],
     };
   });
 
@@ -734,7 +741,7 @@ export class Plantillas {
     const f = this.form();
     if (!f) return '';
     const sistema = new Map(this.variables().map((v) => [v.nombre, v.descripcion]));
-    const propios = new Map(f.soloCuerpo ? f.campos.map((c) => [c.clave, c.etiqueta || c.clave]) : []);
+    const propios = new Map(f.soloCuerpo ? [...this.camposTipo().map((c) => [c.clave, c.etiqueta] as [string, string]), ...f.campos.map((c) => [c.clave, c.etiqueta || c.clave] as [string, string])] : []);
     const enLinea = (t: string) => escapar(t)
       .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
       .replace(VARIABLE, (_m, n: string) => {
@@ -800,7 +807,7 @@ export class Plantillas {
   }
 
   protected esWord = (id: string | null) => !!id && !!this.lista().find((p) => p.id === id)?.word;
-  protected nombreCampo = (clave: string) => this.form()?.campos.find((c) => c.clave === clave)?.etiqueta || clave;
+  protected nombreCampo = (clave: string) => this.camposTipo().find((c) => c.clave === clave)?.etiqueta || this.form()?.campos.find((c) => c.clave === clave)?.etiqueta || clave;
 
   protected ejemplo(c: CampoForm): string {
     switch (c.tipo) {
@@ -1088,7 +1095,7 @@ export class Plantillas {
     const f = this.form();
     if (!f) return;
     if (this.fondoPendiente()) { this.fondoPendiente.set(null); return; }
-    if (!f.id || !confirm('¿Quitar el fondo? Los documentos nuevos saldrán con el membrete del sistema.')) return;
+    if (!f.id || !await preguntar('¿Quitar el fondo? Los documentos nuevos saldrán con el membrete del sistema.')) return;
     try {
       await firstValueFrom(this.http.delete(`/api/plantillas/${f.id}/fondo`));
       this.form.update((x) => (x ? { ...x, margenesFondo: null } : x));
@@ -1212,7 +1219,7 @@ export class Plantillas {
   }
 
   protected async quitarWord(id: string): Promise<void> {
-    if (!confirm('¿Quitar el documento de Word? Los borradores nuevos usarán el cuerpo de texto.')) return;
+    if (!await preguntar('¿Quitar el documento de Word? Los borradores nuevos usarán el cuerpo de texto.')) return;
     try {
       await firstValueFrom(this.http.delete(`/api/plantillas/${id}/word`));
       await this.cargar();

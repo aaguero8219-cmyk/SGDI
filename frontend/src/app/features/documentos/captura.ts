@@ -23,6 +23,7 @@ import { FuentesService, opcionDe, opcionesSeries } from '@core/fuentes';
 import { RevisionFirmas, rechazaArchivo, revisarFirmas } from '@core/revision-firmas';
 import { CamposTipo } from '@shared/campos-tipo';
 
+import { hoyLocal } from '@core/hoy';
 interface Datos {
   titulo: string; asunto: string; tipoDocumental: string; nivelAcceso: string; soporte: string; canalRecepcion: string;
   remitente: string; destinatario: string; fechaDocumento: string; palabrasClave: string; expedienteId: string; serie: string;
@@ -64,7 +65,7 @@ export class Captura {
 
   protected readonly datos = signal<Datos>({
     titulo: '', asunto: '', tipoDocumental: '', nivelAcceso: 'INT', soporte: 'ELE', canalRecepcion: '', remitente: '', destinatario: '',
-    fechaDocumento: new Date().toISOString().slice(0, 10), palabrasClave: '', expedienteId: this.ruta.get('expediente') ?? '', serie: '',
+    fechaDocumento: hoyLocal(), palabrasClave: '', expedienteId: this.ruta.get('expediente') ?? '', serie: '',
     areaProductoraId: '', procesoProductorId: '',
     // Lo que entra por Recepción es correspondencia.
     esCorrespondencia: this.recepcion ? 'si' : '', unidadesDestino: [], numeroRemitente: '',
@@ -73,6 +74,19 @@ export class Captura {
   protected readonly metadatos = signal<Record<string, string>>({});
   private readonly camposTipo = viewChild(CamposTipo);
   protected readonly esCorr = computed(() => this.datos().esCorrespondencia === 'si');
+  protected readonly tipoActual = computed(() => this.tipos().find((t) => t.codigo === this.datos().tipoDocumental) ?? null);
+  /** Tipos que esta persona registró hace poco (en este navegador), para elegirlos con un clic. */
+  private readonly usados = signal<string[]>(leerUsados());
+  protected readonly recientes = computed(() => this.tipos().length > 4
+    ? this.usados().map((c) => this.tipos().find((t) => t.codigo === c)).filter((t): t is ElementoCatalogo => !!t).slice(0, 5) : []);
+  protected readonly masAbierto = signal(false);
+  protected readonly resumenMas = computed(() => {
+    const d = this.datos();
+    const nivel = this.niveles().find((n) => n.codigo === d.nivelAcceso)?.nombre ?? d.nivelAcceso;
+    const exp = this.exigirExpediente() ? null : d.expedienteId ? 'En expediente' : 'Sin expediente';
+    const soporte = this.soportes().find((x) => x.codigo === d.soporte)?.nombre;
+    return [nivel, exp, soporte].filter(Boolean).join(' · ');
+  });
   /** Remitente, asunto y tipo: con ellos las reglas de distribución sugieren destinos (solo en recepción). */
   private readonly claveReglas = computed(() => { const d = this.datos(); return `${d.remitente.trim()}|${(d.asunto || d.titulo).trim()}|${d.tipoDocumental}`; });
   private temporizadorReglas: ReturnType<typeof setTimeout> | undefined;
@@ -248,7 +262,7 @@ export class Captura {
     if (!f) errores['archivo'] = 'Adjunte el archivo del documento.';
     else if (this.revisando()) errores['archivo'] = 'Espere: se están revisando las firmas del documento.';
     else if (this.revision()?.estado === 'sin_firma' && !this.sinFirmaAceptado()) errores['archivo'] = 'El documento no trae firma digital: acéptelo o recházelo antes de registrarlo.';
-    if (!d.titulo.trim()) errores['titulo'] = 'Escriba el título.';
+    if (!d.titulo.trim() && !d.asunto.trim()) errores['titulo'] = 'Escriba el título o el asunto.';
     if (!d.tipoDocumental) errores['tipoDocumental'] = 'Elija el tipo documental.';
     if (this.exigirExpediente() && !d.expedienteId) errores['expedienteId'] = 'La empresa exige asociar el documento a un expediente.';
     if (this.recepcion && !d.canalRecepcion) errores['canalRecepcion'] = 'Indique por qué canal llegó.';
@@ -259,11 +273,13 @@ export class Captura {
     if (!d.unidadesDestino.length) errores['unidadesDestino'] = 'Indique al menos una unidad destino.';
     for (const c of this.camposTipo()?.faltantes() ?? []) errores['metadatos.' + c.clave] = `«${c.etiqueta}» es obligatorio para este tipo documental.`;
     this.errores.set(errores);
+    const enMas = ['nivelAcceso', 'serie', 'areaProductoraId', 'procesoProductorId', ...(this.recepcion ? [] : ['canalRecepcion']), ...(this.exigirExpediente() ? [] : ['expedienteId'])];
+    if (Object.keys(errores).some((k) => enMas.includes(k))) this.masAbierto.set(true);
     if (Object.keys(errores).length) return;
 
     const form = new FormData();
     form.append('datos', JSON.stringify({
-      titulo: d.titulo, asunto: d.asunto || null, tipoDocumental: d.tipoDocumental, nivelAcceso: d.nivelAcceso, soporte: d.soporte || null,
+      titulo: d.titulo.trim() || d.asunto.trim().replace(/\s+/g, ' ').slice(0, 300), asunto: d.asunto || null, tipoDocumental: d.tipoDocumental, nivelAcceso: d.nivelAcceso, soporte: d.soporte || null,
       canalRecepcion: d.canalRecepcion || null, remitente: d.remitente || null, destinatario: d.destinatario || null,
       fechaDocumento: d.fechaDocumento || null, palabrasClave: d.palabrasClave || null, expedienteId: d.expedienteId || null,
       serie: d.expedienteId ? null : d.serie || null,
@@ -287,6 +303,7 @@ export class Captura {
   }
 
   private async terminar(r: { id: string; codigo: string }): Promise<void> {
+    guardarUsado(this.datos().tipoDocumental);
     const destinos = this.destinos()?.destinos() ?? [];
     if (this.recepcion && destinos.length) {
       try {
@@ -300,4 +317,14 @@ export class Captura {
     } else this.avisos.ok(`Documento ${r.codigo} registrado y cifrado.`);
     void this.router.navigate(['/documentos', r.id]);
   }
+}
+
+const CLAVE_USADOS = 'sgdi.captura.tipos';
+function leerUsados(): string[] {
+  try { const v = JSON.parse(localStorage.getItem(CLAVE_USADOS) ?? '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; } catch { return []; }
+}
+/** El último tipo registrado va primero; se guardan los ocho más recientes. */
+function guardarUsado(codigo: string): void {
+  if (!codigo) return;
+  try { localStorage.setItem(CLAVE_USADOS, JSON.stringify([codigo, ...leerUsados().filter((c) => c !== codigo)].slice(0, 8))); } catch { /* sin almacenamiento */ }
 }

@@ -16,6 +16,7 @@ import { Selector } from '@shared/selector';
 import { FuentesService } from '@core/fuentes';
 import { EtiquetasService } from '@core/etiquetas.service';
 
+import { preguntar } from '@shared/pregunta';
 type TipoSolicitud = 'InformacionPublica' | 'Peticion' | 'AccesoDatos' | 'Rectificacion' | 'Cancelacion' | 'Oposicion';
 type EstadoSolicitud = 'Recibida' | 'EnTramite' | 'Atendida' | 'Rechazada' | 'Desistida';
 type Resultado = 'Concedida' | 'Parcial' | 'Denegada' | 'Inadmisible';
@@ -318,7 +319,7 @@ export class Solicitudes implements OnInit {
   }
 
   protected async quitarFeriado(f: Feriado): Promise<void> {
-    if (!confirm(`¿Quitar «${f.nombre}»? Los plazos ya calculados no cambian.`)) return;
+    if (!await preguntar(`¿Quitar «${f.nombre}»? Los plazos ya calculados no cambian.`)) return;
     try {
       await firstValueFrom(this.http.delete(`/api/feriados/${f.id}`));
       await this.abrirCalendario();
@@ -562,7 +563,7 @@ export class Solicitud implements OnInit {
   }
 
   protected async prorrogar(s: SolicitudDetalle): Promise<void> {
-    if (!confirm(`¿Prorrogar ${this.pDias()} día(s) hábil(es)? Solo se admite una prórroga.`)) return;
+    if (!await preguntar(`¿Prorrogar ${this.pDias()} día(s) hábil(es)? Solo se admite una prórroga.`)) return;
     await this.accion(firstValueFrom(this.http.post(`/api/solicitudes/${s.id}/prorroga`, { dias: this.pDias(), motivo: this.pMotivo().trim() })), 'Prórroga registrada.');
   }
 
@@ -614,7 +615,7 @@ export class Solicitud implements OnInit {
   }
 
   protected async responder(s: SolicitudDetalle): Promise<void> {
-    if (!confirm(this.sinDocumentos(s)
+    if (!await preguntar(this.sinDocumentos(s)
       ? 'No agregó documentos: el solicitante solo verá el texto de la respuesta. ¿Registrar la respuesta de todos modos? La solicitud queda cerrada.'
       : '¿Registrar la respuesta? La solicitud queda cerrada.')) return;
     this.erroresResp.set({});
@@ -647,7 +648,7 @@ export class Solicitud implements OnInit {
 
   /** Clave para que la persona consulte la solicitud en el portal sin cuenta. Renovarla invalida la anterior. */
   protected async generarClave(s: SolicitudDetalle, comprobante = false): Promise<void> {
-    if (s.conClave && !confirm('La clave actual dejará de servir. ¿Generar una nueva?')) return;
+    if (s.conClave && !await preguntar('La clave actual dejará de servir. ¿Generar una nueva?')) return;
     this.generandoClave.set(true);
     try {
       if (comprobante) {

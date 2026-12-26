@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { CatalogosService } from '@core/documentos';
@@ -11,6 +11,7 @@ import { SesionService } from '@core/sesion.service';
 import { Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 
+import { preguntar } from '@shared/pregunta';
 interface Form { id: string | null; tipoDocumental: string; etiqueta: string; tipo: TipoCampo; obligatorio: boolean; opciones: string; ayuda: string; orden: number; activo: boolean; usos: number; }
 const VACIO: Form = { id: null, tipoDocumental: '', etiqueta: '', tipo: 'Texto', obligatorio: false, opciones: '', ayuda: '', orden: 0, activo: true, usos: 0 };
 
@@ -108,6 +109,8 @@ export class CamposTipoDocumental {
   private readonly sesion = inject(SesionService);
   /** Dentro de la ficha de un tipo documental: solo sus campos, sin elegir el tipo. */
   readonly tipoFijo = input<string | null>(null);
+  /** Avisa los campos vigentes cada vez que cambian (para que la ficha del tipo se actualice). */
+  readonly cambio = output<CampoTipoDocumental[]>();
   protected readonly puedeGestionar = computed(() => this.sesion.tiene('parametros.gestionar'));
   protected readonly nombreTipoCampo = NOMBRE_TIPO_CAMPO;
   protected readonly tiposCampo: TipoCampo[] = ['Texto', 'Numero', 'Fecha', 'Lista', 'SiNo'];
@@ -134,6 +137,7 @@ export class CamposTipoDocumental {
 
   private async cargar(): Promise<void> {
     this.campos.set(await this.servicio.todos().catch(() => []));
+    this.cambio.emit(this.campos());
     this.servicio.limpiar();
   }
 
@@ -171,7 +175,7 @@ export class CamposTipoDocumental {
   }
 
   protected async borrar(c: CampoTipoDocumental): Promise<void> {
-    if (!confirm(c.usos ? `«${c.etiqueta}» tiene valores en ${c.usos} documentos: se desactivará (los valores se conservan). ¿Seguir?` : `¿Quitar «${c.etiqueta}»?`)) return;
+    if (!await preguntar(c.usos ? `«${c.etiqueta}» tiene valores en ${c.usos} documentos: se desactivará (los valores se conservan). ¿Seguir?` : `¿Quitar «${c.etiqueta}»?`)) return;
     try {
       await firstValueFrom(this.http.delete(`/api/campos-tipo-documental/${c.id}`));
       await this.cargar();

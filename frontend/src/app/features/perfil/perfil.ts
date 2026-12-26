@@ -14,6 +14,7 @@ import { cancelado, crearLlave, llavesDisponibles } from '@core/llaves-acceso';
 import { FechaPipe, HacePipe } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 
+import { preguntar } from '@shared/pregunta';
 interface InicioMfa { token: string; secreto: string; uri: string; qrSvg: string; }
 
 interface CategoriaAviso { codigo: string; nombre: string; descripcion: string; obligatoria: boolean; activa: boolean; }
@@ -194,7 +195,7 @@ export class Perfil {
   }
 
   protected async quitarLlave(l: { id: string; nombre: string }): Promise<void> {
-    if (!confirm(`¿Quitar la llave «${l.nombre}»? Ya no podrá ingresar con ella (la borra también en el dispositivo si ya no la necesita).`)) return;
+    if (!await preguntar(`¿Quitar la llave «${l.nombre}»? Ya no podrá ingresar con ella (la borra también en el dispositivo si ya no la necesita).`)) return;
     try {
       await firstValueFrom(this.http.delete(`/api/perfil/llaves/${l.id}`));
       await this.cargarLlaves();

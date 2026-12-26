@@ -9,6 +9,7 @@ import { NotificacionesService } from '@core/notificaciones.service';
 import { EtiquetasService } from '@core/etiquetas.service';
 import { Icono } from '@shared/icono';
 
+import { preguntar } from '@shared/pregunta';
 interface PaginaInfo { numero: number; ancho: number; alto: number; conTexto: boolean; }
 interface InfoPaginas { codigo: string; titulo: string; version: number; render: boolean; paginasMaximas: number; paginas: PaginaInfo[]; }
 /** Zona a tachar en fracciones de la página (0 a 1, origen arriba a la izquierda). */
@@ -261,8 +262,8 @@ export class VersionPublica implements OnInit, OnDestroy {
   protected quitar(k: number): void {
     this.marcas.update((l) => l.filter((_, i) => i !== k));
   }
-  protected limpiar(): void {
-    if (confirm('¿Quitar todas las zonas marcadas?')) this.marcas.set([]);
+  protected async limpiar(): Promise<void> {
+    if (await preguntar('¿Quitar todas las zonas marcadas?')) this.marcas.set([]);
   }
   protected usarFundamento(f: string): void {
     if (f) this.fundamento.set(f);
@@ -310,7 +311,7 @@ export class VersionPublica implements OnInit, OnDestroy {
   }
 
   protected async generar(): Promise<void> {
-    if (!confirm(`Se generará una versión pública con ${this.marcas().length} zona(s) tachada(s). Lo tachado no se podrá recuperar de la copia. ¿Continuar?`)) return;
+    if (!await preguntar(`Se generará una versión pública con ${this.marcas().length} zona(s) tachada(s). Lo tachado no se podrá recuperar de la copia. ¿Continuar?`)) return;
     this.generando.set(true);
     this.errores.set({});
     try {

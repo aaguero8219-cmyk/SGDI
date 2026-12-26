@@ -17,6 +17,7 @@ import { Nivel } from '@shared/nivel';
 import { Selector } from '@shared/selector';
 import { opcionDe } from '@core/fuentes';
 
+import { preguntar } from '@shared/pregunta';
 interface FormNodo {
   id: string | null; codigo: string; nombre: string; descripcion: string; tipo: TipoNodo; padreId: string; unidadId: string;
   plazoGestionAnios: number; plazoCentralAnios: number; disposicion: DisposicionFinal; nivelAccesoSugerido: string; justificacion: string; orden: number;
@@ -313,7 +314,7 @@ export class Clasificacion {
   }
   protected async declarar(n: Nodo): Promise<void> {
     const d = this.decl();
-    if (!d.declarada && n.declaratoriaValor && !confirm('¿Levantar la declaratoria? La disposición no cambia: para eso, use una propuesta de tabla de plazos.')) return;
+    if (!d.declarada && n.declaratoriaValor && !await preguntar('¿Levantar la declaratoria? La disposición no cambia: para eso, use una propuesta de tabla de plazos.')) return;
     this.errorDecl.set('');
     try {
       await firstValueFrom(this.http.post(`/api/clasificacion/${n.id}/declaratoria`, { declarada: d.declarada, numero: d.numero.trim() || null, fecha: d.fecha || null, observacion: d.observacion.trim() || null }));

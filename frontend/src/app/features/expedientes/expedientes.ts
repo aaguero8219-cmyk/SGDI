@@ -24,6 +24,8 @@ import { Selector } from '@shared/selector';
 import { ResumenExpedienteIa } from './resumen-expediente';
 import { opcionDe, opcionesSeries, FuentesService } from '@core/fuentes';
 
+import { preguntar } from '@shared/pregunta';
+import { hoyLocal } from '@core/hoy';
 export interface ModeloExpediente { id: string; nombre: string; descripcion: string | null; serie: string | null; nivelAcceso: string;
   requisitos: { nombre: string; tipoDocumental: string; obligatorio: boolean }[]; activo: boolean; expedientes: number; }
 interface EstadoRequisito { nombre: string; tipoDocumental: string; tipoNombre: string | null; obligatorio: boolean; cantidad: number; documentos: string[]; cumple: boolean; }
@@ -769,7 +771,7 @@ export class Expediente extends ConFormulario {
       this.avisos.ok(`Correo capturado como ${r.mensaje.codigo} con ${r.adjuntos.length} adjunto(s).` + (r.omitidos.length ? ` Omitidos: ${r.omitidos.join('; ')}.` : ''));
       await this.cargar();
     } catch (e) {
-      if (e instanceof HttpErrorResponse && e.status === 409 && !repetir && confirm(`${mensajeError(e)} ¿Capturarlo de nuevo de todas formas?`)) {
+      if (e instanceof HttpErrorResponse && e.status === 409 && !repetir && await preguntar(`${mensajeError(e)} ¿Capturarlo de nuevo de todas formas?`)) {
         this.capturando.set(false);
         return this.capturarCorreo(nivel, archivo, true);
       }
@@ -794,7 +796,7 @@ export class Expediente extends ConFormulario {
   /** Fecha del evento que inicia el plazo de retención (fin de la relación laboral, vencimiento del contrato…). */
   protected readonly dlgEvento = viewChild<ElementRef<HTMLDialogElement>>('dlgEvento');
   protected readonly evento = signal<{ nombre: string; fecha: string; nota: string; corrige: boolean } | null>(null);
-  protected readonly hoy = new Date().toISOString().slice(0, 10);
+  protected readonly hoy = hoyLocal();
   protected abrirEvento(nombre: string, actual: string | null): void {
     this.evento.set({ nombre, fecha: actual ?? '', nota: '', corrige: !!actual });
     this.dlgEvento()?.nativeElement.showModal();
@@ -888,7 +890,7 @@ export class Expediente extends ConFormulario {
   }
 
   protected async estado(cerrar: boolean): Promise<void> {
-    if (cerrar && !confirm('¿Cerrar el expediente? No admitirá documentos ni versiones nuevas hasta reabrirlo.')) return;
+    if (cerrar && !await preguntar('¿Cerrar el expediente? No admitirá documentos ni versiones nuevas hasta reabrirlo.')) return;
     try {
       await firstValueFrom(this.http.post(`/api/expedientes/${this.id()}/${cerrar ? 'cerrar' : 'reabrir'}`, {}));
       this.avisos.ok(cerrar ? 'Expediente cerrado.' : 'Expediente reabierto.');

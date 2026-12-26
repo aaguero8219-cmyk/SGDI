@@ -13,6 +13,7 @@ import { Icono } from '@shared/icono';
 import { Selector } from '@shared/selector';
 import { DestinoSugerido } from '../recepcion/distribuir';
 
+import { preguntar } from '@shared/pregunta';
 export interface Regla {
   id: string; nombre: string; remitenteContiene: string | null; asuntoContiene: string | null; tipoDocumental: string | null; unidadId: string; unidad: string;
   tipo: TipoDistribucion; plazoDias: number | null; instruccion: string | null; orden: number; activa: boolean;
@@ -192,7 +193,7 @@ export class ReglasDistribucion {
   }
 
   protected async borrar(r: Regla): Promise<void> {
-    if (!confirm(`¿Borrar la regla «${r.nombre}»?`)) return;
+    if (!await preguntar(`¿Borrar la regla «${r.nombre}»?`)) return;
     try {
       await firstValueFrom(this.http.delete(`/api/reglas-distribucion/${r.id}`));
       if (this.editando() === r.id) this.cancelar();

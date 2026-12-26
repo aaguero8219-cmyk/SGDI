@@ -13,29 +13,31 @@
 <form class="rejilla r-lateral-der captura" (ngSubmit)="registrar()" novalidate>
   <section class="tarjeta pila">
     <div class="tarjeta-cab"><h2>Datos del documento</h2></div>
-    <label class="campo"><span>Título <em>*</em></span>
-      <input name="titulo" maxlength="300" [ngModel]="datos().titulo" (ngModelChange)="campo('titulo', $event)" [attr.aria-invalid]="!!errores()['titulo']" />
+    <div class="campo"><span id="et-tipo">Tipo documental <em>*</em></span>
+      <select name="tipo" aria-labelledby="et-tipo" [ngModel]="datos().tipoDocumental" (ngModelChange)="campo('tipoDocumental', $event)" [attr.aria-invalid]="!!errores()['tipoDocumental']">
+        <option value="">Elija…</option>
+        @for (t of tipos(); track t.codigo) { <option [value]="t.codigo">{{ t.nombre }}</option> }
+      </select>
+      @if (recientes().length) {
+        <div class="tipos-recientes" role="group" aria-label="Tipos que usa más">
+          <small class="tenue">Los que más usa:</small>
+          @for (t of recientes(); track t.codigo) {
+            <button type="button" class="chip" [class.activo]="datos().tipoDocumental === t.codigo" [attr.aria-pressed]="datos().tipoDocumental === t.codigo" (click)="campo('tipoDocumental', t.codigo)">{{ t.nombre }}</button>
+          }
+        </div>
+      }
+      @if (tipoActual()?.descripcion; as dsc) { <small class="ayuda">{{ dsc }}</small> }
+      @if (errores()['tipoDocumental']) { <small class="error-campo">{{ errores()['tipoDocumental'] }}</small> }
+    </div>
+    <div><app-campos-tipo [tipo]="datos().tipoDocumental" [(valores)]="metadatos" [errores]="errores()" /></div>
+    <label class="campo"><span>Título</span>
+      <input name="titulo" maxlength="300" placeholder="Si lo deja vacío, se usa el asunto" [ngModel]="datos().titulo" (ngModelChange)="campo('titulo', $event)" [attr.aria-invalid]="!!errores()['titulo']" />
       @if (errores()['titulo']) { <small class="error-campo">{{ errores()['titulo'] }}</small> }
     </label>
     <label class="campo"><span>Asunto</span>
       <textarea name="asunto" rows="3" maxlength="2000" [ngModel]="datos().asunto" (ngModelChange)="campo('asunto', $event)"></textarea>
     </label>
     <div class="rejilla-campos">
-      <label class="campo"><span>Tipo documental <em>*</em></span>
-        <select name="tipo" [ngModel]="datos().tipoDocumental" (ngModelChange)="campo('tipoDocumental', $event)" [attr.aria-invalid]="!!errores()['tipoDocumental']">
-          <option value="">Elija…</option>
-          @for (t of tipos(); track t.codigo) { <option [value]="t.codigo">{{ t.nombre }}</option> }
-        </select>
-        @if (errores()['tipoDocumental']) { <small class="error-campo">{{ errores()['tipoDocumental'] }}</small> }
-      </label>
-      <div class="campo-ancho"><app-campos-tipo [tipo]="datos().tipoDocumental" [(valores)]="metadatos" [errores]="errores()" /></div>
-      <label class="campo"><span>Nivel de acceso <em>*</em></span>
-        <select name="nivel" [ngModel]="datos().nivelAcceso" (ngModelChange)="campo('nivelAcceso', $event)" [attr.aria-invalid]="!!errores()['nivelAcceso']">
-          @for (n of nivelesPermitidos(); track n.codigo) { <option [value]="n.codigo">{{ n.nombre }}</option> }
-        </select>
-        @if (errores()['nivelAcceso']) { <small class="error-campo">{{ errores()['nivelAcceso'] }}</small> }
-        @else { <small class="ayuda">Define quién podrá verlo y dónde se almacena.</small> }
-      </label>
       <fieldset class="campo campo-ancho opciones-si-no" [attr.aria-invalid]="!!errores()['esCorrespondencia']">
         <legend>¿Es correspondencia? <em>*</em></legend>
         <label><input type="radio" name="corr" value="si" [checked]="datos().esCorrespondencia === 'si'" (change)="campo('esCorrespondencia', 'si')" />Sí, lleva «De» y «Para»</label>
@@ -61,9 +63,7 @@
         @if (errores()['unidadesDestino']) { <small class="error-campo">{{ errores()['unidadesDestino'] }}</small> }
         @else { <small class="ayuda">@if (recepcion) { Si no elige ninguna, se toman las unidades a las que lo distribuye. } @else { Si el documento es interno y no va dirigido a otra, elija su propia unidad. }</small> }
       </div>
-      <label class="campo"><span>Fecha del documento</span>
-        <input name="fecha" type="date" [ngModel]="datos().fechaDocumento" (ngModelChange)="campo('fechaDocumento', $event)" />
-      </label>
+      @if (recepcion) {
       <label class="campo"><span>Canal de recepción @if (recepcion) { <em>*</em> }</span>
         <select name="canal" [ngModel]="datos().canalRecepcion" (ngModelChange)="campo('canalRecepcion', $event)" [attr.aria-invalid]="!!errores()['canalRecepcion']">
           <option value="">{{ recepcion ? 'Elija…' : 'No aplica' }}</option>
@@ -71,17 +71,50 @@
         </select>
         @if (errores()['canalRecepcion']) { <small class="error-campo">{{ errores()['canalRecepcion'] }}</small> }
       </label>
-      <label class="campo"><span>Soporte</span>
-        <select name="soporte" [ngModel]="datos().soporte" (ngModelChange)="campo('soporte', $event)">
-          @for (s of soportes(); track s.codigo) { <option [value]="s.codigo">{{ s.nombre }}</option> }
-        </select>
-      </label>
+      }
+      @if (exigirExpediente()) {
       <label class="campo"><span>Expediente @if (exigirExpediente()) { <em>*</em> }</span>
         <app-selector name="expediente" [fuente]="expAbiertos" [placeholder]="exigirExpediente() ? 'Busque el expediente por código o título' : 'Sin expediente'"
           [ngModel]="datos().expedienteId" (ngModelChange)="campo('expedienteId', $event)" [invalido]="!!errores()['expedienteId']" />
         @if (errores()['expedienteId']) { <small class="error-campo">{{ errores()['expedienteId'] }}</small> }
       </label>
+      }
     </div>
+    <details class="mas-opciones" [open]="masAbierto()" (toggle)="masAbierto.set($any($event.target).open)">
+      <summary><b>Más opciones</b> <small class="tenue">{{ resumenMas() }}</small></summary>
+      <div class="rejilla-campos">
+      <label class="campo"><span>Nivel de acceso <em>*</em></span>
+        <select name="nivel" [ngModel]="datos().nivelAcceso" (ngModelChange)="campo('nivelAcceso', $event)" [attr.aria-invalid]="!!errores()['nivelAcceso']">
+          @for (n of nivelesPermitidos(); track n.codigo) { <option [value]="n.codigo">{{ n.nombre }}</option> }
+        </select>
+        @if (errores()['nivelAcceso']) { <small class="error-campo">{{ errores()['nivelAcceso'] }}</small> }
+        @else { <small class="ayuda">Define quién podrá verlo y dónde se almacena.</small> }
+      </label>
+      <label class="campo"><span>Fecha del documento</span>
+        <input name="fecha" type="date" [ngModel]="datos().fechaDocumento" (ngModelChange)="campo('fechaDocumento', $event)" />
+      </label>
+      @if (!recepcion) {
+      <label class="campo"><span>Canal de recepción @if (recepcion) { <em>*</em> }</span>
+        <select name="canal" [ngModel]="datos().canalRecepcion" (ngModelChange)="campo('canalRecepcion', $event)" [attr.aria-invalid]="!!errores()['canalRecepcion']">
+          <option value="">{{ recepcion ? 'Elija…' : 'No aplica' }}</option>
+          @for (c of canales(); track c.codigo) { <option [value]="c.codigo">{{ c.nombre }}</option> }
+        </select>
+        @if (errores()['canalRecepcion']) { <small class="error-campo">{{ errores()['canalRecepcion'] }}</small> }
+      </label>
+      }
+      <label class="campo"><span>Soporte</span>
+        <select name="soporte" [ngModel]="datos().soporte" (ngModelChange)="campo('soporte', $event)">
+          @for (s of soportes(); track s.codigo) { <option [value]="s.codigo">{{ s.nombre }}</option> }
+        </select>
+      </label>
+      @if (!exigirExpediente()) {
+      <label class="campo"><span>Expediente @if (exigirExpediente()) { <em>*</em> }</span>
+        <app-selector name="expediente" [fuente]="expAbiertos" [placeholder]="exigirExpediente() ? 'Busque el expediente por código o título' : 'Sin expediente'"
+          [ngModel]="datos().expedienteId" (ngModelChange)="campo('expedienteId', $event)" [invalido]="!!errores()['expedienteId']" />
+        @if (errores()['expedienteId']) { <small class="error-campo">{{ errores()['expedienteId'] }}</small> }
+      </label>
+      }
+      </div>
     <app-productor [heredado]="!!datos().expedienteId" [errores]="errores()"
       [area]="datos().areaProductoraId" (areaChange)="campo('areaProductoraId', $event)"
       [proceso]="datos().procesoProductorId" (procesoChange)="campo('procesoProductorId', $event)" />
@@ -95,6 +128,7 @@
     <label class="campo"><span>Palabras clave</span>
       <input name="claves" maxlength="500" placeholder="Separadas por coma" [ngModel]="datos().palabrasClave" (ngModelChange)="campo('palabrasClave', $event)" />
     </label>
+    </details>
     @if (recepcion) {
       <div class="tarjeta-cab" style="margin:.6rem 0 0"><div><h2>Distribuir a</h2><p>Opcional: también puede distribuirlo después desde la ficha del documento.</p></div></div>
       <app-destinos />

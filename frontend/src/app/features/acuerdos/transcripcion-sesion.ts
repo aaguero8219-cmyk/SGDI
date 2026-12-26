@@ -8,6 +8,7 @@ import { NotificacionesService } from '@core/notificaciones.service';
 import { Icono } from '@shared/icono';
 import { Asistente, Punto } from './actas-modelo';
 
+import { preguntar } from '@shared/pregunta';
 type Estado = 'Pendiente' | 'Procesando' | 'Lista' | 'Error' | 'Incorporada';
 type Proveedor = 'AzureSpeech' | 'AzureOpenAI' | 'ServidorPropio';
 
@@ -293,8 +294,8 @@ export class TranscripcionSesion {
     void this.hacer(async () => { await firstValueFrom(this.http.post(`${this.base}/transcripciones/${id}/reintentar`, {})); await this.cargar(); });
   }
 
-  protected descartar(id: string): void {
-    if (!confirm('Se descarta esta transcripción (las intervenciones ya agregadas al acta no se tocan y la grabación sigue en el expediente). ¿Continuar?')) return;
+  protected async descartar(id: string): Promise<void> {
+    if (!await preguntar('Se descarta esta transcripción (las intervenciones ya agregadas al acta no se tocan y la grabación sigue en el expediente). ¿Continuar?')) return;
     void this.hacer(async () => {
       await firstValueFrom(this.http.delete(`${this.base}/transcripciones/${id}`));
       if (this.abierta() === id) this.cerrar();
@@ -328,10 +329,10 @@ export class TranscripcionSesion {
     this.voces.set(voces);
   }
 
-  protected ordenar(): void {
+  protected async ordenar(): Promise<void> {
     const id = this.abierta();
     if (!id) return;
-    if (this.asignados() > 0 && !confirm('La IA vuelve a proponer las voces y los artículos y se pierde lo que asignó a mano (no las correcciones de texto). ¿Continuar?')) return;
+    if (this.asignados() > 0 && !await preguntar('La IA vuelve a proponer las voces y los artículos y se pierde lo que asignó a mano (no las correcciones de texto). ¿Continuar?')) return;
     const textos = new Map(this.turnos().map((t) => [t.indice, t.texto]));
     void this.hacer(async () => {
       await firstValueFrom(this.http.post(`${this.base}/transcripciones/${id}/ordenar`, {}));
@@ -371,13 +372,13 @@ export class TranscripcionSesion {
     this.turnos.update((ts) => ts.map((t) => (t.indice === indice ? { ...t, texto } : t)));
   }
 
-  protected incorporar(): void {
+  protected async incorporar(): Promise<void> {
     const id = this.abierta();
     if (!id) return;
     const voces = this.voces();
     const presentes = this.presentes();
     const sinNombre = [...new Set(this.turnos().filter((t) => t.puntoId && !(voces[t.hablante]?.nombre ?? '').trim()).map((t) => t.hablante))];
-    if (sinNombre.length && !confirm(`Hay voces sin identificar (${sinNombre.map((h) => 'voz ' + h).join(', ')}): quedarán como «Persona sin identificar». ¿Continuar?`)) return;
+    if (sinNombre.length && !await preguntar(`Hay voces sin identificar (${sinNombre.map((h) => 'voz ' + h).join(', ')}): quedarán como «Persona sin identificar». ¿Continuar?`)) return;
     const hablantes = Object.entries(voces).filter(([, a]) => a.valor && a.nombre.trim()).map(([hablante, a]) => ({
       hablante, nombre: a.nombre.trim(), usuarioId: a.valor.startsWith('a') ? presentes[+a.valor.slice(1)]?.usuarioId ?? null : null,
     }));

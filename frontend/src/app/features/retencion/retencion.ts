@@ -19,6 +19,7 @@ import { Nivel } from '@shared/nivel';
 import { Selector } from '@shared/selector';
 import { FuentesService } from '@core/fuentes';
 
+import { preguntar } from '@shared/pregunta';
 type Vista = 'pendientes' | 'proximos' | 'bloqueados' | 'actas';
 type Dialogo =
   | { modo: 'acta'; tipo: TipoActa; ids: string[] }
@@ -460,7 +461,7 @@ export class Retencion {
   }
 
   protected async aprobar(a: ActaDetalle): Promise<void> {
-    if (!confirm(`¿Aprobar ${a.codigo} (${NOMBRE_ACTA[a.tipo].toLowerCase()} de ${a.expedientes.length} expedientes)?`)) return;
+    if (!await preguntar(`¿Aprobar ${a.codigo} (${NOMBRE_ACTA[a.tipo].toLowerCase()} de ${a.expedientes.length} expedientes)?`)) return;
     try {
       await firstValueFrom(this.http.post(`/api/disposicion/actas/${a.id}/aprobar`, {}));
       this.avisos.ok('Acta aprobada.');

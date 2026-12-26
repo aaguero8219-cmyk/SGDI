@@ -10,6 +10,7 @@ import { Icono } from '@shared/icono';
 import { Selector } from '@shared/selector';
 import { EstadoAcuerdo, NOMBRE_ESTADO, NOMBRE_TIPO, SEMAFORO, Semaforo, TipoAcuerdo, fuenteDocumentos, fuentePersonas } from './modelo';
 
+import { hoyLocal } from '@core/hoy';
 interface Ficha {
   id: string; numero: string; organoId: string; organo: string; organoCodigo: string; sesion: string; sesionTipo: string; fechaSesion: string; actaAprobada: boolean;
   actaDocumentoId: string | null; articulo: string; titulo: string; texto: string; considerandos: string | null; tipo: TipoAcuerdo; tema: string | null;
@@ -627,7 +628,7 @@ export class AcuerdoFicha {
   protected tonoInforme(i: Informe): string {
     if (i.estado === 'Aceptado') return 'verde';
     if (i.estado === 'Presentado') return 'ambar';
-    return i.estado === 'Devuelto' || i.vence < new Date().toISOString().slice(0, 10) ? 'rojo' : '';
+    return i.estado === 'Devuelto' || i.vence < hoyLocal() ? 'rojo' : '';
   }
   protected relacionAcuerdo = (r: { tipo: TipoRelacion; sentido: 'afecta' | 'afectadoPor' }) => RELACION_ACUERDO[r.tipo][r.sentido === 'afecta' ? 0 : 1];
 

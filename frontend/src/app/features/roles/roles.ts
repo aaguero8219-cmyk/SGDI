@@ -10,6 +10,7 @@ import { NotificacionesService } from '@core/notificaciones.service';
 import { SesionService } from '@core/sesion.service';
 import { Icono } from '@shared/icono';
 
+import { preguntar } from '@shared/pregunta';
 @Component({
   selector: 'app-roles',
   imports: [Pestanas, FormsModule, Icono, DatePipe],
@@ -191,7 +192,7 @@ export class Roles {
   }
 
   async eliminar(r: Rol): Promise<void> {
-    if (!confirm(`¿Eliminar el rol «${r.nombre}»?`)) return;
+    if (!await preguntar(`¿Eliminar el rol «${r.nombre}»?`)) return;
     try {
       await firstValueFrom(this.http.delete(`/api/roles/${r.id}`));
       this.avisos.ok('Rol eliminado.');

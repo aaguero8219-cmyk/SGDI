@@ -9,6 +9,7 @@ import { FechaPipe } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { EstadoActa, EstadoSesion, FilaSesion, ModalidadSesion, NOMBRE_ESTADO_ACTA, NOMBRE_ESTADO_SESION, NOMBRE_MODALIDAD, TipoSesion, aHora, hora } from './actas-modelo';
 
+import { hoyLocal } from '@core/hoy';
 interface OrganoSel { id: string; codigo: string; nombre: string; gestiona: boolean }
 type Kpi = 'proximas' | 'redaccion' | 'firma' | 'observaciones';
 
@@ -163,7 +164,7 @@ export class Sesiones {
     return this.sesiones().filter((s) => (!this.estado() || s.estado === this.estado()) && (!v || Sesiones.enKpi(s, v)));
   });
 
-  protected readonly pOrgano = signal(''); protected readonly pTipo = signal<TipoSesion>('Ordinaria'); protected readonly pFecha = signal(new Date().toISOString().slice(0, 10));
+  protected readonly pOrgano = signal(''); protected readonly pTipo = signal<TipoSesion>('Ordinaria'); protected readonly pFecha = signal(hoyLocal());
   protected readonly pHora = signal('14:00'); protected readonly pModalidad = signal<ModalidadSesion>('Presencial'); protected readonly pLugar = signal('');
   protected readonly pEnlace = signal(''); protected readonly pNumero = signal('');
   protected readonly err = signal<Record<string, string>>({});

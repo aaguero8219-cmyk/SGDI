@@ -47,6 +47,7 @@ import { Selector } from '@shared/selector';
 import { SuplenciasService } from '@core/suplencias.service';
 import { Corresponsales } from '@shared/corresponsales';
 import { FuentesService, opcionDe } from '@core/fuentes';
+import { preguntar } from '@shared/pregunta';
 @Component({
   selector: 'app-documento',
   imports: [FormsModule, RouterLink, Icono, FechaPipe, HacePipe, Nivel, Distribuir, Reautenticar, Compartir, Visor, AgenteFirma, ResultadoFirmas, Productor, Declaratoria, Selector, Corresponsales, CorrespondenciaUnidad, DatosTipo, FirmasExternas, SobresFirma, SalasDatos],
@@ -215,7 +216,7 @@ export class Documento {
     } catch (e) { this.avisos.error(mensajeError(e)); }
   }
   protected async cancelarFlujo(id: string): Promise<void> {
-    if (!confirm('¿Cancelar el flujo? Las tareas pendientes se anulan.')) return;
+    if (!await preguntar('¿Cancelar el flujo? Las tareas pendientes se anulan.')) return;
     try { await firstValueFrom(this.http.post(`/api/flujos/instancias/${id}/cancelar`, {})); await this.cargarFlujos(); }
     catch (e) { this.avisos.error(mensajeError(e)); }
   }
@@ -249,7 +250,7 @@ export class Documento {
     } catch (e) { this.avisos.error(mensajeError(e)); } finally { this.enOffice.set(false); }
   }
   protected async descartarEnOffice(): Promise<void> {
-    if (!confirm('¿Descartar la edición? Los cambios hechos en Office no se guardarán.')) return;
+    if (!await preguntar('¿Descartar la edición? Los cambios hechos en Office no se guardarán.')) return;
     this.enOffice.set(true);
     try { await firstValueFrom(this.http.post(`/api/documentos/${this.id()}/edicion/descartar`, {})); await this.cargarEdicionOffice(); }
     catch (e) { this.avisos.error(mensajeError(e)); } finally { this.enOffice.set(false); }
@@ -291,7 +292,7 @@ export class Documento {
 
   /** Clave para que quien presentó la correspondencia consulte su estado en el portal. Renovarla invalida la anterior. */
   protected async generarClaveDoc(renovar: boolean, comprobante = false): Promise<void> {
-    if (renovar && !confirm('La clave actual dejará de servir. ¿Generar una nueva?')) return;
+    if (renovar && !await preguntar('La clave actual dejará de servir. ¿Generar una nueva?')) return;
     this.generandoClave.set(true);
     try {
       if (comprobante) {
@@ -670,7 +671,7 @@ export class Documento {
 
   protected async cancelarRubrica(): Promise<void> {
     const actual = this.rubrica();
-    if (!actual || !confirm('¿Cancelar el trámite de firma en RÚBRICA?')) return;
+    if (!actual || !await preguntar('¿Cancelar el trámite de firma en RÚBRICA?')) return;
     try {
       this.rubrica.set(await firstValueFrom(this.http.post<FirmaRubrica>(`/api/firma-rubrica/${actual.id}/cancelar`, {})));
       this.detenerSondeo();

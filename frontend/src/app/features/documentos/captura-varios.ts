@@ -18,6 +18,7 @@ import { Productor } from '@shared/productor';
 import { Selector } from '@shared/selector';
 import { rechazaArchivo, revisarFirmas } from '@core/revision-firmas';
 
+import { hoyLocal } from '@core/hoy';
 type EstadoFila = 'listo' | 'analizando' | 'subiendo' | 'registrado' | 'error';
 interface Fila {
   id: number; archivo: File; titulo: string; tipoDocumental: string; fechaDocumento: string; asunto: string; remitente: string; palabrasClave: string;
@@ -293,7 +294,7 @@ export class CapturaVarios {
     const rechazados: string[] = [];
     const nuevas: Fila[] = [];
     const ya = new Set(this.filas().map((f) => `${f.archivo.name}|${f.archivo.size}`));
-    const hoy = new Date().toISOString().slice(0, 10);
+    const hoy = hoyLocal();
     for (const a of Array.from(archivos)) {
       const ext = a.name.split('.').pop()?.toLowerCase() ?? '';
       if (this.extensiones().length && !this.extensiones().includes(ext)) { rechazados.push(`${a.name} (tipo no permitido)`); continue; }

@@ -26,6 +26,7 @@ import { OpcionSel, Selector } from '@shared/selector';
 import { Visor } from '@shared/visor';
 import { HistorialRevision } from './historial-revision';
 
+import { preguntar } from '@shared/pregunta';
 interface DestinatarioResuelto {
   texto: string; tipo: 'interno' | 'externo' | 'libre'; nombre: string; correo: string | null; usuarioId: string | null; unidadId: string | null; unidad: string | null;
 }
@@ -844,7 +845,7 @@ export class BorradorFormulario {
   }
 
   protected async dejarWord(): Promise<void> {
-    if (!confirm('¿Volver a escribir el cuerpo en el navegador? Lo trabajado en Word se descarta y queda el texto que había antes de pasarlo a Word.')) return;
+    if (!await preguntar('¿Volver a escribir el cuerpo en el navegador? Lo trabajado en Word se descarta y queda el texto que había antes de pasarlo a Word.')) return;
     await this.ejecutar(() => firstValueFrom(this.http.delete(`/api/borradores/${this.id()}/cuerpo-word`)), 'El cuerpo vuelve al editor del navegador.');
   }
 
@@ -860,7 +861,7 @@ export class BorradorFormulario {
     const archivo = entrada.files?.[0];
     entrada.value = '';
     if (!archivo) return;
-    if (!confirm(`¿Reemplazar el cuerpo con «${archivo.name}»?`)) return;
+    if (!await preguntar(`¿Reemplazar el cuerpo con «${archivo.name}»?`)) return;
     const datos = new FormData();
     datos.append('archivo', archivo);
     await this.ejecutar(() => firstValueFrom(this.http.put(`/api/borradores/${this.id()}/cuerpo-word/archivo`, datos)), 'Cuerpo cargado desde Word.');
@@ -943,7 +944,7 @@ export class BorradorFormulario {
   }
 
   protected async descartar(): Promise<void> {
-    if (!confirm('¿Descartar este borrador?')) return;
+    if (!await preguntar('¿Descartar este borrador?')) return;
     if (await this.ejecutar(() => firstValueFrom(this.http.post(`/api/borradores/${this.id()}/descartar`, {})), 'Borrador descartado.')) void this.router.navigate(['/redactar']);
   }
 
@@ -961,7 +962,7 @@ export class BorradorFormulario {
     if (!(await this.guardar())) return;
     const b = this.b()!;
     const otros = this.remitentesEf().filter((r) => r !== this.yo());
-    if (!confirm(b.requiereFirma
+    if (!await preguntar(b.requiereFirma
       ? `Se asignará el número oficial y se generará el PDF. Después lo firma digitalmente${otros.length ? ' usted y luego ' + this.nombres(otros) : ''}, y el sistema lo envía a sus destinatarios.`
       : 'Se asignará el número oficial, se generará el PDF y se enviará a sus destinatarios. No se podrá modificar después.')) return;
     this.ocupado.set(true);
@@ -1075,7 +1076,7 @@ export class BorradorFormulario {
 
   protected async cancelarRubrica(): Promise<void> {
     const actual = this.rubrica();
-    if (!actual || !confirm('¿Cancelar el trámite de firma en RÚBRICA?')) return;
+    if (!actual || !await preguntar('¿Cancelar el trámite de firma en RÚBRICA?')) return;
     try {
       await firstValueFrom(this.http.post<FirmaRubrica>(`/api/firma-rubrica/${actual.id}/cancelar`, {}));
       this.detenerSondeo();

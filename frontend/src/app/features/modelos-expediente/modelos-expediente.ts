@@ -11,6 +11,7 @@ import { Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { ModeloExpediente } from '../expedientes/expedientes';
 
+import { preguntar } from '@shared/pregunta';
 interface Requisito { nombre: string; tipoDocumental: string; obligatorio: boolean; }
 interface Form { id: string | null; nombre: string; descripcion: string; serie: string; nivelAcceso: string; requisitos: Requisito[]; activo: boolean; }
 const VACIO: Form = { id: null, nombre: '', descripcion: '', serie: '', nivelAcceso: 'INT', requisitos: [], activo: true };
@@ -170,7 +171,7 @@ export class ModelosExpediente {
 
   protected async borrar(m: ModeloExpediente): Promise<void> {
     const texto = m.expedientes ? `«${m.nombre}» lo usan ${m.expedientes} expedientes: se desactiva (no se ofrece más) y ellos conservan su lista. ¿Continuar?` : `¿Borrar el modelo «${m.nombre}»?`;
-    if (!confirm(texto)) return;
+    if (!await preguntar(texto)) return;
     try {
       await firstValueFrom(this.http.delete(`/api/modelos-expediente/${m.id}`));
       await this.cargar();

@@ -15,6 +15,7 @@ import { Nivel } from '@shared/nivel';
 import { Selector } from '@shared/selector';
 import { FuentesService } from '@core/fuentes';
 
+import { preguntar } from '@shared/pregunta';
 interface NodoUbicacion { u: UbicacionFisica; hijos: NodoUbicacion[]; }
 interface FormUbicacion { id: string | null; codigo: string; nombre: string; tipo: TipoUbicacion; padreId: string; capacidad: number | null; observaciones: string; }
 
@@ -273,7 +274,7 @@ export class ArchivoFisico {
   }
 
   protected async desactivar(u: UbicacionFisica): Promise<void> {
-    if (!confirm(`¿Desactivar ${u.nombre}? Debe estar vacía; queda en el historial de movimientos.`)) return;
+    if (!await preguntar(`¿Desactivar ${u.nombre}? Debe estar vacía; queda en el historial de movimientos.`)) return;
     try {
       await firstValueFrom(this.http.post(`/api/ubicaciones/${u.id}/desactivar`, {}));
       this.avisos.ok('Ubicación desactivada.');

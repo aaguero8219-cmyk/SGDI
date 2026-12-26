@@ -14,6 +14,7 @@ import { Pestanas } from '@shared/pestanas';
 import { opcionDe } from '@core/fuentes';
 import { Selector } from '@shared/selector';
 
+import { preguntar } from '@shared/pregunta';
 type Nivel = 'Fondo' | 'Seccion' | 'Serie' | 'Subserie' | 'Expediente';
 type Estado = 'Borrador' | 'Revisada';
 interface Elemento { clave: string; area: string; numero: string; etiqueta: string; valor: string | null; automatico: string | null; }
@@ -375,7 +376,7 @@ export class Descripcion {
     }
   }
   protected async quitarAutoridad(a: Autoridad): Promise<void> {
-    if (!confirm(`¿Quitar el registro de autoridad ${a.codigo}?`)) return;
+    if (!await preguntar(`¿Quitar el registro de autoridad ${a.codigo}?`)) return;
     try {
       await firstValueFrom(this.http.delete(`/api/descripcion/autoridades/${a.id}`));
       this.dlgAut()?.nativeElement.close();

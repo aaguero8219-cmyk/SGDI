@@ -15,6 +15,7 @@ import { Icono } from '@shared/icono';
 import { Nivel } from '@shared/nivel';
 import { FuenteSel, Selector } from '@shared/selector';
 
+import { preguntar } from '@shared/pregunta';
 type Ambito = 'mios' | 'gestion';
 type Dialogo =
   | { modo: 'solicitar' }
@@ -296,7 +297,7 @@ export class Prestamos {
   }
 
   protected async cancelar(p: Prestamo): Promise<void> {
-    if (!confirm(`¿Cancelar la solicitud ${p.codigo}?`)) return;
+    if (!await preguntar(`¿Cancelar la solicitud ${p.codigo}?`)) return;
     try {
       await firstValueFrom(this.http.post(`/api/prestamos/${p.id}/cancelar`, {}));
       this.avisos.ok('Solicitud cancelada.');

@@ -19,6 +19,8 @@ import { Icono } from '@shared/icono';
 import { Selector } from '@shared/selector';
 import { opcionDe } from '@core/fuentes';
 
+import { preguntar } from '@shared/pregunta';
+import { hoyLocal } from '@core/hoy';
 type Pestana = DimensionProductor | 'Pendientes';
 interface FormNodo {
   id: string | null; dimension: DimensionProductor; nivelId: string; codigo: string; nombre: string; descripcion: string; padreId: string;
@@ -576,7 +578,7 @@ export class EstructuraArchivistica {
     this.errores.set({});
     this.form.set({
       id: null, dimension: dim, nivelId: nivel?.id ?? '', codigo: padre ? `${padre.codigo}-` : '', nombre: '', descripcion: '', padreId: padre?.id ?? '',
-      unidadId: '', responsableId: '', vigenteDesde: new Date().toISOString().slice(0, 10),
+      unidadId: '', responsableId: '', vigenteDesde: hoyLocal(),
     });
     this.dlgNodo()?.nativeElement.showModal();
   }
@@ -656,7 +658,7 @@ export class EstructuraArchivistica {
   protected abrirCerrar(n: NodoProductor): void {
     this.errores.set({});
     this.aCerrar.set(n);
-    this.fechaCierre.set(new Date().toISOString().slice(0, 10));
+    this.fechaCierre.set(hoyLocal());
     this.motivoCierre.set('');
     this.dlgCerrar()?.nativeElement.showModal();
   }
@@ -717,7 +719,7 @@ export class EstructuraArchivistica {
   protected async cambiarModelo(m: ModeloProductor): Promise<void> {
     const antes = this.modelo();
     if (m === antes) return;
-    if (!confirm(`¿Cambiar el modelo a «${NOMBRE_MODELO[m]}»? Desde ahora se exigirá a todo documento y expediente nuevo.`)) {
+    if (!await preguntar(`¿Cambiar el modelo a «${NOMBRE_MODELO[m]}»? Desde ahora se exigirá a todo documento y expediente nuevo.`)) {
       this.datos.update((d) => (d ? { ...d, modelo: antes } : d));
       return;
     }
