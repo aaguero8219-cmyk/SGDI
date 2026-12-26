@@ -300,78 +300,131 @@ public sealed class ServicioMigracion(SgdiDbContext db, ServicioConsecutivos con
         await db.SaveChangesAsync(ct);
 
         int nuevosExp = 0, nuevosDoc = 0, versiones = 0;
+        var fallos = new List<ErrorMigracion>();
         if (!simular && errores.Count == 0)
         {
+            // Unidad de trabajo: un expediente con todos sus documentos (o un documento suelto), confirmada en una sola
+            // transacción. Si algo falla a la mitad no queda un expediente incompleto, y al repetir la importación se retoma
+            // desde la unidad que falló (lo confirmado se omite por su referencia).
             var idsExp = new Dictionary<string, Guid>(expMigrados);
-            var porCerrar = new List<(Guid Id, DateTimeOffset Cierre)>();
-            foreach (var e in exps)
+            var registroId = registro.Id;
+            var estrategia = db.Database.CreateExecutionStrategy();
+
+            async Task<(int E, int D, int V)> UnidadAsync(FilaExp? e, string? refExp, IReadOnlyList<FilaDoc> grupo)
             {
-                var x = new Expediente
+                db.ChangeTracker.Clear();
+                await using var tx = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync(ct) : null;
+                int ne = 0, nd = 0, nv = 0;
+                Guid? expId = refExp is not null && idsExp.TryGetValue(refExp, out var previo) ? previo : null;
+                if (e is not null)
                 {
-                    Codigo = await consecutivos.SiguienteAsync("expediente", ct), Titulo = e.Titulo, Descripcion = e.Descripcion, Serie = e.Serie, NivelAcceso = e.Nivel,
-                    UnidadId = e.Unidad, ResponsableId = e.Responsable ?? usuario, CreadoPor = usuario, ReferenciaMigracion = e.Ref,
-                    AreaProductoraId = e.Area, ProcesoProductorId = e.Proceso,
-                };
-                db.Expedientes.Add(x);
-                await db.SaveChangesAsync(ct);
-                if (e.Apertura is { } ap) await db.Expedientes.Where(y => y.Id == x.Id).ExecuteUpdateAsync(u => u.SetProperty(y => y.CreadoEn, ap), ct);
-                idsExp[e.Ref] = x.Id;
-                if (e.Cerrado) porCerrar.Add((x.Id, e.Cierre!.Value));
-                nuevosExp++;
-            }
-            // En cada expediente, los documentos se folian en orden de fecha.
-            foreach (var d in docs.OrderBy(d => d.Expediente).ThenBy(d => d.Fecha ?? DateOnly.MaxValue).ThenBy(d => d.Fila))
-            {
-                var expId = d.Expediente is null ? (Guid?)null : idsExp[d.Expediente];
-                var prodDoc = expId is { } pe
-                    ? await db.Expedientes.AsNoTracking().Where(x => x.Id == pe).Select(x => new { x.AreaProductoraId, x.ProcesoProductorId }).FirstAsync(ct)
-                    : new { AreaProductoraId = d.Area, ProcesoProductorId = d.Proceso };
-                var doc = new Documento
-                {
-                    Codigo = await consecutivos.SiguienteAsync("documento", ct), Titulo = d.Titulo, Asunto = d.Asunto, TipoDocumental = d.Tipo, NivelAcceso = d.Nivel,
-                    Soporte = d.Soporte, Remitente = d.Remitente, Destinatario = d.Destinatario, FechaDocumento = d.Fecha, PalabrasClave = d.Claves,
-                    ExpedienteId = expId, UnidadId = d.Unidad, CreadoPor = d.CreadoPor ?? usuario, Serie = expId is null ? d.Serie : null,
-                    Folio = expId is { } fe ? await consecutivos.SiguienteFolioAsync(fe, ct) : null, ReferenciaMigracion = d.Ref,
-                    AreaProductoraId = prodDoc.AreaProductoraId, ProcesoProductorId = prodDoc.ProcesoProductorId,
-                };
-                var numero = 0;
-                foreach (var entrada in d.Archivos)
-                {
-                    ArchivoGuardado g;
-                    await using (var s = entrada.Open()) await using (var ms = new MemoryStream())
+                    var x = new Expediente
                     {
-                        await s.CopyToAsync(ms, ct);
-                        ms.Position = 0;
-                        g = await almacenamiento.GuardarAsync(ms, d.Nivel, ct);
+                        Codigo = await consecutivos.SiguienteAsync("expediente", ct), Titulo = e.Titulo, Descripcion = e.Descripcion, Serie = e.Serie, NivelAcceso = e.Nivel,
+                        UnidadId = e.Unidad, ResponsableId = e.Responsable ?? usuario, CreadoPor = usuario, ReferenciaMigracion = e.Ref,
+                        AreaProductoraId = e.Area, ProcesoProductorId = e.Proceso,
+                    };
+                    db.Expedientes.Add(x);
+                    await db.SaveChangesAsync(ct);
+                    if (e.Apertura is { } ap)
+                    {
+                        if (db.Database.IsRelational()) await db.Expedientes.Where(y => y.Id == x.Id).ExecuteUpdateAsync(u => u.SetProperty(y => y.CreadoEn, ap), ct);
+                        else { x.CreadoEn = ap; await db.SaveChangesAsync(ct); }   // proveedor en memoria (demostración y pruebas)
                     }
-                    numero++;
-                    doc.Versiones.Add(new VersionDocumento
-                    {
-                        DocumentoId = doc.Id, Numero = numero, NombreArchivo = Path.GetFileName(entrada.FullName), TipoContenido = TipoDe(entrada.Name),
-                        Tamano = g.Cifrado.Tamano, HuellaSha256 = g.Cifrado.HuellaSha256, Proveedor = g.Proveedor, Ubicacion = g.Ubicacion, DekEnvuelta = g.Cifrado.DekEnvuelta,
-                        KekId = g.Cifrado.KekId, CreadoPor = d.CreadoPor ?? usuario, Comentario = $"Migrado del sistema anterior ({d.Ref})",
-                    });
-                    versiones++;
+                    expId = x.Id;
+                    ne = 1;
                 }
-                db.Documentos.Add(doc);
-                await db.SaveChangesAsync(ct);
-                nuevosDoc++;
+                // En cada expediente, los documentos se folian en orden de fecha.
+                foreach (var d in grupo.OrderBy(d => d.Fecha ?? DateOnly.MaxValue).ThenBy(d => d.Fila))
+                {
+                    var prodDoc = expId is { } pe
+                        ? await db.Expedientes.AsNoTracking().Where(x => x.Id == pe).Select(x => new { x.AreaProductoraId, x.ProcesoProductorId }).FirstAsync(ct)
+                        : new { AreaProductoraId = d.Area, ProcesoProductorId = d.Proceso };
+                    var doc = new Documento
+                    {
+                        Codigo = await consecutivos.SiguienteAsync("documento", ct), Titulo = d.Titulo, Asunto = d.Asunto, TipoDocumental = d.Tipo, NivelAcceso = d.Nivel,
+                        Soporte = d.Soporte, Remitente = d.Remitente, Destinatario = d.Destinatario, FechaDocumento = d.Fecha, PalabrasClave = d.Claves,
+                        ExpedienteId = expId, UnidadId = d.Unidad, CreadoPor = d.CreadoPor ?? usuario, Serie = expId is null ? d.Serie : null,
+                        Folio = expId is { } fe ? await consecutivos.SiguienteFolioAsync(fe, ct) : null, ReferenciaMigracion = d.Ref,
+                        AreaProductoraId = prodDoc.AreaProductoraId, ProcesoProductorId = prodDoc.ProcesoProductorId,
+                    };
+                    var numero = 0;
+                    foreach (var entrada in d.Archivos)
+                    {
+                        ArchivoGuardado g;
+                        await using (var s = entrada.Open()) await using (var ms = new MemoryStream())
+                        {
+                            await s.CopyToAsync(ms, ct);
+                            ms.Position = 0;
+                            g = await almacenamiento.GuardarAsync(ms, d.Nivel, ct);
+                        }
+                        numero++;
+                        doc.Versiones.Add(new VersionDocumento
+                        {
+                            DocumentoId = doc.Id, Numero = numero, NombreArchivo = Path.GetFileName(entrada.FullName), TipoContenido = TipoDe(entrada.Name),
+                            Tamano = g.Cifrado.Tamano, HuellaSha256 = g.Cifrado.HuellaSha256, Proveedor = g.Proveedor, Ubicacion = g.Ubicacion, DekEnvuelta = g.Cifrado.DekEnvuelta,
+                            KekId = g.Cifrado.KekId, CreadoPor = d.CreadoPor ?? usuario, Comentario = $"Migrado del sistema anterior ({d.Ref})",
+                        });
+                        nv++;
+                    }
+                    db.Documentos.Add(doc);
+                    await db.SaveChangesAsync(ct);
+                    nd++;
+                }
+                if (e is { Cerrado: true } && expId is { } cerrar)
+                {
+                    if (db.Database.IsRelational())
+                        await db.Expedientes.Where(x => x.Id == cerrar).ExecuteUpdateAsync(u => u.SetProperty(x => x.Estado, EstadoExpediente.Cerrado).SetProperty(x => x.CerradoEn, e.Cierre!.Value), ct);
+                    else
+                    {
+                        var x = await db.Expedientes.FirstAsync(y => y.Id == cerrar, ct);
+                        x.Estado = EstadoExpediente.Cerrado; x.CerradoEn = e.Cierre!.Value;
+                        await db.SaveChangesAsync(ct);
+                    }
+                }
+                if (tx is not null) await tx.CommitAsync(ct);
+                if (e is not null) idsExp[e.Ref] = expId!.Value;
+                return (ne, nd, nv);
             }
-            foreach (var (id, cierre) in porCerrar)
-                await db.Expedientes.Where(x => x.Id == id).ExecuteUpdateAsync(u => u.SetProperty(x => x.Estado, EstadoExpediente.Cerrado).SetProperty(x => x.CerradoEn, cierre), ct);
-            registro.Estado = "Importada";
+
+            var porExpediente = docs.Where(d => d.Expediente is not null).GroupBy(d => d.Expediente!).ToDictionary(g => g.Key, g => (IReadOnlyList<FilaDoc>)g.ToList());
+            var trabajo = exps.Select(e => (Exp: (FilaExp?)e, Ref: (string?)e.Ref, Docs: porExpediente.GetValueOrDefault(e.Ref) ?? []))
+                // Documentos nuevos de expedientes migrados en una importación anterior.
+                .Concat(porExpediente.Where(kv => exps.All(e => e.Ref != kv.Key)).Select(kv => (Exp: (FilaExp?)null, Ref: (string?)kv.Key, Docs: kv.Value)))
+                .Concat(docs.Where(d => d.Expediente is null).Select(d => (Exp: (FilaExp?)null, Ref: (string?)null, Docs: (IReadOnlyList<FilaDoc>)[d])))
+                .ToList();
+            foreach (var u in trabajo)
+            {
+                try
+                {
+                    var (ne, nd, nv) = await estrategia.ExecuteAsync(() => UnidadAsync(u.Exp, u.Ref, u.Docs));
+                    nuevosExp += ne; nuevosDoc += nd; versiones += nv;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // La unidad se deshizo completa; las demás siguen. Al volver a importar se reintenta solo esta.
+                    log.LogWarning(ex, "Migración: no se pudo importar la unidad {Referencia}.", u.Ref ?? u.Docs[0].Ref);
+                    fallos.Add(new ErrorMigracion(u.Exp is not null ? "expedientes.csv" : "documentos.csv", u.Exp?.Fila ?? u.Docs[0].Fila, u.Ref ?? u.Docs[0].Ref,
+                        $"No se importó{(u.Ref is null ? "" : " el expediente ni sus documentos")}: {ex.Message} Vuelva a importar el paquete para reintentarlo."));
+                }
+            }
+            db.ChangeTracker.Clear();
+            registro = await db.Importaciones.FirstAsync(x => x.Id == registroId, ct);
+            registro.Estado = fallos.Count == 0 ? "Importada" : "Importada parcialmente";
             registro.Simulacion = false;
         }
         registro.ExpedientesNuevos = simular || errores.Count > 0 ? exps.Count : nuevosExp;
         registro.DocumentosNuevos = simular || errores.Count > 0 ? docs.Count : nuevosDoc;
         registro.Versiones = simular || errores.Count > 0 ? docs.Sum(d => d.Archivos.Count) : versiones;
         registro.FinalizadoEn = reloj.GetUtcNow();
+        errores.AddRange(fallos);
+        registro.Errores = errores.Count;
         var muestra = errores.Take(500).ToList();
         registro.Informe = JsonSerializer.Serialize(muestra, new JsonSerializerOptions(JsonSerializerDefaults.Web));
         await db.SaveChangesAsync(ct);
-        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, simular || errores.Count > 0 ? "migracion.simulacion" : "migracion.importacion",
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, registro.Simulacion ? "migracion.simulacion" : "migracion.importacion",
             errores.Count > 0 ? ResultadoEvento.Fallo : ResultadoEvento.Exito, simular ? SeveridadEvento.Info : SeveridadEvento.Alta,
-            $"{(simular ? "Simulación" : "Importación")} de {registro.NombreArchivo}: {registro.ExpedientesNuevos} expedientes, {registro.DocumentosNuevos} documentos, {registro.Versiones} versiones, {omitidos} omitidos, {errores.Count} errores.",
+            $"{(registro.Simulacion ? "Simulación" : "Importación")} de {registro.NombreArchivo}: {registro.ExpedientesNuevos} expedientes, {registro.DocumentosNuevos} documentos, {registro.Versiones} versiones, {omitidos} omitidos, {errores.Count} errores.",
             "ImportacionMigracion", registro.Id.ToString(), new { sha256 = huella }), ct);
         if (!simular && errores.Count == 0) log.LogInformation("Migración {Archivo}: {Docs} documentos importados.", nombre, nuevosDoc);
         return new InformeMigracion(registro.Id, registro.Simulacion, registro.Estado, registro.ExpedientesNuevos, registro.DocumentosNuevos, registro.Versiones,

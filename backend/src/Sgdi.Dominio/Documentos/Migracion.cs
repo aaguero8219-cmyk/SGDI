@@ -20,3 +20,22 @@ public sealed class ImportacionMigracion : Entidad, IConCreacion
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? FinalizadoEn { get; set; }
 }
+
+/// <summary>
+/// Inventario leído de un origen externo (SharePoint o una carpeta de red) para migrarlo: carpetas, archivos y sus datos, en
+/// JSON. Se guarda para no volver a leer el origen si el servidor se reinicia, y conserva el último ajuste de la pantalla.
+/// </summary>
+public sealed class InventarioMigracion : Entidad, IConCreacion
+{
+    /// <summary>«sharepoint» o «carpeta».</summary>
+    public required string Origen { get; set; }
+    public required string Descripcion { get; set; }
+    public int Carpetas { get; set; }
+    public int Archivos { get; set; }
+    public long Tamano { get; set; }
+    public required string Datos { get; set; }
+    /// <summary>Último ajuste usado al simular o importar (JSON), para retomarlo.</summary>
+    public string? Mapeo { get; set; }
+    public Guid CreadoPor { get; set; }
+    public DateTimeOffset CreadoEn { get; set; }
+}

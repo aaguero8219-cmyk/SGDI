@@ -110,6 +110,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<Dominio.FirmaDigital.AvisoRubrica> AvisosRubrica => Set<Dominio.FirmaDigital.AvisoRubrica>();
     public DbSet<AjusteIntegracion> Ajustes => Set<AjusteIntegracion>();
     public DbSet<ImportacionMigracion> Importaciones => Set<ImportacionMigracion>();
+    public DbSet<InventarioMigracion> InventariosMigracion => Set<InventarioMigracion>();
     public DbSet<NivelEstructura> NivelesEstructura => Set<NivelEstructura>();
     public DbSet<NodoProductor> NodosProductores => Set<NodoProductor>();
     public DbSet<VistaGuardada> VistasGuardadas => Set<VistaGuardada>();
@@ -1244,6 +1245,13 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.NombreArchivo).HasMaxLength(200);
             e.Property(x => x.HuellaSha256).HasMaxLength(64);
             e.Property(x => x.Estado).HasMaxLength(40);
+        });
+        m.Entity<InventarioMigracion>(e =>
+        {
+            e.ToTable("inventarios_migracion");
+            e.Property(x => x.Origen).HasMaxLength(20);
+            e.Property(x => x.Descripcion).HasMaxLength(400);
+            e.HasIndex(x => new { x.CreadoPor, x.CreadoEn });
         });
         m.Entity<Expediente>().Property(x => x.ReferenciaMigracion).HasMaxLength(120);
         m.Entity<Expediente>().HasIndex(x => x.ReferenciaMigracion).IsUnique().HasFilter("referencia_migracion IS NOT NULL");

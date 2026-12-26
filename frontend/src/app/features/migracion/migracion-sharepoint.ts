@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, input, OnInit, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -7,6 +7,7 @@ import { CatalogosService } from '@core/documentos';
 import { FuentesService } from '@core/fuentes';
 import { mensajeError } from '@core/interceptor';
 import { NotificacionesService } from '@core/notificaciones.service';
+import { FechaPipe } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { preguntar } from '@shared/pregunta';
 import { Selector } from '@shared/selector';
@@ -18,19 +19,24 @@ interface Inventario { id: string; biblioteca: string; raiz: string; nivel: numb
 interface ErrorFila { archivo: string; fila: number; referencia: string | null; mensaje: string; }
 interface Informe { estado?: string; expedientesNuevos: number; documentosNuevos: number; versiones: number; omitidos: number; totalErrores: number; errores: ErrorFila[]; lotes?: number; }
 interface Trabajo { id: string; tipo: string; estado: string; progreso: string; porcentaje: number; error: string | null; inventario: Inventario | null; informe: Informe | null; }
-interface Ajuste { incluir: boolean; titulo: string; estado: string; nivel: string; }
+interface Ajuste { incluir: boolean; titulo: string; estado: string; nivel: string; serie: string; }
+interface Guardado { id: string; origen: string; descripcion: string; carpetas: number; archivos: number; tamano: number; creadoEn: string; conAjuste: boolean; }
+interface Mapeo {
+  defecto: { serie: string | null; nivel: string | null; unidad: string | null; responsable: string | null; tipo: string | null; estado: string | null };
+  carpetas: { id: string; incluir: boolean; titulo: string | null; serie: string | null; estado: string | null; nivel: string | null }[] | null;
+  versiones: boolean; columnaTipo: string | null; columnaFecha: string | null; columnaAsunto: string | null;
+}
 
 /**
- * Migración desde una biblioteca de SharePoint: se elige la biblioteca y el nivel de las carpetas que son expedientes, se lee
+ * Migración desde una biblioteca de SharePoint o una carpeta de red montada en el servidor: se elige la biblioteca y el nivel de las carpetas que son expedientes, se lee
  * el inventario, se ajusta cada carpeta y se simula. La importación corre en el servidor por lotes y se sigue aquí.
  */
 @Component({
   selector: 'app-migracion-sharepoint',
-  imports: [FormsModule, Icono, Selector, RouterLink],
+  imports: [FormsModule, Icono, Selector, RouterLink, FechaPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: [`
     .rejilla { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .75rem 1rem; }
-    .rejilla label { display: flex; flex-direction: column; gap: .3rem; }
     .ruta { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem; }
     .ruta button { background: none; border: 0; color: var(--primario, #1D2958); cursor: pointer; padding: .1rem .2rem; font: inherit; }
     .hijas { display: flex; flex-wrap: wrap; gap: .4rem; }
@@ -38,30 +44,49 @@ interface Ajuste { incluir: boolean; titulo: string; estado: string; nivel: stri
     .barra > div { height: 100%; background: var(--primario, #1D2958); transition: width .3s; }
     .tabla input[type=text] { width: 100%; min-width: 12rem; }
     .interruptor { justify-content: flex-start; }
+    .serie-celda { min-width: 14rem; }
+    .tabla td select { min-width: 7.5rem; }
   `],
   template: `
     @if (configurado() === false) {
       <div class="aviso-banda"><app-icono nombre="triangle-alert" />
-        <div>Falta configurar la conexión. En <a routerLink="/integraciones">Integraciones › Migración desde SharePoint</a> indique el inquilino, la aplicación
-          de Entra ID (con permiso de lectura sobre el sitio) y la dirección del sitio. En SharePoint solo se lee: nada se borra ni se cambia.</div></div>
+        @if (esCarpeta()) {
+          <div>Falta configurar la carpeta. En <a routerLink="/integraciones">Integraciones › Migración desde carpeta de red</a> indique la carpeta raíz tal como la ve
+            el servidor (en Docker, la carpeta de red o el NAS se monta como volumen de solo lectura). Solo se lee: nada se borra ni se mueve.</div>
+        } @else {
+          <div>Falta configurar la conexión. En <a routerLink="/integraciones">Integraciones › Migración desde SharePoint</a> indique el inquilino, la aplicación
+            de Entra ID (con permiso de lectura sobre el sitio) y la dirección del sitio. En SharePoint solo se lee: nada se borra ni se cambia.</div>
+        }</div>
     } @else if (configurado()) {
+      @if (guardados().length) {
+        <section class="tarjeta pila">
+          <div class="tarjeta-cab"><h2>Inventarios leídos antes</h2><span class="pequeno tenue">Retome uno sin volver a leer el origen; conserva el último ajuste.</span></div>
+          <div class="tabla-envoltura"><table class="tabla densa">
+            <thead><tr><th>Origen</th><th>Carpetas</th><th>Archivos</th><th>Leído</th><th></th></tr></thead>
+            <tbody>@for (g of guardados(); track g.id) {
+              <tr><td>{{ g.descripcion }}</td><td>{{ g.carpetas }}</td><td>{{ g.archivos }} · {{ mb(g.tamano) }}</td><td class="pequeno">{{ g.creadoEn | fecha }}</td>
+                <td><button class="btn sec pequeno" type="button" (click)="retomar(g)" [disabled]="ocupado()"><app-icono nombre="refresh-cw" [tam]="14" />Retomar{{ g.conAjuste ? ' con su ajuste' : '' }}</button></td></tr>
+            }</tbody>
+          </table></div>
+        </section>
+      }
       <section class="tarjeta pila">
         <div class="tarjeta-cab"><h2>1. Qué leer</h2>@if (sitio()) { <span class="pequeno tenue">{{ sitio() }}</span> }</div>
         <div class="rejilla">
-          <label>Biblioteca de documentos
-            <select [ngModel]="biblioteca()" (ngModelChange)="elegirBiblioteca($event)" [disabled]="ocupado()">
-              <option value="">Elija…</option>
-              @for (b of bibliotecas(); track b.id) { <option [value]="b.id">{{ b.nombre }}</option> }
-            </select></label>
-          <label>Las carpetas de expediente están en el nivel
-            <select [ngModel]="nivel()" (ngModelChange)="nivel.set(+$event)" [disabled]="ocupado()">
+          @if (!esCarpeta()) {
+            <label class="campo"><span>Biblioteca de documentos</span><select [ngModel]="biblioteca()" (ngModelChange)="elegirBiblioteca($event)" [disabled]="ocupado()">
+                <option value="">Elija…</option>
+                @for (b of bibliotecas(); track b.id) { <option [value]="b.id">{{ b.nombre }}</option> }
+              </select></label>
+          }
+          <label class="campo"><span>Las carpetas de expediente están en el nivel</span><select [ngModel]="nivel()" (ngModelChange)="nivel.set(+$event)" [disabled]="ocupado()">
               <option [value]="1">1 · cada carpeta de la raíz es un expediente</option>
               <option [value]="2">2 · hay un nivel intermedio (por ejemplo, el año)</option>
               <option [value]="3">3 · dos niveles intermedios (año › unidad)</option>
               <option [value]="4">4</option><option [value]="5">5</option>
             </select></label>
         </div>
-        @if (biblioteca()) {
+        @if (biblioteca() || esCarpeta()) {
           <div class="pila" style="gap:.4rem">
             <div class="ruta pequeno"><b>Carpeta raíz:</b>
               <button type="button" (click)="abrir('')">{{ nombreBiblioteca() }}</button>
@@ -74,7 +99,7 @@ interface Ajuste { incluir: boolean; titulo: string; estado: string; nivel: stri
           </div>
         }
         <div class="fila-btn">
-          <button class="btn" type="button" (click)="leer()" [disabled]="!biblioteca() || ocupado()"><app-icono nombre="list-checks" [tam]="16" />Leer el sitio</button>
+          <button class="btn" type="button" (click)="leer()" [disabled]="(!biblioteca() && !esCarpeta()) || ocupado()"><app-icono nombre="list-checks" [tam]="16" />{{ esCarpeta() ? 'Leer la carpeta' : 'Leer el sitio' }}</button>
           <span class="pequeno tenue">Se leen las carpetas desde «{{ migas().length ? migas()[migas().length - 1].nombre : nombreBiblioteca() }}»; las subcarpetas de cada expediente se aplanan y su nombre queda en el asunto.</span>
         </div>
       </section>
@@ -97,35 +122,31 @@ interface Ajuste { incluir: boolean; titulo: string; estado: string; nivel: stri
           <span class="pequeno tenue">{{ incluidas() }} de {{ inv.expedientes.length }} carpetas · {{ archivosIncluidos() }} archivos · {{ mb(tamanoIncluido()) }}</span></div>
         @if (inv.sueltos) {
           <div class="aviso-banda"><app-icono nombre="triangle-alert" /><div>{{ inv.sueltos }} archivo(s) están sueltos por encima del nivel de expediente y no se migran.
-            Muévalos a una carpeta en SharePoint o elija otro nivel.</div></div>
+            Muévalos a una carpeta o elija otro nivel.</div></div>
         }
         <div class="rejilla">
-          <label>Serie documental (por defecto)<app-selector name="serie" [fuente]="series" placeholder="Busque la serie" [ngModel]="serie()" (ngModelChange)="serie.set($event ?? ''); cambio()" /></label>
-          <label>Unidad<app-selector name="unidad" [fuente]="unidades" placeholder="Unidad productora" [ngModel]="unidad()" (ngModelChange)="unidad.set($event ?? ''); cambio()" /></label>
-          <label>Responsable de los expedientes<app-selector name="responsable" [fuente]="personas" placeholder="Usted, si lo deja vacío" [ngModel]="responsable()" (ngModelChange)="responsable.set($event ?? ''); cambio()" /></label>
-          <label>Nivel de acceso
-            <select [ngModel]="nivelAcceso()" (ngModelChange)="nivelAcceso.set($event); cambio()">
+          <label class="campo"><span>Serie documental (por defecto)</span><app-selector name="serie" [fuente]="series" placeholder="Busque la serie" [ngModel]="serie()" (ngModelChange)="serie.set($event ?? ''); cambio()" /></label>
+          <label class="campo"><span>Unidad</span><app-selector name="unidad" [fuente]="unidades" placeholder="Unidad productora" [ngModel]="unidad()" (ngModelChange)="unidad.set($event ?? ''); cambio()" /></label>
+          <label class="campo"><span>Responsable de los expedientes</span><app-selector name="responsable" [fuente]="personas" placeholder="Usted, si lo deja vacío" [ngModel]="responsable()" (ngModelChange)="responsable.set($event ?? ''); cambio()" /></label>
+          <label class="campo"><span>Nivel de acceso</span><select [ngModel]="nivelAcceso()" (ngModelChange)="nivelAcceso.set($event); cambio()">
               @for (n of niveles(); track n.codigo) { <option [value]="n.codigo">{{ n.nombre }}</option> }</select></label>
-          <label>Tipo documental por defecto
-            <select [ngModel]="tipo()" (ngModelChange)="tipo.set($event); cambio()">
+          <label class="campo"><span>Tipo documental por defecto</span><select [ngModel]="tipo()" (ngModelChange)="tipo.set($event); cambio()">
               <option value="">Elija…</option>
               @for (n of tipos(); track n.codigo) { <option [value]="n.codigo">{{ n.nombre }}</option> }</select></label>
-          <label>Estado de los expedientes
-            <select [ngModel]="estado()" (ngModelChange)="estado.set($event); cambio()">
+          <label class="campo"><span>Estado de los expedientes</span><select [ngModel]="estado()" (ngModelChange)="estado.set($event); cambio()">
               <option value="cerrado">Cerrados (archivo histórico)</option><option value="abierto">Abiertos (siguen en trámite)</option></select></label>
           @if (inv.columnas.length) {
-            <label>Columna con el tipo documental
-              <select [ngModel]="colTipo()" (ngModelChange)="colTipo.set($event); cambio()">
+            <label class="campo"><span>Columna con el tipo documental</span><select [ngModel]="colTipo()" (ngModelChange)="colTipo.set($event); cambio()">
                 <option value="">— ninguna —</option>@for (c of inv.columnas; track c.nombre) { <option [value]="c.nombre">{{ c.etiqueta }}</option> }</select></label>
-            <label>Columna con la fecha del documento
-              <select [ngModel]="colFecha()" (ngModelChange)="colFecha.set($event); cambio()">
+            <label class="campo"><span>Columna con la fecha del documento</span><select [ngModel]="colFecha()" (ngModelChange)="colFecha.set($event); cambio()">
                 <option value="">— la del archivo —</option>@for (c of inv.columnas; track c.nombre) { <option [value]="c.nombre">{{ c.etiqueta }}</option> }</select></label>
-            <label>Columna con el asunto
-              <select [ngModel]="colAsunto()" (ngModelChange)="colAsunto.set($event); cambio()">
+            <label class="campo"><span>Columna con el asunto</span><select [ngModel]="colAsunto()" (ngModelChange)="colAsunto.set($event); cambio()">
                 <option value="">— el nombre de la subcarpeta —</option>@for (c of inv.columnas; track c.nombre) { <option [value]="c.nombre">{{ c.etiqueta }}</option> }</select></label>
           }
-          <label class="interruptor" style="grid-column:1/-1"><input type="checkbox" [ngModel]="versiones()" (ngModelChange)="versiones.set($event); cambio()" />
-            Traer también las versiones anteriores de cada archivo (quedan como versiones del documento)</label>
+          @if (!esCarpeta()) {
+            <label class="interruptor" style="grid-column:1/-1"><input type="checkbox" [ngModel]="versiones()" (ngModelChange)="versiones.set($event); cambio()" />
+              Traer también las versiones anteriores de cada archivo (quedan como versiones del documento)</label>
+          }
         </div>
         <p class="pequeno tenue">El título de cada documento es el nombre del archivo; la fecha, la del archivo original (o la columna elegida). Dentro de cada expediente
           los documentos se folian en orden de fecha. Si el tipo de la columna no coincide con un tipo del catálogo, se usa el tipo por defecto.</p>
@@ -133,7 +154,7 @@ interface Ajuste { incluir: boolean; titulo: string; estado: string; nivel: stri
         <div class="tabla-envoltura"><table class="tabla densa">
           <thead><tr>
             <th><input type="checkbox" aria-label="Incluir todas" [checked]="incluidas() === inv.expedientes.length" (change)="todas($any($event.target).checked)" /></th>
-            <th>Carpeta en SharePoint</th><th>Título del expediente</th><th>Archivos</th><th>Fechas</th><th>Estado</th><th>Nivel</th></tr></thead>
+            <th>Carpeta de origen</th><th>Título del expediente</th><th>Serie</th><th>Archivos</th><th>Fechas</th><th>Estado</th><th>Nivel</th></tr></thead>
           <tbody>
             @for (c of inv.expedientes; track c.id) {
               @let a = ajustes()[c.id];
@@ -141,6 +162,8 @@ interface Ajuste { incluir: boolean; titulo: string; estado: string; nivel: stri
                 <td><input type="checkbox" [attr.aria-label]="'Incluir ' + c.nombre" [ngModel]="a.incluir" (ngModelChange)="ajustar(c.id, 'incluir', $event)" /></td>
                 <td class="pequeno">{{ c.ruta }}@if (c.subcarpetas) { <br /><span class="tenue">{{ c.subcarpetas }} subcarpeta(s)</span> }</td>
                 <td><input type="text" [attr.aria-label]="'Título de ' + c.nombre" [ngModel]="a.titulo" (ngModelChange)="ajustar(c.id, 'titulo', $event)" [disabled]="!a.incluir" /></td>
+                <td class="serie-celda"><app-selector [name]="'serie-' + c.id" [fuente]="series" [etiqueta]="'Serie de ' + c.nombre" placeholder="La de por defecto"
+                  [ngModel]="a.serie" (ngModelChange)="ajustar(c.id, 'serie', $event ?? '')" [disabled]="!a.incluir" /></td>
                 <td>{{ c.archivos }}<br /><span class="pequeno tenue">{{ mb(c.tamano) }}</span></td>
                 <td class="pequeno">{{ c.desde ?? '—' }}<br />{{ c.hasta ?? '' }}</td>
                 <td><select [attr.aria-label]="'Estado de ' + c.nombre" [ngModel]="a.estado" (ngModelChange)="ajustar(c.id, 'estado', $event)" [disabled]="!a.incluir">
@@ -148,7 +171,7 @@ interface Ajuste { incluir: boolean; titulo: string; estado: string; nivel: stri
                 <td><select [attr.aria-label]="'Nivel de acceso de ' + c.nombre" [ngModel]="a.nivel" (ngModelChange)="ajustar(c.id, 'nivel', $event)" [disabled]="!a.incluir">
                   <option value="">Por defecto</option>@for (n of niveles(); track n.codigo) { <option [value]="n.codigo">{{ n.codigo }}</option> }</select></td>
               </tr>
-            } @empty { <tr><td colspan="7" class="tenue pequeno">No se encontraron carpetas en ese nivel. Pruebe con otro nivel o con otra carpeta raíz.</td></tr> }
+            } @empty { <tr><td colspan="8" class="tenue pequeno">No se encontraron carpetas en ese nivel. Pruebe con otro nivel o con otra carpeta raíz.</td></tr> }
           </tbody>
         </table></div>
 
@@ -177,7 +200,12 @@ interface Ajuste { incluir: boolean; titulo: string; estado: string; nivel: stri
     }
   `,
 })
-export class MigracionSharePoint {
+export class MigracionSharePoint implements OnInit {
+  readonly origen = input<'sharepoint' | 'carpeta'>('sharepoint');
+  /** Avisa que terminó una simulación o importación, para refrescar el historial. */
+  readonly procesado = output<void>();
+  protected readonly esCarpeta = computed(() => this.origen() === 'carpeta');
+  protected readonly guardados = signal<Guardado[]>([]);
   private readonly http = inject(HttpClient);
   private readonly avisos = inject(NotificacionesService);
   private readonly catalogos = inject(CatalogosService);
@@ -214,7 +242,7 @@ export class MigracionSharePoint {
   protected readonly simulacionLimpia = signal(false);
   private sondeo: ReturnType<typeof setTimeout> | null = null;
 
-  protected readonly nombreBiblioteca = computed(() => this.bibliotecas().find((b) => b.id === this.biblioteca())?.nombre ?? 'Biblioteca');
+  protected readonly nombreBiblioteca = computed(() => this.esCarpeta() ? 'Carpeta raíz' : this.bibliotecas().find((b) => b.id === this.biblioteca())?.nombre ?? 'Biblioteca');
   protected readonly migas = computed(() => {
     const partes = this.ruta().split('/').filter(Boolean);
     return partes.map((nombre, i) => ({ nombre, ruta: partes.slice(0, i + 1).join('/') }));
@@ -226,18 +254,48 @@ export class MigracionSharePoint {
 
   constructor() {
     inject(DestroyRef).onDestroy(() => { if (this.sondeo) clearTimeout(this.sondeo); });
+  }
+
+  ngOnInit(): void {
     void this.iniciar();
   }
 
   private async iniciar(): Promise<void> {
-    const e = await firstValueFrom(this.http.get<{ configurado: boolean; sitio: string | null }>('/api/migracion/sharepoint/estado')).catch(() => null);
+    const e = await firstValueFrom(this.http.get<{ configurado: boolean; sitio?: string | null; ruta?: string | null }>(`/api/migracion/${this.origen()}/estado`)).catch(() => null);
     this.configurado.set(e?.configurado ?? false);
-    this.sitio.set(e?.sitio ?? null);
+    this.sitio.set(e?.sitio ?? e?.ruta ?? null);
     void this.catalogos.lista('nivel_acceso').then((l) => this.niveles.set(l)).catch(() => undefined);
     void this.catalogos.lista('tipo_documental').then((l) => this.tipos.set(l)).catch(() => undefined);
     if (!e?.configurado) return;
+    void firstValueFrom(this.http.get<Guardado[]>('/api/migracion/externa/inventarios'))
+      .then((l) => this.guardados.set(l.filter((g) => g.origen === this.origen()))).catch(() => undefined);
+    if (this.esCarpeta()) { void this.abrir(''); return; }
     try { this.bibliotecas.set(await firstValueFrom(this.http.get<Biblioteca[]>('/api/migracion/sharepoint/bibliotecas'))); }
     catch (err) { this.avisos.error(mensajeError(err)); }
+  }
+
+  protected async retomar(g: Guardado): Promise<void> {
+    try {
+      const r = await firstValueFrom(this.http.get<{ trabajo: Trabajo; mapeo: Mapeo | null }>(`/api/migracion/externa/inventarios/${g.id}`));
+      this.informe.set(null);
+      this.simulacionLimpia.set(false);
+      this.trabajo.set(r.trabajo);
+      if (r.trabajo.inventario) this.cargarInventario(r.trabajo.inventario);
+      if (r.mapeo) this.aplicar(r.mapeo);
+    } catch (err) { this.avisos.error(mensajeError(err)); }
+  }
+
+  /** Vuelve a poner en la pantalla el último ajuste guardado del inventario. */
+  private aplicar(m: Mapeo): void {
+    const d = m.defecto;
+    this.serie.set(d.serie ?? ''); this.unidad.set(d.unidad ?? ''); this.responsable.set(d.responsable ?? '');
+    this.nivelAcceso.set(d.nivel ?? 'INT'); this.tipo.set(d.tipo ?? ''); this.estado.set(d.estado ?? 'cerrado');
+    this.versiones.set(m.versiones); this.colTipo.set(m.columnaTipo ?? ''); this.colFecha.set(m.columnaFecha ?? ''); this.colAsunto.set(m.columnaAsunto ?? '');
+    const previos = new Map((m.carpetas ?? []).map((c) => [c.id, c]));
+    this.ajustes.update((a) => Object.fromEntries(Object.entries(a).map(([id, v]) => {
+      const p = previos.get(id);
+      return [id, p ? { incluir: p.incluir, titulo: p.titulo ?? v.titulo, estado: p.estado ?? '', nivel: p.nivel ?? '', serie: p.serie ?? '' } : v];
+    })));
   }
 
   protected elegirBiblioteca(id: string): void {
@@ -248,9 +306,11 @@ export class MigracionSharePoint {
   protected async abrir(ruta: string): Promise<void> {
     this.ruta.set(ruta);
     this.hijas.set([]);
-    if (!this.biblioteca()) return;
+    if (!this.biblioteca() && !this.esCarpeta()) return;
     try {
-      this.hijas.set(await firstValueFrom(this.http.get<CarpetaHija[]>('/api/migracion/sharepoint/carpetas', { params: { biblioteca: this.biblioteca(), ruta } })));
+      this.hijas.set(await firstValueFrom(this.esCarpeta()
+        ? this.http.get<CarpetaHija[]>('/api/migracion/carpeta/carpetas', { params: { ruta } })
+        : this.http.get<CarpetaHija[]>('/api/migracion/sharepoint/carpetas', { params: { biblioteca: this.biblioteca(), ruta } })));
     } catch (err) { this.avisos.error(mensajeError(err)); }
   }
 
@@ -259,7 +319,9 @@ export class MigracionSharePoint {
     this.informe.set(null);
     this.simulacionLimpia.set(false);
     try {
-      const r = await firstValueFrom(this.http.post<{ trabajo: string }>('/api/migracion/sharepoint/inventario', { biblioteca: this.biblioteca(), raiz: this.ruta(), nivel: this.nivel() }));
+      const r = await firstValueFrom(this.esCarpeta()
+        ? this.http.post<{ trabajo: string }>('/api/migracion/carpeta/inventario', { raiz: this.ruta(), nivel: this.nivel() })
+        : this.http.post<{ trabajo: string }>('/api/migracion/sharepoint/inventario', { biblioteca: this.biblioteca(), raiz: this.ruta(), nivel: this.nivel() }));
       this.seguir(r.trabajo);
     } catch (err) { this.avisos.error(mensajeError(err)); }
   }
@@ -268,7 +330,7 @@ export class MigracionSharePoint {
     this.ocupado.set(true);
     const paso = async () => {
       try {
-        const t = await firstValueFrom(this.http.get<Trabajo>(`/api/migracion/sharepoint/trabajos/${id}`));
+        const t = await firstValueFrom(this.http.get<Trabajo>(`/api/migracion/externa/trabajos/${id}`));
         this.trabajo.set(t);
         if (t.estado === 'En curso') { this.sondeo = setTimeout(paso, 2000); return; }
         this.ocupado.set(false);
@@ -277,6 +339,7 @@ export class MigracionSharePoint {
           this.informe.set(t.informe);
           this.importado.set(true);
           this.simulacionLimpia.set(false);
+          this.procesado.emit();
           if (t.informe.totalErrores === 0) this.avisos.ok('Importación terminada.');
         }
       } catch (err) {
@@ -289,7 +352,7 @@ export class MigracionSharePoint {
 
   private cargarInventario(inv: Inventario): void {
     this.inventario.set(inv);
-    this.ajustes.set(Object.fromEntries(inv.expedientes.map((c) => [c.id, { incluir: c.archivos > 0, titulo: c.nombre, estado: '', nivel: '' }])));
+    this.ajustes.set(Object.fromEntries(inv.expedientes.map((c) => [c.id, { incluir: c.archivos > 0, titulo: c.nombre, estado: '', nivel: '', serie: '' }])));
     this.colTipo.set(''); this.colFecha.set(''); this.colAsunto.set('');
   }
 
@@ -316,8 +379,8 @@ export class MigracionSharePoint {
         serie: this.serie() || null, nivel: this.nivelAcceso(), unidad: this.unidad() || null, responsable: this.responsable() || null,
         tipo: this.tipo() || null, estado: this.estado(),
       },
-      carpetas: Object.entries(this.ajustes()).map(([id, a]) => ({ id, incluir: a.incluir, titulo: a.titulo || null, serie: null, estado: a.estado || null, nivel: a.nivel || null })),
-      versiones: this.versiones(), columnaTipo: this.colTipo() || null, columnaFecha: this.colFecha() || null, columnaAsunto: this.colAsunto() || null,
+      carpetas: Object.entries(this.ajustes()).map(([id, a]) => ({ id, incluir: a.incluir, titulo: a.titulo || null, serie: a.serie || null, estado: a.estado || null, nivel: a.nivel || null })),
+      versiones: this.versiones() && !this.esCarpeta(), columnaTipo: this.colTipo() || null, columnaFecha: this.colFecha() || null, columnaAsunto: this.colAsunto() || null,
     };
   }
 
@@ -326,18 +389,19 @@ export class MigracionSharePoint {
     this.ocupado.set(true);
     this.importado.set(false);
     try {
-      const r = await firstValueFrom(this.http.post<Informe>('/api/migracion/sharepoint/simular', this.mapeo()));
+      const r = await firstValueFrom(this.http.post<Informe>('/api/migracion/externa/simular', this.mapeo()));
       this.informe.set(r);
       this.simulacionLimpia.set(r.totalErrores === 0);
+      this.procesado.emit();
     } catch (err) { this.avisos.error(mensajeError(err)); }
     finally { this.ocupado.set(false); }
   }
 
   protected async importar(): Promise<void> {
-    if (!await preguntar(`¿Importar ${this.incluidas()} expediente(s) y ${this.archivosIncluidos()} documento(s) desde SharePoint? Se descargan, se analizan con el antivirus y se cifran; en SharePoint no se cambia nada.`)) return;
+    if (!await preguntar(`¿Importar ${this.incluidas()} expediente(s) y ${this.archivosIncluidos()} documento(s)? Se copian, se analizan con el antivirus y se cifran; en el origen no se cambia nada.`)) return;
     this.informe.set(null);
     try {
-      const r = await firstValueFrom(this.http.post<{ trabajo: string }>('/api/migracion/sharepoint/importar', this.mapeo()));
+      const r = await firstValueFrom(this.http.post<{ trabajo: string }>('/api/migracion/externa/importar', this.mapeo()));
       this.seguir(r.trabajo);
     } catch (err) { this.avisos.error(mensajeError(err)); }
   }

@@ -100,4 +100,87 @@ public sealed class PruebasMigracionSharePoint
     [Fact]
     public void La_entrada_conserva_el_nombre_original_sin_caracteres_peligrosos() =>
         Assert.Equal("archivos/ABC/3/a_b.pdf", MigracionSharePoint.Entrada(A("ABC", "a|b.pdf", "2024-01-01T00:00:00Z", "2024-01-01T00:00:00Z"), 3));
+
+    // ── Carpeta de red ──
+
+    private static string Arbol()
+    {
+        var raiz = Path.Combine(Path.GetTempPath(), "sgdi-prueba-carpeta-" + Guid.NewGuid().ToString("N"));
+        void F(string rel, string fecha)
+        {
+            var ruta = Path.Combine(raiz, rel.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(ruta)!);
+            File.WriteAllText(ruta, rel);
+            File.SetLastWriteTimeUtc(ruta, DateTime.Parse(fecha, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal));
+        }
+        F("2023/EXP-001/oficio.pdf", "2023-03-01T18:00:00Z");
+        F("2023/EXP-001/Anexos/plano.pdf", "2023-02-01T18:00:00Z");
+        F("2023/EXP-001/Thumbs.db", "2023-02-01T18:00:00Z");
+        F("2023/EXP-001/~$borrador.docx", "2023-02-01T18:00:00Z");
+        F("2023/EXP-002/acta.docx", "2023-05-01T18:00:00Z");
+        F("2023/suelto.pdf", "2023-05-01T18:00:00Z");
+        F("2024/EXP-003/nota.txt", "2024-01-10T18:00:00Z");
+        return raiz;
+    }
+
+    [Fact]
+    public void Carpeta_de_red_por_niveles_con_subcarpetas_y_sin_temporales()
+    {
+        var raiz = Arbol();
+        try
+        {
+            var inv = MigracionSharePoint.LeerCarpeta(raiz, "", 2, Guid.NewGuid(), Guid.NewGuid());
+            Assert.Equal("carpeta", inv.Origen);
+            Assert.Equal("FS-", inv.Prefijo);
+            Assert.Equal(["2023/EXP-001", "2023/EXP-002", "2024/EXP-003"], inv.Expedientes.Select(e => e.Ruta).ToArray());
+            Assert.Equal(1, inv.Sueltos);   // 2023/suelto.pdf queda por encima del nivel de expediente
+            var e1 = inv.Expedientes[0];
+            Assert.Equal(["plano.pdf", "oficio.pdf"], e1.Archivos.OrderBy(a => a.Fecha).Select(a => a.Nombre).ToArray());   // sin Thumbs.db ni ~$
+            Assert.Equal("Anexos", e1.Archivos.Single(a => a.Nombre == "plano.pdf").Subcarpeta);
+            // La misma ruta da siempre el mismo id: volver a leer no duplica.
+            var otra = MigracionSharePoint.LeerCarpeta(raiz, "", 2, Guid.NewGuid(), Guid.NewGuid());
+            Assert.Equal(e1.Id, otra.Expedientes[0].Id);
+            Assert.Equal(MigracionSharePoint.IdDe("2023/EXP-001/oficio.pdf"), e1.Archivos.Single(a => a.Nombre == "oficio.pdf").Id);
+
+            // Desde una subcarpeta, nivel 1.
+            var solo2023 = MigracionSharePoint.LeerCarpeta(raiz, "2023", 1, Guid.NewGuid(), Guid.NewGuid());
+            Assert.Equal(2, solo2023.Expedientes.Count);
+            Assert.Equal(e1.Id, solo2023.Expedientes[0].Id);   // la ruta relativa es la misma, el id también
+
+            var p = MigracionSharePoint.Planificar(inv, new MapeoSp(inv.Id, new DefectoSp(null, "INT", null, null, "DOC", "cerrado"), null, false, null, null, null),
+                null, null, new Dictionary<string, string>(), new Dictionary<string, string>());
+            Assert.All(p.Carpetas, c => Assert.StartsWith("FS-", c.Ref));
+            Assert.Equal("Migrado de Carpeta de red: " + inv.Biblioteca + "/2023/EXP-001", p.Carpetas[0].Descripcion);
+            var (_, docs) = MigracionSharePoint.Csvs(p, p.Carpetas.SelectMany(c => c.Archivos).ToDictionary(a => a.Id, a => (IReadOnlyList<string>)[MigracionSharePoint.Entrada(a, 1)]));
+            Assert.All(Csv.Leer(new StringReader(docs)), f => Assert.StartsWith("FS-", f["referencia"]));
+        }
+        finally { Directory.Delete(raiz, true); }
+    }
+
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("2023/EXP-001", true)]
+    [InlineData("2023\\EXP-001", true)]
+    [InlineData("../otra", false)]
+    [InlineData("2023/../../otra", false)]
+    [InlineData("./2023", false)]
+    public void La_ruta_no_sale_de_la_raiz(string relativa, bool valida)
+    {
+        var raiz = Arbol();
+        try { Assert.Equal(valida, MigracionSharePoint.RutaSegura(raiz, relativa) is not null); }
+        finally { Directory.Delete(raiz, true); }
+    }
+
+    [Fact]
+    public void El_inventario_guardado_vuelve_igual()
+    {
+        var inv = Inventario();
+        var json = System.Text.Json.JsonSerializer.Serialize(inv, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+        var vuelta = System.Text.Json.JsonSerializer.Deserialize<InventarioSp>(json, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
+        Assert.Equal("sharepoint", vuelta.Origen);
+        Assert.Equal(inv.Expedientes.Count, vuelta.Expedientes.Count);
+        var cartel = vuelta.Expedientes[0].Archivos.Single(a => a.Id == "F1");
+        Assert.Equal("Oficio", cartel.Campos["TipoDoc"]);
+        Assert.Equal(inv.Expedientes[0].Archivos[1].Fecha, cartel.Fecha);
+    }
 }

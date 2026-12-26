@@ -27,7 +27,12 @@ public sealed record ArchivoSp(string Id, string Nombre, string Subcarpeta, long
 public sealed record CarpetaSp(string Id, string Nombre, string Ruta, DateTimeOffset Creada, List<ArchivoSp> Archivos);
 public sealed record ColumnaSp(string Nombre, string Etiqueta);
 public sealed record InventarioSp(Guid Id, string SitioId, string BibliotecaId, string Biblioteca, string Raiz, int Nivel, List<CarpetaSp> Expedientes,
-    List<ColumnaSp> Columnas, bool CamposDisponibles, int Sueltos, Guid Usuario, DateTimeOffset Leido);
+    List<ColumnaSp> Columnas, bool CamposDisponibles, int Sueltos, Guid Usuario, DateTimeOffset Leido, string Origen = "sharepoint")
+{
+    /// <summary>Prefijo de las referencias de migración: el mismo elemento siempre da la misma referencia (idempotencia).</summary>
+    public string Prefijo => Origen == "carpeta" ? "FS-" : "SP-";
+    public string Etiqueta => Origen == "carpeta" ? "Carpeta de red" : "SharePoint";
+}
 
 // ── Lo que la persona decide en la pantalla ──
 public sealed record DefectoSp(string? Serie, string? Nivel, Guid? Unidad, Guid? Responsable, string? Tipo, string? Estado);
@@ -69,10 +74,43 @@ public static class MigracionSharePoint
         g.MapGet("/bibliotecas", Bibliotecas);
         g.MapGet("/carpetas", Carpetas);
         g.MapPost("/inventario", Inventario);
-        g.MapGet("/trabajos/{id:guid}", (Guid id, HttpContext http) =>
+
+        // Carpeta de red o NAS montada en el servidor (Migracion:Carpeta:Ruta): solo se lee, sin salir de esa raíz.
+        var c = app.MapGroup("/api/migracion/carpeta").WithTags("Migración").RequierePermiso(Permisos.MigracionEjecutar);
+        c.MapGet("/estado", (IConfiguration config) => Results.Ok(new { configurado = BaseCarpeta(config) is not null, ruta = config[ClaveCarpeta] }));
+        c.MapGet("/carpetas", CarpetasLocales);
+        c.MapPost("/inventario", InventarioCarpeta);
+
+        // Lo común a cualquier origen: seguimiento, inventarios guardados, simulación e importación.
+        var x = app.MapGroup("/api/migracion/externa").WithTags("Migración").RequierePermiso(Permisos.MigracionEjecutar);
+        x.MapGet("/trabajos/{id:guid}", (Guid id, HttpContext http) =>
             Trabajos.TryGetValue(id, out var t) && t.Usuario == http.User.IdObligatorio() ? Results.Ok(Resumen(t)) : Results.NotFound());
-        g.MapPost("/simular", Simular);
-        g.MapPost("/importar", Importar);
+        x.MapGet("/inventarios", Recientes);
+        x.MapGet("/inventarios/{id:guid}", Retomar);
+        x.MapPost("/simular", Simular);
+        x.MapPost("/importar", Importar);
+    }
+
+    private const string ClaveCarpeta = CatalogoAjustes.GrupoMigracionCarpeta + ":Ruta";
+
+    /// <summary>Raíz configurada para migrar desde carpetas, o null si no hay o no existe.</summary>
+    private static string? BaseCarpeta(IConfiguration c) =>
+        c[ClaveCarpeta] is { Length: > 0 } r && Directory.Exists(r) ? Path.GetFullPath(r) : null;
+
+    /// <summary>
+    /// Ruta absoluta de <paramref name="relativa"/> dentro de <paramref name="raiz"/>, o null si intenta salir de ella
+    /// («..», rutas absolutas) o pasa por un enlace simbólico.
+    /// </summary>
+    public static string? RutaSegura(string raiz, string? relativa)
+    {
+        var baseCompleta = Path.GetFullPath(raiz).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var rel = (relativa ?? "").Replace('\\', '/').Trim('/');
+        if (rel.Split('/').Any(p => p is ".." or ".") || Path.IsPathRooted(rel)) return null;
+        var completa = Path.GetFullPath(Path.Combine(baseCompleta, rel));
+        if (completa != baseCompleta && !completa.StartsWith(baseCompleta + Path.DirectorySeparatorChar, StringComparison.Ordinal)) return null;
+        for (var d = new DirectoryInfo(completa); d is not null && d.FullName.Length > baseCompleta.Length; d = d.Parent)
+            if (d.Exists && d.Attributes.HasFlag(FileAttributes.ReparsePoint)) return null;
+        return completa;
     }
 
     private static readonly string[] CamposConfig = ["InquilinoId", "ClienteId", "ClienteSecreto", "Sitio"];
@@ -127,19 +165,172 @@ public static class MigracionSharePoint
         var log = logs.CreateLogger("MigracionSharePoint");
         _ = Task.Run(async () =>
         {
-            try { t.Inventario = await LeerInventarioAsync(new Graph(config, fabrica), s, t, vida.ApplicationStopping); t.Estado = "Terminado"; t.Porcentaje = 100; }
+            try
+            {
+                var inv = await LeerInventarioAsync(new Graph(config, fabrica), s, t, vida.ApplicationStopping);
+                await GuardarInventarioAsync(alcances, inv, $"SharePoint: {inv.Biblioteca}{(inv.Raiz.Length > 0 ? "/" + inv.Raiz : "")} (nivel {inv.Nivel})", vida.ApplicationStopping);
+                t.Inventario = inv; t.Estado = "Terminado"; t.Porcentaje = 100;
+            }
             catch (Exception e) when (e is SharePointException or HttpRequestException or AuthenticationFailedException or TaskCanceledException)
             {
                 t.Estado = "Error"; t.Error = e.Message;
                 log.LogWarning(e, "No se pudo leer el inventario de SharePoint.");
             }
         });
-        return Results.Accepted($"/api/migracion/sharepoint/trabajos/{t.Id}", new { trabajo = t.Id });
+        return Results.Accepted($"/api/migracion/externa/trabajos/{t.Id}", new { trabajo = t.Id });
+    }
+
+    private static IResult CarpetasLocales(string? ruta, IConfiguration config)
+    {
+        if (BaseCarpeta(config) is not { } raiz) return Respuestas.Error("Configure primero la integración «Migración desde carpeta de red» (Administración › Integraciones).", 409);
+        if (RutaSegura(raiz, ruta) is not { } dir || !Directory.Exists(dir)) return Respuestas.Error("La carpeta no existe dentro de la raíz configurada.", 404);
+        var lista = new DirectoryInfo(dir).EnumerateDirectories()
+            .Where(d => !d.Attributes.HasFlag(FileAttributes.Hidden) && !d.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            .Select(d => new CarpetaHija(d.Name, Unir(ruta?.Trim('/'), d.Name), Contar(d)))
+            .OrderBy(d => d.Nombre, StringComparer.CurrentCultureIgnoreCase).Take(2000).ToList();
+        return Results.Ok(lista);
+
+        static int Contar(DirectoryInfo d) { try { return d.EnumerateFileSystemInfos().Take(10000).Count(); } catch (UnauthorizedAccessException) { return 0; } }
+    }
+
+    public sealed record SolicitudCarpeta(string? Raiz, int Nivel);
+
+    private static IResult InventarioCarpeta(SolicitudCarpeta s, HttpContext http, IConfiguration config, IServiceScopeFactory alcances, IHostApplicationLifetime vida, ILoggerFactory logs)
+    {
+        if (BaseCarpeta(config) is not { } raiz) return Respuestas.Error("Configure primero la integración «Migración desde carpeta de red».", 409);
+        if (s.Nivel is < 1 or > 5) return Respuestas.Error("El nivel de las carpetas de expediente va de 1 a 5.");
+        if (RutaSegura(raiz, s.Raiz) is null) return Respuestas.Error("La carpeta no está dentro de la raíz configurada.");
+        Limpiar();
+        var t = new Trabajo { Tipo = "inventario", Usuario = http.User.IdObligatorio() };
+        Trabajos[t.Id] = t;
+        var log = logs.CreateLogger("MigracionSharePoint");
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var inv = LeerCarpeta(raiz, s.Raiz, s.Nivel, t.Id, t.Usuario, p => t.Progreso = p, vida.ApplicationStopping);
+                await GuardarInventarioAsync(alcances, inv, $"Carpeta: {(inv.Raiz.Length > 0 ? inv.Raiz : "(raíz)")} (nivel {inv.Nivel})", vida.ApplicationStopping);
+                t.Inventario = inv; t.Estado = "Terminado"; t.Porcentaje = 100;
+                t.Progreso = $"Listo: {inv.Expedientes.Count} carpetas de expediente y {inv.Expedientes.Sum(e => e.Archivos.Count)} archivos.";
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or OperationCanceledException)
+            {
+                t.Estado = "Error"; t.Error = e is UnauthorizedAccessException ? "El servidor no tiene permiso para leer alguna carpeta: " + e.Message : e.Message;
+                log.LogWarning(e, "No se pudo leer el inventario de la carpeta.");
+            }
+        });
+        return Results.Accepted($"/api/migracion/externa/trabajos/{t.Id}", new { trabajo = t.Id });
+    }
+
+    /// <summary>Recorre la carpeta: cada subcarpeta del nivel indicado es un expediente y sus archivos (con subcarpetas) sus documentos.</summary>
+    public static InventarioSp LeerCarpeta(string raiz, string? relativa, int nivel, Guid id, Guid usuario, Action<string>? progreso = null, CancellationToken ct = default)
+    {
+        var rel = (relativa ?? "").Replace('\\', '/').Trim('/');
+        var inicio = RutaSegura(raiz, rel) ?? throw new IOException("La carpeta no está dentro de la raíz configurada.");
+        var expedientes = new List<CarpetaSp>();
+        var sueltos = 0;
+        var opciones = new EnumerationOptions { IgnoreInaccessible = false, AttributesToSkip = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint };
+
+        void Archivos(CarpetaSp exp, DirectoryInfo d, string sub)
+        {
+            ct.ThrowIfCancellationRequested();
+            foreach (var f in d.EnumerateFiles("*", opciones).Where(f => !Ignorado(f.Name)).OrderBy(f => f.Name, StringComparer.Ordinal))
+            {
+                var relArchivo = Unir(Unir(exp.Ruta, sub), f.Name);
+                var creado = new DateTimeOffset(f.CreationTimeUtc, TimeSpan.Zero);
+                var modificado = new DateTimeOffset(f.LastWriteTimeUtc, TimeSpan.Zero);
+                exp.Archivos.Add(new ArchivoSp(IdDe(relArchivo), f.Name, sub, f.Length, creado < modificado ? creado : modificado, modificado, null, null, new Dictionary<string, string>()));
+            }
+            foreach (var h in d.EnumerateDirectories("*", opciones).OrderBy(h => h.Name, StringComparer.Ordinal)) Archivos(exp, h, Unir(sub, h.Name));
+            progreso?.Invoke($"{expedientes.Count} carpetas de expediente y {expedientes.Sum(e => e.Archivos.Count)} archivos leídos…");
+        }
+
+        void Nivel(DirectoryInfo d, string ruta, int n)
+        {
+            sueltos += d.EnumerateFiles("*", opciones).Count(f => !Ignorado(f.Name));
+            foreach (var h in d.EnumerateDirectories("*", opciones).OrderBy(h => h.Name, StringComparer.CurrentCultureIgnoreCase))
+            {
+                var r = Unir(ruta, h.Name);
+                if (n == nivel)
+                {
+                    var exp = new CarpetaSp(IdDe(r), h.Name, r, new DateTimeOffset(h.CreationTimeUtc, TimeSpan.Zero), []);
+                    expedientes.Add(exp);
+                    Archivos(exp, h, "");
+                }
+                else Nivel(h, r, n + 1);
+            }
+        }
+
+        Nivel(new DirectoryInfo(inicio), rel, 1);
+        return new InventarioSp(id, "", "", Path.GetFileName(raiz.TrimEnd('/', '\\')) is { Length: > 0 } nb ? nb : "Carpeta", rel, nivel, expedientes, [], false, sueltos, usuario,
+            DateTimeOffset.UtcNow, "carpeta");
+    }
+
+    /// <summary>Archivos de sistema o temporales que no son documentos.</summary>
+    private static bool Ignorado(string nombre) =>
+        nombre.StartsWith("~$", StringComparison.Ordinal) || nombre.StartsWith("._", StringComparison.Ordinal) ||
+        nombre.Equals("Thumbs.db", StringComparison.OrdinalIgnoreCase) || nombre.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase) ||
+        nombre.Equals(".DS_Store", StringComparison.Ordinal) || nombre.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) || nombre.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Id estable de un elemento de carpeta: huella de su ruta relativa (la misma ruta da siempre la misma referencia).</summary>
+    public static string IdDe(string rutaRelativa) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rutaRelativa.Replace('\\', '/').Trim('/'))))[..32];
+
+    // ── Inventarios guardados ──
+
+    private static readonly JsonSerializerOptions JsonInv = new(JsonSerializerDefaults.Web);
+
+    private static async Task GuardarInventarioAsync(IServiceScopeFactory alcances, InventarioSp inv, string descripcion, CancellationToken ct)
+    {
+        await using var a = alcances.CreateAsyncScope();
+        var db = a.ServiceProvider.GetRequiredService<SgdiDbContext>();
+        db.InventariosMigracion.Add(new Dominio.Documentos.InventarioMigracion
+        {
+            Id = inv.Id, Origen = inv.Origen, Descripcion = descripcion.Length > 400 ? descripcion[..400] : descripcion, Carpetas = inv.Expedientes.Count,
+            Archivos = inv.Expedientes.Sum(e => e.Archivos.Count), Tamano = inv.Expedientes.Sum(e => e.Archivos.Sum(x => x.Tamano)),
+            Datos = JsonSerializer.Serialize(inv, JsonInv), CreadoPor = inv.Usuario,
+        });
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>El inventario de la persona: primero en memoria, si no, el guardado en la base (sobrevive a reinicios).</summary>
+    private static async Task<InventarioSp?> BuscarAsync(Guid id, Guid usuario, SgdiDbContext db, CancellationToken ct)
+    {
+        if (Trabajos.TryGetValue(id, out var t) && t.Usuario == usuario && t.Inventario is { } enMemoria) return enMemoria;
+        var datos = await db.InventariosMigracion.AsNoTracking().Where(x => x.Id == id && x.CreadoPor == usuario).Select(x => x.Datos).FirstOrDefaultAsync(ct);
+        return datos is null ? null : JsonSerializer.Deserialize<InventarioSp>(datos, JsonInv);
+    }
+
+    private static async Task GuardarMapeoAsync(SgdiDbContext db, MapeoSp m, CancellationToken ct)
+    {
+        var fila = await db.InventariosMigracion.FirstOrDefaultAsync(x => x.Id == m.Inventario, ct);
+        if (fila is null) return;
+        fila.Mapeo = JsonSerializer.Serialize(m, JsonInv);
+        await db.SaveChangesAsync(ct);
+    }
+
+    private static async Task<IResult> Recientes(HttpContext http, SgdiDbContext db, CancellationToken ct)
+    {
+        var u = http.User.IdObligatorio();
+        return Results.Ok(await db.InventariosMigracion.AsNoTracking().Where(x => x.CreadoPor == u).OrderByDescending(x => x.CreadoEn).Take(20)
+            .Select(x => new { x.Id, x.Origen, x.Descripcion, x.Carpetas, x.Archivos, x.Tamano, x.CreadoEn, conAjuste = x.Mapeo != null }).ToListAsync(ct));
+    }
+
+    private static async Task<IResult> Retomar(Guid id, HttpContext http, SgdiDbContext db, CancellationToken ct)
+    {
+        var u = http.User.IdObligatorio();
+        var fila = await db.InventariosMigracion.AsNoTracking().Where(x => x.Id == id && x.CreadoPor == u).Select(x => new { x.Datos, x.Mapeo }).FirstOrDefaultAsync(ct);
+        if (fila is null) return Results.NotFound();
+        var inv = JsonSerializer.Deserialize<InventarioSp>(fila.Datos, JsonInv)!;
+        // Se vuelve a poner en memoria como un trabajo terminado: la pantalla lo trata igual que uno recién leído.
+        var t = new Trabajo { Tipo = "inventario", Usuario = u, Estado = "Terminado", Porcentaje = 100, Progreso = "Inventario guardado.", Inventario = inv };
+        Trabajos[inv.Id] = t;
+        return Results.Ok(new { trabajo = Resumen(t), mapeo = fila.Mapeo is null ? null : JsonSerializer.Deserialize<MapeoSp>(fila.Mapeo, JsonInv) });
     }
 
     private static async Task<IResult> Simular(MapeoSp m, HttpContext http, SgdiDbContext db, ServicioMigracion migracion, IServicioParametros parametros, CancellationToken ct)
     {
-        if (Buscar(m.Inventario, http) is not { } inv) return Respuestas.Error("El inventario ya no está en memoria (el servidor se reinició o pasaron 24 horas). Vuelva a leer el sitio.", 410);
+        if (await BuscarAsync(m.Inventario, http.User.IdObligatorio(), db, ct) is not { } inv) return Respuestas.Error("No se encontró el inventario. Vuelva a leer el origen.", 410);
+        await GuardarMapeoAsync(db, m, ct);
         var plan = await PlanificarAsync(db, inv, m, ct);
         if (plan.Error is not null) return Respuestas.Error(plan.Error);
         var maximoMb = await parametros.EnteroAsync(ClavesParametro.TamanoMaximoMb, 50, ct);
@@ -157,7 +348,7 @@ public static class MigracionSharePoint
                 foreach (var a in plan.Carpetas.SelectMany(c => c.Archivos)) zip.CreateEntry(Entrada(a, 1), CompressionLevel.NoCompression);
             }
             using var lectura = ZipFile.OpenRead(temporal);
-            var r = await migracion.ProcesarAsync(lectura, $"SharePoint: {inv.Biblioteca}", Huella(temporal), http.User.IdObligatorio(), true, ct);
+            var r = await migracion.ProcesarAsync(lectura, $"{inv.Etiqueta}: {inv.Biblioteca}", Huella(temporal), http.User.IdObligatorio(), true, ct);
             if (previos.Count == 0) return Results.Ok(r);
             var errores = previos.Concat(r.Errores).Take(500).ToList();
             return Results.Ok(r with { Estado = "Con errores", Errores = errores, TotalErrores = r.TotalErrores + previos.Count });
@@ -168,12 +359,14 @@ public static class MigracionSharePoint
     private static async Task<IResult> Importar(MapeoSp m, HttpContext http, SgdiDbContext db, IServicioParametros parametros, IConfiguration config,
         IHttpClientFactory fabrica, IServiceScopeFactory alcances, IHostApplicationLifetime vida, ILoggerFactory logs, CancellationToken ct)
     {
-        if (Buscar(m.Inventario, http) is not { } inv) return Respuestas.Error("El inventario ya no está en memoria. Vuelva a leer el sitio.", 410);
+        if (await BuscarAsync(m.Inventario, http.User.IdObligatorio(), db, ct) is not { } inv) return Respuestas.Error("No se encontró el inventario. Vuelva a leer el origen.", 410);
+        await GuardarMapeoAsync(db, m, ct);
         var plan = await PlanificarAsync(db, inv, m, ct);
         if (plan.Error is not null) return Respuestas.Error(plan.Error);
         var maximoMb = await parametros.EnteroAsync(ClavesParametro.TamanoMaximoMb, 50, ct);
         if (Grandes(plan, maximoMb) is { Count: > 0 } g) return Respuestas.Error($"{g.Count} archivo(s) superan {maximoMb} MB. Simule para ver cuáles.");
-        if (!UnaImportacion.Wait(0)) return Respuestas.Error("Ya hay una importación desde SharePoint en curso. Espere a que termine.", 409);
+        if (inv.Origen == "carpeta" && BaseCarpeta(config) is null) return Respuestas.Error("La carpeta de origen ya no está disponible en el servidor.", 409);
+        if (!UnaImportacion.Wait(0)) return Respuestas.Error("Ya hay una migración externa en curso. Espere a que termine.", 409);
         var t = new Trabajo { Tipo = "importacion", Usuario = http.User.IdObligatorio() };
         Trabajos[t.Id] = t;
         var log = logs.CreateLogger("MigracionSharePoint");
@@ -181,18 +374,18 @@ public static class MigracionSharePoint
         {
             try
             {
-                await ImportarAsync(new Graph(config, fabrica), alcances, plan, inv, m.Versiones, t, vida.ApplicationStopping);
+                await ImportarAsync(inv.Origen == "carpeta" ? null : new Graph(config, fabrica), BaseCarpeta(config), alcances, plan, inv, m.Versiones, t, vida.ApplicationStopping);
                 t.Estado = t.Informes.Any(i => i.TotalErrores > 0) ? "Terminado con errores" : "Terminado";
                 t.Porcentaje = 100;
             }
             catch (Exception e)
             {
                 t.Estado = "Error"; t.Error = e is SharePointException or HttpRequestException ? e.Message : "La importación se detuvo: " + e.Message;
-                log.LogError(e, "Importación desde SharePoint detenida.");
+                log.LogError(e, "Migración externa detenida.");
             }
             finally { UnaImportacion.Release(); }
         });
-        return Results.Accepted($"/api/migracion/sharepoint/trabajos/{t.Id}", new { trabajo = t.Id });
+        return Results.Accepted($"/api/migracion/externa/trabajos/{t.Id}", new { trabajo = t.Id });
     }
 
     // ───────────────────────── Inventario ─────────────────────────
@@ -306,9 +499,10 @@ public static class MigracionSharePoint
     // ───────────────────────── Plan y paquete ─────────────────────────
 
     /// <summary>Lo que se va a migrar, ya resuelto contra los catálogos: carpeta → expediente con sus valores finales.</summary>
-    public sealed record CarpetaPlan(string Ref, string Titulo, string Descripcion, string? Serie, string Nivel, bool Cerrado, List<ArchivoSp> Archivos);
+    public sealed record CarpetaPlan(string Ref, string Titulo, string Descripcion, string? Serie, string Nivel, bool Cerrado, List<ArchivoSp> Archivos, string Ruta = "");
     public sealed record Plan(List<CarpetaPlan> Carpetas, string? Unidad, string? Responsable, string TipoDefecto, string? ColumnaTipo, string? ColumnaFecha,
-        string? ColumnaAsunto, IReadOnlyDictionary<string, string> Tipos, IReadOnlyDictionary<string, string> Usuarios, string? Error = null);
+        string? ColumnaAsunto, IReadOnlyDictionary<string, string> Tipos, IReadOnlyDictionary<string, string> Usuarios, string? Error = null,
+        string Prefijo = "SP-", string Etiqueta = "SharePoint");
 
     private static async Task<Plan> PlanificarAsync(SgdiDbContext db, InventarioSp inv, MapeoSp m, CancellationToken ct)
     {
@@ -339,15 +533,15 @@ public static class MigracionSharePoint
             if (x is { Incluir: false }) continue;
             var estado = (x?.Estado is { Length: > 0 } e ? e : d.Estado ?? "cerrado").ToLowerInvariant();
             var titulo = (x?.Titulo is { Length: > 0 } t ? t : c.Nombre).Trim();
-            carpetas.Add(new CarpetaPlan($"SP-{c.Id}", titulo.Length > 300 ? titulo[..300] : titulo, $"Migrado de SharePoint: {inv.Biblioteca}/{c.Ruta}",
-                x?.Serie is { Length: > 0 } s ? s : d.Serie, (x?.Nivel is { Length: > 0 } n ? n : d.Nivel ?? "INT").ToUpperInvariant(), estado == "cerrado", c.Archivos));
+            carpetas.Add(new CarpetaPlan($"{inv.Prefijo}{c.Id}", titulo.Length > 300 ? titulo[..300] : titulo, $"Migrado de {inv.Etiqueta}: {inv.Biblioteca}/{c.Ruta}",
+                x?.Serie is { Length: > 0 } s ? s : d.Serie, (x?.Nivel is { Length: > 0 } n ? n : d.Nivel ?? "INT").ToUpperInvariant(), estado == "cerrado", c.Archivos, c.Ruta));
         }
-        return new Plan(carpetas, unidad, responsable, d.Tipo ?? "", m.ColumnaTipo, m.ColumnaFecha, m.ColumnaAsunto, tipos, usuarios);
+        return new Plan(carpetas, unidad, responsable, d.Tipo ?? "", m.ColumnaTipo, m.ColumnaFecha, m.ColumnaAsunto, tipos, usuarios, null, inv.Prefijo, inv.Etiqueta);
     }
 
     private static List<ErrorMigracion> Grandes(Plan p, int maximoMb) => p.Carpetas.SelectMany(c => c.Archivos)
         .Where(a => a.Tamano > maximoMb * 1024L * 1024L)
-        .Select(a => new ErrorMigracion("SharePoint", 0, $"SP-{a.Id}", $"«{a.Nombre}» pesa {a.Tamano / 1048576.0:0.#} MB y el máximo es {maximoMb} MB (parámetro de tamaño máximo).")).ToList();
+        .Select(a => new ErrorMigracion(p.Etiqueta, 0, $"{p.Prefijo}{a.Id}", $"«{a.Nombre}» pesa {a.Tamano / 1048576.0:0.#} MB y el máximo es {maximoMb} MB (parámetro de tamaño máximo).")).ToList();
 
     /// <summary>Ruta del archivo dentro del ZIP: conserva el nombre original, que es el que queda en la versión.</summary>
     public static string Entrada(ArchivoSp a, int version) => $"archivos/{a.Id}/{version}/{Limpio(a.Nombre)}";
@@ -381,7 +575,7 @@ public static class MigracionSharePoint
                 if (titulo.Length == 0) titulo = a.Nombre;
                 var asunto = Campo(a, p.ColumnaAsunto) ?? (a.Subcarpeta.Length > 0 ? $"Carpeta: {a.Subcarpeta}" : null);
                 var tipo = Campo(a, p.ColumnaTipo) is { } vt && p.Tipos.TryGetValue(vt.Trim(), out var ct) ? ct : p.TipoDefecto;
-                Fila(dc, $"SP-{a.Id}", c.Ref, titulo.Length > 300 ? titulo[..300] : titulo, asunto, tipo, c.Nivel, "ELE", Iso(FechaDoc(p, a)),
+                Fila(dc, $"{p.Prefijo}{a.Id}", c.Ref, titulo.Length > 300 ? titulo[..300] : titulo, asunto, tipo, c.Nivel, "ELE", Iso(FechaDoc(p, a)),
                     "", "", "", p.Unidad, c.Serie, string.Join('|', archivos[a.Id]), "",
                     a.CorreoAutor is { } co && p.Usuarios.TryGetValue(co, out var un) ? un : "", "", "");
             }
@@ -422,15 +616,16 @@ public static class MigracionSharePoint
 
     // ───────────────────────── Importación por lotes ─────────────────────────
 
-    private static async Task ImportarAsync(Graph g, IServiceScopeFactory alcances, Plan plan, InventarioSp inv, bool versiones, Trabajo t, CancellationToken ct)
+    private static async Task ImportarAsync(Graph? g, string? baseCarpeta, IServiceScopeFactory alcances, Plan plan, InventarioSp inv, bool versiones, Trabajo t, CancellationToken ct)
     {
-        // Lo ya migrado se salta sin descargarlo: la referencia es el id del elemento de SharePoint. (Copias: el inventario no se toca.)
+        var pre = plan.Prefijo;
+        // Lo ya migrado se salta sin descargarlo: la referencia es el id del elemento en el origen. (Copias: el inventario no se toca.)
         await using (var a0 = alcances.CreateAsyncScope())
         {
             var db0 = a0.ServiceProvider.GetRequiredService<SgdiDbContext>();
-            var refs = plan.Carpetas.SelectMany(c => c.Archivos).Select(a => $"SP-{a.Id}").ToList();
+            var refs = plan.Carpetas.SelectMany(c => c.Archivos).Select(a => $"{pre}{a.Id}").ToList();
             var ya = (await db0.Documentos.AsNoTracking().Where(d => d.ReferenciaMigracion != null && refs.Contains(d.ReferenciaMigracion)).Select(d => d.ReferenciaMigracion!).ToListAsync(ct)).ToHashSet();
-            plan = plan with { Carpetas = plan.Carpetas.Select(c => c with { Archivos = c.Archivos.Where(a => !ya.Contains($"SP-{a.Id}")).ToList() }).ToList() };
+            plan = plan with { Carpetas = plan.Carpetas.Select(c => c with { Archivos = c.Archivos.Where(a => !ya.Contains($"{pre}{a.Id}")).ToList() }).ToList() };
             if (ya.Count > 0) t.Progreso = $"{ya.Count} documento(s) ya migrados antes se omiten.";
         }
         // Lotes por expediente completo: cada lote es un paquete válido por sí mismo y, si uno falla, los demás siguen.
@@ -465,7 +660,7 @@ public static class MigracionSharePoint
                         t.Progreso = $"Lote {n + 1} de {lotes.Count}: descargando {hechos + 1} de {total} ({a.Nombre})";
                         t.Porcentaje = total == 0 ? 0 : (int)(hechos * 90L / total);
                         var origenes = new List<string?>();
-                        if (versiones)
+                        if (versiones && g is not null)
                         {
                             var vs = new List<VersionSp>();
                             try
@@ -482,14 +677,26 @@ public static class MigracionSharePoint
                         var rechazado = false;
                         for (var i = 0; i < origenes.Count && !rechazado; i++)
                         {
-                            var url = origenes[i] is { } vid
-                                ? $"drives/{Esc(inv.BibliotecaId)}/items/{Esc(a.Id)}/versions/{Esc(vid)}/content"
-                                : $"drives/{Esc(inv.BibliotecaId)}/items/{Esc(a.Id)}/content";
+                            var vid = origenes[i];
+                            Func<CancellationToken, Task<Stream>> abrir = g is not null
+                                ? async k => await (await g.DescargarAsync(vid is not null
+                                    ? $"drives/{Esc(inv.BibliotecaId)}/items/{Esc(a.Id)}/versions/{Esc(vid)}/content"
+                                    : $"drives/{Esc(inv.BibliotecaId)}/items/{Esc(a.Id)}/content", k)).Content.ReadAsStreamAsync(k)
+                                : _ => Task.FromResult<Stream>(File.OpenRead(RutaSegura(baseCarpeta ?? throw new IOException("Sin carpeta de origen."), Unir(Unir(c.Ruta, a.Subcarpeta), a.Nombre))
+                                    ?? throw new IOException($"«{a.Nombre}» quedó fuera de la carpeta de origen.")));
                             var entrada = Entrada(a, i + 1);
-                            var amenaza = await DescargarAsync(g, url, zip, entrada, antivirus, ct);
+                            string? amenaza;
+                            try { amenaza = await DescargarAsync(abrir, zip, entrada, antivirus, ct); }
+                            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                            {
+                                // Un archivo que ya no está o no se puede leer no detiene el lote: se informa y se puede reintentar.
+                                errores.Add(new ErrorMigracion(plan.Etiqueta, 0, $"{pre}{a.Id}", $"«{c.Titulo}/{a.Nombre}» no se pudo leer: {ex.Message}"));
+                                rechazado = true;
+                                continue;
+                            }
                             if (amenaza is not null)
                             {
-                                errores.Add(new ErrorMigracion("SharePoint", 0, $"SP-{a.Id}", $"«{c.Titulo}/{a.Nombre}» rechazado por el antivirus ({amenaza}); no se migró."));
+                                errores.Add(new ErrorMigracion(plan.Etiqueta, 0, $"{pre}{a.Id}", $"«{c.Titulo}/{a.Nombre}» rechazado por el antivirus ({amenaza}); no se migró."));
                                 rechazado = true;
                             }
                             else rutas.Add(entrada);
@@ -504,27 +711,27 @@ public static class MigracionSharePoint
                 }
                 t.Progreso = $"Lote {n + 1} de {lotes.Count}: registrando y cifrando…";
                 using var lectura = ZipFile.OpenRead(temporal);
-                var r = await sp.GetRequiredService<ServicioMigracion>().ProcesarAsync(lectura, $"SharePoint: {inv.Biblioteca} (lote {n + 1} de {lotes.Count})",
+                var r = await sp.GetRequiredService<ServicioMigracion>().ProcesarAsync(lectura, $"{plan.Etiqueta}: {inv.Biblioteca} (lote {n + 1} de {lotes.Count})",
                     Huella(temporal), t.Usuario, false, ct);
                 t.Informes.Add(errores.Count == 0 ? r : r with { Errores = errores.Concat(r.Errores).Take(500).ToList(), TotalErrores = r.TotalErrores + errores.Count });
             }
             catch (SharePointException e)
             {
                 t.Informes.Add(new InformeMigracion(Guid.Empty, false, "Con errores", 0, 0, 0, 0,
-                    [new ErrorMigracion("SharePoint", 0, null, $"Lote {n + 1}: {e.Message} Vuelva a importar: lo ya migrado se omite.")], 1));
+                    [new ErrorMigracion(plan.Etiqueta, 0, null, $"Lote {n + 1}: {e.Message} Vuelva a importar: lo ya migrado se omite.")], 1));
             }
             finally { Borrar(temporal); }
         }
 
         await using var fin = alcances.CreateAsyncScope();
-        await fin.ServiceProvider.GetRequiredService<IRegistroBitacora>().RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "migracion.sharepoint",
+        await fin.ServiceProvider.GetRequiredService<IRegistroBitacora>().RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, inv.Origen == "carpeta" ? "migracion.carpeta" : "migracion.sharepoint",
             t.Informes.Any(i => i.TotalErrores > 0) ? ResultadoEvento.Fallo : ResultadoEvento.Exito, SeveridadEvento.Alta,
-            $"Migración desde SharePoint ({inv.Biblioteca}): {t.Informes.Sum(i => i.ExpedientesNuevos)} expedientes y {t.Informes.Sum(i => i.DocumentosNuevos)} documentos en {lotes.Count} lote(s); {t.Informes.Sum(i => i.TotalErrores)} errores.",
+            $"Migración desde {plan.Etiqueta} ({inv.Biblioteca}): {t.Informes.Sum(i => i.ExpedientesNuevos)} expedientes y {t.Informes.Sum(i => i.DocumentosNuevos)} documentos en {lotes.Count} lote(s); {t.Informes.Sum(i => i.TotalErrores)} errores.",
             UsuarioId: t.Usuario), ct);
     }
 
     /// <summary>Descarga un archivo a un temporal analizándolo con el antivirus (si hay) y, si está limpio, lo agrega al ZIP. Devuelve la amenaza o null.</summary>
-    private static async Task<string?> DescargarAsync(Graph g, string url, ZipArchive zip, string entrada, IAnalizadorAntivirus? antivirus, CancellationToken ct)
+    private static async Task<string?> DescargarAsync(Func<CancellationToken, Task<Stream>> abrir, ZipArchive zip, string entrada, IAnalizadorAntivirus? antivirus, CancellationToken ct)
     {
         var temporal = Path.Combine(Path.GetTempPath(), $"sgdi-sp-{Guid.NewGuid():N}.tmp");
         try
@@ -532,8 +739,7 @@ public static class MigracionSharePoint
             await using (var destino = File.Create(temporal))
             await using (var sesion = antivirus is { Configurado: true } ? await antivirus.AbrirAsync(ct) : null)
             {
-                using var r = await g.DescargarAsync(url, ct);
-                await using var origen = await r.Content.ReadAsStreamAsync(ct);
+                await using var origen = await abrir(ct);
                 var buffer = new byte[81920];
                 int leido;
                 while ((leido = await origen.ReadAsync(buffer, ct)) > 0)

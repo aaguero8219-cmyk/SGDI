@@ -214,6 +214,9 @@ maestra (KEK)** del servidor.
 1. Primero **simule**: el sistema valida todo y devuelve los errores por fila, sin guardar nada.
 2. La importación es idempotente: lo ya migrado se omite.
 3. Las fechas y el foliado se conservan.
+   Cada expediente se importa en una sola transacción, junto con todos sus documentos. Si uno falla, se deshace completo
+   y los demás siguen. El resultado queda como **Importada parcialmente**. Al volver a importar el mismo paquete, solo se
+   reintenta lo que faltó.
 4. Las columnas `area` y `proceso` ligan cada registro a su productor.
 
 ### 10.1 Desde SharePoint
@@ -241,8 +244,11 @@ SharePoint Online, sin armar el ZIP a mano. En SharePoint solo se lee: nada se b
    avisan y no se migran.
 4. Indique los valores por defecto: serie, unidad, responsable, nivel de acceso, tipo documental y estado. Si la
    biblioteca tiene columnas propias, puede tomar de ellas el tipo documental, la fecha del documento o el asunto.
-5. En la tabla, excluya carpetas o ajuste por carpeta el título, el estado y el nivel de acceso.
-6. **Simule.** No descarga nada: valida todo contra los catálogos y muestra los errores.
+5. En la tabla, excluya carpetas o ajuste por carpeta el título, la **serie**, el estado y el nivel de acceso. La
+   serie de la tabla manda sobre la de por defecto, así que una misma lectura puede repartir los expedientes en
+   varias series.
+6. **Simule.** No descarga nada: valida todo contra los catálogos y muestra los errores. Por ejemplo, sin unidad no hay
+   área productora y el sistema lo advierte.
 7. **Importe.** Corre en el servidor por lotes de hasta 1 GB y la pantalla muestra el avance.
 
 **Qué queda registrado.**
@@ -259,6 +265,37 @@ SharePoint Online, sin armar el ZIP a mano. En SharePoint solo se lee: nada se b
   se puede migrar por partes o repetir tras un error.
 
 Si la migración automática de formatos está activa, los Word y Excel que lleguen se convierten después a PDF/A.
+
+**Inventarios leídos antes.** Cada lectura se guarda en la base con el último ajuste que se simuló o importó. Así
+sobrevive a un reinicio del servidor. Arriba de la pestaña aparecen las últimas lecturas de la persona.
+**Retomar** las vuelve a cargar con su ajuste, sin leer otra vez el origen. Si en el origen se agregaron carpetas o
+archivos, lea de nuevo.
+
+### 10.2 Desde una carpeta de red
+
+La pestaña **Desde carpeta de red** hace lo mismo con expedientes guardados como carpetas en un servidor de archivos o
+NAS. Solo se lee: nada se borra ni se mueve.
+
+**Preparación (una sola vez, con TI).**
+
+1. Montar la carpeta de red en el servidor del SGDI. En Docker, se agrega como volumen de **solo lectura** al
+   contenedor `api`, por ejemplo `- /mnt/expedientes:/origen:ro`.
+2. En **Administración › Integraciones › Migración desde carpeta de red**, anotar la ruta tal como la ve el servidor
+   (en el ejemplo, `/origen`). **Probar** confirma que el servidor la lee.
+
+**Migración.** Los pasos son los mismos que desde SharePoint: elegir la carpeta raíz y el nivel, leer, ajustar,
+simular e importar. No se puede salir de la carpeta configurada; las rutas con `..` y los accesos directos se
+rechazan.
+
+**Diferencias con SharePoint.**
+
+- No hay versiones anteriores ni autor: entra el archivo tal como está y queda a nombre de quien importa.
+- La fecha del documento es la más antigua entre la de creación y la de última modificación del archivo.
+- Se ignoran los archivos ocultos y de sistema, y los temporales (`Thumbs.db`, `desktop.ini`, `~$…`, `.tmp`,
+  accesos directos `.lnk`).
+- La referencia de cada registro sale de su ruta dentro de la carpeta. Si se mueve o renombra una carpeta en el origen
+  después de migrarla, se toma como nueva.
+- La bitácora lo registra como `migracion.carpeta`.
 
 ## 11. Operación del servidor
 

@@ -23,15 +23,17 @@ interface Historial { id: string; nombreArchivo: string; simulacion: boolean; es
   template: `
     <div class="pagina-cab">
       <div><div class="ceja">Administración</div><h1>Migración de datos</h1>
-        <p>Importe expedientes y documentos de un sistema anterior con un paquete ZIP o directamente desde SharePoint. Primero se simula: no se escribe nada
+        <p>Importe expedientes y documentos de un sistema anterior con un paquete ZIP, desde una carpeta de red o directamente desde SharePoint. Primero se simula: no se escribe nada
           hasta que no haya errores. Lo ya migrado (misma referencia) se omite, así que puede importar por partes.</p></div>
       @if (origen() === 'zip') { <button class="btn sec" type="button" (click)="plantilla()"><app-icono nombre="file-down" [tam]="16" />Descargar plantilla</button> }
     </div>
     <div class="pestanas" role="tablist" aria-label="Origen de la migración" style="margin-bottom:1rem">
       <button type="button" role="tab" [attr.aria-selected]="origen() === 'zip'" (click)="origen.set('zip')"><app-icono nombre="folder-input" [tam]="14" />Paquete ZIP</button>
       <button type="button" role="tab" [attr.aria-selected]="origen() === 'sharepoint'" (click)="origen.set('sharepoint')"><app-icono nombre="building-2" [tam]="14" />Desde SharePoint</button>
+      <button type="button" role="tab" [attr.aria-selected]="origen() === 'carpeta'" (click)="origen.set('carpeta')"><app-icono nombre="folder-open" [tam]="14" />Desde carpeta de red</button>
     </div>
-    @if (origen() === 'sharepoint') { <app-migracion-sharepoint /> } @else {
+    @if (origen() === 'sharepoint') { <app-migracion-sharepoint origen="sharepoint" (procesado)="cargarHistorial()" /> }
+    @else if (origen() === 'carpeta') { <app-migracion-sharepoint origen="carpeta" (procesado)="cargarHistorial()" /> } @else {
     <section class="tarjeta pila">
       <div class="fila-btn">
         <label class="btn sec" [class.deshabilitado]="ocupado()">
@@ -80,7 +82,7 @@ interface Historial { id: string; nombreArchivo: string; simulacion: boolean; es
 export class Migracion {
   private readonly http = inject(HttpClient);
   private readonly avisos = inject(NotificacionesService);
-  protected readonly origen = signal<'zip' | 'sharepoint'>('zip');
+  protected readonly origen = signal<'zip' | 'sharepoint' | 'carpeta'>('zip');
   protected readonly archivo = signal<File | null>(null);
   protected readonly informe = signal<Informe | null>(null);
   protected readonly historial = signal<Historial[]>([]);
@@ -92,7 +94,7 @@ export class Migracion {
     void this.cargarHistorial();
   }
 
-  private async cargarHistorial(): Promise<void> {
+  protected async cargarHistorial(): Promise<void> {
     this.historial.set(await firstValueFrom(this.http.get<Historial[]>('/api/migracion')).catch(() => []));
   }
 

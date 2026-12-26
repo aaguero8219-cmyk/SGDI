@@ -45,6 +45,7 @@ public static class ProbadorIntegraciones
                 CatalogoAjustes.GrupoIa => await Ia.ClienteIa.ProbarAsync(v, ct),
                 CatalogoAjustes.GrupoOffice => await OfficeAsync(v, ct),
                 CatalogoAjustes.GrupoMigracionSharePoint => await MigracionSharePointAsync(v, ct),
+                CatalogoAjustes.GrupoMigracionCarpeta => MigracionCarpeta(v),
                 CatalogoAjustes.GrupoTranscripcion => await Ia.ClienteTranscripcion.ProbarAsync(v, ct),
                 _ when grupo.StartsWith(CatalogoAjustes.PrefijoOidc + ":", StringComparison.Ordinal) => await OidcAsync(v, ct),
                 _ => throw new InvalidOperationException("No hay prueba para este grupo."),
@@ -193,6 +194,15 @@ public static class ProbadorIntegraciones
         if (!d.IsSuccessStatusCode) throw new InvalidOperationException($"Se ve el sitio, pero no sus bibliotecas (Graph {(int)d.StatusCode}).");
         var n = (await d.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(ct)).GetProperty("value").GetArrayLength();
         return $"La aplicación lee el sitio: {n} biblioteca(s) de documentos.";
+    }
+
+    private static string MigracionCarpeta(IReadOnlyDictionary<string, string?> v)
+    {
+        var ruta = v["Ruta"];
+        if (string.IsNullOrWhiteSpace(ruta)) throw new InvalidOperationException("Falta la carpeta.");
+        if (!Directory.Exists(ruta)) throw new InvalidOperationException("La carpeta no existe o el servidor no la ve (¿está montada en el contenedor?).");
+        var carpetas = Directory.EnumerateDirectories(ruta).Take(10001).Count();
+        return $"El servidor lee la carpeta: {(carpetas > 10000 ? "más de 10 000" : carpetas.ToString(System.Globalization.CultureInfo.InvariantCulture))} subcarpeta(s) en la raíz.";
     }
 
     /// <summary>

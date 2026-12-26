@@ -18,7 +18,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226161330_NotificacionesFormales";
+    public override string LastMigrationId => "20261226184632_InventariosMigracion";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -6916,6 +6916,63 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasName("pk_importaciones_migracion");
 
                 b.ToTable("importaciones_migracion");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Documentos.InventarioMigracion", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<int>("Archivos")
+                    .HasColumnType("integer")
+                    .HasColumnName("archivos");
+
+                b.Property<int>("Carpetas")
+                    .HasColumnType("integer")
+                    .HasColumnName("carpetas");
+
+                b.Property<DateTimeOffset>("CreadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("creado_en");
+
+                b.Property<Guid>("CreadoPor")
+                    .HasColumnType("uuid")
+                    .HasColumnName("creado_por");
+
+                b.Property<string>("Datos")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("datos");
+
+                b.Property<string>("Descripcion")
+                    .IsRequired()
+                    .HasMaxLength(400)
+                    .HasColumnType("character varying(400)")
+                    .HasColumnName("descripcion");
+
+                b.Property<string>("Mapeo")
+                    .HasColumnType("text")
+                    .HasColumnName("mapeo");
+
+                b.Property<string>("Origen")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("origen");
+
+                b.Property<long>("Tamano")
+                    .HasColumnType("bigint")
+                    .HasColumnName("tamano");
+
+                b.HasKey("Id")
+                    .HasName("pk_inventarios_migracion");
+
+                b.HasIndex("CreadoPor", "CreadoEn")
+                    .HasDatabaseName("ix_inventarios_migracion_creado_por_creado_en");
+
+                b.ToTable("inventarios_migracion");
             });
 
         modelBuilder.Entity("Sgdi.Dominio.Documentos.ModeloExpediente", b =>
