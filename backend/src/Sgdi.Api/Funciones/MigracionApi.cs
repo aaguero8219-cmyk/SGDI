@@ -36,6 +36,7 @@ public static class MigracionApi
     {
         var g = app.MapGroup("/api/migracion").WithTags("Migración").RequierePermiso(Permisos.MigracionEjecutar);
         g.MapGet("/plantilla", Plantilla);
+        g.MapGet("/acta", ActaMigracion.DescargarAsync);
         g.MapGet("/", async (SgdiDbContext db, CancellationToken ct) => Results.Ok(await db.Importaciones.AsNoTracking().OrderByDescending(i => i.CreadoEn).Take(50)
             .Select(i => new { i.Id, i.NombreArchivo, i.Simulacion, i.Estado, i.ExpedientesNuevos, i.DocumentosNuevos, i.Versiones, i.Omitidos, i.Errores, i.CreadoEn, i.FinalizadoEn })
             .ToListAsync(ct)));

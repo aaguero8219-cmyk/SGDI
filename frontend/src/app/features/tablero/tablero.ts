@@ -21,6 +21,7 @@ interface Servicios {
   correo: { configurado: boolean; buzonPrueba: string | null; ultimaPrueba: Chequeo | null; enviados24h: number; errores24h: number; pendientes: number; ultimoError: string | null; ultimoErrorEn: string | null };
   antivirus: { configurado: boolean; obligatorio: boolean; ultimaPrueba: Chequeo | null; bloqueados30d: number };
   mensajeria?: { canales: string[]; enviados30d: number; fallidos30d: number } | null;
+  rubrica?: { configurado: boolean; ultimaPrueba: Chequeo | null; version: string | null } | null;
 }
 
 interface Satisfaccion {
@@ -312,6 +313,17 @@ const SERIES: { clave: Serie; nombre: string }[] = [{ clave: 'documentos', nombr
               @if (sv.antivirus.ultimaPrueba; as p) { <p class="pequeno tenue">Revisado {{ p.revisadoEn | date: 'dd/MM/yyyy HH:mm' }}: {{ p.detalle }}</p> }
               @if (puedeProbar && sv.antivirus.configurado) { <button class="btn sec chico" type="button" (click)="probar('antivirus')" [disabled]="probando()"><app-icono nombre="refresh-cw" [tam]="14" />Revisar ahora</button> }
             </div>
+            @if (sv.rubrica?.configurado) {
+              <div class="sv-item">
+                <h3><app-icono nombre="pen-line" [tam]="16" />Firma con RÚBRICA
+                  @if (sv.rubrica!.ultimaPrueba; as p) { <span class="pastilla" [class.ok]="p.ok" [class.error]="!p.ok">{{ p.ok ? 'En línea' : 'No responde' }}</span> }
+                  @else { <span class="pastilla">Sin revisar</span> }</h3>
+                <p class="pequeno">Se revisa cada 30 minutos. Si deja de responder o se vuelve a publicar, avisamos en la campana para probar una firma.</p>
+                @if (sv.rubrica!.version) { <p class="pequeno">Versión publicada: <span class="mono">{{ sv.rubrica!.version }}</span></p> }
+                @if (sv.rubrica!.ultimaPrueba; as p) { <p class="pequeno tenue">Revisado {{ p.revisadoEn | date: 'dd/MM/yyyy HH:mm' }}: {{ p.detalle }}</p> }
+                @if (puedeProbar) { <button class="btn sec chico" type="button" (click)="probar('rubrica')" [disabled]="probando()"><app-icono nombre="refresh-cw" [tam]="14" />Revisar ahora</button> }
+              </div>
+            }
             @if (sv.mensajeria; as m) {
               <div class="sv-item">
                 <h3><app-icono nombre="message-square-quote" [tam]="16" />Avisos SMS / WhatsApp
@@ -429,7 +441,7 @@ export class Tablero {
     try { this.servicios.set(await firstValueFrom(this.http.get<Servicios>('/api/estado-servicios'))); } catch { /* sin permiso o sin servicio */ }
   }
 
-  protected async probar(servicio: 'correo' | 'antivirus'): Promise<void> {
+  protected async probar(servicio: 'correo' | 'antivirus' | 'rubrica'): Promise<void> {
     this.probando.set(true);
     try {
       const r = await firstValueFrom(this.http.post<{ ok: boolean; detalle: string | null }>(`/api/estado-servicios/${servicio}/probar`, {}));

@@ -19,6 +19,7 @@ export const routes: Routes = [
   { path: 'portal/datos-abiertos', title: 'Datos abiertos', loadComponent: () => import('./features/portal/datos-abiertos').then((m) => m.DatosAbiertos) },
   { path: 'portal/cita', title: 'Cita para la ventanilla', loadComponent: () => import('./features/portal/cita').then((m) => m.CitaPortal) },
   { path: 'portal/consulta', title: 'Consultar una solicitud', data: { vista: 'consulta' }, loadComponent: () => import('./features/portal/portal').then((m) => m.Portal) },
+  { path: 'portal/compartido', title: 'Compartir con el portal', data: { vista: 'compartido' }, loadComponent: () => import('./features/portal/portal').then((m) => m.Portal) },
   { path: 'portal/presentar', title: 'Presentar sin cuenta', data: { vista: 'sinCuenta' }, loadComponent: () => import('./features/portal/portal').then((m) => m.Portal) },
   { path: 'portal/solicitudes', title: 'Mis solicitudes', data: { vista: 'solicitudes' }, loadComponent: () => import('./features/portal/portal').then((m) => m.Portal) },
   { path: 'portal/solicitudes/nueva', title: 'Nueva solicitud', data: { vista: 'nueva' }, loadComponent: () => import('./features/portal/portal').then((m) => m.Portal) },

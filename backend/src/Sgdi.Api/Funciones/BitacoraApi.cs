@@ -213,6 +213,20 @@ public static class Publico
                 Atajo("Consultar una solicitud", "Consultar", "/portal/consulta"),
                 Atajo("Verificar un documento", "Verificar", "/verificar"),
             },
+            // «Compartir › Portal» desde WhatsApp, Archivos o la galería: abre una solicitud nueva con el archivo adjunto.
+            ["share_target"] = new
+            {
+                action = "/portal/compartir",
+                method = "POST",
+                enctype = "multipart/form-data",
+                @params = new
+                {
+                    title = "titulo",
+                    text = "texto",
+                    url = "enlace",
+                    files = new[] { new { name = "archivos", accept = new[] { "application/pdf", "image/jpeg", "image/png", ".pdf", ".jpg", ".jpeg", ".png" } } },
+                },
+            },
         };
     }
 }

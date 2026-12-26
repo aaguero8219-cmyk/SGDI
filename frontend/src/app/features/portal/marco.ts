@@ -4,6 +4,7 @@ import { Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { CiudadanoService } from '@core/ciudadano';
 import { ConfiguracionService } from '@core/configuracion.service';
 import { InstalacionService, manifiestoPara } from '@core/instalacion';
+import { bajaPushCiudadano } from '@core/portal-app';
 import { AyudaChat } from './ayuda-chat';
 import { Icono } from '@shared/icono';
 
@@ -148,7 +149,9 @@ export class PortalMarco {
     return n.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join('');
   }
 
-  protected salir(): void {
+  protected async salir(): Promise<void> {
+    // Antes de borrar el token: este celular deja de recibir los avisos de esa cuenta.
+    await bajaPushCiudadano(this.http);
     this.ciudadano.salir();
     this.menu.set(false);
     void this.router.navigateByUrl('/portal');

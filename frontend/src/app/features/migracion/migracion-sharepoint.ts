@@ -17,7 +17,9 @@ interface CarpetaHija { nombre: string; ruta: string; elementos: number; }
 interface CarpetaInv { id: string; nombre: string; ruta: string; archivos: number; tamano: number; subcarpetas: number; desde: string | null; hasta: string | null; }
 interface Inventario { id: string; biblioteca: string; raiz: string; nivel: number; sueltos: number; camposDisponibles: boolean; columnas: { nombre: string; etiqueta: string }[]; expedientes: CarpetaInv[]; }
 interface ErrorFila { archivo: string; fila: number; referencia: string | null; mensaje: string; }
-interface Informe { estado?: string; expedientesNuevos: number; documentosNuevos: number; versiones: number; omitidos: number; totalErrores: number; errores: ErrorFila[]; lotes?: number; }
+interface Informe { estado?: string; expedientesNuevos: number; documentosNuevos: number; versiones: number; omitidos: number; totalErrores: number; errores: ErrorFila[]; lotes?: number; ids?: string[]; }
+interface Sugerencia { carpetas: { id: string; serie: string; confianza: number; motivo: string | null }[]; tipo: string | null; motivoTipo: string | null; analizadas: number; }
+interface Programacion { id: string; origen: string; descripcion: string; hora: number; activa: boolean; ultimaCorrida: string | null; ultimoEstado: string | null; ultimoResumen: string | null; importaciones: string[]; creadoEn: string; }
 interface Trabajo { id: string; tipo: string; estado: string; progreso: string; porcentaje: number; error: string | null; inventario: Inventario | null; informe: Informe | null; }
 interface Ajuste { incluir: boolean; titulo: string; estado: string; nivel: string; serie: string; }
 interface Guardado { id: string; origen: string; descripcion: string; carpetas: number; archivos: number; tamano: number; creadoEn: string; conAjuste: boolean; }
@@ -46,6 +48,7 @@ interface Mapeo {
     .interruptor { justify-content: flex-start; }
     .serie-celda { min-width: 14rem; }
     .tabla td select { min-width: 7.5rem; }
+    .motivo-ia { display: block; font-size: .78rem; color: var(--texto-tenue, #6b7280); margin-top: .15rem; }
   `],
   template: `
     @if (configurado() === false) {
@@ -66,6 +69,27 @@ interface Mapeo {
             <tbody>@for (g of guardados(); track g.id) {
               <tr><td>{{ g.descripcion }}</td><td>{{ g.carpetas }}</td><td>{{ g.archivos }} · {{ mb(g.tamano) }}</td><td class="pequeno">{{ g.creadoEn | fecha }}</td>
                 <td><button class="btn sec pequeno" type="button" (click)="retomar(g)" [disabled]="ocupado()"><app-icono nombre="refresh-cw" [tam]="14" />Retomar{{ g.conAjuste ? ' con su ajuste' : '' }}</button></td></tr>
+            }</tbody>
+          </table></div>
+        </section>
+      }
+      @if (programaciones().length) {
+        <section class="tarjeta pila">
+          <div class="tarjeta-cab"><h2>Migración continua</h2><span class="pequeno tenue">Cada noche se vuelve a leer el origen y se importa solo lo nuevo, con el mismo ajuste.</span></div>
+          <div class="tabla-envoltura"><table class="tabla densa">
+            <thead><tr><th>Origen</th><th>Hora</th><th>Última corrida</th><th>Resultado</th><th></th></tr></thead>
+            <tbody>@for (p of programaciones(); track p.id) {
+              <tr [class.tenue]="!p.activa"><td>{{ p.descripcion }}</td>
+                <td><select [attr.aria-label]="'Hora de ' + p.descripcion" [ngModel]="p.hora" (ngModelChange)="cambiarProgramacion(p, +$event, p.activa)">
+                  @for (h of horas; track h) { <option [value]="h">{{ h }}:00</option> }</select></td>
+                <td class="pequeno">{{ p.ultimaCorrida ? (p.ultimaCorrida | fecha) : 'Todavía no' }}</td>
+                <td class="pequeno">@if (p.ultimoEstado) { <b>{{ p.ultimoEstado }}</b> } {{ p.ultimoResumen ?? '' }}</td>
+                <td><div class="fila" style="gap:.3rem;flex-wrap:wrap">
+                  <button class="btn sec pequeno" type="button" (click)="correrAhora(p)" [disabled]="ocupado()"><app-icono nombre="refresh-cw" [tam]="14" />Correr ahora</button>
+                  @if (p.importaciones.length) { <button class="btn sec pequeno" type="button" (click)="acta(p.importaciones)"><app-icono nombre="file-text" [tam]="14" />Acta</button> }
+                  <button class="btn fantasma pequeno" type="button" (click)="cambiarProgramacion(p, p.hora, !p.activa)">{{ p.activa ? 'Pausar' : 'Reanudar' }}</button>
+                  <button class="btn fantasma pequeno" type="button" (click)="quitarProgramacion(p)" [attr.aria-label]="'Quitar la migración continua de ' + p.descripcion"><app-icono nombre="trash-2" [tam]="14" /></button>
+                </div></td></tr>
             }</tbody>
           </table></div>
         </section>
@@ -148,6 +172,10 @@ interface Mapeo {
               Traer también las versiones anteriores de cada archivo (quedan como versiones del documento)</label>
           }
         </div>
+        <div class="fila-btn">
+          <button class="btn sec" type="button" (click)="sugerir()" [disabled]="ocupado() || sugiriendo() || !inv.expedientes.length"><app-icono nombre="sparkles" [tam]="16" />{{ sugiriendo() ? 'Analizando…' : 'Sugerir series con IA' }}</button>
+          <span class="pequeno tenue">Propone la serie de cada carpeta y el tipo documental a partir de los nombres de carpetas y archivos (no se envía el contenido). Revise antes de simular.</span>
+        </div>
         <p class="pequeno tenue">El título de cada documento es el nombre del archivo; la fecha, la del archivo original (o la columna elegida). Dentro de cada expediente
           los documentos se folian en orden de fecha. Si el tipo de la columna no coincide con un tipo del catálogo, se usa el tipo por defecto.</p>
 
@@ -163,7 +191,8 @@ interface Mapeo {
                 <td class="pequeno">{{ c.ruta }}@if (c.subcarpetas) { <br /><span class="tenue">{{ c.subcarpetas }} subcarpeta(s)</span> }</td>
                 <td><input type="text" [attr.aria-label]="'Título de ' + c.nombre" [ngModel]="a.titulo" (ngModelChange)="ajustar(c.id, 'titulo', $event)" [disabled]="!a.incluir" /></td>
                 <td class="serie-celda"><app-selector [name]="'serie-' + c.id" [fuente]="series" [etiqueta]="'Serie de ' + c.nombre" placeholder="La de por defecto"
-                  [ngModel]="a.serie" (ngModelChange)="ajustar(c.id, 'serie', $event ?? '')" [disabled]="!a.incluir" /></td>
+                  [ngModel]="a.serie" (ngModelChange)="ajustar(c.id, 'serie', $event ?? '')" [disabled]="!a.incluir" />
+                  @if (motivos()[c.id]; as m) { <span class="motivo-ia"><app-icono nombre="sparkles" [tam]="11" /> {{ m }}</span> }</td>
                 <td>{{ c.archivos }}<br /><span class="pequeno tenue">{{ mb(c.tamano) }}</span></td>
                 <td class="pequeno">{{ c.desde ?? '—' }}<br />{{ c.hasta ?? '' }}</td>
                 <td><select [attr.aria-label]="'Estado de ' + c.nombre" [ngModel]="a.estado" (ngModelChange)="ajustar(c.id, 'estado', $event)" [disabled]="!a.incluir">
@@ -191,6 +220,16 @@ interface Mapeo {
           {{ i.omitidos }} ya migrados (omitidos).@if (i.lotes) { En {{ i.lotes }} lote(s). }
           @if (i.totalErrores) { <br />{{ i.totalErrores }} error(es). @if (importado()) { Corrija y vuelva a importar: lo ya migrado se omite. } }</div>
       </div>
+      @if (importado() && (i.ids?.length || inventario())) {
+        <div class="fila-btn">
+          @if (i.ids?.length) { <button class="btn sec" type="button" (click)="acta(i.ids!)"><app-icono nombre="file-text" [tam]="16" />Descargar el acta de migración</button> }
+          @if (inventario() && !programado()) {
+            <label class="campo" style="max-width:9rem"><span>Hora</span><select [ngModel]="horaProgramar()" (ngModelChange)="horaProgramar.set(+$event)">
+              @for (h of horas; track h) { <option [value]="h">{{ h }}:00</option> }</select></label>
+            <button class="btn sec" type="button" (click)="programar()" [disabled]="ocupado()"><app-icono nombre="calendar-clock" [tam]="16" />Repetir cada noche (solo lo nuevo)</button>
+          }
+        </div>
+      }
       @if (i.errores.length) {
         <div class="tabla-envoltura"><table class="tabla densa">
           <thead><tr><th>Origen</th><th>Fila</th><th>Referencia</th><th>Problema</th></tr></thead>
@@ -241,6 +280,13 @@ export class MigracionSharePoint implements OnInit {
   protected readonly importado = signal(false);
   protected readonly simulacionLimpia = signal(false);
   private sondeo: ReturnType<typeof setTimeout> | null = null;
+  protected readonly sugiriendo = signal(false);
+  protected readonly motivos = signal<Record<string, string>>({});
+  protected readonly programaciones = signal<Programacion[]>([]);
+  protected readonly horaProgramar = signal(2);
+  protected readonly horas = Array.from({ length: 24 }, (_, i) => i);
+  /** Ya se programó la migración continua de este inventario (el servidor rechaza duplicados del mismo origen). */
+  protected readonly programado = signal(false);
 
   protected readonly nombreBiblioteca = computed(() => this.esCarpeta() ? 'Carpeta raíz' : this.bibliotecas().find((b) => b.id === this.biblioteca())?.nombre ?? 'Biblioteca');
   protected readonly migas = computed(() => {
@@ -267,6 +313,7 @@ export class MigracionSharePoint implements OnInit {
     void this.catalogos.lista('nivel_acceso').then((l) => this.niveles.set(l)).catch(() => undefined);
     void this.catalogos.lista('tipo_documental').then((l) => this.tipos.set(l)).catch(() => undefined);
     if (!e?.configurado) return;
+    void this.cargarProgramaciones();
     void firstValueFrom(this.http.get<Guardado[]>('/api/migracion/externa/inventarios'))
       .then((l) => this.guardados.set(l.filter((g) => g.origen === this.origen()))).catch(() => undefined);
     if (this.esCarpeta()) { void this.abrir(''); return; }
@@ -352,6 +399,8 @@ export class MigracionSharePoint implements OnInit {
 
   private cargarInventario(inv: Inventario): void {
     this.inventario.set(inv);
+    this.programado.set(false);
+    this.motivos.set({});
     this.ajustes.set(Object.fromEntries(inv.expedientes.map((c) => [c.id, { incluir: c.archivos > 0, titulo: c.nombre, estado: '', nivel: '', serie: '' }])));
     this.colTipo.set(''); this.colFecha.set(''); this.colAsunto.set('');
   }
@@ -404,6 +453,78 @@ export class MigracionSharePoint implements OnInit {
       const r = await firstValueFrom(this.http.post<{ trabajo: string }>('/api/migracion/externa/importar', this.mapeo()));
       this.seguir(r.trabajo);
     } catch (err) { this.avisos.error(mensajeError(err)); }
+  }
+
+  // ───────────── Sugerencia con IA ─────────────
+
+  protected async sugerir(): Promise<void> {
+    const inv = this.inventario();
+    if (!inv) return;
+    this.sugiriendo.set(true);
+    try {
+      const r = await firstValueFrom(this.http.post<Sugerencia>(`/api/migracion/externa/inventarios/${inv.id}/sugerir`, {}));
+      // Solo se llenan las series vacías: lo que la persona ya eligió no se toca.
+      this.ajustes.update((a) => {
+        const n = { ...a };
+        for (const c of r.carpetas) if (n[c.id] && !n[c.id].serie) n[c.id] = { ...n[c.id], serie: c.serie };
+        return n;
+      });
+      this.motivos.set(Object.fromEntries(r.carpetas.map((c) => [c.id, `${c.motivo ?? 'Sugerida por la IA'} (${Math.round(c.confianza * 100)} %)`])));
+      if (r.tipo && !this.tipo()) this.tipo.set(r.tipo);
+      this.cambio();
+      const extra = inv.expedientes.length > r.analizadas ? ` Se analizaron las primeras ${r.analizadas} carpetas.` : '';
+      this.avisos.ok(`La IA propuso serie para ${r.carpetas.length} de ${r.analizadas} carpetas${r.tipo ? ' y el tipo documental por defecto' : ''}. Revise antes de simular.${extra}`);
+    } catch (err) { this.avisos.error(mensajeError(err)); }
+    finally { this.sugiriendo.set(false); }
+  }
+
+  // ───────────── Migración continua ─────────────
+
+  private async cargarProgramaciones(): Promise<void> {
+    const l = await firstValueFrom(this.http.get<Programacion[]>('/api/migracion/externa/programaciones')).catch(() => [] as Programacion[]);
+    this.programaciones.set(l.filter((p) => p.origen === this.origen()));
+  }
+
+  protected async programar(): Promise<void> {
+    const inv = this.inventario();
+    if (!inv) return;
+    try {
+      await firstValueFrom(this.http.post('/api/migracion/externa/programaciones', { inventario: inv.id, hora: this.horaProgramar() }));
+      this.programado.set(true);
+      this.avisos.ok(`Listo: cada noche a las ${this.horaProgramar()}:00 se importará lo nuevo. Le avisaremos en la campana.`);
+      await this.cargarProgramaciones();
+    } catch (err) { this.avisos.error(mensajeError(err)); }
+  }
+
+  protected async cambiarProgramacion(p: Programacion, hora: number, activa: boolean): Promise<void> {
+    try { await firstValueFrom(this.http.put(`/api/migracion/externa/programaciones/${p.id}`, { hora, activa })); await this.cargarProgramaciones(); }
+    catch (err) { this.avisos.error(mensajeError(err)); }
+  }
+
+  protected async quitarProgramacion(p: Programacion): Promise<void> {
+    if (!await preguntar(`¿Dejar de migrar cada noche desde «${p.descripcion}»? Lo ya migrado no cambia.`)) return;
+    try { await firstValueFrom(this.http.delete(`/api/migracion/externa/programaciones/${p.id}`)); await this.cargarProgramaciones(); }
+    catch (err) { this.avisos.error(mensajeError(err)); }
+  }
+
+  protected async correrAhora(p: Programacion): Promise<void> {
+    try {
+      await firstValueFrom(this.http.post(`/api/migracion/externa/programaciones/${p.id}/correr`, {}));
+      this.avisos.ok('Se inició la corrida. Le avisaremos en la campana cuando termine.');
+    } catch (err) { this.avisos.error(mensajeError(err)); }
+  }
+
+  // ───────────── Acta ─────────────
+
+  protected async acta(ids: string[]): Promise<void> {
+    try {
+      const blob = await firstValueFrom(this.http.get('/api/migracion/acta', { params: { ids: ids.join(',') }, responseType: 'blob' }));
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = 'acta-migracion.pdf';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) { this.avisos.error(mensajeError(err, 'No se pudo generar el acta.')); }
   }
 
   protected mb(bytes: number): string {

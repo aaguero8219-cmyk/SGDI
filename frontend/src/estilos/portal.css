@@ -398,3 +398,13 @@ app-portal-marco { display: flex; flex-direction: column; min-height: 100dvh; ba
 @media (display-mode: standalone) {
   .pt-barra { padding-top: env(safe-area-inset-top); }
 }
+
+/* Adjuntar: elegir archivo o fotografiar el documento (la cámara trasera del celular). */
+.pt-adjuntar { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .35rem; }
+.pt-adjuntar label.btn { position: relative; }
+
+/* Mi cuenta en este celular: avisos push y llaves de acceso. */
+.pt-celular { display: grid; gap: .6rem; margin-bottom: 1rem; }
+.pt-celular-fila { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.pt-celular-fila > span:first-child { flex: 1 1 16rem; display: inline-flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
+.pt-celular-llave { padding-left: 1.5rem; font-size: .92em; }

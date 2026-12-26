@@ -29,7 +29,7 @@ export const interceptorApi: HttpInterceptorFn = (req, next) => {
       catchError((err: unknown) => {
         if (!(err instanceof HttpErrorResponse)) return throwError(() => err);
         const p = (err.error ?? {}) as Problema;
-        if (err.status === 401 && tokenCiudadano() && !/\/api\/ciudadano\/(ingresar|registro|verificar|restablecer)/.test(req.url)) cerrarSesionCiudadana();
+        if (err.status === 401 && tokenCiudadano() && !/\/api\/ciudadano\/(ingresar|registro|verificar|restablecer|llave)/.test(req.url)) cerrarSesionCiudadana();
         if (err.status === 429) avisos.aviso(p.detail ?? 'Demasiados intentos seguidos. Espere un minuto e intente de nuevo.');
         else if (err.status === 0) avisos.error('No hay conexión con el servidor. Revise su red e intente de nuevo.');
         else if (err.status >= 500) avisos.error(p.detail ?? 'Error del servidor. Intente de nuevo en unos minutos.');

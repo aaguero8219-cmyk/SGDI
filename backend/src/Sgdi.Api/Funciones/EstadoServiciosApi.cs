@@ -14,7 +14,9 @@ public sealed record ChequeoDto(bool Ok, string? Detalle, DateTimeOffset Revisad
 public sealed record EstadoCorreoServicioDto(bool Configurado, string? BuzonPrueba, ChequeoDto? UltimaPrueba, int Enviados24h, int Errores24h, int Pendientes,
     string? UltimoError, DateTimeOffset? UltimoErrorEn);
 public sealed record EstadoAntivirusDto(bool Configurado, bool Obligatorio, ChequeoDto? UltimaPrueba, int Bloqueados30d);
-public sealed record EstadoServiciosDto(EstadoCorreoServicioDto Correo, EstadoAntivirusDto Antivirus, EstadoMensajeriaDto? Mensajeria = null);
+public sealed record EstadoServiciosDto(EstadoCorreoServicioDto Correo, EstadoAntivirusDto Antivirus, EstadoMensajeriaDto? Mensajeria = null, EstadoRubricaDto? Rubrica = null);
+/// <summary>Firma con RÚBRICA: salud y versión publicada (la vigilancia avisa si se vuelve a publicar).</summary>
+public sealed record EstadoRubricaDto(bool Configurado, ChequeoDto? UltimaPrueba, string? Version);
 /// <summary>Avisos por SMS/WhatsApp: canales habilitados y envíos y fallos de los últimos 30 días.</summary>
 public sealed record EstadoMensajeriaDto(IReadOnlyList<string> Canales, int Enviados30d, int Fallidos30d);
 public sealed record SolicitudPruebaCorreo([EmailAddress, MaxLength(254)] string? Destino);
@@ -28,12 +30,18 @@ public static class EstadoServiciosApi
         g.MapGet("", Estado).RequierePermiso(Permisos.ParametrosVer);
         g.MapPost("/correo/probar", ProbarCorreo).RequierePermiso(Permisos.ParametrosGestionar).RequireRateLimiting("auth");
         g.MapPost("/antivirus/probar", ProbarAntivirus).RequierePermiso(Permisos.ParametrosGestionar);
+        g.MapPost("/rubrica/probar", async (SgdiDbContext db, Sgdi.Infraestructura.FirmaDigital.ClienteRubrica rubrica, ServicioNotificaciones avisos, TimeProvider reloj, CancellationToken ct) =>
+        {
+            if (!rubrica.FirmaConfigurada) return Respuestas.Error("La firma con RÚBRICA no está configurada.", 409);
+            await EstadoServicios.VigilarRubricaAsync(db, rubrica, avisos, reloj.GetUtcNow(), ct);
+            return Results.Ok(Dto(await db.ChequeosServicio.AsNoTracking().FirstOrDefaultAsync(c => c.Servicio == EstadoServicios.Rubrica, ct)));
+        }).RequierePermiso(Permisos.ParametrosGestionar);
     }
 
     private static ChequeoDto? Dto(ChequeoServicio? c) => c is null ? null : new(c.Ok, c.Detalle, c.RevisadoEn, c.UltimoOk);
 
     private static async Task<IResult> Estado(SgdiDbContext db, IProveedorCorreo correo, IAnalizadorAntivirus antivirus, IServicioParametros parametros,
-        IProveedorMensajeria mensajeria, TimeProvider reloj, CancellationToken ct)
+        IProveedorMensajeria mensajeria, Sgdi.Infraestructura.FirmaDigital.ClienteRubrica rubrica, TimeProvider reloj, CancellationToken ct)
     {
         var ahora = reloj.GetUtcNow();
         var desde = ahora.AddHours(-24);
@@ -51,7 +59,9 @@ public static class EstadoServiciosApi
             new EstadoAntivirusDto(antivirus.Configurado, antivirus.Obligatorio, Dto(chequeos.GetValueOrDefault(EstadoServicios.Antivirus)), bloqueados),
             new EstadoMensajeriaDto(mensajeria.Canales,
                 await db.Bitacora.CountAsync(e => e.Accion == "portal.aviso_movil" && e.Fecha > ahora.AddDays(-30), ct),
-                await db.Bitacora.CountAsync(e => e.Accion == "portal.aviso_movil_fallido" && e.Fecha > ahora.AddDays(-30), ct))));
+                await db.Bitacora.CountAsync(e => e.Accion == "portal.aviso_movil_fallido" && e.Fecha > ahora.AddDays(-30), ct)),
+            new EstadoRubricaDto(rubrica.FirmaConfigurada, Dto(chequeos.GetValueOrDefault(EstadoServicios.Rubrica)),
+                chequeos.GetValueOrDefault(EstadoServicios.RubricaHuella)?.Detalle)));
     }
 
     private static async Task<IResult> ProbarCorreo(SolicitudPruebaCorreo s, HttpContext http, SgdiDbContext db, IProveedorCorreo correo, IServicioParametros parametros,

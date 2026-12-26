@@ -72,6 +72,40 @@ public sealed class ClienteRubrica(HttpClient http, IConfiguration config)
         }, estado == 400 ? 409 : 502);
     }
 
+    /// <summary>
+    /// Salud y huella del despliegue de RÚBRICA, con sus direcciones públicas (sin clave): <c>/health</c>, la versión del script de
+    /// integración, la del agente de firma y el paquete de la interfaz. Si la huella cambia, RÚBRICA se volvió a publicar y
+    /// conviene probar una firma: así se detectó que una publicación había perdido un arreglo.
+    /// </summary>
+    public async Task<(bool Sano, string? Huella, string Detalle)> DespliegueAsync(CancellationToken ct)
+    {
+        async Task<string?> Texto(string ruta)
+        {
+            try
+            {
+                using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                cts.CancelAfter(TimeSpan.FromSeconds(20));
+                using var r = await http.GetAsync(Url + ruta, cts.Token);
+                return r.IsSuccessStatusCode ? await r.Content.ReadAsStringAsync(cts.Token) : null;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { return null; }
+        }
+        var salud = await Texto("/health");
+        string? Campo(string? json, string k) { try { return json is null ? null : JsonNode.Parse(json)?[k]?.ToString(); } catch (JsonException) { return null; } }
+        var estado = Campo(salud, "status");
+        var motor = Campo(salud, "motorDss");
+        var sano = string.Equals(estado, "ok", StringComparison.OrdinalIgnoreCase) && (motor is null || string.Equals(motor, "ok", StringComparison.OrdinalIgnoreCase));
+        var integracion = Campo(await Texto("/integracion/rubrica.json"), "version");
+        var agente = Campo(await Texto("/api/agente/version"), "version");
+        var portada = await Texto("/");
+        var interfaz = portada is null ? null : System.Text.RegularExpressions.Regex.Match(portada, @"main-([A-Za-z0-9]+)\.js").Groups[1].Value;
+        var partes = new[] { integracion is null ? null : "integración " + integracion, agente is null ? null : "agente " + agente,
+            string.IsNullOrEmpty(interfaz) ? null : "interfaz " + interfaz }.Where(x => x is not null).ToList();
+        var huella = partes.Count == 0 ? null : string.Join(" · ", partes);
+        var detalle = salud is null ? "RÚBRICA no respondió." : sano ? "RÚBRICA responde y su motor de firma está en línea." : $"RÚBRICA responde con problemas (estado {estado ?? "?"}, motor {motor ?? "?"}).";
+        return (sano, huella, detalle);
+    }
+
     /// <summary>Comprueba la clave de API. Devuelve el nombre del sistema y la URL de retorno permitida.</summary>
     public async Task<(string? Sistema, string? UrlRetornoPermitida)> PingAsync(CancellationToken ct)
     {

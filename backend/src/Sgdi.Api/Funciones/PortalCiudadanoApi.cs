@@ -14,6 +14,7 @@ using Sgdi.Dominio.Bitacora;
 using Sgdi.Dominio.Documentos;
 using Sgdi.Dominio.Seguridad;
 using Sgdi.Infraestructura.Almacenamiento;
+using Sgdi.Infraestructura.Antivirus;
 using Sgdi.Infraestructura.Bitacora;
 using Sgdi.Infraestructura.Datos;
 using Sgdi.Infraestructura.Archivo;
@@ -64,7 +65,7 @@ public static class PortalCiudadanoApi
     public const string Esquema = "Ciudadano";
     public const string Canal = "Portal ciudadano";
     private const string ReclamoCuenta = "cid";
-    private const string ReclamoTipo = "tipo";
+    internal const string ReclamoTipo = "tipo";
     private static readonly PasswordHasher<CuentaCiudadana> Hasher = new(Microsoft.Extensions.Options.Options.Create(new PasswordHasherOptions { IterationCount = ServicioContrasenas.Iteraciones }));
     private static readonly string HashFicticio = Hasher.HashPassword(new CuentaCiudadana { Correo = "-", NombreCompleto = "-", HashContrasena = "-" }, Guid.NewGuid().ToString());
     private static readonly TimeSpan VigenciaCodigo = TimeSpan.FromMinutes(15);
@@ -112,6 +113,7 @@ public static class PortalCiudadanoApi
         g.MapGet("/solicitudes/{codigo}", MiSolicitud);
         g.MapPost("/solicitudes/{codigo}/subsanar", Subsanar);
         g.MapGet("/solicitudes/{codigo}/documentos/{documentoId:guid}", Descargar);
+        g.MapPost("/solicitudes/{codigo}/adjuntos", AdjuntarConCuenta).DisableAntiforgery();
         // Gobiernos locales: acceso a expedientes (lista de municipalidades, solicitud, consulta).
         AccesosMunicipalesApi.MapearPortal(p, g);
     }
@@ -193,6 +195,14 @@ public static class PortalCiudadanoApi
         var parametros = sp.GetRequiredService<IServicioParametros>();
         var log = sp.GetRequiredService<ILoggerFactory>().CreateLogger("PortalCiudadano");
         if (solicitud is { } sid && tipo.StartsWith("solicitud.", StringComparison.Ordinal)) await AvisarMovilAsync(sp, sid, titulo, enlace, log, ct);
+        // Push a los celulares de la cuenta (portal instalado como app). Nunca lleva códigos de verificación.
+        if (codigo is null && !tipo.StartsWith("cuenta", StringComparison.Ordinal))
+        {
+            var destino = cuenta;
+            if (destino is null && solicitud is { } sol)
+                destino = await sp.GetRequiredService<SgdiDbContext>().Solicitudes.AsNoTracking().Where(x => x.Id == sol).Select(x => x.CuentaCiudadanaId).FirstOrDefaultAsync(ct);
+            if (destino is { } cid) await PortalAppCiudadano.EnviarAsync(sp, cid, titulo, cuerpo, enlace, ct);
+        }
         if (!correo.Configurado)
         {
             if (sp.GetRequiredService<IHostEnvironment>().IsDevelopment()) log.LogWarning("Correo sin configurar. Código para {Correo}: {Codigo} {Enlace}", para, codigo, enlace);
@@ -447,7 +457,7 @@ public static class PortalCiudadanoApi
         return Results.Ok(Emitir(c, jwt, ahora));
     }
 
-    private static CiudadanoSesionDto Emitir(CuentaCiudadana c, OpcionesJwt jwt, DateTimeOffset ahora)
+    internal static CiudadanoSesionDto Emitir(CuentaCiudadana c, OpcionesJwt jwt, DateTimeOffset ahora)
     {
         var expira = ahora + VigenciaSesion;
         var token = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
@@ -728,24 +738,101 @@ public static class PortalCiudadanoApi
         var pr = await db.PresentacionesPortal.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
         if (pr is null || pr.SolicitudId is not null || pr.Vence < ahora) return Respuestas.NoEncontrado("La solicitud pendiente");
         if (!req.HasFormContentType) return Respuestas.Validacion("archivo", "Adjunte un archivo.");
-        var form = await req.ReadFormAsync(ct);
-        var archivo = form.Files.GetFile("archivo");
-        if (archivo is null || archivo.Length == 0) return Respuestas.Validacion("archivo", "Adjunte un archivo.");
-        if (archivo.Length > MaxAdjuntoMb * 1024L * 1024L) return Respuestas.Validacion("archivo", $"El archivo supera el máximo de {MaxAdjuntoMb} MB.");
         if (await db.AdjuntosSolicitud.CountAsync(a => a.PresentacionId == id, ct) >= MaxAdjuntos)
             return Respuestas.Validacion("archivo", $"Puede adjuntar hasta {MaxAdjuntos} archivos.");
-        using var ms = new MemoryStream();
-        await archivo.CopyToAsync(ms, ct);
-        var bytes = ms.ToArray();
-        if (TipoAdjunto(bytes) is not { } tipo) return Respuestas.Validacion("archivo", "Solo se aceptan archivos PDF, JPG o PNG.");
-        var nombre = Documentos.NombreSeguro(archivo.FileName);
+        var (bytes, original, error) = await ArchivoDelFormularioAsync(await req.ReadFormAsync(ct), ct);
+        if (error is not null) return error;
+        if (TipoAdjunto(bytes!) is not { } tipo) return Respuestas.Validacion("archivo", "Solo se aceptan archivos PDF, JPG o PNG.");
+        if (await RevisarAntivirusAsync(req.HttpContext, db, bytes!, $"portal: adjunto de una solicitud sin cuenta ({pr.Correo})", ct) is { } rechazo) return rechazo;
+        var nombre = Documentos.NombreSeguro(original);
         if (!nombre.EndsWith("." + tipo.Ext, StringComparison.OrdinalIgnoreCase) && !(tipo.Ext == "jpg" && nombre.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase)))
             nombre = Path.GetFileNameWithoutExtension(nombre) + "." + tipo.Ext;
         // Pueden traer datos personales: se guardan con la regla de lo confidencial.
-        var cifrado = await almacenamiento.GuardarArchivoAsync(bytes, NivelesAcceso.Confidencial, ct);
+        var cifrado = await almacenamiento.GuardarArchivoAsync(bytes!, NivelesAcceso.Confidencial, ct);
         var a = new AdjuntoSolicitud { PresentacionId = id, NombreArchivo = nombre, TipoContenido = tipo.Tipo, Archivo = cifrado, CreadoEn = ahora };
         db.AdjuntosSolicitud.Add(a);
         await db.SaveChangesAsync(ct);
+        return Results.Ok(new { a.Id, a.NombreArchivo, Tamano = bytes!.Length });
+    }
+
+    /// <summary>Antivirus obligatorio para lo que llega del portal; si detecta algo, queda en el registro de bloqueos.</summary>
+    private static async Task<IResult?> RevisarAntivirusAsync(HttpContext http, SgdiDbContext db, byte[] bytes, string origen, CancellationToken ct)
+    {
+        if (await AccesosMunicipalesApi.AnalizarAsync(http, bytes, ct) is not { } bloqueo) return null;
+        if (bloqueo.Amenaza is { } amenaza)
+            await BloqueosAntivirus.RegistrarAsync(db, http.RequestServices.GetRequiredService<IRegistroBitacora>(), http.RequestServices.GetRequiredService<ServicioNotificaciones>(),
+                amenaza, origen, null, http.User.FindFirstValue("unique_name"), ct);
+        return bloqueo.Resultado;
+    }
+
+    public const int MaxPaginasFoto = 20;
+
+    /// <summary>
+    /// El archivo del formulario: «archivo» (PDF, JPG o PNG) o varias «paginas» (fotos de un documento tomadas con el celular),
+    /// que se unen en un solo PDF, una página por foto.
+    /// </summary>
+    private static async Task<(byte[]? Bytes, string Nombre, IResult? Error)> ArchivoDelFormularioAsync(IFormCollection form, CancellationToken ct)
+    {
+        var limite = MaxAdjuntoMb * 1024L * 1024L;
+        var paginas = form.Files.GetFiles("paginas");
+        if (paginas.Count > 0)
+        {
+            if (paginas.Count > MaxPaginasFoto) return (null, "", Respuestas.Validacion("archivo", $"Se admiten hasta {MaxPaginasFoto} fotos por documento."));
+            var imagenes = new List<byte[]>();
+            foreach (var f in paginas)
+            {
+                if (f.Length == 0 || f.Length > limite) return (null, "", Respuestas.Validacion("archivo", $"Cada foto debe pesar menos de {MaxAdjuntoMb} MB."));
+                using var mp = new MemoryStream();
+                await f.CopyToAsync(mp, ct);
+                var b = mp.ToArray();
+                if (!CapturaCamaraApi.EsJpeg(b) && !CapturaCamaraApi.EsPng(b)) return (null, "", Respuestas.Validacion("archivo", "Las fotos deben ser JPG o PNG."));
+                imagenes.Add(b);
+            }
+            var pdf = CapturaCamaraApi.ArmarPdf(imagenes, "Documento fotografiado");
+            if (pdf.Length > limite) return (null, "", Respuestas.Validacion("archivo", $"El PDF de las fotos supera {MaxAdjuntoMb} MB. Tome menos fotos o con menor resolución."));
+            var titulo = form["titulo"].ToString().Trim();
+            return (pdf, (titulo.Length > 0 ? titulo : "documento-fotografiado") + ".pdf", null);
+        }
+        var archivo = form.Files.GetFile("archivo");
+        if (archivo is null || archivo.Length == 0) return (null, "", Respuestas.Validacion("archivo", "Adjunte un archivo."));
+        if (archivo.Length > limite) return (null, "", Respuestas.Validacion("archivo", $"El archivo supera el máximo de {MaxAdjuntoMb} MB."));
+        using var ms = new MemoryStream();
+        await archivo.CopyToAsync(ms, ct);
+        return (ms.ToArray(), archivo.FileName, null);
+    }
+
+    /// <summary>Máximo de adjuntos de una solicitud con cuenta: los de la presentación y los de una aclaración.</summary>
+    public const int MaxAdjuntosConCuenta = 6;
+
+    /// <summary>
+    /// Adjunto a una solicitud propia que sigue abierta (al presentarla, o al aclarar una prevención): foto tomada con el
+    /// celular, un PDF o un archivo compartido hacia el portal. Pasa por el antivirus y se guarda como confidencial.
+    /// </summary>
+    private static async Task<IResult> AdjuntarConCuenta(string codigo, HttpRequest req, SgdiDbContext db, ServicioAlmacenamiento almacenamiento,
+        IRegistroBitacora bitacora, TimeProvider reloj, CancellationToken ct)
+    {
+        var yo = Cuenta(req.HttpContext.User);
+        var sol = await db.Solicitudes.AsNoTracking().FirstOrDefaultAsync(x => x.Codigo == codigo && x.CuentaCiudadanaId == yo, ct);
+        if (sol is null) return Respuestas.NoEncontrado("La solicitud");
+        if (sol.Estado is not (EstadoSolicitud.Recibida or EstadoSolicitud.EnTramite or EstadoSolicitud.Prevenida))
+            return Respuestas.Error("La solicitud ya se cerró: no admite más archivos.", 409);
+        if (!req.HasFormContentType) return Respuestas.Validacion("archivo", "Adjunte un archivo.");
+        if (await db.AdjuntosSolicitud.CountAsync(a => a.SolicitudId == sol.Id, ct) >= MaxAdjuntosConCuenta)
+            return Respuestas.Validacion("archivo", $"La solicitud ya tiene {MaxAdjuntosConCuenta} archivos.");
+        var (leido, original, error) = await ArchivoDelFormularioAsync(await req.ReadFormAsync(ct), ct);
+        if (error is not null) return error;
+        var bytes = leido!;
+        if (TipoAdjunto(bytes) is not { } tipo) return Respuestas.Validacion("archivo", "Solo se aceptan archivos PDF, JPG o PNG.");
+        if (await RevisarAntivirusAsync(req.HttpContext, db, bytes, $"portal: adjunto de {sol.Codigo}", ct) is { } rechazo) return rechazo;
+        var nombre = Documentos.NombreSeguro(original);
+        if (!nombre.EndsWith("." + tipo.Ext, StringComparison.OrdinalIgnoreCase) && !(tipo.Ext == "jpg" && nombre.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase)))
+            nombre = Path.GetFileNameWithoutExtension(nombre) + "." + tipo.Ext;
+        var a = new AdjuntoSolicitud { SolicitudId = sol.Id, NombreArchivo = nombre, TipoContenido = tipo.Tipo,
+            Archivo = await almacenamiento.GuardarArchivoAsync(bytes, NivelesAcceso.Confidencial, ct), CreadoEn = reloj.GetUtcNow() };
+        db.AdjuntosSolicitud.Add(a);
+        await db.SaveChangesAsync(ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "solicitud.adjunto_portal", Descripcion: $"La persona adjuntó «{nombre}» a {sol.Codigo} desde el portal.",
+            EntidadTipo: "Solicitud", EntidadId: sol.Id.ToString(), Usuario: req.HttpContext.User.FindFirstValue("unique_name")), ct);
         return Results.Ok(new { a.Id, a.NombreArchivo, Tamano = bytes.Length });
     }
 

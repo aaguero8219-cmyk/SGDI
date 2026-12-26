@@ -479,14 +479,14 @@ public static partial class AccesosMunicipalesApi
         return "WEB";
     }
 
-    private sealed record Bloqueo(IResult Resultado, string? Amenaza);
+    internal sealed record Bloqueo(IResult Resultado, string? Amenaza);
 
     /// <summary>
     /// Antivirus obligatorio para lo que llega del portal (aunque en el resto del sistema no lo sea): si el antivirus no está
     /// configurado o no responde, no se recibe. Solo en desarrollo, sin antivirus configurado, se deja pasar con una advertencia.
     /// Devuelve null si el archivo salió limpio.
     /// </summary>
-    private static async Task<Bloqueo?> AnalizarAsync(HttpContext http, byte[] bytes, CancellationToken ct)
+    internal static async Task<Bloqueo?> AnalizarAsync(HttpContext http, byte[] bytes, CancellationToken ct)
     {
         var sp = http.RequestServices;
         var av = sp.GetService<IAnalizadorAntivirus>();

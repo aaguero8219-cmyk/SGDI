@@ -67,13 +67,14 @@ interface Historial { id: string; nombreArchivo: string; simulacion: boolean; es
     <section class="tarjeta">
       <div class="tarjeta-cab"><h2>Historial</h2></div>
       <table class="tabla densa">
-        <thead><tr><th>Fecha</th><th>Paquete</th><th>Resultado</th><th>Exp.</th><th>Docs</th><th>Versiones</th><th>Omitidos</th><th>Errores</th></tr></thead>
+        <thead><tr><th>Fecha</th><th>Paquete</th><th>Resultado</th><th>Exp.</th><th>Docs</th><th>Versiones</th><th>Omitidos</th><th>Errores</th><th><span class="sr-solo">Acta</span></th></tr></thead>
         <tbody>
           @for (h of historial(); track h.id) {
             <tr><td class="pequeno">{{ h.creadoEn | fecha }}</td><td>{{ h.nombreArchivo }}</td>
               <td><span class="pastilla" [class.ok]="h.estado === 'Importada'" [class.error]="h.errores > 0">{{ h.estado }}</span></td>
-              <td>{{ h.expedientesNuevos }}</td><td>{{ h.documentosNuevos }}</td><td>{{ h.versiones }}</td><td>{{ h.omitidos }}</td><td>{{ h.errores }}</td></tr>
-          } @empty { <tr><td colspan="8" class="tenue pequeno">Sin importaciones.</td></tr> }
+              <td>{{ h.expedientesNuevos }}</td><td>{{ h.documentosNuevos }}</td><td>{{ h.versiones }}</td><td>{{ h.omitidos }}</td><td>{{ h.errores }}</td>
+              <td>@if (!h.simulacion && h.documentosNuevos + h.expedientesNuevos > 0) { <button class="btn fantasma chico" type="button" (click)="acta(h)" [attr.aria-label]="'Acta de migración de ' + h.nombreArchivo" title="Acta de migración (PDF)"><app-icono nombre="file-text" [tam]="14" /></button> }</td></tr>
+          } @empty { <tr><td colspan="9" class="tenue pequeno">Sin importaciones.</td></tr> }
         </tbody>
       </table>
     </section>
@@ -107,6 +108,12 @@ export class Migracion {
   protected async plantilla(): Promise<void> {
     try { await descargarProtegido(this.http, '/api/migracion/plantilla', 'plantilla-migracion-sgdi.zip'); } catch (e) { this.avisos.error(mensajeError(e)); }
   }
+  /** Acta de migración en PDF: lo que entró, con la huella SHA-256 de cada archivo, para firmar. */
+  protected async acta(h: Historial): Promise<void> {
+    try { await descargarProtegido(this.http, `/api/migracion/acta?ids=${h.id}`, `acta-migracion-${h.creadoEn.slice(0, 10)}.pdf`); }
+    catch (e) { this.avisos.error(mensajeError(e, 'No se pudo generar el acta.')); }
+  }
+
 
   protected async ejecutar(accion: 'simular' | 'importar'): Promise<void> {
     const f = this.archivo();

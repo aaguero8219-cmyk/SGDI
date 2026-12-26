@@ -16,6 +16,36 @@ public static class EstadoServicios
 {
     public const string Correo = "correo";
     public const string Antivirus = "antivirus";
+    public const string Rubrica = "rubrica";
+    public const string RubricaHuella = "rubrica.huella";
+
+    /// <summary>
+    /// Vigilancia de RÚBRICA (firma digital): salud y huella del despliegue. Avisa en la campana a quien administra los
+    /// parámetros cuando deja de responder, cuando vuelve, y cuando se volvió a publicar (huella distinta), para que alguien
+    /// pruebe una firma antes de que lo descubra una persona al firmar un oficio. Devuelve cuántos avisos creó.
+    /// </summary>
+    public static async Task<int> VigilarRubricaAsync(SgdiDbContext db, FirmaDigital.ClienteRubrica rubrica, ServicioNotificaciones avisos, DateTimeOffset ahora, CancellationToken ct)
+    {
+        if (!rubrica.FirmaConfigurada) return 0;
+        var (sano, huella, detalle) = await rubrica.DespliegueAsync(ct);
+        var antes = await db.ChequeosServicio.AsNoTracking().FirstOrDefaultAsync(x => x.Servicio == Rubrica, ct);
+        var huellaAntes = await db.ChequeosServicio.AsNoTracking().Where(x => x.Servicio == RubricaHuella).Select(x => x.Detalle).FirstOrDefaultAsync(ct);
+        await GuardarAsync(db, Rubrica, sano, detalle + (huella is null ? "" : $" Versión: {huella}."), ahora, ct);
+        if (huella is not null) await GuardarAsync(db, RubricaHuella, true, huella, ahora, ct);
+
+        Aviso? aviso = null;
+        if (antes is { Ok: true } && !sano)
+            aviso = new Aviso("rubrica.caida", "RÚBRICA no está disponible", $"{detalle} Mientras tanto no se puede firmar con RÚBRICA desde SGDI.", "/tablero");
+        else if (antes is { Ok: false } && sano)
+            aviso = new Aviso("rubrica.restablecida", "RÚBRICA volvió a estar disponible", "La firma con RÚBRICA responde de nuevo.", "/tablero");
+        else if (sano && huella is not null && huellaAntes is not null && huellaAntes != huella)
+            aviso = new Aviso("rubrica.actualizada", "RÚBRICA se volvió a publicar",
+                $"Cambió de «{huellaAntes}» a «{huella}». Pruebe una firma de un oficio con RÚBRICA para confirmar que sigue funcionando: una publicación anterior perdió un arreglo y salía «No es su turno».", "/tablero");
+        if (aviso is null) return 0;
+        var admins = await ConPermisoAsync(db, Permisos.ParametrosGestionar, ahora, ct);
+        await avisos.AGrupoAsync(admins, aviso, null, ct);
+        return admins.Count;
+    }
 
     public static async Task<ChequeoServicio> ProbarCorreoAsync(SgdiDbContext db, IProveedorCorreo correo, IServicioParametros parametros, string destino,
         DateTimeOffset ahora, CancellationToken ct)

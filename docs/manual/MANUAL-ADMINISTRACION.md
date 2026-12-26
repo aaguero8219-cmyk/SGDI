@@ -154,6 +154,16 @@ Ver [docs/FIRMA-DIGITAL.md](../FIRMA-DIGITAL.md).
   - restablecer credenciales.
 - **Re-sellado.** El sistema renueva los sellos de tiempo de las firmas de archivo antes de que venzan. Desde
   Almacenamiento se puede forzar.
+- **Vigilancia de RÚBRICA.** Si la firma con RÚBRICA está configurada, el sistema revisa cada 30 minutos su salud y la
+  versión que está publicada (script de integración, agente de firma e interfaz). En el **Tablero › Estado de los
+  servicios** aparece la tarjeta **Firma con RÚBRICA**, con la versión y el botón **Revisar ahora**. Quien administra los
+  parámetros recibe un aviso en la campana en tres casos:
+  - RÚBRICA deja de responder;
+  - RÚBRICA vuelve a responder;
+  - RÚBRICA se volvió a publicar (cambió la versión).
+
+  En el último caso, firme un oficio de prueba con RÚBRICA: una publicación anterior perdió un arreglo y salía
+  «No es su turno». Para desactivar la vigilancia, ponga `Rubrica:Vigilar` en `false`.
 
 ## 7. Integraciones y sistemas conectados
 
@@ -297,6 +307,55 @@ rechazan.
   después de migrarla, se toma como nueva.
 - La bitácora lo registra como `migracion.carpeta`.
 
+### 10.3 Sugerencia de series con IA
+
+En el paso **2. Cómo registrarlos**, el botón **Sugerir series con IA** propone la serie de cada carpeta y el tipo
+documental por defecto. Lo que hace:
+
+- Analiza el nombre de cada carpeta y los nombres de algunos de sus archivos. **El contenido de los documentos no se
+  envía.**
+- Analiza hasta 150 carpetas por vez.
+- Solo llena las series que estaban vacías: lo que usted ya eligió no se toca.
+- Debajo de cada serie propuesta muestra el motivo y la confianza.
+- Revise la tabla antes de simular.
+
+Requiere la IA configurada en **Integraciones › Inteligencia artificial**. La bitácora lo registra como
+`migracion.sugerencia_ia`.
+
+### 10.4 Migración continua (cada noche, solo lo nuevo)
+
+Sirve cuando el sistema anterior se sigue usando durante la transición. Después de importar, elija la **Hora** y pulse
+**Repetir cada noche (solo lo nuevo)**. Cada noche, a esa hora (hora de Costa Rica), el sistema hace lo siguiente:
+
+1. Vuelve a leer el origen con el mismo ajuste de la última simulación.
+2. Descarta lo que ya se migró: los documentos ya importados, y las carpetas cuyo expediente ya existe y no traen
+   archivos nuevos.
+3. Importa lo que queda y avisa en la campana a quien la programó, con el enlace al acta. Si no hubo novedades, no
+   avisa.
+
+Las programaciones aparecen arriba, en **Migración continua**. Ahí puede cambiar la hora, **Correr ahora**, **Pausar** o
+**Reanudar**, descargar el **Acta** de la última corrida o quitarla. Hay una programación por origen. Si a esa hora hay
+otra importación en curso, la corrida se pospone y se reintenta minutos después. Para desactivar el servicio en todo el
+servidor, ponga `Migracion:Continua` en `false`.
+
+### 10.5 Acta de migración
+
+Cada importación tiene su acta en PDF, para firmar y archivar como constancia:
+
+- **Dónde se descarga:**
+  - con el botón **Descargar el acta de migración**, al terminar una importación desde SharePoint o una carpeta;
+  - con el ícono de documento en el **Historial**, para cualquier importación;
+  - desde la tabla de migración continua, para la última corrida.
+- **Qué incluye:**
+  - el período, el origen, quién ejecutó la migración y los totales;
+  - cada expediente, con su serie y su referencia de origen;
+  - cada documento, con su expediente, su folio y la **huella SHA-256** del archivo;
+  - los errores;
+  - una **huella del conjunto** que cambia si cambia cualquier archivo de la lista.
+- **Firmas:** al final hay espacio para la firma de la jefatura de la unidad productora y la del Archivo Central.
+
+La bitácora registra cada acta generada (`migracion.acta`).
+
 ## 11. Operación del servidor
 
 Resumen. El detalle está en [deploy/LEAME.md](../../deploy/LEAME.md).
@@ -309,6 +368,14 @@ Resumen. El detalle está en [deploy/LEAME.md](../../deploy/LEAME.md).
 - **Monitoreo.** `deploy/monitoreo/vigilar.sh` en el cron avisa por Teams, Slack o correo si cae la salud, se acerca
   el vencimiento del certificado, falta espacio o falla el respaldo.
 - **Actualizaciones.** Haga un respaldo antes de actualizar. Las migraciones de la base se aplican al iniciar.
+- **Publicar en un solo paso.** `SGDI-PUBLICACION\publicar-todo.ps1` publica en este orden, deteniéndose al primer error:
+  1. Revisa que todo esté en un commit. Rechaza los cambios sin commit, salvo la configuración local.
+  2. Publica producción.
+  3. Publica el demo.
+  4. Verifica las dos publicaciones: imagen de la versión, reinicios en 0 y salud de la API. También revisa la salud
+     de RÚBRICA.
+
+  `-SinDemo` publica solo producción, y `-SoloVerificar` solo revisa lo que está corriendo.
 - **Seguridad.** Revise [docs/SEGURIDAD.md](../SEGURIDAD.md). Antes de exponer el sistema a Internet, contrate una
   prueba de penetración externa.
 - **Carga.** `deploy/carga/carga.js` (k6) mide los tiempos de respuesta con volumen real en un ambiente de pruebas.

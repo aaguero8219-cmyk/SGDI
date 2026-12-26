@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -8,11 +8,14 @@ import {
 } from '@core/ciudadano';
 import { ConfiguracionService } from '@core/configuracion.service';
 import { erroresCampo, mensajeError } from '@core/interceptor';
+import { cancelado } from '@core/llaves-acceso';
+import { AdjuntoLocal, PortalAppService, comprimirFoto } from '@core/portal-app';
 import { Icono } from '@shared/icono';
 import { PortalMarco } from './marco';
 import { PortalInicio } from './portal-inicio';
 
-type Vista = 'inicio' | 'ingresar' | 'registro' | 'codigo' | 'recuperar' | 'solicitudes' | 'nueva' | 'detalle' | 'consulta' | 'sinCuenta';
+type Vista = 'inicio' | 'ingresar' | 'registro' | 'codigo' | 'recuperar' | 'solicitudes' | 'nueva' | 'detalle' | 'consulta' | 'sinCuenta' | 'compartido';
+const TIPOS_ARCHIVO = '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png';
 const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
 
 /**
@@ -24,9 +27,25 @@ const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
   imports: [FormsModule, RouterLink, Icono, PortalMarco, PortalInicio, DatePipe, NgTemplateOutlet],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
+    <ng-template #botonesAdjuntar let-alElegir="alElegir" let-alFotos="alFotos">
+      <div class="pt-adjuntar">
+        <label class="btn sec chico" [class.deshabilitado]="subiendo()"><app-icono nombre="paperclip" [tam]="14" />Elegir archivo
+          <input class="sr-solo" type="file" [accept]="tiposArchivo" [disabled]="subiendo()" (change)="alElegir($event)" /></label>
+        <label class="btn sec chico" [class.deshabilitado]="subiendo()"><app-icono nombre="camera" [tam]="14" />Fotografiar un documento
+          <input class="sr-solo" type="file" accept="image/*" capture="environment" multiple [disabled]="subiendo()" (change)="alFotos($event)" /></label>
+      </div>
+    </ng-template>
+    <ng-template #listaLocales>
+      @for (a of locales(); track a.id) {
+        <div class="pt-doc"><span class="pt-ico"><app-icono [nombre]="a.paginas ? 'camera' : 'paperclip'" [tam]="16" /></span>
+          <span style="min-width:0"><b>{{ a.nombre }}</b><small>{{ a.paginas ? a.paginas.length + ' página(s) · se unen en un PDF' : tamano(a.archivo!.size) }}</small></span>
+          <button class="btn fantasma chico" type="button" (click)="quitarLocal(a.id)" [attr.aria-label]="'Quitar ' + a.nombre"><app-icono nombre="trash-2" [tam]="14" /></button></div>
+      }
+    </ng-template>
     <app-portal-marco [completo]="vista() === 'inicio'">
       @switch (vista()) {
         @case ('inicio') { <app-portal-inicio /> }
+        @case ('compartido') { <p class="tenue" role="status">Preparando lo que compartió…</p> }
         @case ('ingresar') {
           <div class="pt-acceso-caja">
             <div class="pt-acceso-lado">
@@ -43,6 +62,9 @@ const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
               <label class="campo"><span>Correo electrónico</span><input name="correo" type="email" autocomplete="email" required [ngModel]="correo()" (ngModelChange)="correo.set($event)" /></label>
               <label class="campo"><span>Contraseña</span><input name="contrasena" type="password" autocomplete="current-password" required [ngModel]="contrasena()" (ngModelChange)="contrasena.set($event)" /></label>
               <button class="btn" type="submit" [disabled]="ocupado()"><app-icono nombre="log-in" [tam]="16" />{{ ocupado() ? 'Ingresando…' : 'Ingresar' }}</button>
+              @if (app.llavesSoportadas) {
+                <button class="btn sec" type="button" (click)="ingresarConLlave()" [disabled]="ocupado()"><app-icono nombre="fingerprint" [tam]="16" />Ingresar con huella o rostro</button>
+              }
               <p class="pt-alterno"><a routerLink="/portal/recuperar">¿Olvidó su contraseña?</a></p>
               <p class="pt-alterno">¿No tiene cuenta? <a routerLink="/portal/registro">Créela aquí</a> o <a routerLink="/portal/presentar">presente sin cuenta</a></p>
             </form>
@@ -146,6 +168,36 @@ const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
               @if (aviso()) { <small class="pt-ok" role="status">{{ aviso() }}</small> }
             </form>
           }
+          @if (app.pushSoportado || app.llavesSoportadas) {
+            <section class="pt-tarjeta pt-celular" aria-labelledby="pt-celular-t">
+              <div><b id="pt-celular-t">Mi cuenta en este celular</b>
+                <p class="pequeno tenue">Reciba un aviso en el celular cuando su trámite cambie e ingrese sin escribir la contraseña.</p></div>
+              @if (app.pushSoportado) {
+                <div class="pt-celular-fila">
+                  <span><app-icono nombre="bell" [tam]="16" /> Avisos en este celular: <b>{{ app.pushActivo() ? 'activados' : 'desactivados' }}</b>
+                    @if (app.dispositivos().length) { <small class="tenue"> · {{ app.dispositivos().length }} dispositivo(s)</small> }</span>
+                  @if (app.pushActivo()) {
+                    <button class="btn sec chico" type="button" (click)="probarAvisos()" [disabled]="ocupadoApp()">Probar</button>
+                    <button class="btn fantasma chico" type="button" (click)="desactivarAvisos()" [disabled]="ocupadoApp()">Desactivar</button>
+                  } @else {
+                    <button class="btn chico" type="button" (click)="activarAvisos()" [disabled]="ocupadoApp()">Activar avisos</button>
+                  }
+                </div>
+              }
+              @if (app.llavesSoportadas) {
+                <div class="pt-celular-fila">
+                  <span><app-icono nombre="fingerprint" [tam]="16" /> Ingreso con huella o rostro:
+                    <b>{{ app.llaves().length ? app.llaves().length + ' llave(s)' : 'sin configurar' }}</b></span>
+                  <button class="btn sec chico" type="button" (click)="crearLlave()" [disabled]="ocupadoApp()">Agregar este celular</button>
+                </div>
+                @for (l of app.llaves(); track l.id) {
+                  <div class="pt-celular-fila pt-celular-llave"><span>{{ l.nombre }} <small class="tenue">· creada el {{ l.creadaEn | date: 'dd/MM/yyyy' }}@if (l.ultimoUso) { · último uso {{ l.ultimoUso | date: 'dd/MM/yyyy' }} }</small></span>
+                    <button class="btn fantasma chico" type="button" (click)="quitarLlave(l.id)" [attr.aria-label]="'Quitar la llave ' + l.nombre"><app-icono nombre="trash-2" [tam]="14" /></button></div>
+                }
+              }
+              @if (avisoApp()) { <small class="pt-ok" role="status">{{ avisoApp() }}</small> }
+            </section>
+          }
           @if (cargando()) { <p class="tenue">Cargando…</p> }
           @else if (lista().length === 0) {
             <div class="pt-vacio"><span class="pt-ico"><app-icono nombre="inbox" [tam]="26" /></span><h2>Presente su primera solicitud</h2>
@@ -174,6 +226,8 @@ const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
           <form class="pt-form-sol" (ngSubmit)="solicitar()" novalidate>
             <div class="pt-tarjeta pila">
               @if (error()) { <div class="aviso-banda error" role="alert"><app-icono nombre="circle-alert" /><div>{{ error() }}</div></div> }
+              @if (aviso()) { <div class="aviso-banda ok" role="status"><app-icono nombre="circle-check" /><div>{{ aviso() }}</div></div> }
+              @if (borradorRecuperado()) { <p class="pequeno tenue" role="status">Recuperamos el borrador que dejó en este celular. <a href="" (click)="$event.preventDefault(); descartarBorrador()">Empezar de cero</a></p> }
               <fieldset class="pt-tipos"><legend>Tipo de solicitud</legend>
                 @for (t of tipos; track t.valor) {
                   <label class="pt-tipo"><input type="radio" name="tipo" [value]="t.valor" [ngModel]="tipo()" (ngModelChange)="tipo.set($event)" />
@@ -191,6 +245,12 @@ const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
                   <option value="Correo y portal ciudadano">Por correo y en este portal</option>
                   <option value="Solo en el portal ciudadano">Solo en este portal</option>
                 </select></label>
+              <div class="campo"><span>Adjuntos (opcional)</span>
+                <small class="ayuda">PDF, JPG o PNG, hasta 3 archivos de 10 MB. Con «Fotografiar un documento» cada foto es una página de un mismo PDF.</small>
+                <ng-container [ngTemplateOutlet]="listaLocales" />
+                @if (locales().length < 3) { <ng-container [ngTemplateOutlet]="botonesAdjuntar" [ngTemplateOutletContext]="{ alElegir: elegirLocal, alFotos: fotosLocal }" /> }
+                @if (errores()['archivo']) { <small class="error-campo">{{ errores()['archivo'] }}</small> }
+              </div>
             </div>
             <aside>
               <div class="pt-tarjeta pila">
@@ -314,9 +374,7 @@ const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
                       <span style="min-width:0"><b>{{ a.nombreArchivo }}</b><small>{{ tamano(a.tamano) }}</small></span>
                       <button class="btn fantasma chico" type="button" (click)="quitarAdjunto(a.id)" [attr.aria-label]="'Quitar ' + a.nombreArchivo"><app-icono nombre="trash-2" [tam]="14" /></button></div>
                   }
-                  @if (adjuntos().length < 3) {
-                    <input type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" [disabled]="subiendo()" (change)="adjuntar($event)" aria-label="Adjuntar un archivo" />
-                  }
+                  @if (adjuntos().length < 3) { <ng-container [ngTemplateOutlet]="botonesAdjuntar" [ngTemplateOutletContext]="{ alElegir: adjuntarSinCuentaEv, alFotos: fotosSinCuentaEv }" /> }
                   @if (subiendo()) { <small class="tenue">Subiendo…</small> }
                   @if (errores()['archivo']) { <small class="error-campo">{{ errores()['archivo'] }}</small> }
                 </div>
@@ -524,6 +582,14 @@ export class Portal {
   protected readonly subsanacion = signal('');
   protected readonly adjuntos = signal<{ id: string; nombreArchivo: string; tamano: number }[]>([]);
   protected readonly subiendo = signal(false);
+  protected readonly app = inject(PortalAppService);
+  protected readonly tiposArchivo = TIPOS_ARCHIVO;
+  protected readonly locales = signal<AdjuntoLocal[]>([]);
+  protected readonly ocupadoApp = signal(false);
+  protected readonly avisoApp = signal('');
+  protected readonly borradorRecuperado = signal(false);
+  private readonly borradorListo = signal(false);
+  private sigLocal = 0;
 
   protected readonly codigoRuta = computed(() => this.codigo_() ?? '');
   protected readonly correoFijo = computed(() => !!this.correoInicial());
@@ -534,6 +600,16 @@ export class Portal {
   });
 
   constructor() {
+    // Borrador en el celular: tipo, asunto y detalle de la solicitud nueva (nunca datos personales ni archivos).
+    effect(() => {
+      const datos = { tipo: this.tipo(), asunto: this.asunto(), detalle: this.detalle() };
+      // Solo después de recuperar el borrador anterior: si no, el formulario vacío lo borraría al entrar.
+      if (this.vista() === 'nueva' && this.borradorListo()) this.app.guardarBorrador('nueva', { ...datos, tipo: datos.asunto || datos.detalle ? datos.tipo : '' });
+    });
+    // Si se intentó enviar sin señal, se envía sola cuando vuelve la conexión.
+    const alVolver = () => { void this.enviarPendiente(); };
+    window.addEventListener('online', alVolver);
+    inject(DestroyRef).onDestroy(() => window.removeEventListener('online', alVolver));
     void this.ciudadano.canales().then((c) => { this.canales.set(c); if (this.vista() === 'solicitudes') void this.cargarAvisos(); });
     effect(() => {
       const v = this.vista();
@@ -544,7 +620,10 @@ export class Portal {
       }
       if (this.correoInicial()) this.correo.set(this.correoInicial()!);
       if (v === 'nueva' && this.tipos.some((t) => t.valor === this.tipoInicial())) this.tipo.set(this.tipoInicial() as TipoSolicitud);
-      if (v === 'solicitudes') { void this.cargarLista(); void this.cargarAvisos(); }
+      this.borradorListo.set(false);
+      if (v === 'nueva') untracked(() => this.prepararNueva());
+      if (v === 'compartido') void this.recibirCompartido();
+      if (v === 'solicitudes') { void this.cargarLista(); void this.cargarAvisos(); void this.app.cargar(); }
       if (v === 'detalle' && this.codigo_()) void this.cargarDetalle(this.codigo_()!);
       this.opinado.set(false); this.puntaje.set(0); this.resuelto.set(null); this.comentarioEnc.set('');
       if (v === 'consulta' || v === 'sinCuenta') { this.actual.set(null); this.docConsulta.set(null); this.recibo.set(null); this.pendiente.set(null); }
@@ -673,10 +752,134 @@ export class Portal {
     if (Object.keys(local).length) return;
     this.ocupado.set(true);
     try {
+      if (!navigator.onLine) {
+        if (this.locales().length) { this.error.set('No hay conexión. Los adjuntos no se pueden guardar en el celular: envíe la solicitud cuando vuelva la señal.'); return; }
+        this.app.marcarEnvioPendiente();
+        this.aviso.set('No hay conexión. La solicitud quedó guardada en este celular y se enviará sola cuando vuelva la señal (con el portal abierto).');
+        return;
+      }
       const r = await this.ciudadano.solicitar({ tipo: this.tipo(), asunto: this.asunto().trim(), detalle: this.detalle().trim(), medioNotificacion: this.medio() });
+      this.app.borrarBorrador('nueva');
+      this.asunto.set(''); this.detalle.set('');
+      const fallidos = await this.subirLocales(r.codigo);
+      await this.router.navigate(['/portal/solicitudes', r.codigo]);
+      if (fallidos.length) alert(`La solicitud ${r.codigo} se registró, pero no se pudo adjuntar: ${fallidos.join('; ')}. Puede presentarlo de nuevo indicando el número.`);
+    } catch (e) { if (!this.sinSesion(e)) this.fallo(e); } finally { this.ocupado.set(false); }
+  }
+
+  /** Sube los adjuntos elegidos antes de enviar. Devuelve los que fallaron, con el motivo. */
+  private async subirLocales(codigo: string): Promise<string[]> {
+    const fallidos: string[] = [];
+    for (const a of this.locales()) {
+      try { await this.ciudadano.adjuntarConCuenta(codigo, a.paginas ?? a.archivo!, a.paginas ? a.nombre : undefined); }
+      catch (e) { fallidos.push(`${a.nombre} (${mensajeError(e)})`); }
+    }
+    this.locales.set([]);
+    return fallidos;
+  }
+
+  private async enviarPendiente(): Promise<void> {
+    if (!this.app.envioPendiente() || !this.ciudadano.activa()) return;
+    const b = this.app.leerBorrador('nueva');
+    if (!b?.['asunto'] || !b['detalle']) { this.app.borrarBorrador('nueva'); return; }
+    try {
+      const tipo = this.tipos.some((t) => t.valor === b['tipo']) ? (b['tipo'] as TipoSolicitud) : 'InformacionPublica';
+      const r = await this.ciudadano.solicitar({ tipo, asunto: b['asunto'], detalle: b['detalle'], medioNotificacion: 'Correo y portal ciudadano' });
+      this.app.borrarBorrador('nueva');
       this.asunto.set(''); this.detalle.set('');
       await this.router.navigate(['/portal/solicitudes', r.codigo]);
-    } catch (e) { if (!this.sinSesion(e)) this.fallo(e); } finally { this.ocupado.set(false); }
+    } catch { /* se reintenta la próxima vez que vuelva la conexión */ }
+  }
+
+  private prepararNueva(): void {
+    const c = this.app.compartido();
+    if (c) {
+      this.app.compartido.set(null);
+      this.locales.set(c.archivos.map((f) => ({ id: ++this.sigLocal, nombre: f.name, archivo: f })));
+      if (c.texto && !this.detalle()) this.detalle.set(c.texto.slice(0, 4000));
+      this.aviso.set(c.archivos.length ? `Se agregaron ${c.archivos.length} archivo(s) compartido(s). Complete el asunto y envíe.` : 'Se agregó el texto compartido.');
+    }
+    const b = this.app.leerBorrador('nueva');
+    if (b && !this.asunto() && !this.detalle()) {
+      if (this.tipos.some((t) => t.valor === b['tipo'])) this.tipo.set(b['tipo'] as TipoSolicitud);
+      this.asunto.set(b['asunto'] ?? ''); this.detalle.set(b['detalle'] ?? '');
+      this.borradorRecuperado.set(!!(b['asunto'] || b['detalle']));
+    }
+    this.borradorListo.set(true);
+    if (this.app.envioPendiente() && navigator.onLine) void this.enviarPendiente();
+  }
+
+  protected descartarBorrador(): void {
+    this.app.borrarBorrador('nueva');
+    this.asunto.set(''); this.detalle.set(''); this.borradorRecuperado.set(false);
+  }
+
+  private async recibirCompartido(): Promise<void> {
+    await this.app.tomarCompartido();
+    await this.router.navigateByUrl(this.ciudadano.activa() ? '/portal/solicitudes/nueva' : '/portal/presentar', { replaceUrl: true });
+  }
+
+  // ───────────── Adjuntos elegidos antes de enviar ─────────────
+
+  protected readonly elegirLocal = (ev: Event): void => {
+    const input = ev.target as HTMLInputElement;
+    const f = input.files?.[0];
+    input.value = '';
+    if (!f) return;
+    if (f.size > 10 * 1024 * 1024) { this.errores.set({ archivo: 'El archivo supera el máximo de 10 MB.' }); return; }
+    this.errores.set({});
+    this.locales.update((l) => [...l, { id: ++this.sigLocal, nombre: f.name, archivo: f }]);
+  };
+
+  protected readonly fotosLocal = async (ev: Event): Promise<void> => {
+    const paginas = await this.leerFotos(ev);
+    if (!paginas) return;
+    const n = this.locales().filter((x) => x.paginas).length + 1;
+    this.locales.update((l) => [...l, { id: ++this.sigLocal, nombre: n === 1 ? 'Documento fotografiado' : `Documento fotografiado ${n}`, paginas }]);
+  };
+
+  protected quitarLocal(id: number): void { this.locales.update((l) => l.filter((x) => x.id !== id)); }
+
+  /** Fotos de un documento: se reducen en el celular (pesan menos y suben rápido) y el servidor las une en un PDF. */
+  private async leerFotos(ev: Event): Promise<File[] | null> {
+    const input = ev.target as HTMLInputElement;
+    const fotos = Array.from(input.files ?? []);
+    input.value = '';
+    if (!fotos.length) return null;
+    if (fotos.length > 20) { this.errores.set({ archivo: 'Se admiten hasta 20 fotos por documento.' }); return null; }
+    this.subiendo.set(true); this.errores.set({});
+    try { return await Promise.all(fotos.map((f) => comprimirFoto(f))); } finally { this.subiendo.set(false); }
+  }
+
+  // ───────────── Mi cuenta en este celular ─────────────
+
+  private async enApp(accion: () => Promise<string | null | void>): Promise<void> {
+    this.ocupadoApp.set(true); this.avisoApp.set('');
+    try { const m = await accion(); if (m) this.avisoApp.set(m); }
+    catch (e) { if (!this.sinSesion(e)) this.avisoApp.set(cancelado(e) ? 'Se canceló.' : mensajeError(e)); }
+    finally { this.ocupadoApp.set(false); }
+  }
+
+  protected activarAvisos() { return this.enApp(async () => (await this.app.activarAvisos()) ?? 'Listo: le avisaremos en este celular cuando su trámite cambie.'); }
+  protected desactivarAvisos() { return this.enApp(async () => { await this.app.desactivarAvisos(); return 'Este celular ya no recibirá avisos.'; }); }
+  protected probarAvisos() { return this.enApp(async () => { await this.app.probarAvisos(); return 'Enviamos un aviso de prueba.'; }); }
+  protected crearLlave() {
+    return this.enApp(async () => {
+      const nombre = /iphone|ipad/i.test(navigator.userAgent) ? 'iPhone o iPad' : /android/i.test(navigator.userAgent) ? 'Celular Android' : 'Este dispositivo';
+      await this.app.crearLlave(nombre);
+      return 'Listo: la próxima vez puede ingresar con la huella, el rostro o el PIN de este celular.';
+    });
+  }
+  protected quitarLlave(id: string) { return this.enApp(async () => { await this.app.quitarLlave(id); return 'Se quitó la llave.'; }); }
+
+  protected async ingresarConLlave(): Promise<void> {
+    this.ocupado.set(true); this.error.set('');
+    try {
+      this.ciudadano.guardar(await this.app.ingresarConLlave());
+      await this.router.navigateByUrl(this.destino());
+    } catch (e) {
+      if (!cancelado(e)) this.error.set(e instanceof HttpErrorResponse ? mensajeError(e) : 'No se pudo usar la llave de este celular. Ingrese con su contraseña.');
+    } finally { this.ocupado.set(false); }
   }
 
   protected async descargar(codigo: string, id: string, nombre: string | null): Promise<void> {
@@ -745,6 +948,11 @@ export class Portal {
         telefono: this.telefono().trim(), asunto: this.asunto().trim(), detalle: this.detalle().trim(), medioNotificacion: 'Correo electrónico', aceptaCondiciones: this.acepta(),
         canalAvisoMovil: this.canalMovil() || null });
       this.codigo.set(''); this.adjuntos.set([]); this.pendiente.set(r.id);
+      const c = this.app.compartido();
+      if (c?.archivos.length) {
+        this.app.compartido.set(null);
+        for (const f of c.archivos) await this.subirSinCuenta(f);
+      }
     } catch (e) { this.fallo(e); } finally { this.ocupado.set(false); }
   }
 
@@ -756,15 +964,24 @@ export class Portal {
     } catch (e) { this.fallo(e); } finally { this.ocupado.set(false); }
   }
 
-  protected async adjuntar(ev: Event): Promise<void> {
+  protected readonly adjuntarSinCuentaEv = async (ev: Event): Promise<void> => {
     const input = ev.target as HTMLInputElement;
     const archivo = input.files?.[0];
     input.value = '';
-    if (!archivo || !this.pendiente()) return;
-    if (archivo.size > 10 * 1024 * 1024) { this.errores.set({ archivo: 'El archivo supera el máximo de 10 MB.' }); return; }
+    if (archivo) await this.subirSinCuenta(archivo);
+  };
+
+  protected readonly fotosSinCuentaEv = async (ev: Event): Promise<void> => {
+    const paginas = await this.leerFotos(ev);
+    if (paginas) await this.subirSinCuenta(paginas, 'Documento fotografiado');
+  };
+
+  private async subirSinCuenta(archivo: File | File[], titulo?: string): Promise<void> {
+    if (!this.pendiente()) return;
+    if (!Array.isArray(archivo) && archivo.size > 10 * 1024 * 1024) { this.errores.set({ archivo: 'El archivo supera el máximo de 10 MB.' }); return; }
     this.subiendo.set(true); this.errores.set({});
     try {
-      const a = await this.ciudadano.adjuntarSinCuenta(this.pendiente()!, archivo);
+      const a = await this.ciudadano.adjuntarSinCuenta(this.pendiente()!, archivo, titulo);
       this.adjuntos.update((l) => [...l, a]);
     } catch (e) { this.fallo(e); } finally { this.subiendo.set(false); }
   }

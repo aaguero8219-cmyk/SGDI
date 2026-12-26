@@ -111,6 +111,9 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<AjusteIntegracion> Ajustes => Set<AjusteIntegracion>();
     public DbSet<ImportacionMigracion> Importaciones => Set<ImportacionMigracion>();
     public DbSet<InventarioMigracion> InventariosMigracion => Set<InventarioMigracion>();
+    public DbSet<MigracionProgramada> MigracionesProgramadas => Set<MigracionProgramada>();
+    public DbSet<SuscripcionPushCiudadana> SuscripcionesPushCiudadanas => Set<SuscripcionPushCiudadana>();
+    public DbSet<LlaveAccesoCiudadana> LlavesAccesoCiudadanas => Set<LlaveAccesoCiudadana>();
     public DbSet<NivelEstructura> NivelesEstructura => Set<NivelEstructura>();
     public DbSet<NodoProductor> NodosProductores => Set<NodoProductor>();
     public DbSet<VistaGuardada> VistasGuardadas => Set<VistaGuardada>();
@@ -1252,6 +1255,37 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.Origen).HasMaxLength(20);
             e.Property(x => x.Descripcion).HasMaxLength(400);
             e.HasIndex(x => new { x.CreadoPor, x.CreadoEn });
+        });
+        m.Entity<MigracionProgramada>(e =>
+        {
+            e.ToTable("migraciones_programadas");
+            e.Property(x => x.Origen).HasMaxLength(20);
+            e.Property(x => x.Descripcion).HasMaxLength(400);
+            e.Property(x => x.Biblioteca).HasMaxLength(200);
+            e.Property(x => x.Raiz).HasMaxLength(1000);
+            e.Property(x => x.UltimoEstado).HasMaxLength(40);
+            e.Property(x => x.UltimoResumen).HasMaxLength(1000);
+            e.Property(x => x.UltimasImportaciones).HasMaxLength(2000);
+        });
+        m.Entity<SuscripcionPushCiudadana>(e =>
+        {
+            e.ToTable("suscripciones_push_ciudadanas");
+            e.Property(x => x.Endpoint).HasMaxLength(1000);
+            e.Property(x => x.P256dh).HasMaxLength(200);
+            e.Property(x => x.Auth).HasMaxLength(100);
+            e.Property(x => x.Dispositivo).HasMaxLength(120);
+            e.HasIndex(x => x.Endpoint).IsUnique();
+            e.HasIndex(x => x.CuentaCiudadanaId);
+            e.HasOne(x => x.Cuenta).WithMany().HasForeignKey(x => x.CuentaCiudadanaId).OnDelete(DeleteBehavior.Cascade);
+        });
+        m.Entity<LlaveAccesoCiudadana>(e =>
+        {
+            e.ToTable("llaves_acceso_ciudadanas");
+            e.Property(x => x.CredencialId).HasMaxLength(1024);
+            e.Property(x => x.Nombre).HasMaxLength(100);
+            e.HasIndex(x => x.CredencialId).IsUnique();
+            e.HasIndex(x => x.CuentaCiudadanaId);
+            e.HasOne(x => x.Cuenta).WithMany().HasForeignKey(x => x.CuentaCiudadanaId).OnDelete(DeleteBehavior.Cascade);
         });
         m.Entity<Expediente>().Property(x => x.ReferenciaMigracion).HasMaxLength(120);
         m.Entity<Expediente>().HasIndex(x => x.ReferenciaMigracion).IsUnique().HasFilter("referencia_migracion IS NOT NULL");

@@ -59,7 +59,7 @@ public static class LlavesAcceso
         return entorno.IsDevelopment() && uri.IsLoopback ? uri.GetLeftPart(UriPartial.Authority) : null;
     }
 
-    private static Fido2 Fido(string origen, string empresa) => new(new Fido2Configuration
+    internal static Fido2 Fido(string origen, string empresa) => new(new Fido2Configuration
     {
         RPID = new Uri(origen).Host,
         RPName = string.IsNullOrWhiteSpace(empresa) ? "SGDI" : "SGDI · " + empresa,

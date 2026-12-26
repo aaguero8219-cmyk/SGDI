@@ -48,6 +48,14 @@ export interface ConsultaDocumento {
   puedeOpinar?: boolean;
 }
 
+function formulario(archivo: File | File[], titulo?: string): FormData {
+  const f = new FormData();
+  if (Array.isArray(archivo)) archivo.forEach((p, i) => f.append('paginas', p, `pagina-${i + 1}.jpg`));
+  else f.append('archivo', archivo);
+  if (titulo) f.append('titulo', titulo);
+  return f;
+}
+
 @Injectable({ providedIn: 'root' })
 export class CiudadanoService {
   private readonly http = inject(HttpClient);
@@ -108,9 +116,12 @@ export class CiudadanoService {
   confirmarSinCuenta(id: string, codigo: string) {
     return firstValueFrom(this.http.post<{ codigo: string; clave: string; vence: string }>(`/api/ciudadano/sin-cuenta/solicitudes/${id}/confirmar`, { codigo }));
   }
-  adjuntarSinCuenta(id: string, archivo: File) {
-    const f = new FormData(); f.append('archivo', archivo);
-    return firstValueFrom(this.http.post<{ id: string; nombreArchivo: string; tamano: number }>(`/api/ciudadano/sin-cuenta/solicitudes/${id}/adjuntos`, f));
+  /** Un archivo, o varias fotos de un documento (el servidor las une en un PDF). */
+  adjuntarSinCuenta(id: string, archivo: File | File[], titulo?: string) {
+    return firstValueFrom(this.http.post<{ id: string; nombreArchivo: string; tamano: number }>(`/api/ciudadano/sin-cuenta/solicitudes/${id}/adjuntos`, formulario(archivo, titulo)));
+  }
+  adjuntarConCuenta(codigo: string, archivo: File | File[], titulo?: string) {
+    return firstValueFrom(this.http.post<{ id: string; nombreArchivo: string; tamano: number }>(`/api/ciudadano/solicitudes/${encodeURIComponent(codigo)}/adjuntos`, formulario(archivo, titulo)));
   }
   quitarAdjuntoSinCuenta(id: string, adjunto: string) {
     return firstValueFrom(this.http.delete(`/api/ciudadano/sin-cuenta/solicitudes/${id}/adjuntos/${adjunto}`));

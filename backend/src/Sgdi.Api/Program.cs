@@ -44,6 +44,8 @@ if (config.GetValue("Transcripcion:Procesar", true)) builder.Services.AddHostedS
 builder.Services.AddSingleton<Sgdi.Api.Funciones.Acuerdos.VerificadorLibrosActas>();
 if (config.GetValue("Actas:VerificarLibros", true)) builder.Services.AddHostedService(sp => sp.GetRequiredService<Sgdi.Api.Funciones.Acuerdos.VerificadorLibrosActas>());
 if (config.GetValue("Alertas:Busquedas", true)) builder.Services.AddHostedService(sp => sp.GetRequiredService<AlertasBusqueda>());
+if (config.GetValue("Migracion:Continua", true)) builder.Services.AddHostedService<Sgdi.Api.Funciones.ServicioMigracionContinua>();
+if (config.GetValue("Rubrica:Vigilar", true)) builder.Services.AddHostedService<Sgdi.Api.Funciones.VigilanciaRubrica>();
 builder.Services.AddScoped<IContextoUsuario>(sp => sp.GetRequiredService<ContextoUsuarioHttp>());
 builder.Services.AddScoped<ServicioTokens>();
 
@@ -376,6 +378,7 @@ PlazosApi.Mapear(app);
 ValoracionApi.Mapear(app);
 SolicitudesApi.Mapear(app);
 PortalCiudadanoApi.Mapear(app);
+PortalAppCiudadano.Mapear(app);
 AccesosMunicipalesApi.Mapear(app);
 ResumenIngresoApi.Mapear(app);
 TransparenciaPublicaApi.Mapear(app);

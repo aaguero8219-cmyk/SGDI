@@ -18,7 +18,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226184632_InventariosMigracion";
+    public override string LastMigrationId => "20261226225807_PortalAppYMigracionContinua";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -4023,6 +4023,59 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("items_lote");
             });
 
+        modelBuilder.Entity("Sgdi.Dominio.Archivo.LlaveAccesoCiudadana", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<byte[]>("ClavePublica")
+                    .IsRequired()
+                    .HasColumnType("bytea")
+                    .HasColumnName("clave_publica");
+
+                b.Property<long>("Contador")
+                    .HasColumnType("bigint")
+                    .HasColumnName("contador");
+
+                b.Property<DateTimeOffset>("CreadaEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("creada_en");
+
+                b.Property<byte[]>("CredencialId")
+                    .IsRequired()
+                    .HasMaxLength(1024)
+                    .HasColumnType("bytea")
+                    .HasColumnName("credencial_id");
+
+                b.Property<Guid>("CuentaCiudadanaId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("cuenta_ciudadana_id");
+
+                b.Property<string>("Nombre")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("nombre");
+
+                b.Property<DateTimeOffset?>("UltimoUso")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("ultimo_uso");
+
+                b.HasKey("Id")
+                    .HasName("pk_llaves_acceso_ciudadanas");
+
+                b.HasIndex("CredencialId")
+                    .IsUnique()
+                    .HasDatabaseName("ix_llaves_acceso_ciudadanas_credencial_id");
+
+                b.HasIndex("CuentaCiudadanaId")
+                    .HasDatabaseName("ix_llaves_acceso_ciudadanas_cuenta_ciudadana_id");
+
+                b.ToTable("llaves_acceso_ciudadanas");
+            });
+
         modelBuilder.Entity("Sgdi.Dominio.Archivo.LoteDigitalizacion", b =>
             {
                 b.Property<Guid>("Id")
@@ -5533,6 +5586,65 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("solicitudes_informacion");
             });
 
+        modelBuilder.Entity("Sgdi.Dominio.Archivo.SuscripcionPushCiudadana", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("Auth")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("auth");
+
+                b.Property<DateTimeOffset>("CreadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("creado_en");
+
+                b.Property<Guid>("CuentaCiudadanaId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("cuenta_ciudadana_id");
+
+                b.Property<string>("Dispositivo")
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)")
+                    .HasColumnName("dispositivo");
+
+                b.Property<string>("Endpoint")
+                    .IsRequired()
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("endpoint");
+
+                b.Property<int>("Fallos")
+                    .HasColumnType("integer")
+                    .HasColumnName("fallos");
+
+                b.Property<string>("P256dh")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("p256dh");
+
+                b.Property<DateTimeOffset?>("UltimoEnvio")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("ultimo_envio");
+
+                b.HasKey("Id")
+                    .HasName("pk_suscripciones_push_ciudadanas");
+
+                b.HasIndex("CuentaCiudadanaId")
+                    .HasDatabaseName("ix_suscripciones_push_ciudadanas_cuenta_ciudadana_id");
+
+                b.HasIndex("Endpoint")
+                    .IsUnique()
+                    .HasDatabaseName("ix_suscripciones_push_ciudadanas_endpoint");
+
+                b.ToTable("suscripciones_push_ciudadanas");
+            });
+
         modelBuilder.Entity("Sgdi.Dominio.Archivo.UbicacionFisica", b =>
             {
                 b.Property<Guid>("Id")
@@ -6973,6 +7085,85 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasDatabaseName("ix_inventarios_migracion_creado_por_creado_en");
 
                 b.ToTable("inventarios_migracion");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Documentos.MigracionProgramada", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<bool>("Activa")
+                    .HasColumnType("boolean")
+                    .HasColumnName("activa");
+
+                b.Property<string>("Biblioteca")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("biblioteca");
+
+                b.Property<DateTimeOffset>("CreadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("creado_en");
+
+                b.Property<Guid>("CreadoPor")
+                    .HasColumnType("uuid")
+                    .HasColumnName("creado_por");
+
+                b.Property<string>("Descripcion")
+                    .IsRequired()
+                    .HasMaxLength(400)
+                    .HasColumnType("character varying(400)")
+                    .HasColumnName("descripcion");
+
+                b.Property<int>("Hora")
+                    .HasColumnType("integer")
+                    .HasColumnName("hora");
+
+                b.Property<string>("Mapeo")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("mapeo");
+
+                b.Property<int>("Nivel")
+                    .HasColumnType("integer")
+                    .HasColumnName("nivel");
+
+                b.Property<string>("Origen")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("origen");
+
+                b.Property<string>("Raiz")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("raiz");
+
+                b.Property<DateTimeOffset?>("UltimaCorrida")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("ultima_corrida");
+
+                b.Property<string>("UltimasImportaciones")
+                    .HasMaxLength(2000)
+                    .HasColumnType("character varying(2000)")
+                    .HasColumnName("ultimas_importaciones");
+
+                b.Property<string>("UltimoEstado")
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("ultimo_estado");
+
+                b.Property<string>("UltimoResumen")
+                    .HasMaxLength(1000)
+                    .HasColumnType("character varying(1000)")
+                    .HasColumnName("ultimo_resumen");
+
+                b.HasKey("Id")
+                    .HasName("pk_migraciones_programadas");
+
+                b.ToTable("migraciones_programadas");
             });
 
         modelBuilder.Entity("Sgdi.Dominio.Documentos.ModeloExpediente", b =>
@@ -11881,6 +12072,18 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Lote");
             });
 
+        modelBuilder.Entity("Sgdi.Dominio.Archivo.LlaveAccesoCiudadana", b =>
+            {
+                b.HasOne("Sgdi.Dominio.Archivo.CuentaCiudadana", "Cuenta")
+                    .WithMany()
+                    .HasForeignKey("CuentaCiudadanaId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_llaves_acceso_ciudadanas_cuentas_ciudadanas_cuenta_ciudadan");
+
+                b.Navigation("Cuenta");
+            });
+
         modelBuilder.Entity("Sgdi.Dominio.Archivo.LoteDigitalizacion", b =>
             {
                 b.HasOne("Sgdi.Dominio.Seguridad.Usuario", "Creador")
@@ -12198,6 +12401,18 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("DocumentoRespuesta");
 
                 b.Navigation("Unidad");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Archivo.SuscripcionPushCiudadana", b =>
+            {
+                b.HasOne("Sgdi.Dominio.Archivo.CuentaCiudadana", "Cuenta")
+                    .WithMany()
+                    .HasForeignKey("CuentaCiudadanaId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_suscripciones_push_ciudadanas_cuentas_ciudadanas_cuenta_ciu");
+
+                b.Navigation("Cuenta");
             });
 
         modelBuilder.Entity("Sgdi.Dominio.Archivo.UbicacionFisica", b =>

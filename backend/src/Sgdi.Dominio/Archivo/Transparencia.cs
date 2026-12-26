@@ -193,6 +193,33 @@ public sealed class CuentaCiudadana : Entidad, IConFechas
     public DateTimeOffset? ModificadoEn { get; set; }
 }
 
+/// <summary>Dispositivo de una persona del portal suscrito a las notificaciones push (avisos de sus trámites).</summary>
+public sealed class SuscripcionPushCiudadana : Entidad
+{
+    public Guid CuentaCiudadanaId { get; set; }
+    public CuentaCiudadana? Cuenta { get; set; }
+    public required string Endpoint { get; set; }
+    public required string P256dh { get; set; }
+    public required string Auth { get; set; }
+    public string? Dispositivo { get; set; }
+    public int Fallos { get; set; }
+    public DateTimeOffset? UltimoEnvio { get; set; }
+    public DateTimeOffset CreadoEn { get; set; }
+}
+
+/// <summary>Llave de acceso (passkey) de una persona del portal: ingresa con huella, rostro o el PIN del celular.</summary>
+public sealed class LlaveAccesoCiudadana : Entidad
+{
+    public Guid CuentaCiudadanaId { get; set; }
+    public CuentaCiudadana? Cuenta { get; set; }
+    public required byte[] CredencialId { get; set; }
+    public required byte[] ClavePublica { get; set; }
+    public long Contador { get; set; }
+    public required string Nombre { get; set; }
+    public DateTimeOffset CreadaEn { get; set; }
+    public DateTimeOffset? UltimoUso { get; set; }
+}
+
 public enum EstadoAccesoExpediente { Pendiente, Aprobada, Rechazada, Revocada }
 
 /// <summary>

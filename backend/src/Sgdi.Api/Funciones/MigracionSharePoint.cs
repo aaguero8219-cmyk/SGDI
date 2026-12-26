@@ -46,7 +46,7 @@ public sealed record MapeoSp(Guid Inventario, DefectoSp Defecto, List<CarpetaMap
 /// simulación, la validación por fila, el foliado por fecha, el cifrado, el antivirus y la idempotencia (la referencia es
 /// el id del elemento en SharePoint: volver a correrla omite lo ya migrado). En SharePoint solo se lee.
 /// </summary>
-public static class MigracionSharePoint
+public static partial class MigracionSharePoint
 {
     private static readonly ConcurrentDictionary<Guid, Trabajo> Trabajos = new();
     private static readonly SemaphoreSlim UnaImportacion = new(1, 1);
@@ -89,6 +89,8 @@ public static class MigracionSharePoint
         x.MapGet("/inventarios/{id:guid}", Retomar);
         x.MapPost("/simular", Simular);
         x.MapPost("/importar", Importar);
+        MapearContinua(x);
+        MapearSugerencias(x);
     }
 
     private const string ClaveCarpeta = CatalogoAjustes.GrupoMigracionCarpeta + ":Ruta";
@@ -778,7 +780,7 @@ public static class MigracionSharePoint
         {
             expedientesNuevos = t.Informes.Sum(i => i.ExpedientesNuevos), documentosNuevos = t.Informes.Sum(i => i.DocumentosNuevos),
             versiones = t.Informes.Sum(i => i.Versiones), omitidos = t.Informes.Sum(i => i.Omitidos), totalErrores = t.Informes.Sum(i => i.TotalErrores),
-            errores = t.Informes.SelectMany(i => i.Errores).Take(500), lotes = t.Informes.Count,
+            errores = t.Informes.SelectMany(i => i.Errores).Take(500), lotes = t.Informes.Count, ids = t.Informes.Where(i => i.Id != Guid.Empty).Select(i => i.Id),
         },
     };
 

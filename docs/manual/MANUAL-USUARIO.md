@@ -364,6 +364,40 @@ Las personas usuarias del portal pueden instalarlo en el celular como una aplica
 - En pantallas de celular, el portal muestra abajo una barra con **Inicio**, **Solicitar**, **Mis trámites** (o **Ingresar**),
   **Consultar** y **Más**.
 - Como en la aplicación del personal, en el celular no se guardan datos ni documentos: solo los archivos de la aplicación.
+  La única excepción es el borrador de la solicitud, que se explica más abajo.
+
+**Mi cuenta en este celular.** En **Mis solicitudes**, la tarjeta **Mi cuenta en este celular** ofrece dos opciones:
+
+- **Activar avisos.** Llega una notificación al celular cuando un trámite cambia de estado, igual que el correo. Al tocar
+  la notificación se abre la solicitud. **Probar** envía un aviso de prueba. Al cerrar la sesión, el celular deja de
+  recibir los avisos de esa cuenta. En iPhone y iPad, los avisos solo funcionan con el portal instalado en la pantalla
+  de inicio.
+- **Agregar este celular.** Crea una llave de acceso. A partir de entonces, en **Ingresar** se puede usar **Ingresar con
+  huella o rostro**, o el PIN del celular, sin escribir la contraseña. Se admiten hasta cinco llaves por cuenta y se
+  pueden quitar desde la misma tarjeta.
+
+**Adjuntar con la cámara.** Al presentar una solicitud, con cuenta o sin ella, se puede adjuntar de dos maneras:
+
+- **Elegir archivo:** un PDF, JPG o PNG.
+- **Fotografiar un documento:** se abre la cámara trasera. Se pueden tomar varias fotos, y cada foto queda como una
+  página de un mismo PDF. Las fotos se reducen en el celular antes de enviarse. Admite hasta 20 fotos por documento.
+
+Cada archivo se revisa con el antivirus antes de guardarse. Con cuenta se admiten hasta tres adjuntos al enviar la
+solicitud.
+
+**Borrador sin conexión.** Mientras se escribe una solicitud nueva, el tipo, el asunto y el detalle se guardan en el
+celular. Si se cierra la app o se pierde la señal, al volver aparece **Recuperamos el borrador que dejó en este celular**.
+Lo que no se guarda:
+
+- los datos personales;
+- los adjuntos.
+
+Si se pulsa **Enviar solicitud** sin conexión y no hay adjuntos, la solicitud se envía sola cuando vuelve la señal, con
+el portal abierto.
+
+**Compartir con el portal.** Con el portal instalado en Android, desde otra aplicación (Archivos, Galería, correo) se puede
+tocar **Compartir › Portal**. Se abre una solicitud nueva con los archivos ya adjuntos, hasta tres, y el texto compartido
+en el detalle. Sin sesión iniciada, abre **Presentar sin cuenta**, y los archivos se adjuntan al confirmar el correo.
 
 ### Datos de entes externos desde Hacienda
 
