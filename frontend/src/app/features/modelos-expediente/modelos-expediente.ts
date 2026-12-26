@@ -170,7 +170,7 @@ export class ModelosExpediente {
   }
 
   protected async borrar(m: ModeloExpediente): Promise<void> {
-    const texto = m.expedientes ? `«${m.nombre}» lo usan ${m.expedientes} expedientes: se desactiva (no se ofrece más) y ellos conservan su lista. ¿Continuar?` : `¿Borrar el modelo «${m.nombre}»?`;
+    const texto = m.expedientes ? `¿Desactivar «${m.nombre}»? Lo usan ${m.expedientes} expedientes: no se ofrece más y ellos conservan su lista.` : `¿Borrar el modelo «${m.nombre}»?`;
     if (!await preguntar(texto)) return;
     try {
       await firstValueFrom(this.http.delete(`/api/modelos-expediente/${m.id}`));

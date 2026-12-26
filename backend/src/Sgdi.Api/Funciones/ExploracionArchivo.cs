@@ -49,6 +49,11 @@ public sealed class FiltroDocumentos
     /// <summary>Solo estos códigos (separados por coma).</summary>
     public string? Codigos { get; set; }
     public string? Tipo { get; set; }
+    /// <summary>Con <see cref="Tipo"/>: clave de uno de sus datos propios y el valor (o el rango) que debe tener.</summary>
+    public string? Dato { get; set; }
+    public string? DatoValor { get; set; }
+    public string? DatoDesde { get; set; }
+    public string? DatoHasta { get; set; }
     public string? Nivel { get; set; }
     public Guid? ExpedienteId { get; set; }
     public EstadoDocumento? Estado { get; set; }
@@ -180,6 +185,18 @@ public static class ExploracionArchivo
         if (f.Ids is not null) { var ids = ListaIds(f.Ids); q = q.Where(d => ids.Contains(d.Id)); }
         if (f.Codigos is not null) { var cods = Lista(f.Codigos); q = q.Where(d => cods.Contains(d.Codigo)); }
         if (!string.IsNullOrWhiteSpace(f.Tipo)) q = q.Where(d => d.TipoDocumental == f.Tipo);
+        if (!string.IsNullOrWhiteSpace(f.Tipo) && !string.IsNullOrWhiteSpace(f.Dato)
+            && (!string.IsNullOrWhiteSpace(f.DatoValor) || !string.IsNullOrWhiteSpace(f.DatoDesde) || !string.IsNullOrWhiteSpace(f.DatoHasta)))
+        {
+            var campo = await db.CamposTipoDocumental.AsNoTracking().FirstOrDefaultAsync(c => c.TipoDocumental == f.Tipo && c.Clave == f.Dato, ct);
+            // Un dato que no existe no deja pasar nada (mejor vacío que un resultado engañoso).
+            if (campo is null) q = q.Where(_ => false);
+            else
+            {
+                var vals = MetadatosApi.FiltrarValores(db.ValoresMetadato.AsNoTracking().Where(v => v.Clave == campo.Clave), campo, f.DatoValor, f.DatoDesde, f.DatoHasta);
+                q = q.Where(d => vals.Any(v => v.DocumentoId == d.Id));
+            }
+        }
         if (!string.IsNullOrWhiteSpace(f.Nivel)) q = q.Where(d => d.NivelAcceso == f.Nivel);
         if (f.ExpedienteId is { } eid) q = q.Where(d => d.ExpedienteId == eid);
         if (f.Estado is { } est) q = q.Where(d => d.Estado == est);

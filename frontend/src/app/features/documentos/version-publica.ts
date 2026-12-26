@@ -311,7 +311,7 @@ export class VersionPublica implements OnInit, OnDestroy {
   }
 
   protected async generar(): Promise<void> {
-    if (!await preguntar(`Se generará una versión pública con ${this.marcas().length} zona(s) tachada(s). Lo tachado no se podrá recuperar de la copia. ¿Continuar?`)) return;
+    if (!await preguntar(`¿Generar la versión pública? Tendrá ${this.marcas().length} zona(s) tachada(s); lo tachado no se podrá recuperar de la copia.`)) return;
     this.generando.set(true);
     this.errores.set({});
     try {

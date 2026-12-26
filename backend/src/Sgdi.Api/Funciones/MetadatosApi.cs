@@ -254,6 +254,18 @@ public static partial class MetadatosApi
         // Sin campo: el texto en cualquiera de los campos del tipo; sin texto, los documentos del tipo que tengan algún dato.
         var claves = db.CamposTipoDocumental.AsNoTracking().Where(c => c.TipoDocumental == tipo).Select(c => c.Clave);
         var vals = campo is null ? db.ValoresMetadato.AsNoTracking().Where(v => claves.Contains(v.Clave)) : db.ValoresMetadato.AsNoTracking().Where(v => v.Clave == clave);
+        vals = FiltrarValores(vals, campo, valor, desde, hasta);
+        var lista = await docs.Where(d => vals.Any(v => v.DocumentoId == d.Id)).OrderByDescending(d => d.CreadoEn).Take(200)
+            .Select(d => new { d.Id, d.Codigo, d.Titulo, d.TipoDocumental, d.FechaDocumento, Expediente = d.Expediente != null ? d.Expediente.Codigo : null }).ToListAsync(ct);
+        var ids = lista.Select(d => d.Id).ToList();
+        var todos = await db.ValoresMetadato.AsNoTracking().Where(v => ids.Contains(v.DocumentoId)).ToListAsync(ct);
+        return Results.Ok(lista.Select(d => new ResultadoBusquedaMetadato(d.Id, d.Codigo, d.Titulo, d.TipoDocumental, d.FechaDocumento, d.Expediente,
+            todos.Where(v => v.DocumentoId == d.Id).ToDictionary(v => v.Clave, v => v.Valor))));
+    }
+
+    /// <summary>Valores que cumplen el filtro según el tipo de dato: igual o rango en números y fechas, contiene en texto, igual en listas y sí/no.</summary>
+    public static IQueryable<ValorMetadato> FiltrarValores(IQueryable<ValorMetadato> vals, CampoTipoDocumental? campo, string? valor, string? desde, string? hasta)
+    {
         switch (campo?.Tipo ?? TipoCampoDocumental.Texto)
         {
             case TipoCampoDocumental.Numero:
@@ -275,11 +287,6 @@ public static partial class MetadatosApi
                 if (!string.IsNullOrWhiteSpace(valor)) { var t = valor.Trim().ToLower(); vals = vals.Where(v => v.Valor.ToLower() == t || (t == "sí" && v.Valor == "si")); }
                 break;
         }
-        var lista = await docs.Where(d => vals.Any(v => v.DocumentoId == d.Id)).OrderByDescending(d => d.CreadoEn).Take(200)
-            .Select(d => new { d.Id, d.Codigo, d.Titulo, d.TipoDocumental, d.FechaDocumento, Expediente = d.Expediente != null ? d.Expediente.Codigo : null }).ToListAsync(ct);
-        var ids = lista.Select(d => d.Id).ToList();
-        var todos = await db.ValoresMetadato.AsNoTracking().Where(v => ids.Contains(v.DocumentoId)).ToListAsync(ct);
-        return Results.Ok(lista.Select(d => new ResultadoBusquedaMetadato(d.Id, d.Codigo, d.Titulo, d.TipoDocumental, d.FechaDocumento, d.Expediente,
-            todos.Where(v => v.DocumentoId == d.Id).ToDictionary(v => v.Clave, v => v.Valor))));
+        return vals;
     }
 }

@@ -75,12 +75,18 @@ actividad: un aviso le permite seguir conectado antes de que ocurra.
 Los campos marcados con * son obligatorios. Si falta algo, el sistema lo indica junto al campo y lleva el cursor al
 primero que debe corregir.
 
+**Registrar varios** sigue el mismo orden: el tipo común primero (con «Los que más usa»), el título de cada archivo es
+opcional si tiene asunto, y lo demás está en «Más opciones». **Correspondencia entrante** usa el mismo formulario que
+«Registrar documento».
+
 ## 4. Buscar y consultar documentos
 
 **Trabajo › Documentos.**
 
 - **Datos del documento**: busque por título, código, asunto, remitente o palabras clave y filtre por tipo, nivel,
-  estado, fechas, área productora o proceso.
+  estado, fechas, área productora o proceso. Al elegir un **tipo**, aparecen también sus **datos propios**: por
+  ejemplo, «Monto desde / hasta» para facturas o «Ámbito: Internacional» para oficios. El filtro se puede guardar
+  como cualquier búsqueda.
 - **Dentro del archivo**: busca en el **contenido** de PDF, Word, Excel, texto e imágenes escaneadas (si la
   organización activó el reconocimiento de texto). Use comillas para una frase exacta. Los resultados muestran el
   fragmento donde aparece.
@@ -167,8 +173,10 @@ Cada paso queda en la bitácora: borrado, restauración, paso a la segunda papel
    jefatura de su unidad; puede cambiarla. Nivel de acceso, expediente y productor están en **Más opciones**, plegado
    con un resumen de lo elegido: ábralo solo si necesita cambiarlos.
 4. **Enviar a revisión** a una persona revisora: ella lo **aprueba** o lo **devuelve** con observaciones.
-5. Quien firma lo **emite y firma**: el sistema confirma su identidad (contraseña o verificación en dos pasos), asigna
-   el consecutivo, genera el PDF con la firma y un **código de verificación**, y lo registra.
+5. Quien firma lo **emite y firma** (o **aprueba y firma**): el sistema asigna el consecutivo, genera el PDF con un
+   **código de verificación** y lo registra. **Enseguida se abre la firma digital** (con la tarjeta o en RÚBRICA, según
+   lo que tenga habilitado la organización). Si la deja para después, el pendiente queda en sus avisos y se marca como
+   atendido cuando firma.
 
 Cualquier persona puede comprobar un documento emitido en la página pública de verificación, con el código impreso o
 subiendo el archivo.

@@ -23,6 +23,7 @@ import { Selector } from '@shared/selector';
 import { opcionDe } from '@core/fuentes';
 
 import { preguntar } from '@shared/pregunta';
+import { CampoTipoDocumental, MetadatosService, valorLegible } from '@core/metadatos';
 interface BusquedaGuardada { id: string; nombre: string; filtros: string; alerta: boolean; }
 
 @Component({
@@ -86,6 +87,31 @@ interface BusquedaGuardada { id: string; nombre: string; filtros: string; alerta
             <label class="campo"><span>Tipo</span>
               <select [ngModel]="tipo()" (ngModelChange)="filtrar(() => tipo.set($event))"><option value="">Todos</option>
                 @for (t of tipos(); track t.codigo) { <option [value]="t.codigo">{{ t.nombre }}</option> }</select></label>
+            @if (tipo() && camposTipo().length) {
+              <label class="campo"><span>Dato de {{ nombreTipo(tipo()) }}</span>
+                <select [ngModel]="dato()" (ngModelChange)="elegirDato($event)"><option value="">Ninguno</option>
+                  @for (c of camposTipo(); track c.clave) { <option [value]="c.clave">{{ c.etiqueta }}</option> }</select></label>
+              @if (campoDato(); as cd) {
+                @switch (cd.tipo) {
+                  @case ('Numero') {
+                    <label class="campo"><span>{{ cd.etiqueta }} desde</span><input type="number" [ngModel]="datoDesde()" (ngModelChange)="filtrar(() => datoDesde.set(($event ?? '') + ''))" /></label>
+                    <label class="campo"><span>{{ cd.etiqueta }} hasta</span><input type="number" [ngModel]="datoHasta()" (ngModelChange)="filtrar(() => datoHasta.set(($event ?? '') + ''))" /></label>
+                  }
+                  @case ('Fecha') {
+                    <label class="campo"><span>{{ cd.etiqueta }} desde</span><input type="date" [ngModel]="datoDesde()" (ngModelChange)="filtrar(() => datoDesde.set($event))" /></label>
+                    <label class="campo"><span>{{ cd.etiqueta }} hasta</span><input type="date" [ngModel]="datoHasta()" (ngModelChange)="filtrar(() => datoHasta.set($event))" /></label>
+                  }
+                  @case ('Texto') {
+                    <label class="campo"><span>{{ cd.etiqueta }} contiene</span><input [ngModel]="datoValor()" (ngModelChange)="filtrar(() => datoValor.set($event))" /></label>
+                  }
+                  @default {
+                    <label class="campo"><span>{{ cd.etiqueta }}</span>
+                      <select [ngModel]="datoValor()" (ngModelChange)="filtrar(() => datoValor.set($event))"><option value="">Cualquiera</option>
+                        @for (o of opcionesDato(cd); track o.valor) { <option [value]="o.valor">{{ o.texto }}</option> }</select></label>
+                  }
+                }
+              }
+            }
             <label class="campo"><span>Nivel</span>
               <select [ngModel]="nivel()" (ngModelChange)="filtrar(() => nivel.set($event))"><option value="">Todos</option>
                 @for (n of niveles(); track n.codigo) { <option [value]="n.codigo">{{ n.nombre }}</option> }</select></label>
@@ -245,6 +271,14 @@ export class Documentos {
   private readonly consulta = this.ruta.snapshot.queryParamMap;
   protected readonly texto = signal(this.consulta.get('q') ?? '');
   protected readonly tipo = signal(this.consulta.get('tipo') ?? '');
+  /** Dato propio del tipo elegido (clave) y el valor o rango que debe tener. */
+  protected readonly dato = signal(this.consulta.get('dato') ?? '');
+  protected readonly datoValor = signal(this.consulta.get('datoValor') ?? '');
+  protected readonly datoDesde = signal(this.consulta.get('datoDesde') ?? '');
+  protected readonly datoHasta = signal(this.consulta.get('datoHasta') ?? '');
+  protected readonly camposTipo = signal<CampoTipoDocumental[]>([]);
+  protected readonly campoDato = computed(() => this.camposTipo().find((c) => c.clave === this.dato()) ?? null);
+  private readonly metadatos = inject(MetadatosService);
   protected readonly nivel = signal(this.consulta.get('nivel') ?? '');
   protected readonly estado = signal(this.consulta.get('estado') ?? '');
   protected readonly desde = signal(this.consulta.get('desde') ?? '');
@@ -281,10 +315,11 @@ export class Documentos {
       ['fase', this.fase()], ['sueltos', this.sueltos()], ['incompletos', this.incompletos()], ['correspondencia', this.correspondencia()], ['area', g === 'area' ? '' : this.area()], ['proceso', g === 'proceso' ? '' : this.proceso()]])
       if (v) p = p.set(k, v);
     if (g !== 'serie' && this.serie()) p = p.set('serie', this.serie()).set('subseries', 'true');
+    if (this.tipo() && this.dato()) for (const [k, v] of [['dato', this.dato()], ['datoValor', this.datoValor()], ['datoDesde', this.datoDesde()], ['datoHasta', this.datoHasta()]]) if (v) p = p.set(k, v);
     return p;
   });
 
-  protected readonly cuentaFiltros = computed(() => ([this.tipo(), this.nivel(), this.estado(), this.desde(), this.hasta(), this.fase(), this.sueltos(), this.incompletos(), this.correspondencia(), this.serie(), this.area(), this.proceso()]).filter(Boolean).length);
+  protected readonly cuentaFiltros = computed(() => ([this.tipo(), this.tipo() && this.dato() && (this.datoValor() || this.datoDesde() || this.datoHasta()), this.nivel(), this.estado(), this.desde(), this.hasta(), this.fase(), this.sueltos(), this.incompletos(), this.correspondencia(), this.serie(), this.area(), this.proceso()]).filter(Boolean).length);
 
   protected readonly chips = computed(() => {
     const l: { clave: string; texto: string; quitar: () => void }[] = [];
@@ -293,6 +328,9 @@ export class Documentos {
     const g = this.vista() === 'grupos' ? this.por() : null;
     {
       if (this.tipo()) chip('tipo', this.nombreTipo(this.tipo()), this.tipo);
+      const cd = this.campoDato();
+      if (this.tipo() && cd && (this.datoValor() || this.datoDesde() || this.datoHasta()))
+        l.push({ clave: 'dato', texto: this.textoDato(cd), quitar: () => this.filtrar(() => { this.datoValor.set(''); this.datoDesde.set(''); this.datoHasta.set(''); }) });
       if (this.nivel()) chip('nivel', this.niveles().find((n) => n.codigo === this.nivel())?.nombre ?? this.nivel(), this.nivel);
       if (this.estado()) chip('estado', this.estado(), this.estado);
       if (this.fase()) chip('fase', `Archivo ${({ Gestion: 'de gestión', Central: 'central', Historico: 'histórico' } as Record<string, string>)[this.fase()] ?? this.fase()}`, this.fase);
@@ -315,6 +353,17 @@ export class Documentos {
   }
 
   constructor() {
+    // Al elegir un tipo se ofrecen sus datos propios como filtro; si el dato elegido no es del tipo nuevo, se olvida.
+    effect(() => {
+      const t = this.tipo();
+      if (!t) { this.camposTipo.set([]); return; }
+      void this.metadatos.campos(t).then((c) => {
+        if (this.tipo() !== t) return;
+        const activos = c.filter((x) => x.activo);
+        this.camposTipo.set(activos);
+        if (this.dato() && !activos.some((x) => x.clave === this.dato())) { this.dato.set(''); this.datoValor.set(''); this.datoDesde.set(''); this.datoHasta.set(''); }
+      });
+    });
     void this.ia.cargar();
     void this.cargarGuardadas();
     void this.catalogos.lista('tipo_documental').then((l) => this.tipos.set(l));
@@ -351,6 +400,7 @@ export class Documentos {
       ['fase', this.fase()], ['sueltos', this.sueltos()], ['incompletos', this.incompletos()], ['correspondencia', this.correspondencia()], ['area', this.area()], ['proceso', this.proceso()]])
       if (v) p = p.set(k, v);
     if (this.serie()) p = p.set('serie', this.serie()).set('subseries', 'true');
+    if (this.tipo() && this.dato()) for (const [k, v] of [['dato', this.dato()], ['datoValor', this.datoValor()], ['datoDesde', this.datoDesde()], ['datoHasta', this.datoHasta()]]) if (v) p = p.set(k, v);
     return p.toString();
   });
 
@@ -377,6 +427,7 @@ export class Documentos {
       const mapa: [string, { set(v: string): void }][] = [['tipo', this.tipo], ['nivel', this.nivel], ['estado', this.estado], ['desde', this.desde], ['hasta', this.hasta],
         ['fase', this.fase], ['sueltos', this.sueltos], ['incompletos', this.incompletos], ['correspondencia', this.correspondencia], ['area', this.area], ['proceso', this.proceso], ['serie', this.serie]];
       for (const [k, s] of mapa) s.set(p.get(k) ?? '');
+      for (const [k, s] of [['dato', this.dato], ['datoValor', this.datoValor], ['datoDesde', this.datoDesde], ['datoHasta', this.datoHasta]] as const) s.set(p.get(k) ?? '');
     });
   }
 
@@ -393,8 +444,24 @@ export class Documentos {
     catch (e) { this.avisos.error(mensajeError(e)); }
   }
 
+  protected textoDato(c: CampoTipoDocumental): string {
+    const v = (x: string) => valorLegible(c.tipo, x);
+    if (this.datoValor()) return `${c.etiqueta}: ${v(this.datoValor())}`;
+    if (this.datoDesde() && this.datoHasta()) return `${c.etiqueta}: ${v(this.datoDesde())} a ${v(this.datoHasta())}`;
+    return this.datoDesde() ? `${c.etiqueta} desde ${v(this.datoDesde())}` : `${c.etiqueta} hasta ${v(this.datoHasta())}`;
+  }
+
+  protected elegirDato(clave: string): void {
+    this.filtrar(() => { this.dato.set(clave); this.datoValor.set(''); this.datoDesde.set(''); this.datoHasta.set(''); });
+  }
+
+  protected opcionesDato(c: CampoTipoDocumental): { valor: string; texto: string }[] {
+    return c.tipo === 'SiNo' ? [{ valor: 'si', texto: 'Sí' }, { valor: 'no', texto: 'No' }] : (c.opciones ?? []).map((o) => ({ valor: o, texto: o }));
+  }
+
   protected limpiar(): void {
-    for (const s of [this.tipo, this.nivel, this.estado, this.desde, this.hasta, this.fase, this.sueltos, this.incompletos, this.correspondencia, this.serie, this.area, this.proceso]) s.set('');
+    for (const s of [this.tipo, this.nivel, this.estado, this.desde, this.hasta, this.fase, this.sueltos, this.incompletos, this.correspondencia, this.serie, this.area, this.proceso,
+      this.dato, this.datoValor, this.datoDesde, this.datoHasta]) s.set('');
     this.pagina.set(1);
   }
   protected cambiarVista(v: 'lista' | 'grupos'): void {
@@ -418,7 +485,9 @@ export class Documentos {
       q: this.texto().trim() || null, tipo: this.tipo() || null, nivel: this.nivel() || null, estado: this.estado() || null, desde: this.desde() || null,
       hasta: this.hasta() || null, fase: this.fase() || null, sueltos: this.sueltos() || null, serie: this.serie() || null, orden: this.orden() || null,
       incompletos: this.incompletos() || null, correspondencia: this.correspondencia() || null,
-      area: this.area() || null, proceso: this.proceso() || null, modo: this.modo() === 'contenido' ? 'contenido' : null,
+      area: this.area() || null, proceso: this.proceso() || null,
+      dato: (this.tipo() && this.dato()) || null, datoValor: (this.tipo() && this.dato() && this.datoValor()) || null,
+      datoDesde: (this.tipo() && this.dato() && this.datoDesde()) || null, datoHasta: (this.tipo() && this.dato() && this.datoHasta()) || null, modo: this.modo() === 'contenido' ? 'contenido' : null,
       vista: this.vista() === 'grupos' ? 'grupos' : null, por: this.vista() === 'grupos' ? this.por() : null,
       grupo: g?.clave ?? null, sin: g?.sin ? '1' : null, gnombre: g?.nombre ?? null,
     };

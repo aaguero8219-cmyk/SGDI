@@ -29,13 +29,10 @@ export function partesPregunta(texto: string, op: OpcionesPregunta = {}): { titu
   let titulo = op.titulo ?? '';
   let detalle = t;
   if (!titulo) {
-    const m = /^(¿[^?]+\?)\s*([\s\S]*)$/.exec(t);
-    if (m) { titulo = m[1]; detalle = m[2]; }
-    else {
-      // «Se hará X. ¿Continuar?»: la pregunta va al final.
-      const f = /^([\s\S]*?)\s*(¿[^?]+\?)$/.exec(t);
-      if (f && f[1]) { titulo = f[2]; detalle = f[1]; } else { titulo = 'Confirme'; detalle = t; }
-    }
+    // La pregunta (esté al inicio, en medio o al final) es el título; lo demás, el detalle.
+    const m = /¿[^?]+\?/.exec(t);
+    if (m) { titulo = m[0]; detalle = [t.slice(0, m.index), t.slice(m.index + m[0].length)].map((x) => x.trim()).filter(Boolean).join(' '); }
+    else { titulo = 'Confirme'; detalle = t; }
   }
   const verbo = /^¿\s*([A-Za-zÁÉÍÓÚáéíóúÑñ]+)/.exec(titulo)?.[1] ?? '';
   const generico = !verbo || /^(continuar|seguir)$/i.test(verbo);

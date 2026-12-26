@@ -320,7 +320,7 @@ export class Alta {
   protected async quitarSerie(i: number): Promise<void> {
     const c = this.cuadro()[i].codigo;
     const hijos = this.cuadro().filter((n) => n.padre === c).length;
-    if (hijos && !await preguntar(`${c} tiene ${hijos} elemento(s) dentro, que también se quitarán. ¿Continuar?`)) return;
+    if (hijos && !await preguntar(`¿Quitar ${c}? Tiene ${hijos} elemento(s) dentro, que también se quitarán.`)) return;
     const quitar = new Set([c]);
     let creció = true;
     while (creció) { creció = false; for (const n of this.cuadro()) if (n.padre && quitar.has(n.padre) && !quitar.has(n.codigo)) { quitar.add(n.codigo); creció = true; } }

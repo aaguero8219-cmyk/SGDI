@@ -616,8 +616,8 @@ export class Solicitud implements OnInit {
 
   protected async responder(s: SolicitudDetalle): Promise<void> {
     if (!await preguntar(this.sinDocumentos(s)
-      ? 'No agregó documentos: el solicitante solo verá el texto de la respuesta. ¿Registrar la respuesta de todos modos? La solicitud queda cerrada.'
-      : '¿Registrar la respuesta? La solicitud queda cerrada.')) return;
+      ? '¿Registrar la respuesta sin documentos? El solicitante solo verá el texto de la respuesta y la solicitud queda cerrada.'
+      : '¿Registrar la respuesta? La solicitud queda cerrada.', { aceptar: 'Registrar' })) return;
     this.erroresResp.set({});
     try {
       await firstValueFrom(this.http.post(`/api/solicitudes/${s.id}/responder`, {
@@ -648,7 +648,7 @@ export class Solicitud implements OnInit {
 
   /** Clave para que la persona consulte la solicitud en el portal sin cuenta. Renovarla invalida la anterior. */
   protected async generarClave(s: SolicitudDetalle, comprobante = false): Promise<void> {
-    if (s.conClave && !await preguntar('La clave actual dejará de servir. ¿Generar una nueva?')) return;
+    if (s.conClave && !await preguntar('¿Generar una clave nueva? La actual dejará de servir.')) return;
     this.generandoClave.set(true);
     try {
       if (comprobante) {

@@ -24,6 +24,7 @@ import { RevisionFirmas, rechazaArchivo, revisarFirmas } from '@core/revision-fi
 import { CamposTipo } from '@shared/campos-tipo';
 
 import { hoyLocal } from '@core/hoy';
+import { guardarUsado, leerUsados } from '@core/tipos-usados';
 interface Datos {
   titulo: string; asunto: string; tipoDocumental: string; nivelAcceso: string; soporte: string; canalRecepcion: string;
   remitente: string; destinatario: string; fechaDocumento: string; palabrasClave: string; expedienteId: string; serie: string;
@@ -319,12 +320,3 @@ export class Captura {
   }
 }
 
-const CLAVE_USADOS = 'sgdi.captura.tipos';
-function leerUsados(): string[] {
-  try { const v = JSON.parse(localStorage.getItem(CLAVE_USADOS) ?? '[]'); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; } catch { return []; }
-}
-/** El último tipo registrado va primero; se guardan los ocho más recientes. */
-function guardarUsado(codigo: string): void {
-  if (!codigo) return;
-  try { localStorage.setItem(CLAVE_USADOS, JSON.stringify([codigo, ...leerUsados().filter((c) => c !== codigo)].slice(0, 8))); } catch { /* sin almacenamiento */ }
-}

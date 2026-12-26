@@ -22,4 +22,17 @@ describe('partesPregunta', () => {
     expect(p.aceptar).toBe('Sí, cancelar');
     expect(p.descartar).toBe('Volver');
   });
+
+  it('toma la pregunta aunque esté en medio del texto', () => {
+    const p = partesPregunta('No agregó documentos. ¿Registrar la respuesta? La solicitud queda cerrada.');
+    expect(p.titulo).toBe('¿Registrar la respuesta?');
+    expect(p.detalle).toBe('No agregó documentos. La solicitud queda cerrada.');
+  });
+
+  it('respeta el título y el botón indicados', () => {
+    const p = partesPregunta('Se asignará el número oficial.', { titulo: '¿Aprobar y firmar «Oficio»?', aceptar: 'Aprobar y firmar' });
+    expect(p.titulo).toBe('¿Aprobar y firmar «Oficio»?');
+    expect(p.aceptar).toBe('Aprobar y firmar');
+    expect(p.detalle).toBe('Se asignará el número oficial.');
+  });
 });

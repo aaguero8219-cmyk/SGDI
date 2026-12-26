@@ -292,7 +292,7 @@ export class Documento {
 
   /** Clave para que quien presentó la correspondencia consulte su estado en el portal. Renovarla invalida la anterior. */
   protected async generarClaveDoc(renovar: boolean, comprobante = false): Promise<void> {
-    if (renovar && !await preguntar('La clave actual dejará de servir. ¿Generar una nueva?')) return;
+    if (renovar && !await preguntar('¿Generar una clave nueva? La actual dejará de servir.')) return;
     this.generandoClave.set(true);
     try {
       if (comprobante) {

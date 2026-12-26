@@ -19,6 +19,7 @@ import { Selector } from '@shared/selector';
 import { rechazaArchivo, revisarFirmas } from '@core/revision-firmas';
 
 import { hoyLocal } from '@core/hoy';
+import { guardarUsado, leerUsados } from '@core/tipos-usados';
 type EstadoFila = 'listo' | 'analizando' | 'subiendo' | 'registrado' | 'error';
 interface Fila {
   id: number; archivo: File; titulo: string; tipoDocumental: string; fechaDocumento: string; asunto: string; remitente: string; palabrasClave: string;
@@ -100,8 +101,8 @@ const MAX_ARCHIVOS = 200;
                     <div class="alertas-qc"><a class="pastilla ok" [routerLink]="['/documentos', f.documentoId]"><app-icono nombre="circle-check" [tam]="12" />{{ f.codigo }}</a></div>
                   } @else {
                     <div class="fila-form">
-                      <label class="campo" style="flex:2 1 260px"><span>Título <em>*</em></span>
-                        <input maxlength="300" [disabled]="ocupada(f)" [ngModel]="f.titulo" (ngModelChange)="cambiar(f, 'titulo', $event)" [attr.aria-invalid]="!f.titulo.trim()" /></label>
+                      <label class="campo" style="flex:2 1 260px"><span>Título</span>
+                        <input maxlength="300" [disabled]="ocupada(f)" placeholder="Si lo deja vacío, se usa el asunto" [ngModel]="f.titulo" (ngModelChange)="cambiar(f, 'titulo', $event)" [attr.aria-invalid]="!f.titulo.trim() && !f.asunto.trim()" /></label>
                       <label class="campo"><span>Tipo <em>*</em></span>
                         <select [disabled]="ocupada(f)" [ngModel]="f.tipoDocumental" (ngModelChange)="cambiar(f, 'tipoDocumental', $event)" [attr.aria-invalid]="!f.tipoDocumental && !comunes().tipoDocumental">
                           <option value="">{{ nombreTipo(comunes().tipoDocumental) ? 'Común: ' + nombreTipo(comunes().tipoDocumental) : 'Elija…' }}</option>
@@ -164,6 +165,26 @@ const MAX_ARCHIVOS = 200;
               <option value="">Ninguno: indicarlo en cada archivo</option>
               @for (t of tipos(); track t.codigo) { <option [value]="t.codigo">{{ t.nombre }}</option> }
             </select></label>
+          @if (recientes().length) {
+            <div class="tipos-recientes" role="group" aria-label="Tipos que usa más">
+              <small class="tenue">Los que más usa:</small>
+              @for (t of recientes(); track t.codigo) {
+                <button type="button" class="chip" [disabled]="trabajando()" [class.activo]="comunes().tipoDocumental === t.codigo" [attr.aria-pressed]="comunes().tipoDocumental === t.codigo" (click)="comun('tipoDocumental', t.codigo)">{{ t.nombre }}</button>
+              }
+            </div>
+          }
+          @if (tipoComun()?.descripcion; as dsc) { <small class="ayuda">{{ dsc }}</small> }
+
+          @if (exigirExpediente()) {
+          <label class="campo"><span>Expediente @if (exigirExpediente()) { <em>*</em> }</span>
+            <app-selector name="expediente" [fuente]="expAbiertos" [placeholder]="exigirExpediente() ? 'Busque el expediente por código o título' : 'Sin expediente'"
+              [ngModel]="comunes().expedienteId" (ngModelChange)="comun('expedienteId', $event)" [invalido]="!!errores()['expedienteId']" />
+            @if (errores()['expedienteId']) { <small class="error-campo">{{ errores()['expedienteId'] }}</small> }
+            @else if (comunes().expedienteId) { <small class="ayuda">Se foliarán en el expediente en el orden de la lista.</small> }</label>
+          }
+          <details class="mas-opciones" [open]="masAbierto()" (toggle)="masAbierto.set($any($event.target).open)">
+            <summary><b>Más opciones</b> <small class="tenue">{{ resumenMas() }}</small></summary>
+          <div class="pila">
           <label class="campo"><span>Nivel de acceso <em>*</em></span>
             <select name="nivel" [disabled]="trabajando()" [ngModel]="comunes().nivelAcceso" (ngModelChange)="comun('nivelAcceso', $event)">
               @for (n of nivelesPermitidos(); track n.codigo) { <option [value]="n.codigo">{{ n.nombre }}</option> }
@@ -172,11 +193,13 @@ const MAX_ARCHIVOS = 200;
             <select name="soporte" [disabled]="trabajando()" [ngModel]="comunes().soporte" (ngModelChange)="comun('soporte', $event)">
               @for (s of soportes(); track s.codigo) { <option [value]="s.codigo">{{ s.nombre }}</option> }
             </select></label>
+          @if (!exigirExpediente()) {
           <label class="campo"><span>Expediente @if (exigirExpediente()) { <em>*</em> }</span>
             <app-selector name="expediente" [fuente]="expAbiertos" [placeholder]="exigirExpediente() ? 'Busque el expediente por código o título' : 'Sin expediente'"
               [ngModel]="comunes().expedienteId" (ngModelChange)="comun('expedienteId', $event)" [invalido]="!!errores()['expedienteId']" />
             @if (errores()['expedienteId']) { <small class="error-campo">{{ errores()['expedienteId'] }}</small> }
             @else if (comunes().expedienteId) { <small class="ayuda">Se foliarán en el expediente en el orden de la lista.</small> }</label>
+          }
           <app-productor [heredado]="!!comunes().expedienteId" [errores]="errores()"
             [area]="comunes().areaProductoraId" (areaChange)="comun('areaProductoraId', $event)"
             [proceso]="comunes().procesoProductorId" (procesoChange)="comun('procesoProductorId', $event)" />
@@ -186,6 +209,8 @@ const MAX_ARCHIVOS = 200;
           }
           <label class="campo"><span>Palabras clave comunes</span>
             <input name="claves" maxlength="500" placeholder="Separadas por coma" [ngModel]="comunes().palabrasClave" (ngModelChange)="comun('palabrasClave', $event)" /></label>
+          </div>
+          </details>
         </div>
         <div class="tarjeta pila">
           <div class="aviso-banda info pequeno"><app-icono nombre="lock-keyhole" />
@@ -223,6 +248,17 @@ export class CapturaVarios {
     areaProductoraId: '', procesoProductorId: '', palabrasClave: '',
   });
   protected readonly filas = signal<Fila[]>([]);
+  protected readonly tipoComun = computed(() => this.tipos().find((t) => t.codigo === this.comunes().tipoDocumental) ?? null);
+  private readonly usados = signal<string[]>(leerUsados());
+  protected readonly recientes = computed(() => this.tipos().length > 4
+    ? this.usados().map((c) => this.tipos().find((t) => t.codigo === c)).filter((t): t is ElementoCatalogo => !!t).slice(0, 5) : []);
+  protected readonly masAbierto = signal(false);
+  protected readonly resumenMas = computed(() => {
+    const c = this.comunes();
+    const nivel = this.niveles().find((n) => n.codigo === c.nivelAcceso)?.nombre ?? c.nivelAcceso;
+    const exp = this.exigirExpediente() ? null : c.expedienteId ? 'En expediente' : 'Sin expediente';
+    return [nivel, exp, this.soportes().find((x) => x.codigo === c.soporte)?.nombre].filter(Boolean).join(' · ');
+  });
   protected readonly rechazados = signal<string[]>([]);
   /** Archivos rechazados por la revisión automática de firmas. */
   protected readonly firmasRechazadas = signal<string[]>([]);
@@ -418,7 +454,7 @@ export class CapturaVarios {
     let invalidas = 0;
     for (const f of this.filas()) {
       if (f.estado === 'registrado') continue;
-      const falta = !f.titulo.trim() ? 'Falta el título.' : !(f.tipoDocumental || c.tipoDocumental) ? 'Falta el tipo documental.' : '';
+      const falta = !f.titulo.trim() && !f.asunto.trim() ? 'Falta el título.' : !(f.tipoDocumental || c.tipoDocumental) ? 'Falta el tipo documental.' : '';
       if (falta) { invalidas++; this.actualizar(f.id, { estado: 'error', mensaje: falta }); }
       else if (f.estado === 'error' && (f.mensaje === 'Falta el título.' || f.mensaje === 'Falta el tipo documental.')) this.actualizar(f.id, { estado: 'listo', mensaje: '' });
     }
@@ -426,6 +462,7 @@ export class CapturaVarios {
     else if (this.filas().some((f) => f.estado !== 'registrado' && f.firmas === 'revisando')) errores['general'] = 'Espere: se están revisando las firmas digitales de los archivos.';
     else if (this.sinFirmaPendientes().length) errores['general'] = `${this.sinFirmaPendientes().length} archivo(s) no traen firma digital: acéptelos o recházelos antes de registrar.`;
     this.errores.set(errores);
+    if (['serie', 'areaProductoraId', 'procesoProductorId', 'nivelAcceso'].some((k) => errores[k]) || (!this.exigirExpediente() && errores['expedienteId'])) this.masAbierto.set(true);
     if (Object.keys(errores).length) return;
 
     const ids = this.filas().filter((f) => f.estado !== 'registrado').map((f) => f.id);
@@ -448,7 +485,7 @@ export class CapturaVarios {
     const c = this.comunes();
     const form = new FormData();
     form.append('datos', JSON.stringify({
-      titulo: f.titulo.trim(), asunto: f.asunto || null, tipoDocumental: f.tipoDocumental || c.tipoDocumental, nivelAcceso: c.nivelAcceso, soporte: c.soporte || null,
+      titulo: f.titulo.trim() || f.asunto.trim().replace(/\s+/g, ' ').slice(0, 300), asunto: f.asunto || null, tipoDocumental: f.tipoDocumental || c.tipoDocumental, nivelAcceso: c.nivelAcceso, soporte: c.soporte || null,
       canalRecepcion: null, remitente: f.remitente || null, destinatario: null, fechaDocumento: f.fechaDocumento || null,
       palabrasClave: [c.palabrasClave, f.palabrasClave].filter(Boolean).join(', ').slice(0, 500) || null, expedienteId: c.expedienteId || null,
       serie: c.expedienteId ? null : c.serie || null,
@@ -460,7 +497,7 @@ export class CapturaVarios {
       this.http.post<{ id: string; codigo: string }>('/api/documentos', form, { reportProgress: true, observe: 'events' }).subscribe({
         next: (ev) => {
           if (ev.type === HttpEventType.UploadProgress && ev.total) this.actualizar(id, { progreso: Math.round((ev.loaded / ev.total) * 100) });
-          if (ev.type === HttpEventType.Response && ev.body) { this.actualizar(id, { estado: 'registrado', documentoId: ev.body.id, codigo: ev.body.codigo }); fin(true); }
+          if (ev.type === HttpEventType.Response && ev.body) { guardarUsado(f.tipoDocumental || c.tipoDocumental); this.actualizar(id, { estado: 'registrado', documentoId: ev.body.id, codigo: ev.body.codigo }); fin(true); }
         },
         error: (e: unknown) => {
           const campos = erroresCampo(e);

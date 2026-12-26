@@ -845,7 +845,7 @@ export class BorradorFormulario {
   }
 
   protected async dejarWord(): Promise<void> {
-    if (!await preguntar('¿Volver a escribir el cuerpo en el navegador? Lo trabajado en Word se descarta y queda el texto que había antes de pasarlo a Word.')) return;
+    if (!await preguntar('¿Volver a escribir el cuerpo en el navegador? Lo trabajado en Word se descarta y queda el texto que había antes de pasarlo a Word.', { aceptar: 'Descartar Word', peligro: true })) return;
     await this.ejecutar(() => firstValueFrom(this.http.delete(`/api/borradores/${this.id()}/cuerpo-word`)), 'El cuerpo vuelve al editor del navegador.');
   }
 
@@ -963,19 +963,26 @@ export class BorradorFormulario {
     const b = this.b()!;
     const otros = this.remitentesEf().filter((r) => r !== this.yo());
     if (!await preguntar(b.requiereFirma
-      ? `Se asignará el número oficial y se generará el PDF. Después lo firma digitalmente${otros.length ? ' usted y luego ' + this.nombres(otros) : ''}, y el sistema lo envía a sus destinatarios.`
-      : 'Se asignará el número oficial, se generará el PDF y se enviará a sus destinatarios. No se podrá modificar después.')) return;
+      ? `Se asignará el número oficial y se generará el PDF. Enseguida se abre su firma digital${otros.length ? '; después firma ' + this.nombres(otros) : ''}, y el sistema lo envía a sus destinatarios.`
+      : 'Se asignará el número oficial, se generará el PDF y se enviará a sus destinatarios. No se podrá modificar después.',
+      { titulo: `¿${this.esAutor() ? 'Emitir' : 'Aprobar'} y ${b.requiereFirma ? 'firmar' : 'enviar'} «${b.titulo || b.asunto || 'el documento'}»?`, aceptar: `${this.esAutor() ? 'Emitir' : 'Aprobar'} y ${b.requiereFirma ? 'firmar' : 'enviar'}` })) return;
+    // Con solo RÚBRICA, la pestaña de firma se abre ya (aún vale el clic): si se abriera al terminar, el navegador la bloquearía.
+    const conRubrica = b.requiereFirma && this.config.firmaRubrica() && !this.config.firmaDigital();
+    const ventana = conRubrica ? abrirEspera() : null;
     this.ocupado.set(true);
     try {
       const r = await firstValueFrom(this.http.post<{ documentoId: string; codigo: string; numeroOficial: string | null; requiereFirmaDigital: boolean; envio: ResultadoEnvio[] | null; atendidas?: number }>(
         `/api/borradores/${this.id()}/emitir`, {}));
       const numero = r.numeroOficial ?? r.codigo;
-      this.avisos.ok((r.requiereFirmaDigital ? `Emitido ${numero}. Ahora fírmelo digitalmente.` : `Emitido ${numero}${r.envio?.length ? ' y enviado a sus destinatarios' : ''}.`)
+      this.avisos.ok((r.requiereFirmaDigital ? `Emitido ${numero}. Ahora fírmelo digitalmente; si lo deja para después, el pendiente queda en sus avisos.` : `Emitido ${numero}${r.envio?.length ? ' y enviado a sus destinatarios' : ''}.`)
         + atendidasTexto(r.atendidas));
       this.paso.set('revision');
       await this.cargar();
-      if (r.requiereFirmaDigital && this.config.firmaDigital() && !this.config.firmaRubrica()) void this.firmarAgente();
+      if (r.requiereFirmaDigital && this.config.firmaDigital()) void this.firmarAgente();
+      else if (r.requiereFirmaDigital && ventana) void this.firmarRubrica(ventana);
+      else ventana?.close();
     } catch (e) {
+      ventana?.close();
       const c = erroresCampo(e);
       this.errores.set(c);
       this.avisos.error(Object.values(c)[0] ?? mensajeError(e));
@@ -1024,10 +1031,10 @@ export class BorradorFormulario {
   protected readonly iniciandoRubrica = signal(false);
   private sondeoRubrica: ReturnType<typeof setInterval> | null = null;
 
-  protected async firmarRubrica(): Promise<void> {
+  protected async firmarRubrica(preparada?: Window | null): Promise<void> {
     const b = this.b();
-    if (!b?.documentoId) return;
-    const ventana = window.open('', '_blank');
+    if (!b?.documentoId) { preparada?.close(); return; }
+    const ventana = preparada ?? window.open('', '_blank');
     this.iniciandoRubrica.set(true);
     try {
       const r = await firstValueFrom(this.http.post<FirmaRubrica>(`/api/documentos/${b.documentoId}/versiones/${b.versionDocumento ?? 1}/firma-rubrica`, { calidad: 'Firma' }));
@@ -1095,4 +1102,15 @@ export class BorradorFormulario {
       if (pendiente) { this.rubrica.set(pendiente); await this.consultarRubrica(true); if (this.rubrica()?.estado === 'Pendiente') this.sondear(); }
     } catch { /* sin trámites */ }
   }
+}
+
+/** Pestaña abierta en el mismo clic, con un mensaje mientras se prepara la firma en RÚBRICA. */
+function abrirEspera(): Window | null {
+  const v = window.open('', '_blank');
+  if (v) {
+    v.document.title = 'Preparando la firma\u2026';
+    v.document.body.style.cssText = 'font-family:system-ui,sans-serif;display:grid;place-items:center;height:100vh;margin:0;color:#1D2958';
+    v.document.body.textContent = 'Preparando la firma digital en R\u00daBRICA\u2026';
+  }
+  return v;
 }

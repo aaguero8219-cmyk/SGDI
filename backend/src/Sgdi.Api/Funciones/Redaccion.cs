@@ -1040,6 +1040,9 @@ public static class Redaccion
         // Con firma en orden, a los siguientes se les avisa cuando les toca (al completarse cada firma digital).
         if (formulario && b.RequiereFirma && otros.Count > 0 && !b.FirmaEnOrden)
             await avisos.AUsuariosAsync(otros, new Aviso("borrador.firma", $"Pendiente de su firma digital: {nombreDoc}", $"«{b.Titulo}» ya se emitió y espera su firma digital como remitente.", $"/redactar/{id}"), yo, ct);
+        // Quien lo emitió también firma digitalmente: si lo deja para después, el pendiente queda en sus avisos.
+        if (formulario && b.RequiereFirma)
+            await avisos.AGrupoAsync([yo], new Aviso("borrador.firma", $"Falta su firma digital: {nombreDoc}", $"«{b.Titulo}» quedó emitido; fírmelo digitalmente para que salga a sus destinos.", $"/redactar/{id}"), null, ct);
         if (b.AutorId != yo)
         {
             // Si quien firma lo corrigió antes de emitirlo, el autor se entera de qué cambió.

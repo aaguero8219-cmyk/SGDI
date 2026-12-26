@@ -1143,7 +1143,7 @@ export class SesionFicha {
   }
 
   protected async emitir(): Promise<void> {
-    if (!await preguntar('Se emite el acta aprobada como documento para firma digital y se avisa a quienes deben firmarla. ¿Continuar?')) return;
+    if (!await preguntar('¿Emitir el acta para firma digital? Se emite el acta aprobada como documento y se avisa a quienes deben firmarla.')) return;
     void this.accion(() => firstValueFrom(this.http.post(`${this.base}/acta/emitir`, {})), 'Acta emitida para firma.');
   }
 
@@ -1199,7 +1199,7 @@ export class SesionFicha {
     const f = input.files?.[0];
     input.value = '';
     if (!f) return;
-    if (!await preguntar(`Se reemplaza el texto del acta con «${f.name}». ¿Continuar?`)) return;
+    if (!await preguntar(`¿Reemplazar el texto del acta con «${f.name}»?`)) return;
     const fd = new FormData();
     fd.append('archivo', f);
     void this.accion(async () => {
@@ -1209,7 +1209,7 @@ export class SesionFicha {
   }
 
   protected async regenerarWord(): Promise<void> {
-    if (!await preguntar('Se vuelve a generar el Word con los datos actuales de la sesión y se pierde lo editado en él. ¿Continuar?')) return;
+    if (!await preguntar('¿Regenerar el Word del acta? Se arma de nuevo con los datos actuales de la sesión y se pierde lo editado en él.', { aceptar: 'Regenerar', peligro: true })) return;
     void this.accion(async () => {
       await firstValueFrom(this.http.post(`${this.base}/acta/word?regenerar=true`, {}));
       this.recargaEditor.update((n) => n + 1);
@@ -1217,7 +1217,7 @@ export class SesionFicha {
   }
 
   protected async descartarWord(): Promise<void> {
-    if (!await preguntar('Se descarta el Word y el acta vuelve a armarse sola con los datos de la sesión. ¿Continuar?')) return;
+    if (!await preguntar('¿Descartar el Word del acta? El acta vuelve a armarse sola con los datos de la sesión.')) return;
     this.editorAbierto.set(false);
     void this.accion(() => firstValueFrom(this.http.delete(`${this.base}/acta/word`)), 'Se descartó el Word del acta.');
   }

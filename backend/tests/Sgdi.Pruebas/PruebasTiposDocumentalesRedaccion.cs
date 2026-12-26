@@ -68,4 +68,22 @@ public sealed class PruebasTiposDocumentalesRedaccion
         Assert.Equal("<p><strong>Monto &lt;MN&gt;:</strong> 5 &amp; 6</p>", html);
         Assert.Equal("", RedaccionFormulario.SinUbicar(defs, new Dictionary<string, string?>(), new HashSet<string>()));
     }
+
+    [Fact]
+    public void El_filtro_por_dato_del_tipo_respeta_el_tipo_de_dato()
+    {
+        var monto = Campo("monto", "Monto", TipoCampoDocumental.Numero);
+        var pagada = Campo("pagada", "Pagada", TipoCampoDocumental.SiNo);
+        var vals = new List<ValorMetadato>
+        {
+            new() { DocumentoId = Guid.NewGuid(), Clave = "monto", Valor = "100", Numero = 100m },
+            new() { DocumentoId = Guid.NewGuid(), Clave = "monto", Valor = "2500", Numero = 2500m },
+            new() { DocumentoId = Guid.NewGuid(), Clave = "pagada", Valor = "si" },
+            new() { DocumentoId = Guid.NewGuid(), Clave = "pagada", Valor = "no" },
+        }.AsQueryable();
+
+        Assert.Equal([2500m], MetadatosApi.FiltrarValores(vals.Where(v => v.Clave == "monto"), monto, null, "1000", null).Select(v => v.Numero!.Value));
+        Assert.Equal([100m], MetadatosApi.FiltrarValores(vals.Where(v => v.Clave == "monto"), monto, null, null, "1000").Select(v => v.Numero!.Value));
+        Assert.Single(MetadatosApi.FiltrarValores(vals.Where(v => v.Clave == "pagada"), pagada, "si", null, null));
+    }
 }

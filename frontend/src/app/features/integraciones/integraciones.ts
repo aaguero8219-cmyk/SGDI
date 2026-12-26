@@ -181,7 +181,7 @@ export class Integraciones {
 
   protected async guardar(g: Grupo): Promise<void> {
     if (g.codigo === 'Almacenamiento:SistemaArchivos' && 'Almacenamiento:SistemaArchivos:Ruta' in this.editados()
-      && !await preguntar('Cambiar la ruta del NAS deja inaccesibles los archivos guardados en la anterior hasta que se copien a la nueva. ¿Continuar?')) return;
+      && !await preguntar('¿Cambiar la ruta del NAS? Los archivos guardados en la anterior quedan inaccesibles hasta que se copien a la nueva.', { aceptar: 'Cambiar ruta' })) return;
     this.ocupado.set(true);
     try {
       await firstValueFrom(this.http.put('/api/integraciones', { valores: this.valoresDe(g, true) }));

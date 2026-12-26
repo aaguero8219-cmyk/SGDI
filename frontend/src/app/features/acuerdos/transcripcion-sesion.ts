@@ -295,7 +295,7 @@ export class TranscripcionSesion {
   }
 
   protected async descartar(id: string): Promise<void> {
-    if (!await preguntar('Se descarta esta transcripción (las intervenciones ya agregadas al acta no se tocan y la grabación sigue en el expediente). ¿Continuar?')) return;
+    if (!await preguntar('¿Descartar esta transcripción? Las intervenciones ya agregadas al acta no se tocan y la grabación sigue en el expediente.')) return;
     void this.hacer(async () => {
       await firstValueFrom(this.http.delete(`${this.base}/transcripciones/${id}`));
       if (this.abierta() === id) this.cerrar();
@@ -332,7 +332,7 @@ export class TranscripcionSesion {
   protected async ordenar(): Promise<void> {
     const id = this.abierta();
     if (!id) return;
-    if (this.asignados() > 0 && !await preguntar('La IA vuelve a proponer las voces y los artículos y se pierde lo que asignó a mano (no las correcciones de texto). ¿Continuar?')) return;
+    if (this.asignados() > 0 && !await preguntar('¿Proponer de nuevo las voces y los artículos? La IA rehace la propuesta y se pierde lo que asignó a mano (no las correcciones de texto).', { aceptar: 'Proponer de nuevo' })) return;
     const textos = new Map(this.turnos().map((t) => [t.indice, t.texto]));
     void this.hacer(async () => {
       await firstValueFrom(this.http.post(`${this.base}/transcripciones/${id}/ordenar`, {}));

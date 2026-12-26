@@ -720,7 +720,9 @@ export class EstructuraArchivistica {
     const antes = this.modelo();
     if (m === antes) return;
     if (!await preguntar(`¿Cambiar el modelo a «${NOMBRE_MODELO[m]}»? Desde ahora se exigirá a todo documento y expediente nuevo.`)) {
-      this.datos.update((d) => (d ? { ...d, modelo: antes } : d));
+      // La lista ya muestra lo elegido: se pasa por ese valor y se vuelve al anterior para que la pantalla lo refleje.
+      this.datos.update((d) => (d ? { ...d, modelo: m } : d));
+      setTimeout(() => this.datos.update((d) => (d ? { ...d, modelo: antes } : d)));
       return;
     }
     try {

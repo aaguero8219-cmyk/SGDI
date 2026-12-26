@@ -322,6 +322,7 @@ public static partial class RedaccionFormulario
                 await sp.GetRequiredService<ServicioNotificaciones>().AUsuariosAsync([siguiente], new Aviso("borrador.firma", $"Su turno de firmar: {codigo}",
                     $"«{bo.Titulo}» se firma en orden y ya firmaron quienes iban antes que usted.", $"/redactar/{bo.Id}"), null, ct);
             }
+            await CerrarAvisosFirmaAsync(db, documentoId, ct);
             var b = await db.Borradores.AsNoTracking().Where(x => x.DocumentoId == documentoId && x.CuerpoHtml != null && x.EnviadoDestinosEn == null).FirstOrDefaultAsync(ct);
             // Con varios remitentes, sale cuando firma el último.
             if (b is null || !await FirmadoPorTodosAsync(db, b, documentoId, ct)) return;
@@ -331,6 +332,20 @@ public static partial class RedaccionFormulario
         {
             sp.GetRequiredService<ILoggerFactory>().CreateLogger("Sgdi.Redaccion").LogError(ex, "No se pudo enviar el documento {Documento} después de la firma.", documentoId);
         }
+    }
+
+    /// <summary>Los avisos «falta su firma» de quienes ya firmaron quedan leídos: el pendiente está resuelto.</summary>
+    public static async Task CerrarAvisosFirmaAsync(SgdiDbContext db, Guid documentoId, CancellationToken ct)
+    {
+        var b = await db.Borradores.AsNoTracking().Where(x => x.DocumentoId == documentoId).FirstOrDefaultAsync(ct);
+        if (b is null) return;
+        var firmaron = await FirmaronDigitalAsync(db, documentoId, RemitentesDe(b), ct);
+        if (firmaron.Count == 0) return;
+        var enlace = $"/redactar/{b.Id}";
+        var ahora = DateTimeOffset.UtcNow;
+        foreach (var n in await db.Notificaciones.Where(n => n.Tipo == "borrador.firma" && n.Enlace == enlace && !n.Leida && firmaron.Contains(n.UsuarioId)).ToListAsync(ct))
+        { n.Leida = true; n.LeidaEn = ahora; }
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>

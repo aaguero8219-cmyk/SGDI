@@ -245,7 +245,7 @@ export class PlantillasNotificacion {
 
   protected async restaurar(): Promise<void> {
     const p = this.sel();
-    if (!p || !await preguntar(`¿Volver a la plantilla predeterminada de «${p.nombre}»?`)) return;
+    if (!p || !await preguntar(`¿Volver a la plantilla predeterminada de «${p.nombre}»? Se pierden los cambios hechos a este aviso.`, { aceptar: 'Restablecer' })) return;
     this.guardando.set(true);
     try {
       await firstValueFrom(this.http.delete(`/api/plantillas-notificacion/${p.tipo}`));
