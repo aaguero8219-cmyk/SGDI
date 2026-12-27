@@ -26,13 +26,13 @@ using Sgdi.Infraestructura.Seguridad;
 namespace Sgdi.Api.Funciones;
 
 public sealed record CiudadanoRegistro([Required, MaxLength(200)] string NombreCompleto, [MaxLength(40)] string? Identificacion, [Required, MaxLength(254), EmailAddress] string Correo,
-    [MaxLength(40)] string? Telefono, [Required, MaxLength(200)] string Contrasena, bool AceptaCondiciones);
+    [MaxLength(40)] string? Telefono, [Required, MaxLength(200)] string Contrasena, bool AceptaCondiciones, [MaxLength(4000)] string? TicketFirma = null);
 public sealed record CiudadanoCodigo([Required, MaxLength(254)] string Correo, [Required, MaxLength(10)] string Codigo, [MaxLength(200)] string? Contrasena = null);
 public sealed record CiudadanoCorreo([Required, MaxLength(254)] string Correo);
 public sealed record CiudadanoIngreso([Required, MaxLength(254)] string Correo, [Required, MaxLength(200)] string Contrasena);
 public sealed record CiudadanoRestablecer([Required, MaxLength(254)] string Correo, [Required, MaxLength(10)] string Codigo, [Required, MaxLength(200)] string Contrasena);
 public sealed record CiudadanoSolicitud(TipoSolicitud Tipo, [Required, MinLength(5), MaxLength(300)] string Asunto, [Required, MinLength(20), MaxLength(4000)] string Detalle,
-    [MaxLength(300)] string? MedioNotificacion);
+    [MaxLength(300)] string? MedioNotificacion, Guid? TramiteId = null, Dictionary<string, string?>? Datos = null);
 
 public sealed record SinCuentaSolicitud(TipoSolicitud Tipo, [Required, MinLength(3), MaxLength(200)] string Nombre, [MaxLength(40)] string? Identificacion,
     [Required, MaxLength(254), EmailAddress] string Correo, [MaxLength(40)] string? Telefono, [Required, MinLength(5), MaxLength(300)] string Asunto,
@@ -53,7 +53,8 @@ public sealed record CiudadanoDocumentoDto(Guid Id, string Codigo, string Titulo
 public sealed record CiudadanoSolicitudDetalleDto(string Codigo, TipoSolicitud Tipo, string TipoNombre, string Asunto, string Detalle, EstadoSolicitud Estado,
     ResultadoSolicitud? Resultado, DateTimeOffset RecibidaEn, DateOnly Vence, int ProrrogaDias, string? MotivoProrroga, DateTimeOffset? RespondidaEn,
     string? Respuesta, string? Fundamento, IReadOnlyList<CiudadanoDocumentoDto> Documentos, bool PuedeOpinar = false,
-    string? Prevencion = null, DateOnly? SubsanarAntes = null, string? Subsanacion = null);
+    string? Prevencion = null, DateOnly? SubsanarAntes = null, string? Subsanacion = null,
+    IReadOnlyList<HitoSolicitudDto>? Historial = null, string? Siguiente = null);
 
 /// <summary>
 /// Portal ciudadano: las personas externas crean su cuenta (con verificación del correo), presentan solicitudes de
@@ -66,8 +67,8 @@ public static class PortalCiudadanoApi
     public const string Canal = "Portal ciudadano";
     private const string ReclamoCuenta = "cid";
     internal const string ReclamoTipo = "tipo";
-    private static readonly PasswordHasher<CuentaCiudadana> Hasher = new(Microsoft.Extensions.Options.Options.Create(new PasswordHasherOptions { IterationCount = ServicioContrasenas.Iteraciones }));
-    private static readonly string HashFicticio = Hasher.HashPassword(new CuentaCiudadana { Correo = "-", NombreCompleto = "-", HashContrasena = "-" }, Guid.NewGuid().ToString());
+    internal static readonly PasswordHasher<CuentaCiudadana> Hasher = new(Microsoft.Extensions.Options.Options.Create(new PasswordHasherOptions { IterationCount = ServicioContrasenas.Iteraciones }));
+    internal static readonly string HashFicticio = Hasher.HashPassword(new CuentaCiudadana { Correo = "-", NombreCompleto = "-", HashContrasena = "-" }, Guid.NewGuid().ToString());
     private static readonly TimeSpan VigenciaCodigo = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan VigenciaSesion = TimeSpan.FromHours(8);
 
@@ -116,6 +117,7 @@ public static class PortalCiudadanoApi
         g.MapPost("/solicitudes/{codigo}/adjuntos", AdjuntarConCuenta).DisableAntiforgery();
         // Gobiernos locales: acceso a expedientes (lista de municipalidades, solicitud, consulta).
         AccesosMunicipalesApi.MapearPortal(p, g);
+        PortalBuzonApi.Mapear(g);
     }
 
     // ───────────── Cuenta ─────────────
@@ -322,12 +324,21 @@ public static class PortalCiudadanoApi
     }
 
     private static async Task<IResult> Registrar(CiudadanoRegistro s, HttpContext http, SgdiDbContext db, IServicioParametros parametros, IRegistroBitacora bitacora,
-        TimeProvider reloj, CancellationToken ct)
+        Microsoft.AspNetCore.DataProtection.IDataProtectionProvider proteccion, TimeProvider reloj, CancellationToken ct)
     {
         if (!s.AceptaCondiciones) return Respuestas.Validacion("aceptaCondiciones", "Debe aceptar el tratamiento de sus datos para crear la cuenta.");
         if (await ValidarContrasenaAsync(s.Contrasena, parametros, ct) is { } malo) return Respuestas.Validacion("contrasena", malo);
         var correo = Normalizar(s.Correo);
         var ahora = reloj.GetUtcNow();
+        // Cuenta nueva desde el ingreso con Firma Digital: la cédula y el nombre son los del certificado.
+        IdentidadFirma? firma = null;
+        if (!string.IsNullOrWhiteSpace(s.TicketFirma))
+        {
+            firma = PortalFirmaApi.LeerTicket(proteccion, s.TicketFirma);
+            if (firma is null) return Respuestas.Validacion("ticketFirma", "La identificación con la tarjeta venció. Vuelva a ingresar con Firma Digital.");
+            if (await db.CuentasCiudadanas.AnyAsync(x => x.CedulaFirma == firma.Cedula && x.CorreoVerificadoEn != null, ct))
+                return Respuestas.Validacion("ticketFirma", "Su Firma Digital ya está vinculada a una cuenta. Ingrese con la tarjeta.");
+        }
         var c = await db.CuentasCiudadanas.FirstOrDefaultAsync(x => x.Correo == correo, ct);
         // Misma respuesta exista o no la cuenta: no se revela qué correos están registrados.
         var respuesta = Results.Accepted(value: new { mensaje = "Si el correo es válido, recibirá un código para activar la cuenta." });
@@ -342,15 +353,19 @@ public static class PortalCiudadanoApi
             c = new CuentaCiudadana { Correo = correo, NombreCompleto = s.NombreCompleto.Trim(), HashContrasena = "-" };
             db.CuentasCiudadanas.Add(c);
         }
-        c.NombreCompleto = s.NombreCompleto.Trim();
-        c.Identificacion = string.IsNullOrWhiteSpace(s.Identificacion) ? null : s.Identificacion.Trim();
+        c.NombreCompleto = firma is { Nombre.Length: > 0 } ? firma.Nombre : s.NombreCompleto.Trim();
+        c.Identificacion = firma?.Cedula ?? (string.IsNullOrWhiteSpace(s.Identificacion) ? null : s.Identificacion.Trim());
+        if (firma is not null)
+            foreach (var vieja in await db.CuentasCiudadanas.Where(x => x.CedulaFirma == firma.Cedula && x.Id != c.Id).ToListAsync(ct)) { vieja.CedulaFirma = null; vieja.FirmaVinculadaEn = null; }
+        c.CedulaFirma = firma?.Cedula;
+        c.FirmaVinculadaEn = firma is null ? null : ahora;
         c.Telefono = string.IsNullOrWhiteSpace(s.Telefono) ? null : s.Telefono.Trim();
         c.HashContrasena = Hasher.HashPassword(c, s.Contrasena);
         var codigo = NuevoCodigo(c, "verificar", ahora);
         await db.SaveChangesAsync(ct);
         await PrivacidadApi.RegistrarConsentimientoAsync(db, c.Id, correo, "Cuenta del portal ciudadano: atender sus solicitudes y avisarle de su trámite",
             http.Connection.RemoteIpAddress?.ToString(), reloj.GetUtcNow(), ct);
-        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Seguridad, "ciudadano.registro", Descripcion: $"Registro en el portal ciudadano de {correo}.",
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Seguridad, "ciudadano.registro", Descripcion: $"Registro en el portal ciudadano de {correo}{(firma is null ? "" : " con Firma Digital")}.",
             EntidadTipo: "CuentaCiudadana", EntidadId: c.Id.ToString(), Usuario: "ciudadano:" + correo), ct);
         if (codigo is not null) await EnviarAsync(http, c.Correo, c.NombreCompleto, "Active su cuenta del portal", "Active su cuenta", "Use este código para confirmar su correo y activar la cuenta:", codigo, null, ct, "cuenta.activacion", c.Id, null);
         return respuesta;
@@ -477,7 +492,7 @@ public static class PortalCiudadanoApi
         return new CiudadanoSesionDto(token, expira, c.NombreCompleto, c.Correo);
     }
 
-    private static Guid Cuenta(ClaimsPrincipal u) => Guid.Parse(u.FindFirstValue(ReclamoCuenta)!);
+    internal static Guid Cuenta(ClaimsPrincipal u) => Guid.Parse(u.FindFirstValue(ReclamoCuenta)!);
     internal static Guid CuentaDe(ClaimsPrincipal u) => Cuenta(u);
 
     // ───────────── Solicitudes ─────────────
@@ -519,8 +534,8 @@ public static class PortalCiudadanoApi
     {
         var id = Cuenta(http.User);
         var lista = await db.Solicitudes.AsNoTracking().Where(s => s.CuentaCiudadanaId == id).OrderByDescending(s => s.RecibidaEn)
-            .Select(s => new { s.Codigo, s.Tipo, s.Asunto, s.Estado, s.Resultado, s.RecibidaEn, s.Vence, s.RespondidaEn, Documentos = s.Documentos.Count }).ToListAsync(ct);
-        return Results.Ok(lista.Select(s => new CiudadanoSolicitudDto(s.Codigo, s.Tipo, SolicitudesApi.NombreTipo(s.Tipo), s.Asunto, s.Estado, s.Resultado, s.RecibidaEn, s.Vence,
+            .Select(s => new { s.Codigo, s.Tipo, s.Asunto, s.Estado, s.Resultado, s.RecibidaEn, s.Vence, s.RespondidaEn, Documentos = s.Documentos.Count, Tramite = s.Tramite != null ? s.Tramite.Nombre : null }).ToListAsync(ct);
+        return Results.Ok(lista.Select(s => new CiudadanoSolicitudDto(s.Codigo, s.Tipo, s.Tramite ?? SolicitudesApi.NombreTipo(s.Tipo), s.Asunto, s.Estado, s.Resultado, s.RecibidaEn, s.Vence,
             s.RespondidaEn, s.Estado == EstadoSolicitud.Atendida ? s.Documentos : 0)));
     }
 
@@ -535,22 +550,37 @@ public static class PortalCiudadanoApi
         if (await db.Solicitudes.CountAsync(x => x.CuentaCiudadanaId == id && x.RecibidaEn > ahora.AddDays(-1), ct) >= 10)
             return Respuestas.Error("Alcanzó el máximo de 10 solicitudes en 24 horas. Intente mañana.", 429);
         var hoy = await SolicitudesApi.HoyAsync(parametros, reloj, ct);
-        var plazo = await SolicitudesApi.PlazoAsync(s.Tipo, parametros, ct);
+        // Trámite del catálogo: se presenta como derecho de petición, con su plazo, su unidad y sus campos propios.
+        TramitePortal? tramite = null;
+        string? datosTramite = null, textoTramite = null;
+        if (s.TramiteId is { } tid)
+        {
+            tramite = await db.TramitesPortal.AsNoTracking().FirstOrDefaultAsync(t => t.Id == tid && t.Activo, ct);
+            if (tramite is null) return Respuestas.Validacion("tramiteId", "Ese trámite ya no está disponible.");
+            var (errores, limpios, texto) = TramitesPortalApi.RevisarDatos(tramite, s.Datos);
+            if (errores.Count > 0) return Results.ValidationProblem(errores, title: "Hay datos por corregir.");
+            datosTramite = System.Text.Json.JsonSerializer.Serialize(limpios);
+            textoTramite = texto;
+        }
+        var tipo = tramite is null ? s.Tipo : TipoSolicitud.Peticion;
+        var plazo = tramite?.PlazoDias ?? await SolicitudesApi.PlazoAsync(tipo, parametros, ct);
         var feriados = await db.Feriados.AsNoTracking().ToListAsync(ct);
+        var detalle = s.Detalle.Trim();
+        if (textoTramite is not null) detalle = (detalle + "\n\n" + textoTramite)[..Math.Min(8000, detalle.Length + 2 + textoTramite.Length)];
         var sol = new SolicitudInformacion
         {
-            Codigo = await consecutivos.SiguienteAsync("solicitud", ct), Tipo = s.Tipo, SolicitanteNombre = c.NombreCompleto, SolicitanteIdentificacion = c.Identificacion,
+            Codigo = await consecutivos.SiguienteAsync("solicitud", ct), Tipo = tipo, TramiteId = tramite?.Id, DatosTramite = datosTramite, UnidadId = tramite?.UnidadId, SolicitanteNombre = c.NombreCompleto, SolicitanteIdentificacion = c.Identificacion,
             SolicitanteCorreo = c.Correo, SolicitanteTelefono = c.Telefono, MedioNotificacion = string.IsNullOrWhiteSpace(s.MedioNotificacion) ? "Correo y portal ciudadano" : s.MedioNotificacion.Trim(),
-            Canal = Canal, Asunto = s.Asunto.Trim(), Detalle = s.Detalle.Trim(), RecibidaEn = ahora, PlazoDias = plazo, Vence = CalendarioHabil.Sumar(hoy, plazo, feriados),
+            Canal = Canal, Asunto = s.Asunto.Trim(), Detalle = detalle, RecibidaEn = ahora, PlazoDias = plazo, Vence = CalendarioHabil.Sumar(hoy, plazo, feriados),
             CreadoPor = Guid.Empty, CuentaCiudadanaId = id, CanalAvisoMovil = c.Telefono is null ? null : c.CanalAvisoMovil,
         };
         db.Solicitudes.Add(sol);
         await db.SaveChangesAsync(ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "solicitud.registro",
-            Descripcion: $"Solicitud {sol.Codigo} ({SolicitudesApi.NombreTipo(sol.Tipo)}) presentada en el portal ciudadano por {c.Correo}; vence el {sol.Vence:yyyy-MM-dd} ({plazo} días hábiles).",
+            Descripcion: $"Solicitud {sol.Codigo} ({tramite?.Nombre ?? SolicitudesApi.NombreTipo(sol.Tipo)}) presentada en el portal ciudadano por {c.Correo}; vence el {sol.Vence:yyyy-MM-dd} ({plazo} días hábiles).",
             EntidadTipo: "SolicitudInformacion", EntidadId: sol.Id.ToString(), Usuario: "ciudadano:" + c.Correo), ct);
         await avisos.APermisoAsync(Permisos.SolicitudesGestionar, new Aviso("solicitud.portal", (ClasificadorUrgencia.Evaluar(sol.Asunto, sol.Detalle) is (true, var urg) ? $"URGENTE ({urg}): " : "") + $"Solicitud nueva del portal: {sol.Codigo}",
-            $"{SolicitudesApi.NombreTipo(sol.Tipo)}: {sol.Asunto}. Vence el {sol.Vence:dd/MM/yyyy}.", $"/solicitudes/{sol.Id}"), null, ct);
+            $"{tramite?.Nombre ?? SolicitudesApi.NombreTipo(sol.Tipo)}: {sol.Asunto}. Vence el {sol.Vence:dd/MM/yyyy}.", $"/solicitudes/{sol.Id}"), null, ct);
         await EnviarAsync(http, c.Correo, c.NombreCompleto, $"Recibimos su solicitud {sol.Codigo}", $"Solicitud {sol.Codigo} recibida",
             $"Registramos su solicitud «{sol.Asunto}». El plazo de respuesta vence el {sol.Vence:dd/MM/yyyy}. Le avisaremos por correo cuando esté atendida.", null, $"/portal/solicitudes/{sol.Codigo}", ct, "solicitud.recibo", c.Id, sol.Id);
         return Results.Created($"/api/ciudadano/solicitudes/{sol.Codigo}", new { sol.Codigo, sol.Vence });
@@ -578,10 +608,17 @@ public static class PortalCiudadanoApi
                 if (versiones.FirstOrDefault(v => v.DocumentoId == d.DocumentoId) is { } v)
                     docs.Add(new CiudadanoDocumentoDto(d.DocumentoId, d.Documento!.Codigo, d.Documento.Titulo, v.NombreArchivo, v.Tamano));
         }
-        return new CiudadanoSolicitudDetalleDto(s.Codigo, s.Tipo, SolicitudesApi.NombreTipo(s.Tipo), s.Asunto, s.Detalle, s.Estado, s.Resultado, s.RecibidaEn, s.Vence,
+        var idTexto = s.Id.ToString();
+        var eventos = await db.Bitacora.AsNoTracking()
+            .Where(e => (e.EntidadTipo == "SolicitudInformacion" || e.EntidadTipo == "Solicitud") && e.EntidadId == idTexto && HistorialSolicitud.Acciones.Contains(e.Accion))
+            .OrderBy(e => e.Fecha).Take(100).Select(e => new { e.Accion, e.Fecha }).ToListAsync(ct);
+        var unidad = s.UnidadId is { } uid ? await db.Unidades.AsNoTracking().Where(u => u.Id == uid).Select(u => u.Nombre).FirstOrDefaultAsync(ct) : null;
+        var (historial, siguiente) = HistorialSolicitud.Armar(s, eventos.Select(e => (e.Accion, e.Fecha)), unidad);
+        var nombreTramite = s.TramiteId is { } tr ? await db.TramitesPortal.AsNoTracking().Where(t => t.Id == tr).Select(t => t.Nombre).FirstOrDefaultAsync(ct) : null;
+        return new CiudadanoSolicitudDetalleDto(s.Codigo, s.Tipo, nombreTramite ?? SolicitudesApi.NombreTipo(s.Tipo), s.Asunto, s.Detalle, s.Estado, s.Resultado, s.RecibidaEn, s.Vence,
             s.ProrrogaDias, s.ProrrogaDias > 0 ? s.MotivoProrroga : null, s.RespondidaEn, cerrada ? s.Respuesta : null, cerrada ? s.Fundamento : null, docs,
             s.Estado is EstadoSolicitud.Atendida or EstadoSolicitud.Rechazada && !await db.Encuestas.AnyAsync(e => e.SolicitudId == s.Id, ct),
-            s.Prevencion, s.SubsanarAntes, s.Subsanacion);
+            s.Prevencion, s.SubsanarAntes, s.Subsanacion, historial, siguiente);
     }
 
     /// <summary>Solo documentos entregados en una solicitud atendida de la propia cuenta, de nivel público y vigentes.</summary>

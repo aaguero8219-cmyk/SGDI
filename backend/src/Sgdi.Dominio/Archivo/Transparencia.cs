@@ -84,6 +84,35 @@ public sealed class SolicitudInformacion : Entidad, IAuditable, IConFechas
     public CuentaCiudadana? CuentaCiudadana { get; set; }
     /// <summary>Huella SHA-256 de la clave para consultarla sin cuenta (número + clave). La clave solo se muestra al generarla.</summary>
     public string? ClaveConsultaHuella { get; set; }
+    /// <summary>Trámite del catálogo del portal con que se presentó (null: solicitud de información, petición o datos personales).</summary>
+    public Guid? TramiteId { get; set; }
+    public TramitePortal? Tramite { get; set; }
+    /// <summary>Respuestas a los campos propios del trámite (JSON: clave → valor).</summary>
+    public string? DatosTramite { get; set; }
+}
+
+/// <summary>
+/// Trámite que la organización publica en el portal: requisitos, campos propios, documentos obligatorios, la unidad que lo
+/// atiende y su plazo en días hábiles. Se presenta como una solicitud (derecho de petición) con esos datos.
+/// </summary>
+public sealed class TramitePortal : Entidad, IConFechas
+{
+    public required string Codigo { get; set; }
+    public required string Nombre { get; set; }
+    public string? Descripcion { get; set; }
+    /// <summary>Requisitos en texto, uno por línea.</summary>
+    public string? Requisitos { get; set; }
+    /// <summary>Campos propios (JSON: lista de { clave, etiqueta, tipo, obligatorio, opciones, ayuda }).</summary>
+    public string Campos { get; set; } = "[]";
+    /// <summary>Nombres de los documentos que la persona debe adjuntar.</summary>
+    public List<string> DocumentosObligatorios { get; set; } = [];
+    public Guid? UnidadId { get; set; }
+    public Unidad? Unidad { get; set; }
+    public int PlazoDias { get; set; } = 10;
+    public bool Activo { get; set; } = true;
+    public int Orden { get; set; }
+    public DateTimeOffset CreadoEn { get; set; }
+    public DateTimeOffset? ModificadoEn { get; set; }
 }
 
 /// <summary>Opinión de la persona sobre la atención recibida: una por solicitud o por documento presentado, al cerrarse.</summary>
@@ -177,6 +206,9 @@ public sealed class CuentaCiudadana : Entidad, IConFechas
     public string? Telefono { get; set; }
     /// <summary>Canal móvil preferido para los avisos («sms» o «whatsapp»); null = solo correo.</summary>
     public string? CanalAvisoMovil { get; set; }
+    /// <summary>Cédula comprobada con la tarjeta de Firma Digital (RÚBRICA). Con ella se entra sin contraseña; la Identificacion escrita a mano no sirve para eso.</summary>
+    public string? CedulaFirma { get; set; }
+    public DateTimeOffset? FirmaVinculadaEn { get; set; }
     public required string HashContrasena { get; set; }
     public DateTimeOffset? CorreoVerificadoEn { get; set; }
     public bool Activa { get; set; } = true;

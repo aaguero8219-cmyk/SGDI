@@ -4,7 +4,7 @@ import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import {
-  CiudadanoService, ConsultaDocumento, EstadoSolicitud, ResultadoSolicitud, SolicitudCiudadana, SolicitudCiudadanaDetalle, TIPOS_SOLICITUD, TipoSolicitud,
+  CiudadanoService, ConsultaDocumento, EstadoSolicitud, ResultadoSolicitud, SolicitudCiudadana, SolicitudCiudadanaDetalle, TIPOS_SOLICITUD, TipoSolicitud, TramitePublico,
 } from '@core/ciudadano';
 import { ConfiguracionService } from '@core/configuracion.service';
 import { erroresCampo, mensajeError } from '@core/interceptor';
@@ -22,6 +22,11 @@ const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
  * Portal ciudadano: portada, creación de cuenta con verificación del correo, ingreso, recuperación de contraseña,
  * nueva solicitud de información, seguimiento y respuesta con los documentos entregados.
  */
+const FIRMA_PENDIENTE = 'sgdi.portal.firma';
+function leerFirmaPendiente(): { ticket: string; nombre: string; cedula: string } | null {
+  try { const t = sessionStorage.getItem(FIRMA_PENDIENTE); return t ? JSON.parse(t) : null; } catch { return null; }
+}
+
 @Component({
   selector: 'app-portal',
   imports: [FormsModule, RouterLink, Icono, PortalMarco, PortalInicio, DatePipe, NgTemplateOutlet],
@@ -55,6 +60,19 @@ const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
                 <li><app-icono nombre="mail" [tam]="18" />Le avisamos por correo cuando su solicitud cambia de estado.</li>
               </ul>
             </div>
+            @if (firmaPendiente(); as fp) {
+            <form class="pt-acceso-form" (ngSubmit)="vincularFirma()" novalidate>
+              <h1>Vincule su Firma Digital</h1>
+              <div class="aviso-banda ok" role="status"><app-icono nombre="badge-check" /><div>Su Firma Digital es válida: <b>{{ fp.nombre }}</b> ({{ fp.cedula }}). Vincúlela a su cuenta una sola vez; después entrará solo con la tarjeta.</div></div>
+              @if (error()) { <div class="aviso-banda error" role="alert"><app-icono nombre="circle-alert" /><div>{{ error() }}</div></div> }
+              <p><b>¿Ya tiene cuenta?</b> Confírmela con su correo y su contraseña.</p>
+              <label class="campo"><span>Correo electrónico</span><input name="correo" type="email" autocomplete="email" required [ngModel]="correo()" (ngModelChange)="correo.set($event)" /></label>
+              <label class="campo"><span>Contraseña</span><input name="contrasena" type="password" autocomplete="current-password" required [ngModel]="contrasena()" (ngModelChange)="contrasena.set($event)" /></label>
+              <button class="btn" type="submit" [disabled]="ocupado()"><app-icono nombre="link" [tam]="16" />{{ ocupado() ? 'Vinculando…' : 'Vincular y entrar' }}</button>
+              <p class="pt-alterno">¿No tiene cuenta? <a routerLink="/portal/registro">Créela con su Firma Digital</a></p>
+              <p class="pt-alterno"><a href="" (click)="$event.preventDefault(); cancelarFirma()">Cancelar</a></p>
+            </form>
+            } @else {
             <form class="pt-acceso-form" (ngSubmit)="ingresar()" novalidate>
               <h1>Ingresar</h1><p>Con el correo y la contraseña de su cuenta.</p>
               @if (error()) { <div class="aviso-banda error" role="alert"><app-icono nombre="circle-alert" /><div>{{ error() }}</div></div> }
@@ -65,9 +83,13 @@ const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
               @if (app.llavesSoportadas) {
                 <button class="btn sec" type="button" (click)="ingresarConLlave()" [disabled]="ocupado()"><app-icono nombre="fingerprint" [tam]="16" />Ingresar con huella o rostro</button>
               }
+              @if (firmaDisponible()) {
+                <a class="btn sec" [href]="urlFirma()"><app-icono nombre="badge-check" [tam]="16" />Ingresar con Firma Digital</a>
+              }
               <p class="pt-alterno"><a routerLink="/portal/recuperar">¿Olvidó su contraseña?</a></p>
               <p class="pt-alterno">¿No tiene cuenta? <a routerLink="/portal/registro">Créela aquí</a> o <a routerLink="/portal/presentar">presente sin cuenta</a></p>
             </form>
+            }
           </div>
         }
 
@@ -84,12 +106,17 @@ const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
             <form class="pt-acceso-form" (ngSubmit)="registrar()" novalidate>
               <h1>Crear cuenta</h1><p>Después le pediremos confirmar su correo.</p>
               @if (error()) { <div class="aviso-banda error" role="alert"><app-icono nombre="circle-alert" /><div>{{ error() }}</div></div> }
+              @if (firmaPendiente(); as fp) {
+                <div class="aviso-banda ok" role="status"><app-icono nombre="badge-check" /><div>Con su Firma Digital: <b>{{ fp.nombre }}</b> ({{ fp.cedula }}). El nombre y la cédula se toman del certificado. <a href="" (click)="$event.preventDefault(); cancelarFirma()">Crear sin firma</a></div></div>
+                @if (errores()['ticketFirma']) { <small class="error-campo">{{ errores()['ticketFirma'] }}</small> }
+              } @else {
               <label class="campo"><span>Nombre completo <em>*</em></span><input name="nombre" autocomplete="name" required maxlength="200" [ngModel]="nombre()" (ngModelChange)="nombre.set($event)" />
                 @if (errores()['nombreCompleto']) { <small class="error-campo">{{ errores()['nombreCompleto'] }}</small> }</label>
               <div class="pt-dos">
                 <label class="campo"><span>Identificación</span><input name="identificacion" maxlength="40" [ngModel]="identificacion()" (ngModelChange)="identificacion.set($event)" /><small class="ayuda">Cédula, DIMEX o pasaporte.</small></label>
                 <label class="campo"><span>Teléfono</span><input name="telefono" type="tel" autocomplete="tel" maxlength="40" [ngModel]="telefono()" (ngModelChange)="telefono.set($event)" /></label>
               </div>
+              }
               <label class="campo"><span>Correo electrónico <em>*</em></span><input name="correo" type="email" autocomplete="email" required maxlength="254" [ngModel]="correo()" (ngModelChange)="correo.set($event)" />
                 @if (errores()['correo']) { <small class="error-campo">{{ errores()['correo'] }}</small> }</label>
               <label class="campo"><span>Contraseña <em>*</em></span><input name="contrasena" type="password" autocomplete="new-password" required [ngModel]="contrasena()" (ngModelChange)="contrasena.set($event)" />
@@ -228,16 +255,64 @@ const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
               @if (error()) { <div class="aviso-banda error" role="alert"><app-icono nombre="circle-alert" /><div>{{ error() }}</div></div> }
               @if (aviso()) { <div class="aviso-banda ok" role="status"><app-icono nombre="circle-check" /><div>{{ aviso() }}</div></div> }
               @if (borradorRecuperado()) { <p class="pequeno tenue" role="status">Recuperamos el borrador que dejó en este celular. <a href="" (click)="$event.preventDefault(); descartarBorrador()">Empezar de cero</a></p> }
+              @if (tramites().length) {
+                <fieldset class="pt-tipos"><legend>¿Qué trámite necesita?</legend>
+                  @for (t of tramites(); track t.id) {
+                    <label class="pt-tipo"><input type="radio" name="tramite" [value]="t.id" [ngModel]="tramiteId()" (ngModelChange)="elegirTramite($event)" />
+                      <span class="pt-ico"><app-icono nombre="list-checks" [tam]="18" /></span><span><b>{{ t.nombre }}</b><small>{{ t.descripcion ?? ('Respuesta en ' + t.plazoDias + ' días hábiles') }}</small></span></label>
+                  }
+                  <label class="pt-tipo"><input type="radio" name="tramite" value="" [ngModel]="tramiteId()" (ngModelChange)="elegirTramite($event)" />
+                    <span class="pt-ico"><app-icono nombre="file-text" [tam]="18" /></span><span><b>Otra solicitud</b><small>Información pública, derecho de petición o sus datos personales.</small></span></label>
+                </fieldset>
+              }
+              @if (tramiteSel(); as tr) {
+                <div class="pt-tramite pila">
+                  @if (tr.requisitos) { <div><b>Requisitos</b><ul>@for (r of lineas(tr.requisitos); track $index) { <li>{{ r }}</li> }</ul></div> }
+                  <p class="pequeno tenue">Lo atiende {{ tr.unidad ?? 'la unidad responsable' }}. Respuesta en {{ tr.plazoDias }} días hábiles.</p>
+                  @for (c of tr.campos; track c.clave) {
+                    <label class="campo"><span>{{ c.etiqueta }} @if (c.obligatorio) { <em>*</em> }</span>
+                      @switch (c.tipo) {
+                        @case ('parrafo') { <textarea [name]="'dt-' + c.clave" rows="4" maxlength="4000" [ngModel]="datoTramite(c.clave)" (ngModelChange)="ponerDato(c.clave, $event)"></textarea> }
+                        @case ('seleccion') {
+                          <select [name]="'dt-' + c.clave" [ngModel]="datoTramite(c.clave)" (ngModelChange)="ponerDato(c.clave, $event)">
+                            <option value="">Elija…</option>
+                            @for (o of c.opciones ?? []; track o) { <option [value]="o">{{ o }}</option> }
+                          </select>
+                        }
+                        @case ('fecha') { <input type="date" [name]="'dt-' + c.clave" [ngModel]="datoTramite(c.clave)" (ngModelChange)="ponerDato(c.clave, $event)" /> }
+                        @case ('numero') { <input type="number" inputmode="decimal" [name]="'dt-' + c.clave" [ngModel]="datoTramite(c.clave)" (ngModelChange)="ponerDato(c.clave, $event)" /> }
+                        @default { <input [name]="'dt-' + c.clave" maxlength="300" [ngModel]="datoTramite(c.clave)" (ngModelChange)="ponerDato(c.clave, $event)" /> }
+                      }
+                      @if (c.ayuda) { <small class="ayuda">{{ c.ayuda }}</small> }
+                      @if (errores()['datos.' + c.clave]) { <small class="error-campo">{{ errores()['datos.' + c.clave] }}</small> }
+                    </label>
+                  }
+                  @if (tr.documentosObligatorios.length) {
+                    <div class="campo"><span>Documentos obligatorios <em>*</em></span>
+                      <small class="ayuda">PDF, JPG o PNG de hasta 10 MB, uno por requisito.</small>
+                      @for (d of tr.documentosObligatorios; track d) {
+                        <div class="pt-req-doc">
+                          <span><app-icono [nombre]="docTramite(d) ? 'circle-check' : 'circle-alert'" [tam]="16" /> {{ d }}@if (docTramite(d); as f) { <small> · {{ f.name }}</small> }</span>
+                          <label class="btn sec chico">{{ docTramite(d) ? 'Cambiar' : 'Adjuntar' }}
+                            <input type="file" class="sr-solo" accept="application/pdf,image/jpeg,image/png" [attr.aria-label]="'Adjuntar ' + d" (change)="elegirDocTramite(d, $event)" /></label>
+                        </div>
+                      }
+                      @if (errores()['docsTramite']) { <small class="error-campo">{{ errores()['docsTramite'] }}</small> }
+                    </div>
+                  }
+                </div>
+              } @else {
               <fieldset class="pt-tipos"><legend>Tipo de solicitud</legend>
                 @for (t of tipos; track t.valor) {
                   <label class="pt-tipo"><input type="radio" name="tipo" [value]="t.valor" [ngModel]="tipo()" (ngModelChange)="tipo.set($event)" />
                     <span class="pt-ico"><app-icono [nombre]="t.icono" [tam]="18" /></span><span><b>{{ t.nombre }}</b><small>{{ t.ayuda }}</small></span></label>
                 }
               </fieldset>
+              }
               <label class="campo"><span>Asunto <em>*</em></span><input name="asunto" maxlength="300" placeholder="Contratos de mantenimiento de 2025" [ngModel]="asunto()" (ngModelChange)="asunto.set($event)" />
                 @if (errores()['asunto']) { <small class="error-campo">{{ errores()['asunto'] }}</small> }</label>
-              <label class="campo"><span>Detalle <em>*</em></span>
-                <textarea name="detalle" rows="7" maxlength="4000" placeholder="Solicito copia de los contratos de mantenimiento firmados en 2025, con sus adendas." [ngModel]="detalle()" (ngModelChange)="detalle.set($event)"></textarea>
+              <label class="campo"><span>{{ tramiteSel() ? 'Observaciones' : 'Detalle' }} @if (!tramiteSel()) { <em>*</em> }</span>
+                <textarea name="detalle" rows="7" maxlength="4000" [placeholder]="tramiteSel() ? 'Algo más que la institución deba saber (opcional).' : 'Solicito copia de los contratos de mantenimiento firmados en 2025, con sus adendas.'" [ngModel]="detalle()" (ngModelChange)="detalle.set($event)"></textarea>
                 <span class="pt-contador">{{ detalle().length }} / 4000</span>
                 @if (errores()['detalle']) { <small class="error-campo">{{ errores()['detalle'] }}</small> }</label>
               <label class="campo"><span>¿Cómo prefiere recibir la respuesta?</span>
@@ -248,7 +323,7 @@ const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
               <div class="campo"><span>Adjuntos (opcional)</span>
                 <small class="ayuda">PDF, JPG o PNG, hasta 3 archivos de 10 MB. Con «Fotografiar un documento» cada foto es una página de un mismo PDF.</small>
                 <ng-container [ngTemplateOutlet]="listaLocales" />
-                @if (locales().length < 3) { <ng-container [ngTemplateOutlet]="botonesAdjuntar" [ngTemplateOutletContext]="{ alElegir: elegirLocal, alFotos: fotosLocal }" /> }
+                @if (locales().length < maxLocales()) { <ng-container [ngTemplateOutlet]="botonesAdjuntar" [ngTemplateOutletContext]="{ alElegir: elegirLocal, alFotos: fotosLocal }" /> }
                 @if (errores()['archivo']) { <small class="error-campo">{{ errores()['archivo'] }}</small> }
               </div>
             </div>
@@ -510,6 +585,18 @@ const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
               <aside>
                 <section class="pt-tarjeta">
                   <h2 style="margin:0 0 1rem;font-size:1rem">Recorrido</h2>
+                  @if (s.historial?.length) {
+                    @if (s.siguiente) { <p class="pt-siguiente" role="status"><app-icono nombre="arrow-right" [tam]="16" /><span><b>Lo que sigue:</b> {{ s.siguiente }}</span></p> }
+                    <ol class="pt-linea">
+                      @for (h of s.historial; track $index) {
+                        <li [class.hecho]="h.estado === 'hecho' || h.estado === 'observado'" [class.actual]="h.estado === 'actual'" [class.ok]="h.clave === 'cierre' && h.estado === 'hecho'">
+                          <span class="pt-punto"><app-icono [nombre]="iconoHito(h.clave, h.estado)" [tam]="14" /></span>
+                          <div><b>{{ h.titulo }}</b>
+                            @if (h.fecha) { <small>{{ h.fecha | date: 'dd/MM/yyyy HH:mm' }}</small> }
+                            @if (h.detalle) { <small class="pt-hito-det">{{ h.detalle }}</small> }</div></li>
+                      }
+                    </ol>
+                  } @else {
                   <ol class="pt-linea">
                     <li class="hecho"><span class="pt-punto"><app-icono nombre="check" [tam]="14" /></span><div><b>Recibida</b><small>{{ s.recibidaEn | date: 'dd/MM/yyyy HH:mm' }}</small></div></li>
                     <li [class.hecho]="s.estado !== 'Recibida'" [class.actual]="s.estado === 'Recibida'"><span class="pt-punto"><app-icono nombre="workflow" [tam]="14" /></span>
@@ -519,6 +606,7 @@ const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
                       <div><b>{{ abierta(s.estado) ? 'Respuesta' : nombreEstado(s.estado, s.resultado) }}</b>
                         <small>{{ s.respondidaEn ? (s.respondidaEn | date: 'dd/MM/yyyy HH:mm') : 'A más tardar el ' + (s.vence | date: 'dd/MM/yyyy') }}</small></div></li>
                   </ol>
+                  }
                 </section>
                 <section class="pt-tarjeta">
                   <dl class="pt-datos">
@@ -534,6 +622,32 @@ const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
   `,
 })
 export class Portal {
+  protected lineas(t: string): string[] { return t.split(/\r?\n/).map((x) => x.replace(/^[-•*]\s*/, '').trim()).filter((x) => x); }
+  protected elegirTramite(id: string): void {
+    this.tramiteId.set(id ?? '');
+    this.datosTramite.set({}); this.docsTramite.set({});
+    const tr = this.tramiteSel();
+    if (tr && !this.asunto().trim()) this.asunto.set(tr.nombre);
+  }
+  protected datoTramite(clave: string): string { return this.datosTramite()[clave] ?? ''; }
+  protected ponerDato(clave: string, valor: string | number | null): void { this.datosTramite.update((d) => ({ ...d, [clave]: valor == null ? '' : String(valor) })); }
+  protected docTramite(nombre: string): File | null { return this.docsTramite()[nombre] ?? null; }
+  protected elegirDocTramite(nombre: string, ev: Event): void {
+    const input = ev.target as HTMLInputElement;
+    const f = input.files?.[0];
+    input.value = '';
+    if (!f) return;
+    if (f.size > 10 * 1024 * 1024) { this.errores.update((e) => ({ ...e, docsTramite: `«${f.name}» pasa de 10 MB.` })); return; }
+    this.docsTramite.update((d) => ({ ...d, [nombre]: f }));
+  }
+
+  protected iconoHito(clave: string, estado: string): string {
+    if (estado === 'pendiente') return 'clock';
+    if (estado === 'observado') return 'circle-alert';
+    return ({ recibida: 'check', asignada: 'workflow', prorroga: 'calendar-clock', prevencion: 'circle-alert', subsanada: 'pen-line',
+      adjunto: 'file-plus-2', complemento: 'file-text', respuesta: 'clock', cierre: 'circle-check' } as Record<string, string>)[clave] ?? 'check';
+  }
+
   protected readonly config = inject(ConfiguracionService);
   protected readonly ciudadano = inject(CiudadanoService);
   private readonly router = inject(Router);
@@ -542,6 +656,7 @@ export class Portal {
   readonly vista = input<Vista>('inicio');
   readonly codigo_ = input<string | undefined>(undefined, { alias: 'codigo' });
   readonly volver = input<string | undefined>();
+  private readonly volverFirma = signal<string | null>(null);
   readonly tipoInicial = input<string | undefined>(undefined, { alias: 'tipo' });
   readonly correoInicial = input<string | undefined>(undefined, { alias: 'correo' });
 
@@ -593,7 +708,17 @@ export class Portal {
 
   protected readonly codigoRuta = computed(() => this.codigo_() ?? '');
   protected readonly correoFijo = computed(() => !!this.correoInicial());
-  protected readonly tipoNombre = computed(() => this.tipos.find((t) => t.valor === this.tipo())?.nombre ?? '');
+  protected readonly tramites = signal<TramitePublico[]>([]);
+  protected readonly firmaDisponible = signal(false);
+  /** Identidad comprobada con la tarjeta que aún no tiene cuenta vinculada (15 minutos). */
+  protected readonly firmaPendiente = signal<{ ticket: string; nombre: string; cedula: string } | null>(leerFirmaPendiente());
+  protected readonly tramiteId = signal('');
+  protected readonly tramiteSel = computed(() => this.tramites().find((t) => t.id === this.tramiteId()) ?? null);
+  private readonly datosTramite = signal<Record<string, string>>({});
+  private readonly docsTramite = signal<Record<string, File>>({});
+  /** Adjuntos opcionales: con cuenta caben 6 por solicitud, menos los documentos obligatorios del trámite. */
+  protected readonly maxLocales = computed(() => Math.max(0, Math.min(3, 6 - (this.tramiteSel()?.documentosObligatorios.length ?? 0))));
+  protected readonly tipoNombre = computed(() => this.tramiteSel()?.nombre ?? this.tipos.find((t) => t.valor === this.tipo())?.nombre ?? '');
   protected readonly fuerza = computed(() => {
     const c = this.contrasena();
     return [c.length >= 10, /[a-zA-Z]/.test(c) && /\d/.test(c), c.length >= 14, /[^a-zA-Z0-9]/.test(c)].filter(Boolean).length;
@@ -610,6 +735,8 @@ export class Portal {
     const alVolver = () => { void this.enviarPendiente(); };
     window.addEventListener('online', alVolver);
     inject(DestroyRef).onDestroy(() => window.removeEventListener('online', alVolver));
+    void this.ciudadano.tramites().then((t) => this.tramites.set(t));
+    void this.ciudadano.firmaDisponible().then((d) => this.firmaDisponible.set(d));
     void this.ciudadano.canales().then((c) => { this.canales.set(c); if (this.vista() === 'solicitudes') void this.cargarAvisos(); });
     effect(() => {
       const v = this.vista();
@@ -627,6 +754,7 @@ export class Portal {
       if (v === 'detalle' && this.codigo_()) void this.cargarDetalle(this.codigo_()!);
       this.opinado.set(false); this.puntaje.set(0); this.resuelto.set(null); this.comentarioEnc.set('');
       if (v === 'consulta' || v === 'sinCuenta') { this.actual.set(null); this.docConsulta.set(null); this.recibo.set(null); this.pendiente.set(null); }
+      if (v === 'ingresar') untracked(() => this.leerRetornoFirma());
       // Desde el QR del comprobante: ?codigo=…#clave=… (la clave viaja en el fragmento, que no llega al servidor).
       if (v === 'consulta' && this.codigo_()) {
         this.numero.set(this.codigo_()!);
@@ -657,8 +785,47 @@ export class Portal {
 
 
   private destino(): string {
-    const v = this.volver();
+    const v = this.volverFirma() ?? this.volver();
     return v && v.startsWith('/portal/') ? v : '/portal/solicitudes';
+  }
+
+  /** Vuelta de RÚBRICA: viene en el fragmento (#firma-ok, #firma-vincular o #firma-error), que no llega al servidor. */
+  private leerRetornoFirma(): void {
+    const h = new URLSearchParams(location.hash.slice(1));
+    const ok = h.get('firma-ok'), vincular = h.get('firma-vincular'), error = h.get('firma-error');
+    if (!ok && !vincular && !error) return;
+    history.replaceState(null, '', location.pathname);
+    const volver = h.get('volver');
+    if (volver) this.volverFirma.set(volver);
+    if (error) { this.error.set(error); return; }
+    if (vincular) {
+      const fp = { ticket: vincular, nombre: h.get('nombre') ?? '', cedula: h.get('cedula') ?? '' };
+      try { sessionStorage.setItem(FIRMA_PENDIENTE, JSON.stringify(fp)); } catch { /* sin almacenamiento */ }
+      this.firmaPendiente.set(fp);
+      return;
+    }
+    this.ocupado.set(true);
+    void this.ciudadano.canjearFirma(ok!).then(() => this.router.navigateByUrl(this.destino()))
+      .catch((e: unknown) => this.error.set(mensajeError(e, 'No se pudo completar el ingreso con Firma Digital.')))
+      .finally(() => this.ocupado.set(false));
+  }
+
+  protected urlFirma(): string { return '/api/ciudadano/firma/iniciar?volver=' + encodeURIComponent(this.destino()); }
+
+  protected cancelarFirma(): void {
+    try { sessionStorage.removeItem(FIRMA_PENDIENTE); } catch { /* sin almacenamiento */ }
+    this.firmaPendiente.set(null);
+  }
+
+  protected async vincularFirma(): Promise<void> {
+    const fp = this.firmaPendiente();
+    if (!fp) return;
+    this.ocupado.set(true); this.error.set('');
+    try {
+      await this.ciudadano.vincularFirma(fp.ticket, this.correo().trim(), this.contrasena());
+      this.cancelarFirma();
+      await this.router.navigateByUrl(this.destino());
+    } catch (e) { this.fallo(e); } finally { this.ocupado.set(false); this.contrasena.set(''); }
   }
 
   protected async ingresar(): Promise<void> {
@@ -677,16 +844,18 @@ export class Portal {
   protected async registrar(): Promise<void> {
     this.errores.set({}); this.error.set('');
     const local: Record<string, string> = {};
-    if (this.nombre().trim().length < 3) local['nombreCompleto'] = 'Escriba su nombre completo.';
+    const fp = this.firmaPendiente();
+    if (!fp && this.nombre().trim().length < 3) local['nombreCompleto'] = 'Escriba su nombre completo.';
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(this.correo().trim())) local['correo'] = 'Escriba un correo válido.';
     if (this.fuerza() < 2) local['contrasena'] = 'Use al menos 10 caracteres, con letras y números.';
     if (!this.acepta()) local['aceptaCondiciones'] = 'Debe aceptar el uso de sus datos para crear la cuenta.';
     if (Object.keys(local).length) { this.errores.set(local); return; }
     this.ocupado.set(true);
     try {
-      await this.ciudadano.registrar({ nombreCompleto: this.nombre().trim(), identificacion: this.identificacion().trim(), correo: this.correo().trim(),
-        telefono: this.telefono().trim(), contrasena: this.contrasena(), aceptaCondiciones: this.acepta() });
+      await this.ciudadano.registrar({ nombreCompleto: fp ? fp.nombre || 'Firma Digital' : this.nombre().trim(), identificacion: fp ? '' : this.identificacion().trim(), correo: this.correo().trim(),
+        telefono: this.telefono().trim(), contrasena: this.contrasena(), aceptaCondiciones: this.acepta(), ticketFirma: fp?.ticket ?? null });
       this.contrasena.set('');
+      this.cancelarFirma();
       await this.router.navigate(['/portal/confirmar'], { queryParams: { correo: this.correo().trim() } });
     } catch (e) { this.fallo(e); } finally { this.ocupado.set(false); }
   }
@@ -746,22 +915,36 @@ export class Portal {
 
   protected async solicitar(): Promise<void> {
     const local: Record<string, string> = {};
+    const tr = this.tramiteSel();
     if (this.asunto().trim().length < 5) local['asunto'] = 'Escriba un asunto de al menos 5 caracteres.';
-    if (this.detalle().trim().length < 20) local['detalle'] = 'Describa lo que necesita (al menos 20 caracteres).';
+    if (!tr && this.detalle().trim().length < 20) local['detalle'] = 'Describa lo que necesita (al menos 20 caracteres).';
+    if (tr) {
+      for (const c of tr.campos) if (c.obligatorio && !(this.datosTramite()[c.clave] ?? '').trim()) local['datos.' + c.clave] = `Complete «${c.etiqueta}».`;
+      const faltan = tr.documentosObligatorios.filter((d) => !this.docsTramite()[d]);
+      if (faltan.length) local['docsTramite'] = `Falta adjuntar: ${faltan.join('; ')}.`;
+    }
     this.errores.set(local); this.error.set('');
     if (Object.keys(local).length) return;
     this.ocupado.set(true);
     try {
       if (!navigator.onLine) {
+        if (tr) { this.error.set('No hay conexión. Los trámites con documentos se envían cuando vuelva la señal.'); return; }
         if (this.locales().length) { this.error.set('No hay conexión. Los adjuntos no se pueden guardar en el celular: envíe la solicitud cuando vuelva la señal.'); return; }
         this.app.marcarEnvioPendiente();
         this.aviso.set('No hay conexión. La solicitud quedó guardada en este celular y se enviará sola cuando vuelva la señal (con el portal abierto).');
         return;
       }
-      const r = await this.ciudadano.solicitar({ tipo: this.tipo(), asunto: this.asunto().trim(), detalle: this.detalle().trim(), medioNotificacion: this.medio() });
+      const detalle = this.detalle().trim() || (tr ? `Solicito el trámite «${tr.nombre}».` : '');
+      const r = await this.ciudadano.solicitar({ tipo: this.tipo(), asunto: this.asunto().trim(), detalle: detalle.length < 20 ? detalle.padEnd(20, '.') : detalle,
+        medioNotificacion: this.medio(), tramiteId: tr?.id ?? null, datos: tr ? this.datosTramite() : null });
       this.app.borrarBorrador('nueva');
       this.asunto.set(''); this.detalle.set('');
-      const fallidos = await this.subirLocales(r.codigo);
+      const fallidos: string[] = [];
+      for (const [nombre, archivo] of Object.entries(tr ? this.docsTramite() : {})) {
+        try { await this.ciudadano.adjuntarConCuenta(r.codigo, archivo); } catch (e) { fallidos.push(`${nombre} (${mensajeError(e)})`); }
+      }
+      this.docsTramite.set({}); this.datosTramite.set({}); this.tramiteId.set('');
+      fallidos.push(...await this.subirLocales(r.codigo));
       await this.router.navigate(['/portal/solicitudes', r.codigo]);
       if (fallidos.length) alert(`La solicitud ${r.codigo} se registró, pero no se pudo adjuntar: ${fallidos.join('; ')}. Puede presentarlo de nuevo indicando el número.`);
     } catch (e) { if (!this.sinSesion(e)) this.fallo(e); } finally { this.ocupado.set(false); }

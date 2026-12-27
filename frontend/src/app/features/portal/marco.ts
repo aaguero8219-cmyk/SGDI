@@ -39,6 +39,7 @@ import { Icono } from '@shared/icono';
           @if (ciudadano.sesion(); as s) {
             <a routerLink="/portal/solicitudes" routerLinkActive="activo" (click)="menu.set(false)">Mis solicitudes</a>
             <a routerLink="/portal/expedientes" routerLinkActive="activo" (click)="menu.set(false)">Expedientes</a>
+            <a routerLink="/portal/notificaciones" routerLinkActive="activo" (click)="menu.set(false)">Notificaciones</a>
             <span class="pt-cuenta">
               <span class="pt-avatar" aria-hidden="true">{{ iniciales(s.nombre) }}</span>
               <span class="pt-cuenta-nombre">{{ s.nombre }}</span>

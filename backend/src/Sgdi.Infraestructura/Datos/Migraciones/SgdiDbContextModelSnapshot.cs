@@ -18,7 +18,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227031708_UnidadesAdicionales";
+    public override string LastMigrationId => "20261227161406_PortalTramitesFirma";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -3208,6 +3208,11 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(10)")
                     .HasColumnName("canal_aviso_movil");
 
+                b.Property<string>("CedulaFirma")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("cedula_firma");
+
                 b.Property<DateTimeOffset?>("CodigoExpira")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("codigo_expira");
@@ -3239,6 +3244,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset>("CreadoEn")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("creado_en");
+
+                b.Property<DateTimeOffset?>("FirmaVinculadaEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("firma_vinculada_en");
 
                 b.Property<string>("HashContrasena")
                     .IsRequired()
@@ -3280,6 +3289,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id")
                     .HasName("pk_cuentas_ciudadanas");
+
+                b.HasIndex("CedulaFirma")
+                    .IsUnique()
+                    .HasDatabaseName("ix_cuentas_ciudadanas_cedula_firma");
 
                 b.HasIndex("Correo")
                     .IsUnique()
@@ -5432,6 +5445,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("cuenta_ciudadana_id");
 
+                b.Property<string>("DatosTramite")
+                    .HasColumnType("text")
+                    .HasColumnName("datos_tramite");
+
                 b.Property<string>("Detalle")
                     .IsRequired()
                     .HasMaxLength(4000)
@@ -5550,6 +5567,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(20)")
                     .HasColumnName("tipo");
 
+                b.Property<Guid?>("TramiteId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("tramite_id");
+
                 b.Property<Guid?>("UnidadId")
                     .HasColumnType("uuid")
                     .HasColumnName("unidad_id");
@@ -5576,6 +5597,9 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("DocumentoRespuestaId")
                     .HasDatabaseName("ix_solicitudes_informacion_documento_respuesta_id");
+
+                b.HasIndex("TramiteId")
+                    .HasDatabaseName("ix_solicitudes_informacion_tramite_id");
 
                 b.HasIndex("UnidadId")
                     .HasDatabaseName("ix_solicitudes_informacion_unidad_id");
@@ -5643,6 +5667,82 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasDatabaseName("ix_suscripciones_push_ciudadanas_endpoint");
 
                 b.ToTable("suscripciones_push_ciudadanas");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Archivo.TramitePortal", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<bool>("Activo")
+                    .HasColumnType("boolean")
+                    .HasColumnName("activo");
+
+                b.Property<string>("Campos")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("campos");
+
+                b.Property<string>("Codigo")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("codigo");
+
+                b.Property<DateTimeOffset>("CreadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("creado_en");
+
+                b.Property<string>("Descripcion")
+                    .HasMaxLength(2000)
+                    .HasColumnType("character varying(2000)")
+                    .HasColumnName("descripcion");
+
+                b.PrimitiveCollection<List<string>>("DocumentosObligatorios")
+                    .IsRequired()
+                    .HasColumnType("text[]")
+                    .HasColumnName("documentos_obligatorios");
+
+                b.Property<DateTimeOffset?>("ModificadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("modificado_en");
+
+                b.Property<string>("Nombre")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("nombre");
+
+                b.Property<int>("Orden")
+                    .HasColumnType("integer")
+                    .HasColumnName("orden");
+
+                b.Property<int>("PlazoDias")
+                    .HasColumnType("integer")
+                    .HasColumnName("plazo_dias");
+
+                b.Property<string>("Requisitos")
+                    .HasMaxLength(4000)
+                    .HasColumnType("character varying(4000)")
+                    .HasColumnName("requisitos");
+
+                b.Property<Guid?>("UnidadId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("unidad_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_tramites_portal");
+
+                b.HasIndex("Codigo")
+                    .IsUnique()
+                    .HasDatabaseName("ix_tramites_portal_codigo");
+
+                b.HasIndex("UnidadId")
+                    .HasDatabaseName("ix_tramites_portal_unidad_id");
+
+                b.ToTable("tramites_portal");
             });
 
         modelBuilder.Entity("Sgdi.Dominio.Archivo.UbicacionFisica", b =>
@@ -12405,6 +12505,12 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.SetNull)
                     .HasConstraintName("fk_solicitudes_informacion_documentos_documento_respuesta_id");
 
+                b.HasOne("Sgdi.Dominio.Archivo.TramitePortal", "Tramite")
+                    .WithMany()
+                    .HasForeignKey("TramiteId")
+                    .OnDelete(DeleteBehavior.SetNull)
+                    .HasConstraintName("fk_solicitudes_informacion_tramites_portal_tramite_id");
+
                 b.HasOne("Sgdi.Dominio.Seguridad.Unidad", "Unidad")
                     .WithMany()
                     .HasForeignKey("UnidadId")
@@ -12419,6 +12525,8 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
 
                 b.Navigation("DocumentoRespuesta");
 
+                b.Navigation("Tramite");
+
                 b.Navigation("Unidad");
             });
 
@@ -12432,6 +12540,17 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasConstraintName("fk_suscripciones_push_ciudadanas_cuentas_ciudadanas_cuenta_ciu");
 
                 b.Navigation("Cuenta");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Archivo.TramitePortal", b =>
+            {
+                b.HasOne("Sgdi.Dominio.Seguridad.Unidad", "Unidad")
+                    .WithMany()
+                    .HasForeignKey("UnidadId")
+                    .OnDelete(DeleteBehavior.SetNull)
+                    .HasConstraintName("fk_tramites_portal_unidades_unidad_id");
+
+                b.Navigation("Unidad");
             });
 
         modelBuilder.Entity("Sgdi.Dominio.Archivo.UbicacionFisica", b =>

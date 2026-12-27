@@ -102,14 +102,14 @@ public static class Oidc
         return Proveedores(config).Where(p => p.FirmaDigital ? rubrica : !soloFirma).ToList();
     }
 
-    private static ConfigurationManager<OpenIdConnectConfiguration> Metadatos(ProveedorOidc p, IHttpClientFactory http)
+    internal static ConfigurationManager<OpenIdConnectConfiguration> Metadatos(ProveedorOidc p, IHttpClientFactory http)
         => Configuraciones.GetOrAdd(p.Id + "|" + p.Autoridad, _ => new ConfigurationManager<OpenIdConnectConfiguration>(
             p.Autoridad.TrimEnd('/') + "/.well-known/openid-configuration", new OpenIdConnectConfigurationRetriever(),
             new HttpDocumentRetriever(http.CreateClient("oidc")) { RequireHttps = !p.PermitirHttp }));
 
     private static string RetornoUri(HttpContext http, string id) => $"{http.Request.Scheme}://{http.Request.Host}/api/auth/oidc/{Uri.EscapeDataString(id)}/retorno";
 
-    private static string Base64Url(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+    internal static string Base64Url(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
     private sealed record Estado(string Proveedor, string State, string Nonce, string Verificador, string Volver);
 

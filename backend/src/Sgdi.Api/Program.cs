@@ -393,6 +393,8 @@ PlazosApi.Mapear(app);
 ValoracionApi.Mapear(app);
 SolicitudesApi.Mapear(app);
 PortalCiudadanoApi.Mapear(app);
+PortalFirmaApi.Mapear(app);
+TramitesPortalApi.Mapear(app);
 PortalAppCiudadano.Mapear(app);
 AccesosMunicipalesApi.Mapear(app);
 ResumenIngresoApi.Mapear(app);

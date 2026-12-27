@@ -181,6 +181,32 @@ Ver [docs/FIRMA-DIGITAL.md](../FIRMA-DIGITAL.md).
     verificación falla.
 
   Antes de armar RÚBRICA, actualice la copia con `git pull origin main`.
+- **Ingreso al portal ciudadano con Firma Digital.** Usa la misma aplicación de RÚBRICA que el ingreso del personal
+  (sección `Rubrica`: `ClienteId` y `ClienteSecreto`, en los secretos del servidor, nunca en el repositorio). Para activarlo:
+  1. En RÚBRICA (**Ingreso con Firma Digital**, menú de administración), edite la aplicación de SGDI y agregue la
+     dirección de retorno `https://<dominio público>/api/ciudadano/firma/retorno`, exacta y en minúsculas.
+  2. En **Parametrización › Firma digital**, active **Ingresar al portal ciudadano con firma digital (RÚBRICA)**.
+
+  RÚBRICA no entrega el correo: la primera vez la persona vincula la firma a su cuenta (o crea una y confirma el correo).
+  La cédula comprobada queda en la cuenta; la bitácora registra `ciudadano.firma_vinculada` y cada
+  `ciudadano.ingreso_firma`, con el número de serie del certificado.
+
+## 6 bis. Trámites del portal
+
+**Transparencia › Trámites del portal** (permiso `solicitudes.gestionar`) mantiene el catálogo que la ciudadanía elige
+al presentar una solicitud. Cada trámite tiene:
+
+- **nombre** y **código** (minúsculas, números y guiones; se sugiere solo a partir del nombre);
+- **descripción** de una línea y **requisitos**, uno por línea;
+- **documentos obligatorios**, uno por línea, hasta 5: el portal pide adjuntar cada uno por separado;
+- la **unidad** que lo atiende: la solicitud le llega directo;
+- el **plazo** en días hábiles (de 1 a 120), que reemplaza al del tipo de solicitud;
+- hasta 20 **campos propios**: texto corto, párrafo, número, fecha o lista de opciones, con ayuda y obligatorio o no;
+- **orden** y **Publicado en el portal**.
+
+Cada presentación queda como una solicitud de derecho de petición, con los datos del trámite en el detalle, y la lista
+del catálogo cuenta cuántas se han presentado. Un trámite con solicitudes no se borra: **Borrar** lo despublica, para no
+perder de qué trámite viene cada una.
 
 ## 7. Integraciones y sistemas conectados
 

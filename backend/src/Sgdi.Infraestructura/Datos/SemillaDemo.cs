@@ -592,7 +592,7 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
         };
         // Con la integración de RÚBRICA configurada (Rubrica:ClaveApi), la demo firma con firma digital real por RÚBRICA.
         if (!string.IsNullOrWhiteSpace(config["Rubrica:ClaveApi"])) cambios[ClavesParametro.RubricaFirma] = "true";
-        if (!string.IsNullOrWhiteSpace(config["Rubrica:ClienteId"])) cambios[ClavesParametro.RubricaIngreso] = "true";
+        if (!string.IsNullOrWhiteSpace(config["Rubrica:ClienteId"])) { cambios[ClavesParametro.RubricaIngreso] = "true"; cambios[ClavesParametro.RubricaPortal] = "true"; }
         var claves = cambios.Keys.ToList();
         foreach (var p in await db.Parametros.Where(p => claves.Contains(p.Clave)).ToListAsync(ct))
         {

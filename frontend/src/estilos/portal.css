@@ -333,6 +333,9 @@ app-portal-marco { display: flex; flex-direction: column; min-height: 100dvh; ba
 .pt-linea li.actual .pt-punto { background: var(--realce); color: var(--azul); box-shadow: 0 0 0 4px color-mix(in srgb, var(--azul) 14%, transparent); }
 .pt-linea b { display: block; font-size: .88rem; }
 .pt-linea small { color: var(--texto-tenue); font-size: .78rem; }
+.pt-linea .pt-hito-det { display: block; margin-top: .15rem; white-space: pre-line; }
+.pt-siguiente { display: flex; gap: .5rem; align-items: flex-start; margin: 0 0 1rem; padding: .6rem .75rem; border-radius: 10px; background: var(--realce); color: var(--texto); font-size: .86rem; line-height: 1.45; }
+.pt-siguiente app-icono { flex: none; margin-top: .1rem; color: var(--azul); }
 .pt-respuesta { border-left: 4px solid var(--ok); border-radius: 0; padding: .2rem 0 .2rem 1rem; }
 .pt-respuesta.mal { border-left-color: var(--texto-tenue); }
 .pt-texto { white-space: pre-line; line-height: 1.6; margin: .4rem 0 0; }
@@ -408,3 +411,10 @@ app-portal-marco { display: flex; flex-direction: column; min-height: 100dvh; ba
 .pt-celular-fila { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .pt-celular-fila > span:first-child { flex: 1 1 16rem; display: inline-flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
 .pt-celular-llave { padding-left: 1.5rem; font-size: .92em; }
+
+/* Trámite del catálogo: requisitos, campos propios y documentos obligatorios */
+.pt-tramite { padding: .9rem 1rem; border: 1px solid var(--borde-suave); border-radius: 12px; background: var(--realce); }
+.pt-tramite ul { margin: .3rem 0 0; padding-left: 1.2rem; }
+.pt-req-doc { display: flex; align-items: center; justify-content: space-between; gap: .6rem; flex-wrap: wrap; padding: .45rem 0; border-bottom: 1px dashed var(--borde-suave); }
+.pt-req-doc label { position: relative; overflow: hidden; }
+.pt-req-doc span { display: inline-flex; align-items: center; gap: .35rem; min-width: 0; overflow-wrap: anywhere; }

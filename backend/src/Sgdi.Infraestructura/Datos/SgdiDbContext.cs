@@ -22,6 +22,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<RolPermiso> RolesPermisos => Set<RolPermiso>();
     public DbSet<UsuarioRol> UsuariosRoles => Set<UsuarioRol>();
     public DbSet<UsuarioUnidad> UsuariosUnidades => Set<UsuarioUnidad>();
+    public DbSet<Sgdi.Dominio.Archivo.TramitePortal> TramitesPortal => Set<Sgdi.Dominio.Archivo.TramitePortal>();
     public DbSet<Sesion> Sesiones => Set<Sesion>();
     public DbSet<LlaveAcceso> LlavesAcceso => Set<LlaveAcceso>();
     public DbSet<ChequeoServicio> ChequeosServicio => Set<ChequeoServicio>();
@@ -249,6 +250,18 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.HasOne(x => x.Rol).WithMany(r => r.Permisos).HasForeignKey(x => x.RolId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(x => x.Permiso).WithMany().HasForeignKey(x => x.PermisoCodigo).OnDelete(DeleteBehavior.Cascade);
         });
+
+        m.Entity<Sgdi.Dominio.Archivo.TramitePortal>(e =>
+        {
+            e.ToTable("tramites_portal");
+            e.HasIndex(x => x.Codigo).IsUnique();
+            e.Property(x => x.Codigo).HasMaxLength(60);
+            e.Property(x => x.Nombre).HasMaxLength(200);
+            e.Property(x => x.Descripcion).HasMaxLength(2000);
+            e.Property(x => x.Requisitos).HasMaxLength(4000);
+            e.HasOne(x => x.Unidad).WithMany().HasForeignKey(x => x.UnidadId).OnDelete(DeleteBehavior.SetNull);
+        });
+        m.Entity<Sgdi.Dominio.Archivo.SolicitudInformacion>().HasOne(x => x.Tramite).WithMany().HasForeignKey(x => x.TramiteId).OnDelete(DeleteBehavior.SetNull);
 
         m.Entity<UsuarioUnidad>(e =>
         {
@@ -1657,6 +1670,8 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
         {
             e.ToTable("cuentas_ciudadanas");
             e.Property(x => x.Correo).HasMaxLength(254);
+            e.Property(x => x.CedulaFirma).HasMaxLength(20);
+            e.HasIndex(x => x.CedulaFirma).IsUnique();
             e.HasIndex(x => x.Correo).IsUnique();
             e.Property(x => x.NombreCompleto).HasMaxLength(200);
             e.Property(x => x.Identificacion).HasMaxLength(40);

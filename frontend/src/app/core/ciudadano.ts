@@ -18,7 +18,19 @@ export interface SolicitudCiudadanaDetalle extends Omit<SolicitudCiudadana, 'doc
   detalle: string; prorrogaDias: number; motivoProrroga: string | null; respuesta: string | null; fundamento: string | null; documentos: DocumentoEntregado[];
   puedeOpinar?: boolean;
   prevencion?: string | null; subsanarAntes?: string | null; subsanacion?: string | null;
+  historial?: HitoSolicitud[] | null; siguiente?: string | null;
 }
+
+/** Campo propio de un trámite del catálogo. */
+export interface CampoTramite { clave: string; etiqueta: string; tipo: 'texto' | 'parrafo' | 'numero' | 'fecha' | 'seleccion'; obligatorio: boolean; opciones?: string[] | null; ayuda?: string | null; }
+/** Trámite que la organización publica en el portal. */
+export interface TramitePublico {
+  id: string; codigo: string; nombre: string; descripcion: string | null; requisitos: string | null; campos: CampoTramite[];
+  documentosObligatorios: string[]; unidad: string | null; plazoDias: number;
+}
+
+/** Paso del recorrido de una solicitud. */
+export interface HitoSolicitud { clave: string; titulo: string; detalle: string | null; fecha: string | null; estado: 'hecho' | 'actual' | 'pendiente' | 'observado'; }
 
 export const TIPOS_SOLICITUD: { valor: TipoSolicitud; nombre: string; ayuda: string; icono: string }[] = [
   { valor: 'InformacionPublica', nombre: 'Información pública', ayuda: 'Documentos, datos o actos de la institución.', icono: 'file-text' },
@@ -79,11 +91,19 @@ export class CiudadanoService {
 
   salir(): void { cerrarSesionCiudadana(); this.sesion.set(null); }
 
-  registrar(datos: { nombreCompleto: string; identificacion: string; correo: string; telefono: string; contrasena: string; aceptaCondiciones: boolean }) {
+  registrar(datos: { nombreCompleto: string; identificacion: string; correo: string; telefono: string; contrasena: string; aceptaCondiciones: boolean; ticketFirma?: string | null }) {
     return firstValueFrom(this.http.post<{ mensaje: string }>('/api/ciudadano/registro', datos));
   }
   async verificar(correo: string, codigo: string, contrasena: string) { this.guardar(await firstValueFrom(this.http.post<SesionCiudadana>('/api/ciudadano/verificar', { correo, codigo, contrasena }))); }
   reenviar(correo: string) { return firstValueFrom(this.http.post('/api/ciudadano/reenviar', { correo })); }
+  /** Si la institución habilitó el ingreso con Firma Digital (RÚBRICA). */
+  async firmaDisponible(): Promise<boolean> {
+    try { return (await firstValueFrom(this.http.get<{ disponible: boolean }>('/api/ciudadano/firma/disponible'))).disponible; } catch { return false; }
+  }
+  async canjearFirma(ticket: string) { this.guardar(await firstValueFrom(this.http.post<SesionCiudadana>('/api/ciudadano/firma/canjear', { ticket }))); }
+  async vincularFirma(ticket: string, correo: string, contrasena: string) {
+    this.guardar(await firstValueFrom(this.http.post<SesionCiudadana>('/api/ciudadano/firma/vincular', { ticket, correo, contrasena })));
+  }
   async ingresar(correo: string, contrasena: string) { this.guardar(await firstValueFrom(this.http.post<SesionCiudadana>('/api/ciudadano/ingresar', { correo, contrasena }))); }
   recuperar(correo: string) { return firstValueFrom(this.http.post('/api/ciudadano/recuperar', { correo })); }
   async restablecer(correo: string, codigo: string, contrasena: string) {
@@ -98,10 +118,14 @@ export class CiudadanoService {
     return firstValueFrom(this.http.put('/api/ciudadano/yo/avisos', { telefono: telefono.trim() || null, canalAvisoMovil: canalAvisoMovil || null }));
   }
   solicitudes() { return firstValueFrom(this.http.get<SolicitudCiudadana[]>('/api/ciudadano/solicitudes')); }
+  /** Trámites que la institución publica en el portal (vacío si no hay o falla). */
+  async tramites(): Promise<TramitePublico[]> {
+    try { return await firstValueFrom(this.http.get<TramitePublico[]>('/api/ciudadano/tramites')); } catch { return []; }
+  }
   misDatos() { return firstValueFrom(this.http.get<unknown>('/api/ciudadano/yo/datos')); }
   subsanar(codigo: string, texto: string) { return firstValueFrom(this.http.post<SolicitudCiudadanaDetalle>(`/api/ciudadano/solicitudes/${encodeURIComponent(codigo)}/subsanar`, { texto })); }
   solicitud(codigo: string) { return firstValueFrom(this.http.get<SolicitudCiudadanaDetalle>(`/api/ciudadano/solicitudes/${encodeURIComponent(codigo)}`)); }
-  solicitar(datos: { tipo: TipoSolicitud; asunto: string; detalle: string; medioNotificacion: string }) {
+  solicitar(datos: { tipo: TipoSolicitud; asunto: string; detalle: string; medioNotificacion: string; tramiteId?: string | null; datos?: Record<string, string> | null }) {
     return firstValueFrom(this.http.post<{ codigo: string; vence: string }>('/api/ciudadano/solicitudes', datos));
   }
   descargar(codigo: string, documentoId: string) {

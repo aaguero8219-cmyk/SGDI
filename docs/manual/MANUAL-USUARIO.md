@@ -414,6 +414,47 @@ el portal abierto.
 tocar **Compartir › Portal**. Se abre una solicitud nueva con los archivos ya adjuntos, hasta tres, y el texto compartido
 en el detalle. Sin sesión iniciada, abre **Presentar sin cuenta**, y los archivos se adjuntan al confirmar el correo.
 
+### Trámites, historial, notificaciones y Firma Digital en el portal
+
+**Trámites del portal.** Al pulsar **Nueva solicitud**, el portal muestra arriba los trámites que la organización publicó
+(por ejemplo, «Constancia de no adeudo»), y al final **Otra solicitud** para información pública, petición o datos
+personales. Al elegir un trámite aparecen:
+
+- sus **requisitos**;
+- la unidad que lo atiende y el plazo de respuesta en días hábiles;
+- los **datos propios** del trámite (texto, número, fecha o lista de opciones), con asterisco los obligatorios;
+- los **documentos obligatorios**, cada uno con su botón **Adjuntar** (PDF, JPG o PNG de hasta 10 MB).
+
+El asunto se llena con el nombre del trámite y el detalle pasa a ser **Observaciones**, opcional. No se puede enviar
+mientras falte un dato o un documento obligatorio. La solicitud llega directo a la unidad del trámite, con los datos
+escritos en el detalle.
+
+**Historial de la solicitud.** En el detalle de cada solicitud, la tarjeta **Recorrido** muestra:
+
+- **Lo que sigue:** en una frase, qué pasa ahora y qué debe hacer la persona, si le toca algo;
+- cada paso con su fecha: recibida, en estudio (con la unidad que la atiende), plazo ampliado, aclaración pedida y
+  respondida, documentos que agregó la persona o que le enviaron;
+- al final, la fecha límite de respuesta o el cierre (atendida, parcial, denegada, rechazada o desistida).
+
+Nunca muestra quién la atiende por nombre ni notas internas.
+
+**Mis notificaciones.** Con la sesión iniciada, el menú del portal trae **Notificaciones**: las notificaciones formales
+que la organización envió al correo de la cuenta. Las que no se han abierto dicen **Sin abrir**. **Abrir documento**
+descarga el archivo y deja el mismo acuse que el enlace del correo: fecha, hora e IP. Si no se abre, igual se tiene por
+notificada el día hábil siguiente al envío, y la tarjeta lo indica.
+
+**Ingresar con Firma Digital.** Si la organización lo habilitó, **Ingresar** ofrece **Ingresar con Firma Digital**:
+
+1. El portal lleva a RÚBRICA, que muestra un código de 4 dígitos y abre el Agente RÚBRICA.
+2. La persona escribe el código en el agente y su PIN en la ventana de Windows.
+3. La primera vez, el portal pide **vincular la firma**: con el correo y la contraseña de la cuenta que ya tiene, o
+   **Créela con su Firma Digital** (el nombre y la cédula salen del certificado; se confirma el correo con el código
+   de siempre). Hay 15 minutos para terminar.
+4. Las siguientes veces entra directo con la tarjeta, sin contraseña.
+
+Una firma se vincula a una sola cuenta, y una cuenta a una sola firma. La cédula que se escribe a mano al crear la cuenta
+no sirve para entrar con la tarjeta: solo la que comprueba RÚBRICA.
+
 ### Datos de entes externos desde Hacienda
 
 Al agregar un ente externo nuevo, escriba su cédula física o jurídica y pulse **Traer de Hacienda**. El nombre se llena solo y
