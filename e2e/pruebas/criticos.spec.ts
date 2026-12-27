@@ -28,7 +28,8 @@ test.describe('Con sesión', () => {
     await expect(page.getByRole('heading', { name: /Este sistema \(SGDI\)/ })).toBeVisible();
     await expect(page.getByText(/Prueba de restauración/).first()).toBeVisible();
     const rubrica = page.getByRole('heading', { name: /Firma con RÚBRICA/ });
-    if (await rubrica.count()) await expect(rubrica.getByText('En línea')).toBeVisible();
+    // Recién publicado puede decir «Sin revisar» (la primera revisión es al minuto); lo que no puede decir es «No responde».
+    if (await rubrica.count()) await expect(rubrica.getByText('No responde')).toHaveCount(0);
   });
 
   test('registrar documento ofrece sugerir con IA al elegir el archivo', async () => {
