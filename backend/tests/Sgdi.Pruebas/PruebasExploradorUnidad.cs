@@ -37,9 +37,9 @@ public class PruebasExploradorUnidad
     [Fact]
     public void Con_el_permiso_de_unidad_ve_todo_lo_de_su_unidad_en_cualquier_nivel()
     {
-        Assert.Equal(["CON-MIA", "PUB", "RES-MIA"], Visibles(Permisos.DocumentosVer, Permisos.DocumentosUnidad));
-        // Sin él, los restringidos de su unidad siguen exigiendo documentos.restringidos.
-        Assert.Equal(["CON-MIA", "PUB"], Visibles(Permisos.DocumentosVer));
+        Assert.Equal(["CON-MIA", "RES-MIA"], Visibles(Permisos.DocumentosVer, Permisos.DocumentosUnidad));
+        // Sin él no ve nada de su unidad en que no haya participado, ni siquiera lo público o de uso interno.
+        Assert.Empty(Visibles(Permisos.DocumentosVer));
     }
 
     [Fact]

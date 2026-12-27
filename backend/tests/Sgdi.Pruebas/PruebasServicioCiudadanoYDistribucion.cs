@@ -146,6 +146,7 @@ public class PruebasServicioCiudadanoYDistribucion
         var (db, acceso) = await EscenarioAsync();
         var visible = Doc("DOC-2026-000020", "CGR", "DFOE-0123-2026");
         var reservado = Doc("DOC-2026-000021", "CGR", "dfoe-0123-2026", NivelesAcceso.Restringido);
+        visible.CreadoPor = Jose; reservado.CreadoPor = Jose;
         db.Documentos.AddRange(visible, reservado);
         db.Versiones.Add(new VersionDocumento { DocumentoId = visible.Id, Numero = 1, NombreArchivo = "a.pdf", TipoContenido = "application/pdf", HuellaSha256 = new string('a', 64),
             Proveedor = "local", Ubicacion = "u", DekEnvuelta = "d", KekId = "k", Algoritmo = "AES" });
@@ -302,6 +303,7 @@ public class PruebasServicioCiudadanoYDistribucion
         db.BusquedasGuardadas.Add(new BusquedaGuardada { UsuarioId = Jose, Nombre = "Reglamento", Filtros = "modo=contenido&q=reglamento", Alerta = true,
             UltimaRevision = antes, CreadoEn = antes });
         var si = Doc("DOC-2026-000050"); var no = Doc("DOC-2026-000051");
+        si.CreadoPor = Jose; no.CreadoPor = Jose;
         db.Documentos.AddRange(si, no);
         db.Contenidos.AddRange(
             new ContenidoTexto { VersionId = Guid.NewGuid(), DocumentoId = si.Id, VersionNumero = 1, Estado = EstadoExtraccion.Extraido, Texto = "Aprobación del reglamento interno", ProcesadoEn = DateTimeOffset.UtcNow },

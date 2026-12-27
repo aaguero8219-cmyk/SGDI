@@ -99,11 +99,11 @@ public static class RolesSistema
     public static readonly IReadOnlyList<Definicion> Catalogo =
     [
         new(Administrador, "Administrador funcional", Categorias.Tecnica,
-            "Configura el sistema: parámetros, catálogos, menú, plantillas, flujos, integraciones y migración. No gestiona cuentas, no ve contenido restringido ni aprueba disposiciones.",
+            "Configura el sistema: parámetros, catálogos, menú, plantillas, flujos, integraciones y migración. Es el único rol que ve todos los documentos y expedientes. No gestiona cuentas ni aprueba disposiciones.",
             [Permisos.ParametrosVer, Permisos.ParametrosGestionar, Permisos.CatalogosGestionar, Permisos.MenuGestionar, Permisos.PlantillasGestionar,
              Permisos.FlujosGestionar, Permisos.IntegracionesGestionar, Permisos.MigracionEjecutar, Permisos.AlmacenamientoVer, Permisos.BusquedaAdministrar,
              Permisos.FirmaDigitalAdministrar, Permisos.UsuariosVer, Permisos.RolesVer, Permisos.ReportesVer, Permisos.BitacoraVer, Permisos.AcuerdosAdministrar,
-             Permisos.PapeleraAdministrar]),
+             Permisos.PapeleraAdministrar, Permisos.DocumentosTodos]),
         new(AccesoEmergencia, "Acceso de emergencia", Categorias.Gobierno,
             "Todos los permisos, para contingencias. Solo se asigna temporalmente (máximo 72 horas), con justificación y la autorización de otra persona; cada uso queda en la bitácora.",
             ["*"]),
@@ -148,7 +148,7 @@ public static class RolesSistema
             [Permisos.DocumentosVer, Permisos.DocumentosCrear, Permisos.DocumentosDescargar, Permisos.ExpedientesVer, Permisos.ExpedientesGestionar,
              Permisos.PrestamosSolicitar, Permisos.SolicitudesAtender, Permisos.DocumentosUnidad, Permisos.AcuerdosVer, Permisos.DocumentosBorrar]),
         new(Colaborador, "Colaborador", Categorias.Negocio,
-            "Redacta, registra y consulta los documentos de su unidad y solicita préstamos.",
+            "Redacta y registra documentos; consulta aquellos en que participa o que se le comparten, y solicita préstamos.",
             [Permisos.DocumentosVer, Permisos.DocumentosCrear, Permisos.DocumentosDescargar, Permisos.ExpedientesVer, Permisos.ExpedientesGestionar,
              Permisos.PrestamosSolicitar, Permisos.SolicitudesAtender, Permisos.AcuerdosVer, Permisos.DocumentosBorrar]),
         new(Consulta, "Consulta", Categorias.Negocio,

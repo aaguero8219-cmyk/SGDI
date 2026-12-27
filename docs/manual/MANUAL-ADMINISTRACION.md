@@ -63,13 +63,16 @@ SGDI y qué parametrizar, cómo gestionar la seguridad y cómo operar el servido
 
 **Acceso a la información.**
 
-- El nivel de acceso de cada documento y expediente define quién lo ve:
+- Quién ve cada documento y expediente:
 
-  | Nivel | Quién lo ve |
+  | Quién | Qué ve |
   | --- | --- |
-  | Público e interno | Cualquier persona con permiso de ver documentos |
-  | Confidencial | Su unidad, quien lo registró, quien lo recibió por distribución, o el permiso de confidenciales |
-  | Restringido | Solo quien tiene el permiso de restringidos, y además su unidad, la autoría o la distribución |
+  | Rol **Administrador** (permiso *Ver todos los documentos y expedientes*) | Todo, de cualquier unidad y nivel |
+  | **Jefatura** y **administrativo de unidad** (permiso *Ver toda la información de su unidad*) | Todo lo de su unidad y lo que llega a ella, más lo que vería cualquier persona |
+  | **Cualquier otra persona** | Solo aquello en que participó: lo registró, le llegó por distribución, tuvo una tarea de flujo, lo redactó, revisó o firmó, o está en un expediente que creó o tiene a cargo. También lo que se le compartió, lo prestado y lo de quien suple |
+
+  El nivel *Público* o *Uso interno* ya no abre un documento a toda la organización. *Restringido* sigue exigiendo,
+  además, el permiso de restringidos. El permiso *Ver confidenciales de otras unidades* ya no amplía la consulta.
 
 - Sobre eso se aplican los **accesos explícitos** (*Ver*, *Descargar*, *Editar*, *Administrar* o *Negar*), por
   persona, unidad o rol, con vencimiento.

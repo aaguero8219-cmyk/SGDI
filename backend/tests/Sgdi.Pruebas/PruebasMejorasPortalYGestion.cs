@@ -212,9 +212,9 @@ public class PruebasMejorasPortalYGestion
         db.BusquedasGuardadas.Add(new BusquedaGuardada { UsuarioId = Jose, Nombre = "Contraloría", Filtros = "texto=Contralor%C3%ADa", Alerta = true, UltimaRevision = antes });
         db.BusquedasGuardadas.Add(new BusquedaGuardada { UsuarioId = Ana, Nombre = "Sin alerta", Filtros = "texto=Contralor%C3%ADa", Alerta = false, UltimaRevision = antes });
         db.Documentos.AddRange(
-            new Documento { Codigo = "D1", Titulo = "Oficio", Remitente = "Contraloría General", TipoDocumental = "OFI", UnidadId = Finanzas, CreadoEn = antes.AddMinutes(10) },
-            new Documento { Codigo = "D2", Titulo = "Factura", Remitente = "Proveedor", TipoDocumental = "FAC", UnidadId = Finanzas, CreadoEn = antes.AddMinutes(10) },
-            new Documento { Codigo = "D0", Titulo = "Viejo de la Contraloría", TipoDocumental = "OFI", UnidadId = Finanzas, CreadoEn = antes.AddMinutes(-10) });
+            new Documento { Codigo = "D1", CreadoPor = Jose, Titulo = "Oficio", Remitente = "Contraloría General", TipoDocumental = "OFI", UnidadId = Finanzas, CreadoEn = antes.AddMinutes(10) },
+            new Documento { Codigo = "D2", CreadoPor = Jose, Titulo = "Factura", Remitente = "Proveedor", TipoDocumental = "FAC", UnidadId = Finanzas, CreadoEn = antes.AddMinutes(10) },
+            new Documento { Codigo = "D0", CreadoPor = Jose, Titulo = "Viejo de la Contraloría", TipoDocumental = "OFI", UnidadId = Finanzas, CreadoEn = antes.AddMinutes(-10) });
         await db.SaveChangesAsync();
         var acceso = new ControlAccesoDocumentos(db, permisos, TimeProvider.System);
         var avisos = new ServicioNotificaciones(db, new Parametros(), new SinProveedor());

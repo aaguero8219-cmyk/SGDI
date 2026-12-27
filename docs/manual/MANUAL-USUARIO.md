@@ -69,7 +69,8 @@ un documento o expediente (DOC-2026-…, OFI-0001-2026, EXP-…) y pulse Enter p
    - **Más opciones** (plegado, con un resumen como «Uso interno · Sin expediente · Electrónico»): nivel de acceso,
      fecha, soporte, expediente, área y proceso productor, serie y palabras clave. Ya vienen con valores razonables; se
      abre solo si alguno necesita corrección.
-     - El **nivel de acceso** (*Público*, *Interno*, *Confidencial* o *Restringido*) decide quién puede verlo.
+     - El **nivel de acceso** (*Público*, *Interno*, *Confidencial* o *Restringido*) clasifica el documento. Lo ven quienes
+       participan en él, la jefatura y la asistencia de la unidad, y la administración del sistema.
      - **Expediente**: si el documento pertenece a un trámite, elíjalo; recibe el folio siguiente y hereda su productor
        y su serie. Si la organización exige expediente, este campo queda a la vista.
      - **Serie documental** (para documentos sueltos): define cuánto tiempo se conserva.
@@ -104,7 +105,8 @@ opcional si tiene asunto, y lo demás está en «Más opciones». **Corresponden
   organización activó el reconocimiento de texto). Use comillas para una frase exacta. Los resultados muestran el
   fragmento donde aparece.
 
-Solo aparecen los documentos que su nivel de acceso y su unidad le permiten ver. Cada consulta de una ficha queda
+Solo aparecen los documentos en que usted participó (los registró, le llegaron, los redactó, revisó o firmó, o están
+en un expediente a su cargo) o que se le compartieron; la jefatura y la asistencia ven además todo lo de su unidad. Cada consulta de una ficha queda
 registrada en la bitácora.
 
 **Preguntar en lenguaje natural.** En la barra **Ir a…** (Ctrl + K), escriba una frase de tres palabras o más, por
@@ -430,7 +432,7 @@ Si pierde el teléfono de la verificación en dos pasos, pida a la persona admin
 
 ## 15. Preguntas frecuentes
 
-**No veo un documento que sé que existe.** Su nivel de acceso o su unidad no lo permiten. Pida que se lo compartan o
+**No veo un documento que sé que existe.** No ha participado en él ni se lo han compartido. Pida que se lo compartan o
 solicite el expediente en préstamo.
 
 **El sistema me pide un área productora.** La organización exige que todo documento esté ligado a su productor. Elija

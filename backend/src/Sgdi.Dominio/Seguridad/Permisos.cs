@@ -31,6 +31,7 @@ public static class Permisos
     public const string DocumentosConfidenciales = "documentos.confidenciales";
     public const string DocumentosRestringidos = "documentos.restringidos";
     public const string DocumentosUnidad = "documentos.unidad";
+    public const string DocumentosTodos = "documentos.todos";
     public const string AlmacenamientoVer = "almacenamiento.ver";
     public const string ClasificacionGestionar = "clasificacion.gestionar";
     public const string DisposicionGestionar = "disposicion.gestionar";
@@ -91,9 +92,10 @@ public static class Permisos
         new(DocumentosAnular, "Documentos", "Anular documentos", "Anular un registro con motivo; nunca se borra.", true),
         new(DocumentosBorrar, "Documentos", "Borrar documentos", "Enviar a la papelera los documentos sin valor de registro (sin firmas, sin número oficial, sin bloqueo legal, en gestión) y restaurarlos desde ella.", true),
         new(PapeleraAdministrar, "Documentos", "Administrar la segunda papelera", "Ver lo que se borró de la papelera, recuperarlo o eliminarlo definitivamente (se destruye el archivo).", true),
-        new(DocumentosConfidenciales, "Documentos", "Ver confidenciales de otras unidades", "Sin este permiso, los confidenciales solo los ve la propia unidad.", true),
+        new(DocumentosConfidenciales, "Documentos", "Ver confidenciales de otras unidades", "Ya no amplía la consulta: lo de otras unidades solo lo abre «Ver todos los documentos y expedientes» o un acceso explícito.", true),
         new(DocumentosRestringidos, "Documentos", "Ver restringidos", "Los restringidos exigen este permiso y pertenecer a la unidad.", true),
         new(DocumentosUnidad, "Documentos", "Ver toda la información de su unidad", "Todos los documentos y expedientes de su propia unidad, en cualquier nivel de acceso (también confidenciales y restringidos), y el explorador de la unidad.", true),
+        new(DocumentosTodos, "Documentos", "Ver todos los documentos y expedientes", "Todo lo de la organización, de cualquier unidad y nivel de acceso. Sin este permiso, cada persona ve solo aquello en que participó (lo creó, le llegó, lo revisó, lo firmó o tuvo una tarea) o que se le compartió; con «Ver toda la información de su unidad», también lo de su unidad.", true),
         new(AlmacenamientoVer, "Almacenamiento", "Ver almacenamiento", "Consultar el estado de los proveedores y del cifrado."),
         new(ClasificacionGestionar, "Archivo", "Gestionar cuadro de clasificación", "Crear y modificar secciones, series, subseries y sus tablas de retención.", true),
         new(DisposicionGestionar, "Archivo", "Gestionar disposición", "Proponer y ejecutar actas de transferencia, conservación y eliminación."),
