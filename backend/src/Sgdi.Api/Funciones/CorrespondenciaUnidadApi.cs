@@ -47,7 +47,7 @@ public static class CorrespondenciaUnidad
     {
         var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
         var unidades = new List<Guid>();
-        if (sol.UnidadId is { } propia && sol.Permisos.Contains(Permisos.DocumentosUnidad)) unidades.Add(propia);
+        if (sol.Permisos.Contains(Permisos.DocumentosUnidad)) unidades.AddRange(sol.Unidades);
         unidades.AddRange(sol.UnidadesSuplidas);
         if (unidades.Count == 0)
             return (null, sol.UnidadId is null ? Respuestas.Error("Su cuenta no tiene una unidad asignada.", 409) : Respuestas.Error("No tiene a cargo la correspondencia de una unidad.", 403));
@@ -78,7 +78,7 @@ public static class CorrespondenciaUnidad
         var asignaciones = await RecepcionDistribucion.Proyectar(db, db.Distribuciones.AsNoTracking()
             .Where(x => x.DocumentoId == id && x.Asignacion && x.UnidadDestinoId == c.Unidad).OrderByDescending(x => x.CreadoEn), RecepcionDistribucion.Hoy(reloj)).ToListAsync(ct);
         var ahora = reloj.GetUtcNow();
-        var funcionarios = await db.Usuarios.AsNoTracking().Where(u => u.Activo && u.UnidadId == c.Unidad).OrderBy(u => u.NombreCompleto)
+        var funcionarios = await db.Usuarios.AsNoTracking().Where(u => u.Activo && (u.UnidadId == c.Unidad || u.UnidadesAdicionales.Any(a => a.UnidadId == c.Unidad))).OrderBy(u => u.NombreCompleto)
             .Select(u => new FuncionarioUnidad(u.Id, u.NombreCompleto, u.Cargo,
                 u.Roles.Any(r => (r.VigenteHasta == null || r.VigenteHasta > ahora) && r.Rol!.Activo && r.Rol.Permisos.Any(p => p.PermisoCodigo == Permisos.DocumentosRestringidos))))
             .ToListAsync(ct);
@@ -131,8 +131,8 @@ public static class CorrespondenciaUnidad
         else if (instruccion.Length > 1000) errores["instruccion"] = ["Las indicaciones no pueden pasar de 1000 caracteres."];
         if (s.FechaLimite < hoy) errores["fechaLimite"] = ["La fecha límite no puede ser anterior a hoy."];
         else if (s.FechaLimite > hoy.AddDays(MaxDiasPlazo)) errores["fechaLimite"] = [$"El plazo no puede pasar de {MaxDiasPlazo} días."];
-        var funcionario = await db.Usuarios.AsNoTracking().Where(u => u.Id == s.UsuarioId && u.Activo).Select(u => new { u.Id, u.NombreCompleto, u.UnidadId }).FirstOrDefaultAsync(ct);
-        if (funcionario is null || funcionario.UnidadId != c.Unidad) errores["usuarioId"] = ["Elija un funcionario activo de su unidad."];
+        var funcionario = await db.Usuarios.AsNoTracking().Where(u => u.Id == s.UsuarioId && u.Activo).Select(u => new { u.Id, u.NombreCompleto, EnUnidad = u.UnidadId == c.Unidad || u.UnidadesAdicionales.Any(a => a.UnidadId == c.Unidad) }).FirstOrDefaultAsync(ct);
+        if (funcionario is null || !funcionario.EnUnidad) errores["usuarioId"] = ["Elija un funcionario activo de su unidad."];
         if (errores.Count > 0) return Results.ValidationProblem(errores, title: "Hay datos por corregir.");
         if (await db.Distribuciones.AnyAsync(x => x.DocumentoId == id && x.Asignacion && x.UsuarioDestinoId == s.UsuarioId
                 && (x.Estado == EstadoDistribucion.Pendiente || x.Estado == EstadoDistribucion.Recibida), ct))

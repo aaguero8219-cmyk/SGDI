@@ -21,6 +21,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<Permiso> Permisos => Set<Permiso>();
     public DbSet<RolPermiso> RolesPermisos => Set<RolPermiso>();
     public DbSet<UsuarioRol> UsuariosRoles => Set<UsuarioRol>();
+    public DbSet<UsuarioUnidad> UsuariosUnidades => Set<UsuarioUnidad>();
     public DbSet<Sesion> Sesiones => Set<Sesion>();
     public DbSet<LlaveAcceso> LlavesAcceso => Set<LlaveAcceso>();
     public DbSet<ChequeoServicio> ChequeosServicio => Set<ChequeoServicio>();
@@ -247,6 +248,15 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.HasKey(x => new { x.RolId, x.PermisoCodigo });
             e.HasOne(x => x.Rol).WithMany(r => r.Permisos).HasForeignKey(x => x.RolId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(x => x.Permiso).WithMany().HasForeignKey(x => x.PermisoCodigo).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        m.Entity<UsuarioUnidad>(e =>
+        {
+            e.ToTable("usuarios_unidades");
+            e.HasKey(x => new { x.UsuarioId, x.UnidadId });
+            e.HasOne(x => x.Usuario).WithMany(u => u.UnidadesAdicionales).HasForeignKey(x => x.UsuarioId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Unidad).WithMany().HasForeignKey(x => x.UnidadId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => x.UnidadId);
         });
 
         m.Entity<UsuarioRol>(e =>

@@ -18,7 +18,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226225807_PortalAppYMigracionContinua";
+    public override string LastMigrationId => "20261227031708_UnidadesAdicionales";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -10986,6 +10986,25 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("usuarios_roles");
             });
 
+        modelBuilder.Entity("Sgdi.Dominio.Seguridad.UsuarioUnidad", b =>
+            {
+                b.Property<Guid>("UsuarioId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("usuario_id");
+
+                b.Property<Guid>("UnidadId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("unidad_id");
+
+                b.HasKey("UsuarioId", "UnidadId")
+                    .HasName("pk_usuarios_unidades");
+
+                b.HasIndex("UnidadId")
+                    .HasDatabaseName("ix_usuarios_unidades_unidad_id");
+
+                b.ToTable("usuarios_unidades");
+            });
+
         modelBuilder.Entity("Sgdi.Infraestructura.Busqueda.ContenidoTexto", b =>
             {
                 b.Property<Guid>("VersionId")
@@ -13209,6 +13228,27 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Usuario");
             });
 
+        modelBuilder.Entity("Sgdi.Dominio.Seguridad.UsuarioUnidad", b =>
+            {
+                b.HasOne("Sgdi.Dominio.Seguridad.Unidad", "Unidad")
+                    .WithMany()
+                    .HasForeignKey("UnidadId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_usuarios_unidades_unidades_unidad_id");
+
+                b.HasOne("Sgdi.Dominio.Seguridad.Usuario", "Usuario")
+                    .WithMany("UnidadesAdicionales")
+                    .HasForeignKey("UsuarioId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_usuarios_unidades_usuarios_usuario_id");
+
+                b.Navigation("Unidad");
+
+                b.Navigation("Usuario");
+            });
+
         modelBuilder.Entity("Sgdi.Dominio.Archivo.ActaDisposicion", b =>
             {
                 b.Navigation("Documentos");
@@ -13289,6 +13329,8 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("Sgdi.Dominio.Seguridad.Usuario", b =>
             {
                 b.Navigation("Roles");
+
+                b.Navigation("UnidadesAdicionales");
             });
 #pragma warning restore 612, 618
     }

@@ -152,13 +152,13 @@ public static class ExploradorUnidadApi
     {
         var ambito = Ambito(c.Ambito, s.UnidadId);
         var q = ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), s);
-        var unidad = s.UnidadId;
+        var unidades = s.Unidades;
         q = ambito switch
         {
-            "unidad" => q.Where(d => d.UnidadId == unidad),
+            "unidad" => q.Where(d => d.UnidadId != null && unidades.Contains(d.UnidadId.Value)),
             // Dirigido a la unidad (unidad destino) o distribuido a ella (y no devuelto).
-            "recibidos" => q.Where(d => d.UnidadId != unidad && (d.UnidadesDestino.Contains(unidad!.Value)
-                || d.Distribuciones.Any(x => x.UnidadDestinoId == unidad && x.Estado != EstadoDistribucion.Devuelta))),
+            "recibidos" => q.Where(AlgunaUnidad.Expandir<Documento>(d => (d.UnidadId == null || !unidades.Contains(d.UnidadId.Value)) && (AlgunaUnidad.De(d.UnidadesDestino, unidades)
+                || d.Distribuciones.Any(x => unidades.Contains(x.UnidadDestinoId) && x.Estado != EstadoDistribucion.Devuelta)))),
             _ => q,
         };
         var condiciones = c.Condiciones ?? [];

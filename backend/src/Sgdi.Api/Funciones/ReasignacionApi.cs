@@ -38,10 +38,10 @@ public static class Reasignacion
     private static (Guid? Unidad, string? Suplencia) UnidadACargo(Solicitante sol, Guid? pedida)
     {
         var unidades = new List<Guid>();
-        if (sol.UnidadId is { } propia && sol.Permisos.Contains(Permisos.DocumentosUnidad)) unidades.Add(propia);
+        if (sol.Permisos.Contains(Permisos.DocumentosUnidad)) unidades.AddRange(sol.Unidades);
         unidades.AddRange(sol.UnidadesSuplidas);
         Guid? u = pedida is { } p ? (unidades.Contains(p) ? p : null) : unidades.Count > 0 ? unidades[0] : null;
-        var suplencia = u is { } x && sol.UnidadesSuplidas.Contains(x) && !(sol.UnidadId == x && sol.Permisos.Contains(Permisos.DocumentosUnidad))
+        var suplencia = u is { } x && sol.UnidadesSuplidas.Contains(x) && !(sol.Unidades.Contains(x) && sol.Permisos.Contains(Permisos.DocumentosUnidad))
             ? sol.Suplencias.FirstOrDefault(s => s.UnidadJefatura == x)?.Titular : null;
         return (u, suplencia);
     }
@@ -57,7 +57,7 @@ public static class Reasignacion
         if (unidad is not { } u) return Respuestas.Error("No tiene a cargo la correspondencia de una unidad.", 403);
         var nombre = await db.Unidades.AsNoTracking().Where(x => x.Id == u).Select(x => x.Nombre).FirstAsync(ct);
         var ahora = reloj.GetUtcNow();
-        var funcionarios = await db.Usuarios.AsNoTracking().Where(x => x.Activo && x.UnidadId == u).OrderBy(x => x.NombreCompleto)
+        var funcionarios = await db.Usuarios.AsNoTracking().Where(x => x.Activo && (x.UnidadId == u || x.UnidadesAdicionales.Any(a => a.UnidadId == u))).OrderBy(x => x.NombreCompleto)
             .Select(x => new FuncionarioUnidad(x.Id, x.NombreCompleto, x.Cargo,
                 x.Roles.Any(r => (r.VigenteHasta == null || r.VigenteHasta > ahora) && r.Rol!.Activo && r.Rol.Permisos.Any(p => p.PermisoCodigo == Permisos.DocumentosRestringidos))))
             .ToListAsync(ct);
@@ -85,7 +85,7 @@ public static class Reasignacion
         var motivo = s.Motivo.Trim();
         if (s.FechaLimite is { } fl && (fl < hoy || fl > hoy.AddDays(CorrespondenciaUnidad.MaxDiasPlazo)))
             errores["fechaLimite"] = [$"La fecha límite debe estar entre hoy y {CorrespondenciaUnidad.MaxDiasPlazo} días."];
-        var nueva = await db.Usuarios.AsNoTracking().Where(x => x.Id == s.UsuarioId && x.Activo && x.UnidadId == u).Select(x => new { x.Id, x.NombreCompleto }).FirstOrDefaultAsync(ct);
+        var nueva = await db.Usuarios.AsNoTracking().Where(x => x.Id == s.UsuarioId && x.Activo && (x.UnidadId == u || x.UnidadesAdicionales.Any(a => a.UnidadId == u))).Select(x => new { x.Id, x.NombreCompleto }).FirstOrDefaultAsync(ct);
         if (nueva is null) errores["usuarioId"] = ["Elija un funcionario activo de la unidad."];
         if (errores.Count > 0) return Results.ValidationProblem(errores, title: "Hay datos por corregir.");
 

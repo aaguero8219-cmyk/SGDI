@@ -55,6 +55,7 @@ export interface UsuarioLista {
   ultimoIngreso: string | null;
   roles: RolAsignado[];
   identificacion?: string | null;
+  unidadesAdicionales?: { id: string; nombre: string }[] | null;
 }
 
 export interface UsuarioDetalle {

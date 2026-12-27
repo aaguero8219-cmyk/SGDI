@@ -102,6 +102,10 @@ public sealed record Solicitante(Guid UsuarioId, Guid? UnidadId, IReadOnlySet<st
     /// <summary>Titulares cuya bandeja personal atiende hoy la persona como suplente.</summary>
     public Guid[] Suplidos { get; init; } = [];
 
+    private readonly Guid[]? unidades;
+    /// <summary>Todas las unidades de la persona: la principal y las adicionales. Cuentan igual para su rol.</summary>
+    public Guid[] Unidades { get => unidades ?? (UnidadId is { } x ? [x] : []); init => unidades = value; }
+
     /// <summary>Documentos en que la persona participó fuera de crearlos o recibirlos: tareas de flujo, revisión, firma o autoría del borrador.</summary>
     public Guid[] Involucrados { get; init; } = [];
 
@@ -154,6 +158,8 @@ public sealed class ControlAccesoDocumentos(SgdiDbContext db, ServicioPermisos p
     {
         var estado = await permisos.EstadoAsync(usuarioId, ct);
         var unidad = await db.Usuarios.Where(u => u.Id == usuarioId).Select(u => u.UnidadId).FirstOrDefaultAsync(ct);
+        var adicionales = await db.UsuariosUnidades.AsNoTracking().Where(x => x.UsuarioId == usuarioId).Select(x => x.UnidadId).ToListAsync(ct);
+        Guid[] unidades = [.. (unidad is { } principal ? adicionales.Prepend(principal) : adicionales).Distinct()];
         var ahora = reloj.GetUtcNow();
         var prestados = await db.Prestamos.AsNoTracking()
             .Where(p => p.SolicitanteId == usuarioId && p.Tipo == TipoPrestamo.Digital && p.Estado == EstadoPrestamo.Aprobado && p.VenceEn > ahora)
@@ -163,17 +169,18 @@ public sealed class ControlAccesoDocumentos(SgdiDbContext db, ServicioPermisos p
             .Select(r => r.RolId).ToArrayAsync(ct);
         var porTipo = await db.ReglasAccesoTipo.AsNoTracking()
             .Where(r => (r.VenceEn == null || r.VenceEn > ahora)
-                && (r.UsuarioId == usuarioId || (unidad != null && r.UnidadId == unidad) || (r.RolId != null && roles.Contains(r.RolId.Value))))
+                && (r.UsuarioId == usuarioId || (r.UnidadId != null && unidades.Contains(r.UnidadId.Value)) || (r.RolId != null && roles.Contains(r.RolId.Value))))
             .Select(r => new AccesoPorTipo(r.TipoDocumental, r.UnidadDocumentoId, r.Nivel)).ToArrayAsync(ct);
         var suplencias = await Seguridad.Suplencias.ComoSuplenteAsync(db, permisos, usuarioId, ahora, ct);
-        var propiaJefatura = unidad != null && estado.Permisos.Contains(Permisos.DocumentosUnidad);
+        var propiaJefatura = unidades.Length > 0 && estado.Permisos.Contains(Permisos.DocumentosUnidad);
         var involucrados = estado.Permisos.Contains(Permisos.DocumentosTodos) ? [] : await InvolucradosAsync(usuarioId, ct);
         return new Solicitante(usuarioId, unidad, estado.Permisos, prestados, roles, ahora, porTipo)
         {
             Suplidos = [.. suplencias.Select(x => x.TitularId).Distinct()],
-            UnidadesSuplidas = [.. suplencias.Where(x => x.UnidadJefatura != null && !(propiaJefatura && x.UnidadJefatura == unidad)).Select(x => x.UnidadJefatura!.Value).Distinct().Take(Seguridad.Suplencias.MaxJefaturasSuplidas)],
+            UnidadesSuplidas = [.. suplencias.Where(x => x.UnidadJefatura != null && !(propiaJefatura && unidades.Contains(x.UnidadJefatura!.Value))).Select(x => x.UnidadJefatura!.Value).Distinct().Take(Seguridad.Suplencias.MaxJefaturasSuplidas)],
             Suplencias = suplencias,
             Involucrados = involucrados,
+            Unidades = unidades,
         };
     }
 
@@ -210,14 +217,13 @@ public sealed class ControlAccesoDocumentos(SgdiDbContext db, ServicioPermisos p
         var us2 = unidSup.Length > 1 ? unidSup[1] : Guid.Empty;
         var us3 = unidSup.Length > 2 ? unidSup[2] : Guid.Empty;
         // Jefatura y asistente de unidad: todo lo de su propia unidad y lo que llega a ella, en cualquier nivel.
-        var todaUnidad = s.UnidadId != null && s.Permisos.Contains(Permisos.DocumentosUnidad);
-        var unidadId = s.UnidadId ?? Guid.Empty;
+        var unidades = s.Unidades;
+        var todaUnidad = unidades.Length > 0 && s.Permisos.Contains(Permisos.DocumentosUnidad);
         var prest = s.Prestados;
         var hayPrestamos = prest.Length > 0;
         var inv = s.Involucrados;
         var hayInv = inv.Length > 0;
         var u = s.UsuarioId;
-        var unidad = s.UnidadId;
         var roles = s.Roles;
         var ahora = s.Ahora;
         var tiposTodas = s.TiposTodas;
@@ -225,7 +231,7 @@ public sealed class ControlAccesoDocumentos(SgdiDbContext db, ServicioPermisos p
         var hayTodas = tiposTodas.Length > 0;
         var hayUnidad = tiposUnidad.Length > 0;
         if (!conExplicitos)
-            return q.Where(d =>
+            return q.Where(AlgunaUnidad.Expandir<Documento>(d =>
                 ((d.NivelAcceso != NivelesAcceso.Restringido || rest) && (
                     d.CreadoPor == u
                     || d.Distribuciones.Any(x => x.Estado != EstadoDistribucion.Devuelta && x.UsuarioDestinoId == u)
@@ -235,15 +241,15 @@ public sealed class ControlAccesoDocumentos(SgdiDbContext db, ServicioPermisos p
                     || (hayUnidSup && ((d.UnidadId != null && unidSup.Contains(d.UnidadId.Value))
                         || d.UnidadesDestino.Contains(us1) || d.UnidadesDestino.Contains(us2) || d.UnidadesDestino.Contains(us3) || d.Distribuciones.Any(x => x.Estado != EstadoDistribucion.Devuelta && unidSup.Contains(x.UnidadDestinoId))))
                     || (hayPrestamos && d.ExpedienteId != null && prest.Contains(d.ExpedienteId.Value))))
-                || (todaUnidad && (d.UnidadId == unidad || d.UnidadesDestino.Contains(unidadId)
-                    || d.Distribuciones.Any(x => x.Estado != EstadoDistribucion.Devuelta && x.UnidadDestinoId == unidadId))));
+                || (todaUnidad && ((d.UnidadId != null && unidades.Contains(d.UnidadId.Value)) || AlgunaUnidad.De(d.UnidadesDestino, unidades)
+                    || d.Distribuciones.Any(x => x.Estado != EstadoDistribucion.Devuelta && unidades.Contains(x.UnidadDestinoId))))));
 
-        return q.Where(d =>
+        return q.Where(AlgunaUnidad.Expandir<Documento>(d =>
             // Negación explícita (en el documento o heredada del expediente): quita todo acceso.
             !d.Permisos.Any(p => p.Negado && (p.VenceEn == null || p.VenceEn > ahora)
-                && (p.UsuarioId == u || (unidad != null && p.UnidadId == unidad) || (p.RolId != null && roles.Contains(p.RolId.Value))))
+                && (p.UsuarioId == u || (p.UnidadId != null && unidades.Contains(p.UnidadId.Value)) || (p.RolId != null && roles.Contains(p.RolId.Value))))
             && !(d.HeredaPermisos && d.ExpedienteId != null && d.Expediente!.Permisos.Any(p => p.Negado && (p.VenceEn == null || p.VenceEn > ahora)
-                && (p.UsuarioId == u || (unidad != null && p.UnidadId == unidad) || (p.RolId != null && roles.Contains(p.RolId.Value)))))
+                && (p.UsuarioId == u || (p.UnidadId != null && unidades.Contains(p.UnidadId.Value)) || (p.RolId != null && roles.Contains(p.RolId.Value)))))
             && (
                 ((d.NivelAcceso != NivelesAcceso.Restringido || rest) && (
                     d.CreadoPor == u
@@ -258,12 +264,12 @@ public sealed class ControlAccesoDocumentos(SgdiDbContext db, ServicioPermisos p
                     || (hayTodas && tiposTodas.Contains(d.TipoDocumental))
                     || (hayUnidad && d.UnidadId != null && tiposUnidad.Contains(d.TipoDocumental + "|" + d.UnidadId.Value.ToString()))
                     || d.Permisos.Any(p => !p.Negado && (p.VenceEn == null || p.VenceEn > ahora)
-                        && (p.UsuarioId == u || (unidad != null && p.UnidadId == unidad) || (p.RolId != null && roles.Contains(p.RolId.Value))))
+                        && (p.UsuarioId == u || (p.UnidadId != null && unidades.Contains(p.UnidadId.Value)) || (p.RolId != null && roles.Contains(p.RolId.Value))))
                     || (d.HeredaPermisos && d.ExpedienteId != null && d.Expediente!.Permisos.Any(p => !p.Negado && (p.VenceEn == null || p.VenceEn > ahora)
-                        && (p.UsuarioId == u || (unidad != null && p.UnidadId == unidad) || (p.RolId != null && roles.Contains(p.RolId.Value)))))))
-                || (todaUnidad && (d.UnidadId == unidad || d.UnidadesDestino.Contains(unidadId)
-                    || d.Distribuciones.Any(x => x.Estado != EstadoDistribucion.Devuelta && x.UnidadDestinoId == unidadId))))
-        );
+                        && (p.UsuarioId == u || (p.UnidadId != null && unidades.Contains(p.UnidadId.Value)) || (p.RolId != null && roles.Contains(p.RolId.Value)))))))
+                || (todaUnidad && ((d.UnidadId != null && unidades.Contains(d.UnidadId.Value)) || AlgunaUnidad.De(d.UnidadesDestino, unidades)
+                    || d.Distribuciones.Any(x => x.Estado != EstadoDistribucion.Devuelta && unidades.Contains(x.UnidadDestinoId)))))
+        ));
     }
 
     /// <summary>
@@ -275,13 +281,13 @@ public sealed class ControlAccesoDocumentos(SgdiDbContext db, ServicioPermisos p
     {
         if (s.Permisos.Contains(Permisos.DocumentosTodos)) return q;
         var rest = s.Permisos.Contains(Permisos.DocumentosRestringidos);
-        var todaUnidad = s.UnidadId != null && s.Permisos.Contains(Permisos.DocumentosUnidad);
+        var unidades = s.Unidades;
+        var todaUnidad = unidades.Length > 0 && s.Permisos.Contains(Permisos.DocumentosUnidad);
         var prest = s.Prestados;
         var hayPrestamos = prest.Length > 0;
         var inv = s.Involucrados;
         var hayInv = inv.Length > 0;
         var u = s.UsuarioId;
-        var unidad = s.UnidadId;
         var roles = s.Roles;
         var ahora = s.Ahora;
         if (!conExplicitos)
@@ -291,11 +297,11 @@ public sealed class ControlAccesoDocumentos(SgdiDbContext db, ServicioPermisos p
                     || (hayPrestamos && prest.Contains(e.Id))
                     || e.Documentos.Any(d => d.CreadoPor == u || (hayInv && inv.Contains(d.Id))
                         || d.Distribuciones.Any(x => x.Estado != EstadoDistribucion.Devuelta && x.UsuarioDestinoId == u))))
-                || (todaUnidad && e.UnidadId == unidad));
+                || (todaUnidad && e.UnidadId != null && unidades.Contains(e.UnidadId.Value)));
 
         return q.Where(e =>
             !e.Permisos.Any(p => p.Negado && (p.VenceEn == null || p.VenceEn > ahora)
-                && (p.UsuarioId == u || (unidad != null && p.UnidadId == unidad) || (p.RolId != null && roles.Contains(p.RolId.Value))))
+                && (p.UsuarioId == u || (p.UnidadId != null && unidades.Contains(p.UnidadId.Value)) || (p.RolId != null && roles.Contains(p.RolId.Value))))
             && (
                 ((e.NivelAcceso != NivelesAcceso.Restringido || rest) && (
                     e.CreadoPor == u || e.ResponsableId == u
@@ -303,18 +309,18 @@ public sealed class ControlAccesoDocumentos(SgdiDbContext db, ServicioPermisos p
                     || e.Documentos.Any(d => d.CreadoPor == u || (hayInv && inv.Contains(d.Id))
                         || d.Distribuciones.Any(x => x.Estado != EstadoDistribucion.Devuelta && x.UsuarioDestinoId == u))
                     || e.Permisos.Any(p => !p.Negado && (p.VenceEn == null || p.VenceEn > ahora)
-                        && (p.UsuarioId == u || (unidad != null && p.UnidadId == unidad) || (p.RolId != null && roles.Contains(p.RolId.Value))))))
-                || (todaUnidad && e.UnidadId == unidad)));
+                        && (p.UsuarioId == u || (p.UnidadId != null && unidades.Contains(p.UnidadId.Value)) || (p.RolId != null && roles.Contains(p.RolId.Value))))))
+                || (todaUnidad && e.UnidadId != null && unidades.Contains(e.UnidadId.Value))));
     }
 
     /// <summary>Entradas explícitas vigentes que aplican a la persona sobre el documento (y su expediente, si hereda).</summary>
     private async Task<List<PermisoRecurso>> EntradasAsync(Solicitante s, Guid? documentoId, Guid? expedienteId, CancellationToken ct)
     {
-        var u = s.UsuarioId; var unidad = s.UnidadId; var roles = s.Roles; var ahora = s.Ahora;
+        var u = s.UsuarioId; var unidades = s.Unidades; var roles = s.Roles; var ahora = s.Ahora;
         return await db.PermisosRecurso.AsNoTracking()
             .Where(p => ((documentoId != null && p.DocumentoId == documentoId) || (expedienteId != null && p.ExpedienteId == expedienteId))
                 && (p.VenceEn == null || p.VenceEn > ahora)
-                && (p.UsuarioId == u || (unidad != null && p.UnidadId == unidad) || (p.RolId != null && roles.Contains(p.RolId.Value))))
+                && (p.UsuarioId == u || (p.UnidadId != null && unidades.Contains(p.UnidadId.Value)) || (p.RolId != null && roles.Contains(p.RolId.Value))))
             .ToListAsync(ct);
     }
 
@@ -326,7 +332,7 @@ public sealed class ControlAccesoDocumentos(SgdiDbContext db, ServicioPermisos p
         if (d is null) return NivelPermiso.Ninguno;
         var abac = await Filtrar(db.Documentos.AsNoTracking().Where(x => x.Id == documentoId), s, conExplicitos: false).AnyAsync(ct);
         var entradas = await EntradasAsync(s, documentoId, d.HeredaPermisos ? d.ExpedienteId : null, ct);
-        return Combinar(abac, d.CreadoPor == s.UsuarioId, s.UnidadId != null && d.UnidadId == s.UnidadId && s.Permisos.Contains(Permisos.DocumentosUnidad),
+        return Combinar(abac, d.CreadoPor == s.UsuarioId, d.UnidadId is { } ud && s.Unidades.Contains(ud) && s.Permisos.Contains(Permisos.DocumentosUnidad),
             d.NivelAcceso == NivelesAcceso.Restringido && !s.Permisos.Contains(Permisos.DocumentosRestringidos),
             entradas.Select(e => (e.Nivel, e.Negado)).Concat(s.PorTipoDe(d.TipoDocumental, d.UnidadId).Select(a => (a.Nivel, false))),
             s.Permisos.Contains(Permisos.AccesosGestionarTodos));
@@ -340,7 +346,7 @@ public sealed class ControlAccesoDocumentos(SgdiDbContext db, ServicioPermisos p
         if (e is null) return NivelPermiso.Ninguno;
         var abac = await Filtrar(db.Expedientes.AsNoTracking().Where(x => x.Id == expedienteId), s, conExplicitos: false).AnyAsync(ct);
         var entradas = await EntradasAsync(s, null, expedienteId, ct);
-        return Combinar(abac, e.CreadoPor == s.UsuarioId || e.ResponsableId == s.UsuarioId, s.UnidadId != null && e.UnidadId == s.UnidadId && s.Permisos.Contains(Permisos.DocumentosUnidad),
+        return Combinar(abac, e.CreadoPor == s.UsuarioId || e.ResponsableId == s.UsuarioId, e.UnidadId is { } ue && s.Unidades.Contains(ue) && s.Permisos.Contains(Permisos.DocumentosUnidad),
             e.NivelAcceso == NivelesAcceso.Restringido && !s.Permisos.Contains(Permisos.DocumentosRestringidos),
             entradas.Select(x => (x.Nivel, x.Negado)), s.Permisos.Contains(Permisos.AccesosGestionarTodos));
     }

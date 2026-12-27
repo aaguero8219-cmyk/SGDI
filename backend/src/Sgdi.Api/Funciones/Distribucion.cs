@@ -63,9 +63,10 @@ public static class RecepcionDistribucion
         var haySup = sup.Length > 0;
         var unidSup = s.UnidadesSuplidas;
         var hayUnidSup = unidSup.Length > 0;
+        var unidades = s.Unidades;
         return db.Distribuciones.AsNoTracking().Where(x => x.UsuarioDestinoId == s.UsuarioId
             || (haySup && x.UsuarioDestinoId != null && sup.Contains(x.UsuarioDestinoId.Value))
-            || (x.UsuarioDestinoId == null && ((s.UnidadId != null && x.UnidadDestinoId == s.UnidadId) || (hayUnidSup && unidSup.Contains(x.UnidadDestinoId)))
+            || (x.UsuarioDestinoId == null && (unidades.Contains(x.UnidadDestinoId) || (hayUnidSup && unidSup.Contains(x.UnidadDestinoId)))
                 && !db.Distribuciones.Any(a => a.OrigenId == x.Id && a.Estado != EstadoDistribucion.Devuelta)));
     }
 

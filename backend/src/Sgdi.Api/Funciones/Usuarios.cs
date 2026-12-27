@@ -12,7 +12,9 @@ namespace Sgdi.Api.Funciones;
 public sealed record AsignacionRol(Guid RolId, DateTimeOffset? VigenteHasta, [property: System.ComponentModel.DataAnnotations.MaxLength(500)] string? Justificacion = null);
 public sealed record RolAsignadoDto(Guid RolId, string Codigo, string Nombre, DateTimeOffset? VigenteHasta, string? Justificacion = null);
 public sealed record UsuarioListaDto(Guid Id, string NombreUsuario, string NombreCompleto, string Correo, string? Cargo, Guid? UnidadId, string? Unidad,
-    bool Activo, bool Bloqueado, bool MfaActivo, DateTimeOffset? UltimoIngreso, IReadOnlyList<RolAsignadoDto> Roles, string? Identificacion = null);
+    bool Activo, bool Bloqueado, bool MfaActivo, DateTimeOffset? UltimoIngreso, IReadOnlyList<RolAsignadoDto> Roles, string? Identificacion = null,
+    IReadOnlyList<UnidadAdicionalDto>? UnidadesAdicionales = null);
+public sealed record UnidadAdicionalDto(Guid Id, string Nombre);
 public sealed record UsuarioDetalleDto(UsuarioListaDto Usuario, bool DebeCambiarContrasena, DateTimeOffset? ContrasenaCambiadaEn, DateTimeOffset CreadoEn,
     DateTimeOffset? ModificadoEn, int SesionesActivas, IReadOnlyList<string> PermisosEfectivos);
 
@@ -23,10 +25,11 @@ public sealed record SolicitudUsuario(
     [MaxLength(120)] string? Cargo,
     Guid? UnidadId,
     IReadOnlyList<AsignacionRol>? Roles,
-    [MaxLength(30)] string? Identificacion = null);
+    [MaxLength(30)] string? Identificacion = null,
+    IReadOnlyList<Guid>? UnidadesAdicionales = null);
 
 public sealed record SolicitudEditarUsuario([Required, MaxLength(160)] string NombreCompleto, [Required, EmailAddress, MaxLength(200)] string Correo,
-    [MaxLength(120)] string? Cargo, Guid? UnidadId, [MaxLength(30)] string? Identificacion = null);
+    [MaxLength(120)] string? Cargo, Guid? UnidadId, [MaxLength(30)] string? Identificacion = null, IReadOnlyList<Guid>? UnidadesAdicionales = null);
 
 public sealed record UsuarioCreado(Guid Id, string ContrasenaTemporal);
 public sealed record ContrasenaTemporal(string Contrasena);
@@ -53,7 +56,8 @@ public static class Usuarios
     private static IQueryable<UsuarioListaDto> Proyectar(IQueryable<Usuario> q, DateTimeOffset ahora) => q.Select(u => new UsuarioListaDto(
         u.Id, u.NombreUsuario, u.NombreCompleto, u.Correo, u.Cargo, u.UnidadId, u.Unidad != null ? u.Unidad.Nombre : null,
         u.Activo, u.BloqueadoHasta != null && u.BloqueadoHasta > ahora, u.MfaActivo, u.UltimoIngreso,
-        u.Roles.OrderBy(r => r.Rol!.Nombre).Select(r => new RolAsignadoDto(r.RolId, r.Rol!.Codigo, r.Rol.Nombre, r.VigenteHasta, r.Justificacion)).ToList(), u.Identificacion));
+        u.Roles.OrderBy(r => r.Rol!.Nombre).Select(r => new RolAsignadoDto(r.RolId, r.Rol!.Codigo, r.Rol.Nombre, r.VigenteHasta, r.Justificacion)).ToList(), u.Identificacion,
+        u.UnidadesAdicionales.OrderBy(a => a.Unidad!.Nombre).Select(a => new UnidadAdicionalDto(a.UnidadId, a.Unidad!.Nombre)).ToList()));
 
     private static async Task<IResult> Listar(SgdiDbContext db, TimeProvider reloj, CancellationToken ct,
         string? texto = null, bool? activo = null, Guid? rolId = null, Guid? unidadId = null, int pagina = 1, int tamano = 25)
@@ -100,7 +104,8 @@ public static class Usuarios
         var temporal = ServicioContrasenas.Temporal();
         var u = new Usuario { NombreUsuario = nombre, NombreCompleto = s.NombreCompleto.Trim(), Correo = correo, Cargo = s.Cargo?.Trim(), UnidadId = s.UnidadId, DebeCambiarContrasena = true, Identificacion = ident };
         u.HashContrasena = contrasenas.Hash(u, temporal);
-        var error = await AplicarRolesAsync(db, u, s.Roles ?? [], http.User.IdObligatorio(), reloj.GetUtcNow(), ct);
+        var error = await AplicarRolesAsync(db, u, s.Roles ?? [], http.User.IdObligatorio(), reloj.GetUtcNow(), ct)
+            ?? await AplicarUnidadesAsync(db, u, s.UnidadesAdicionales, ct);
         if (error is not null) return error;
         db.Usuarios.Add(u);
         await db.SaveChangesAsync(ct);
@@ -111,7 +116,7 @@ public static class Usuarios
 
     private static async Task<IResult> Editar(Guid id, SolicitudEditarUsuario s, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora, ConfirmacionReforzada confirmacion, CancellationToken ct)
     {
-        var u = await db.Usuarios.FirstOrDefaultAsync(x => x.Id == id, ct);
+        var u = await db.Usuarios.Include(x => x.UnidadesAdicionales).FirstOrDefaultAsync(x => x.Id == id, ct);
         if (u is null) return Respuestas.NoEncontrado("El usuario");
         var ident = Dominio.FirmaDigital.Identificaciones.Normalizar(s.Identificacion);
         var cambiaIdent = ident != u.Identificacion;
@@ -127,7 +132,13 @@ public static class Usuarios
         u.NombreCompleto = s.NombreCompleto.Trim();
         u.Correo = correo;
         u.Cargo = s.Cargo?.Trim();
+        var antes = string.Join(",", u.UnidadesAdicionales.Select(a => a.UnidadId).Order());
         u.UnidadId = s.UnidadId;
+        if (s.UnidadesAdicionales is not null && await AplicarUnidadesAsync(db, u, s.UnidadesAdicionales, ct) is { } errorUnidades) return errorUnidades;
+        var despues = string.Join(",", u.UnidadesAdicionales.Select(a => a.UnidadId).Order());
+        if (antes != despues)
+            await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Seguridad, "usuario.unidades", Severidad: SeveridadEvento.Media,
+                Descripcion: $"Unidades adicionales de {u.NombreUsuario}: {u.UnidadesAdicionales.Count}.", EntidadTipo: "Usuario", EntidadId: u.Id.ToString()), ct);
         if (cambiaIdent)
         {
             var anterior = u.Identificacion;
@@ -141,6 +152,23 @@ public static class Usuarios
         }
         await db.SaveChangesAsync(ct);
         return Results.NoContent();
+    }
+
+    /// <summary>Máximo de unidades adicionales por persona.</summary>
+    public const int MaxUnidadesAdicionales = 20;
+
+    /// <summary>Reemplaza las unidades adicionales (sin repetir la principal). Nulo: no se tocan.</summary>
+    private static async Task<IResult?> AplicarUnidadesAsync(SgdiDbContext db, Usuario u, IReadOnlyList<Guid>? ids, CancellationToken ct)
+    {
+        if (ids is null) return null;
+        var nuevas = ids.Where(x => x != u.UnidadId).Distinct().ToList();
+        if (nuevas.Count > MaxUnidadesAdicionales) return Respuestas.Validacion("unidadesAdicionales", $"Use como máximo {MaxUnidadesAdicionales} unidades adicionales.");
+        var existentes = await db.Unidades.Where(x => nuevas.Contains(x.Id) && x.Activa).Select(x => x.Id).ToListAsync(ct);
+        if (existentes.Count != nuevas.Count) return Respuestas.Validacion("unidadesAdicionales", "Alguna unidad no existe o está inactiva.");
+        u.UnidadesAdicionales.RemoveAll(a => !nuevas.Contains(a.UnidadId));
+        foreach (var n in nuevas.Where(n => u.UnidadesAdicionales.All(a => a.UnidadId != n)))
+            u.UnidadesAdicionales.Add(new UsuarioUnidad { UsuarioId = u.Id, UnidadId = n });
+        return null;
     }
 
     private static async Task<IResult> AsignarRoles(Guid id, IReadOnlyList<AsignacionRol> roles, HttpContext http, SgdiDbContext db, ServicioPermisos permisos,

@@ -22,6 +22,7 @@ interface Formulario {
   cargo: string;
   identificacion: string;
   unidadId: string;
+  unidadesAdicionales: string[];
   roles: Record<string, RolForm>;
 }
 
@@ -50,6 +51,8 @@ export class Usuarios {
   protected readonly roles = signal<Rol[]>([]);
   protected readonly unidades = signal<Unidad[]>([]);
   protected readonly optUnidades = computed(() => this.unidades().filter((u) => u.activa).map(opcionDe.unidad));
+  /** Unidades adicionales posibles: todas las activas menos la principal elegida. */
+  protected readonly optAdicionales = computed(() => this.optUnidades().filter((o) => o.id !== this.form()?.unidadId));
 
   protected readonly detalle = signal<UsuarioDetalle | null>(null);
   protected readonly sesionesUsuario = signal<Sesion[]>([]);
@@ -134,7 +137,7 @@ export class Usuarios {
 
   nuevo(): void {
     this.errores.set({});
-    this.form.set({ id: null, nombreUsuario: '', nombreCompleto: '', correo: '', cargo: '', identificacion: '', unidadId: '', roles: {} });
+    this.form.set({ id: null, nombreUsuario: '', nombreCompleto: '', correo: '', cargo: '', identificacion: '', unidadId: '', unidadesAdicionales: [], roles: {} });
     this.dlgForm()?.nativeElement.showModal();
   }
 
@@ -143,6 +146,7 @@ export class Usuarios {
     const u = d.usuario;
     this.form.set({
       id: u.id, nombreUsuario: u.nombreUsuario, nombreCompleto: u.nombreCompleto, correo: u.correo, cargo: u.cargo ?? '', identificacion: u.identificacion ?? '', unidadId: u.unidadId ?? '',
+      unidadesAdicionales: (u.unidadesAdicionales ?? []).map((x) => x.id),
       roles: Object.fromEntries(u.roles.map((r) => [r.rolId, {
         activo: true, justificacion: r.justificacion ?? '',
         vigenteHasta: !r.vigenteHasta ? '' : r.codigo === 'acceso_emergencia' ? Usuarios.local(new Date(r.vigenteHasta)) : r.vigenteHasta.slice(0, 10),
@@ -185,7 +189,8 @@ export class Usuarios {
         rolId, justificacion: r.justificacion.trim() || null,
         vigenteHasta: !r.vigenteHasta ? null : new Date(r.vigenteHasta.includes('T') ? r.vigenteHasta : `${r.vigenteHasta}T23:59:59`).toISOString(),
       }));
-    const datos = { nombreCompleto: f.nombreCompleto, correo: f.correo, cargo: f.cargo || null, unidadId: f.unidadId || null, identificacion: f.identificacion.trim() || null };
+    const datos = { nombreCompleto: f.nombreCompleto, correo: f.correo, cargo: f.cargo || null, unidadId: f.unidadId || null, identificacion: f.identificacion.trim() || null,
+      unidadesAdicionales: f.unidadesAdicionales.filter((x) => x !== f.unidadId) };
     try {
       if (f.id) {
         await firstValueFrom(this.http.put(`/api/usuarios/${f.id}`, datos));

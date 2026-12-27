@@ -78,6 +78,9 @@
         <dt>Cargo</dt><dd>{{ d.usuario.cargo ?? '—' }}</dd>
         <dt>Cédula</dt><dd class="mono">{{ d.usuario.identificacion ?? '—' }}</dd>
         <dt>Unidad</dt><dd>{{ d.usuario.unidad ?? '—' }}</dd>
+        @if (d.usuario.unidadesAdicionales?.length) {
+          <dt>Otras unidades</dt><dd>@for (x of d.usuario.unidadesAdicionales; track x.id) { {{ x.nombre }}@if (!$last) {, } }</dd>
+        }
         <dt>Creado</dt><dd>{{ d.creadoEn | fecha }}</dd>
         <dt>Contraseña</dt><dd>{{ d.debeCambiarContrasena ? 'Temporal (debe cambiarla)' : 'Cambiada ' + (d.contrasenaCambiadaEn | fecha) }}</dd>
         <dt>Dos pasos</dt><dd>{{ d.usuario.mfaActivo ? 'Activa' : 'Inactiva' }}</dd>
@@ -170,6 +173,12 @@
           </label>
           <label class="campo"><span>Unidad</span>
             <app-selector name="unidadId" [opciones]="optUnidades()" placeholder="Sin unidad" [ngModel]="f.unidadId" (ngModelChange)="campo('unidadId', $event)" />
+          </label>
+          <label class="campo"><span>Otras unidades</span>
+            <app-selector multiple name="unidadesAdicionales" etiqueta="Otras unidades" [opciones]="optAdicionales()" placeholder="Ninguna"
+              [ngModel]="f.unidadesAdicionales" (ngModelChange)="campo('unidadesAdicionales', $event)" />
+            <small class="ayuda">Cuentan igual que la principal: con jefatura o asistencia de unidad ve y atiende todo lo de cada una.</small>
+            @if (errores()['unidadesAdicionales']) { <small class="error-campo">{{ errores()['unidadesAdicionales'] }}</small> }
           </label>
         </div>
 

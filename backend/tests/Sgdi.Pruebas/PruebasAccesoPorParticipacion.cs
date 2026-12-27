@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Sgdi.Dominio.Archivo;
 using Sgdi.Dominio.Documentos;
 using Sgdi.Dominio.Seguridad;
@@ -97,5 +98,47 @@ public class PruebasAccesoPorParticipacion
         Assert.Equal(["CON-ALGO-MIO", "PROPIO"], Ver(Permisos.ExpedientesVer));
         Assert.Equal(["CON-ALGO-MIO", "DE-MI-UNIDAD", "PROPIO"], Ver(Permisos.ExpedientesVer, Permisos.DocumentosUnidad));
         Assert.Equal(4, Ver(Permisos.DocumentosTodos).Length);
+    }
+    [Fact]
+    public void Con_varias_unidades_la_jefatura_ve_todo_lo_de_cada_una()
+    {
+        var s = new Solicitante(Yo, Unidad, new HashSet<string> { Permisos.DocumentosVer, Permisos.DocumentosUnidad }) { Unidades = [Unidad, Otra] };
+        // Toda la muestra es de una de sus dos unidades.
+        Assert.Equal(Muestra().Length, ControlAccesoDocumentos.Filtrar(Muestra().AsQueryable(), s).Count());
+    }
+
+    [Fact]
+    public void Con_varias_unidades_un_colaborador_sigue_viendo_solo_lo_suyo()
+    {
+        var s = new Solicitante(Yo, Unidad, new HashSet<string> { Permisos.DocumentosVer }) { Unidades = [Unidad, Otra] };
+        Assert.Equal(["EN-MI-EXPEDIENTE", "MIO", "RECIBIDO"], ControlAccesoDocumentos.Filtrar(Muestra().AsQueryable(), s).Select(d => d.Codigo).OrderBy(c => c).ToArray());
+    }
+
+    [Fact]
+    public void Lo_que_llega_a_cualquiera_de_sus_unidades_cuenta_para_la_jefatura()
+    {
+        var d = Doc("DIRIGIDO", Guid.NewGuid());
+        d.UnidadesDestino.Add(Otra);
+        var s = new Solicitante(Yo, Unidad, new HashSet<string> { Permisos.DocumentosVer, Permisos.DocumentosUnidad }) { Unidades = [Unidad, Otra] };
+        Assert.Single(ControlAccesoDocumentos.Filtrar(new[] { d }.AsQueryable(), s));
+        Assert.Empty(ControlAccesoDocumentos.Filtrar(new[] { d }.AsQueryable(), new Solicitante(Yo, Unidad, s.Permisos)));
+    }
+
+    [Fact]
+    public void Sin_unidades_adicionales_cuenta_solo_la_principal()
+    {
+        Assert.Equal([Unidad], new Solicitante(Yo, Unidad, new HashSet<string>()).Unidades);
+        Assert.Empty(new Solicitante(Yo, null, new HashSet<string>()).Unidades);
+    }
+
+    [Fact]
+    public void Las_consultas_con_varias_unidades_se_traducen_a_PostgreSQL()
+    {
+        using var db = new Sgdi.Infraestructura.Datos.SgdiDbContext(new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<Sgdi.Infraestructura.Datos.SgdiDbContext>()
+            .UseNpgsql("Host=localhost;Database=x").UseSnakeCaseNamingConvention().Options);
+        var s = new Solicitante(Yo, Unidad, new HashSet<string> { Permisos.DocumentosVer, Permisos.DocumentosUnidad })
+            { Unidades = [Unidad, Otra], Involucrados = [Guid.NewGuid()] };
+        Assert.Contains("SELECT", Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToQueryString(ControlAccesoDocumentos.Filtrar(db.Documentos, s)));
+        Assert.Contains("SELECT", Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToQueryString(ControlAccesoDocumentos.Filtrar(db.Expedientes, s)));
     }
 }

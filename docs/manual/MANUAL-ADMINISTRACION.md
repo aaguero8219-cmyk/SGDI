@@ -47,7 +47,7 @@ SGDI y qué parametrizar, cómo gestionar la seguridad y cómo operar el servido
   | Auditor | Consulta y verificación, sin modificar nada |
   | Gestor documental | Series, catálogos, expedientes y documentos |
   | Jefatura | Revisa y firma los documentos de su unidad |
-  | Colaborador | Registra y consulta los documentos de su unidad |
+  | Colaborador | Registra documentos y consulta aquellos en que participa |
   | Archivista | Clasificación, retención, préstamos, recepción y secretaría del comité |
   | Comité de disposición | Aprueba actas y tablas de plazos; ordena bloqueos legales |
 
@@ -73,6 +73,11 @@ SGDI y qué parametrizar, cómo gestionar la seguridad y cómo operar el servido
 
   El nivel *Público* o *Uso interno* ya no abre un documento a toda la organización. *Restringido* sigue exigiendo,
   además, el permiso de restringidos. El permiso *Ver confidenciales de otras unidades* ya no amplía la consulta.
+
+- **Varias unidades.** En **Usuarios › Editar**, el campo *Otras unidades* asocia a la persona con más unidades además de
+  la principal, sin límite práctico (hasta 20). Cada una cuenta igual que la principal, según el rol: una jefatura o
+  asistencia ve todo lo de cada unidad y atiende su bandeja, su correspondencia, el explorador y la reasignación; un
+  colaborador sigue viendo solo aquello en que participa. El cambio queda en la bitácora (`usuario.unidades`).
 
 - Sobre eso se aplican los **accesos explícitos** (*Ver*, *Descargar*, *Editar*, *Administrar* o *Negar*), por
   persona, unidad o rol, con vencimiento.

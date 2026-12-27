@@ -36,8 +36,19 @@ public sealed class Usuario : Entidad, IAuditable, IConFechas
     public DateTimeOffset? ModificadoEn { get; set; }
 
     public List<UsuarioRol> Roles { get; set; } = [];
+    /// <summary>Otras unidades a las que pertenece la persona, además de <see cref="UnidadId"/>. Cuentan igual que la principal.</summary>
+    public List<UsuarioUnidad> UnidadesAdicionales { get; set; } = [];
 
     public bool EstaBloqueado(DateTimeOffset ahora) => BloqueadoHasta is { } b && b > ahora;
+}
+
+/// <summary>Unidad adicional de una persona: ve y atiende lo de esa unidad según su rol, igual que en la principal.</summary>
+public sealed class UsuarioUnidad
+{
+    public Guid UsuarioId { get; set; }
+    public Usuario? Usuario { get; set; }
+    public Guid UnidadId { get; set; }
+    public Unidad? Unidad { get; set; }
 }
 
 public sealed class Unidad : Entidad, IAuditable, IConFechas
