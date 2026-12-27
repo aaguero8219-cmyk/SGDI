@@ -189,7 +189,24 @@
             <app-icono [nombre]="sugiriendo() ? 'refresh-cw' : 'compass'" [tam]="16" [class.giro]="sugiriendo()" />{{ sugiriendo() ? 'Analizando…' : 'Sugerir datos con IA' }}</button>
           @if (!ia.permite(datos().nivelAcceso)) { <small class="tenue">La IA solo analiza documentos públicos o de uso interno.</small> }
           @else { <small class="tenue">Completa los campos vacíos; revíselos antes de registrar. El texto del archivo se envía a Azure OpenAI.</small> }
-          @if (sugerencia(); as s) { <div class="aviso-banda info pequeno"><app-icono nombre="compass" /><div><b>Sugerido por IA.</b> {{ s.justificacion }}</div></div> }
+          @if (ia.permite(datos().nivelAcceso)) {
+            <label class="casilla pequeno"><input type="checkbox" [checked]="sugerirSolo()" (change)="cambiarSugerirSolo($any($event.target).checked)" />
+              Sugerir apenas elija el archivo</label>
+          }
+          @if (sugerencia(); as s) {
+            <div class="aviso-banda info pequeno"><app-icono nombre="compass" /><div><b>Sugerido por IA.</b> {{ s.justificacion }}</div></div>
+            @if (s.expedientes?.length && !datos().expedienteId) {
+              <div class="pila" style="gap:.3rem" role="group" aria-label="Expedientes sugeridos">
+                <small><b>Puede ir en un expediente abierto:</b></small>
+                @for (e of s.expedientes!; track e.id) {
+                  <div class="fila" style="gap:.5rem;align-items:center;flex-wrap:wrap">
+                    <button class="btn sec chico" type="button" (click)="campo('expedienteId', e.id)"><app-icono nombre="folder-open" [tam]="14" />Usar {{ e.codigo }}</button>
+                    <small>{{ e.titulo }} <span class="tenue">· {{ e.motivo }}</span></small>
+                  </div>
+                }
+              </div>
+            }
+          }
         </div>
       }
     </div>

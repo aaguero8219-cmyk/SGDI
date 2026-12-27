@@ -18,7 +18,9 @@ namespace Sgdi.Api.Funciones;
 
 public sealed record SugerenciaIa(string? Titulo, string? Asunto, string? TipoDocumental, string? Serie, string? PalabrasClave, string? Remitente, string? Destinatario,
     DateOnly? FechaDocumento, string? Justificacion, string? NumeroRemitente = null, IReadOnlyList<Guid>? UnidadesDestino = null,
-    IReadOnlyDictionary<string, string>? Metadatos = null);
+    IReadOnlyDictionary<string, string>? Metadatos = null, IReadOnlyList<ExpedienteSugerido>? Expedientes = null);
+/// <summary>Un expediente abierto (que la persona ve) donde probablemente va el documento, con el porqué.</summary>
+public sealed record ExpedienteSugerido(Guid Id, string Codigo, string Titulo, string Motivo);
 
 /// <summary>
 /// Inteligencia artificial con Azure OpenAI: sugerir la clasificación y los metadatos de un documento, resumirlo y buscar
@@ -52,7 +54,7 @@ public static class IaApi
     // ───────────── Sugerir clasificación ─────────────
 
     private static async Task<IResult> SugerirArchivo(HttpRequest req, HttpContext http, ClienteIa ia, SgdiDbContext db, IServicioParametros parametros, IRegistroBitacora bitacora,
-        CancellationToken ct)
+        ControlAccesoDocumentos acceso, CancellationToken ct)
     {
         if (!ia.Configurado) return Respuestas.Error("La IA no está configurada.", 409);
         if (!req.HasFormContentType) return Respuestas.Error("Envíe el archivo como formulario multipart.");
@@ -69,6 +71,12 @@ public static class IaApi
         if (string.IsNullOrWhiteSpace(texto)) return Respuestas.Error("El archivo no tiene texto que analizar (por ejemplo, una imagen escaneada sin reconocimiento de texto).", 422);
         var tipoDado = form["tipoDocumental"].ToString();
         var s = await SugerirAsync(ia, db, $"Nombre del archivo: {Documentos.NombreSeguro(archivo.FileName)}\n\n{Recortar(texto)}", ct, string.IsNullOrWhiteSpace(tipoDado) ? null : tipoDado);
+        var sol = await acceso.SolicitanteAsync(http.User.IdObligatorio(), ct);
+        var candidatos = await ControlAccesoDocumentos.Filtrar(db.Expedientes.AsNoTracking(), sol)
+            .Where(e => e.Estado == EstadoExpediente.Abierto && e.Fase == FaseArchivo.Gestion)
+            .OrderByDescending(e => s.Serie != null && e.Serie == s.Serie).ThenByDescending(e => e.CreadoEn)
+            .Select(e => new CandidatoExpediente(e.Id, e.Codigo, e.Titulo, e.Descripcion, e.Serie)).Take(400).ToListAsync(ct);
+        s = s with { Expedientes = ExpedientesProbables(s, candidatos) };
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "ia.sugerencia",
             Descripcion: $"Sugerencia de clasificación con IA para el archivo {Documentos.NombreSeguro(archivo.FileName)} (nivel {nivel}; se enviaron {Math.Min(texto.Length, MaxTexto)} caracteres).",
             Detalle: new { modelo = ia.ModeloChat }), ct);
@@ -98,6 +106,48 @@ public static class IaApi
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Acceso, "ia.sugerencia", Descripcion: $"Sugerencia de clasificación con IA para {d.Codigo}.",
             EntidadTipo: "Documento", EntidadId: id.ToString(), Detalle: new { modelo = ia.ModeloChat }), ct);
         return Results.Ok(s);
+    }
+
+    public sealed record CandidatoExpediente(Guid Id, string Codigo, string Titulo, string? Descripcion, string? Serie);
+
+    /// <summary>
+    /// Los (hasta 3) expedientes abiertos donde más probablemente va un documento: cuenta las palabras con contenido que
+    /// comparten el título, asunto, palabras clave y remitente sugeridos con el título y la descripción del expediente, y suma
+    /// si es de la misma serie. Exige al menos dos palabras en común, para no proponer por casualidad.
+    /// </summary>
+    public static IReadOnlyList<ExpedienteSugerido> ExpedientesProbables(SugerenciaIa s, IEnumerable<CandidatoExpediente> candidatos)
+    {
+        var del = Palabras($"{s.Titulo} {s.Asunto} {s.PalabrasClave} {s.Remitente}");
+        if (del.Count == 0) return [];
+        return candidatos
+            .Select(c =>
+            {
+                var comunes = del.Intersect(Palabras($"{c.Titulo} {c.Descripcion}")).ToList();
+                var mismaSerie = s.Serie is not null && c.Serie == s.Serie;
+                return (c, comunes, mismaSerie, puntos: comunes.Count * 2 + (mismaSerie ? 3 : 0));
+            })
+            .Where(x => x.comunes.Count >= 2)
+            .OrderByDescending(x => x.puntos).ThenBy(x => x.c.Codigo, StringComparer.Ordinal)
+            .Take(3)
+            .Select(x => new ExpedienteSugerido(x.c.Id, x.c.Codigo, x.c.Titulo,
+                (x.mismaSerie ? "Misma serie; " : "") + "en común: " + string.Join(", ", x.comunes.Take(5))))
+            .ToList();
+    }
+
+    private static readonly HashSet<string> Vacias = new(StringComparer.Ordinal)
+    {
+        "para", "como", "sobre", "entre", "desde", "hasta", "segun", "este", "esta", "estos", "estas", "dicho", "dicha", "donde",
+        "cuando", "porque", "pero", "mismo", "misma", "todo", "toda", "todos", "todas", "otro", "otra", "otros", "otras", "solicitud",
+        "documento", "oficio", "nota", "respuesta", "atencion", "referencia", "senor", "senora", "municipalidad", "departamento",
+    };
+
+    /// <summary>Palabras de 4 letras o más, en minúscula y sin tildes, sin las vacías.</summary>
+    public static HashSet<string> Palabras(string texto)
+    {
+        var limpio = new StringBuilder();
+        foreach (var ch in texto.Normalize(NormalizationForm.FormD))
+            if (CharUnicodeInfo.GetUnicodeCategory(ch) != UnicodeCategory.NonSpacingMark) limpio.Append(char.IsLetterOrDigit(ch) ? char.ToLowerInvariant(ch) : ' ');
+        return limpio.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(w => w.Length >= 4 && !Vacias.Contains(w)).ToHashSet(StringComparer.Ordinal);
     }
 
     /// <summary>Pide la clasificación con los catálogos reales y descarta lo que no exista en ellos.</summary>

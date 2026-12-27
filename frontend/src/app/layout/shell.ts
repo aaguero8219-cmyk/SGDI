@@ -126,6 +126,11 @@ export class Shell {
       && palabras.every((p) => Shell.normalizar(a.titulo + ' ' + a.claves).includes(p)));
     const buscarTodo: ItemPaleta[] = this.sesion.tiene('documentos.ver') && bruto.length >= 2
       ? [{ codigo: 'acc:buscar', titulo: `Buscar «${bruto}» en documentos`, grupo: 'Búsqueda por título, código, asunto o remitente', ruta: `/buscar?q=${encodeURIComponent(bruto)}`, icono: 'search' }] : [];
+    // Una frase de tres palabras o más («oficios de Grecia sobre caminos en 2026») va primero a la búsqueda inteligente,
+    // que la entiende en lenguaje natural y respeta los permisos de cada persona.
+    const esFrase = bruto.split(/\s+/).filter((p) => p.length > 1).length >= 3 && !Shell.pareceCodigo(bruto.replace(/\s+/g, ''));
+    const preguntar: ItemPaleta[] = this.sesion.tiene('documentos.ver') && esFrase
+      ? [{ codigo: 'acc:preguntar', titulo: `Preguntar: «${bruto}»`, grupo: 'Búsqueda inteligente (lenguaje natural)', ruta: `/busqueda-inteligente?q=${encodeURIComponent(bruto)}`, icono: 'sparkles' }] : [];
     const menu = todas
       .map((o) => {
         const t = Shell.normalizar(o.titulo), g = Shell.normalizar(o.grupo);
@@ -136,6 +141,7 @@ export class Shell {
       .sort((a, b) => a.puntos - b.puntos)
       .map((x) => x.o);
     // Un código escrito (DOC-2026-…, OFI-0001-2026, EXP-…) pone primero lo encontrado.
+    if (preguntar.length) return [...preguntar, ...menu, ...acciones, ...this.encontrados(), ...buscarTodo];
     return Shell.pareceCodigo(bruto) ? [...this.encontrados(), ...menu, ...acciones, ...buscarTodo] : [...menu, ...acciones, ...this.encontrados(), ...buscarTodo];
   });
 

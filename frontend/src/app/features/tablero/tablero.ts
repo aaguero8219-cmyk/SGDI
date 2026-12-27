@@ -22,6 +22,7 @@ interface Servicios {
   antivirus: { configurado: boolean; obligatorio: boolean; ultimaPrueba: Chequeo | null; bloqueados30d: number };
   mensajeria?: { canales: string[]; enviados30d: number; fallidos30d: number } | null;
   rubrica?: { configurado: boolean; ultimaPrueba: Chequeo | null; version: string | null } | null;
+  sistema?: { ultimaRevision: Chequeo | null; arranque: string | null; restauracion?: Chequeo | null; actaRestauracion?: number | null } | null;
 }
 
 interface Satisfaccion {
@@ -313,6 +314,26 @@ const SERIES: { clave: Serie; nombre: string }[] = [{ clave: 'documentos', nombr
               @if (sv.antivirus.ultimaPrueba; as p) { <p class="pequeno tenue">Revisado {{ p.revisadoEn | date: 'dd/MM/yyyy HH:mm' }}: {{ p.detalle }}</p> }
               @if (puedeProbar && sv.antivirus.configurado) { <button class="btn sec chico" type="button" (click)="probar('antivirus')" [disabled]="probando()"><app-icono nombre="refresh-cw" [tam]="14" />Revisar ahora</button> }
             </div>
+            @if (sv.sistema; as si) {
+              <div class="sv-item">
+                <h3><app-icono nombre="activity" [tam]="16" />Este sistema (SGDI)
+                  @if (si.ultimaRevision; as p) { <span class="pastilla" [class.ok]="p.ok" [class.error]="!p.ok">{{ p.ok ? 'En orden' : 'Con problemas' }}</span> }
+                  @else { <span class="pastilla">Sin revisar</span> }</h3>
+                <p class="pequeno">Cada 10 minutos se revisan los errores, la lentitud, la base de datos y el disco. Si algo falla, avisamos en la campana.</p>
+                @if (si.ultimaRevision; as p) { <p class="pequeno tenue">Revisado {{ p.revisadoEn | date: 'dd/MM/yyyy HH:mm' }}: {{ p.detalle }}</p> }
+                @if (si.arranque) { <p class="pequeno tenue">{{ si.arranque }}</p> }
+                <p class="pequeno"><b>Prueba de restauración</b> (mensual):
+                  @if (si.restauracion; as r) {
+                    <span class="pastilla" [class.ok]="r.ok" [class.error]="!r.ok">{{ r.ok ? 'Correcta' : 'Con problemas' }}</span>
+                    {{ r.revisadoEn | date: 'dd/MM/yyyy' }}
+                  } @else { todavía no se ha probado restaurar un respaldo. }
+                </p>
+                @if (si.restauracion; as r) { <p class="pequeno tenue">{{ r.detalle }}</p> }
+                @if (si.actaRestauracion) {
+                  <button class="btn sec chico" type="button" (click)="actaRestauracion(si.actaRestauracion!)"><app-icono nombre="file-text" [tam]="14" />Acta de la prueba</button>
+                }
+              </div>
+            }
             @if (sv.rubrica?.configurado) {
               <div class="sv-item">
                 <h3><app-icono nombre="pen-line" [tam]="16" />Firma con RÚBRICA
@@ -439,6 +460,18 @@ export class Tablero {
 
   private async cargarServicios(): Promise<void> {
     try { this.servicios.set(await firstValueFrom(this.http.get<Servicios>('/api/estado-servicios'))); } catch { /* sin permiso o sin servicio */ }
+  }
+
+  protected async actaRestauracion(id: number): Promise<void> {
+    try {
+      const pdf = await firstValueFrom(this.http.get(`/api/respaldos/restauraciones/${id}/acta`, { responseType: 'blob' }));
+      const url = URL.createObjectURL(pdf);
+      const a = document.createElement('a');
+      a.href = url; a.download = `acta-prueba-restauracion-${id}.pdf`; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch (e) {
+      this.avisos.error(mensajeError(e, 'No se pudo descargar el acta.'));
+    }
   }
 
   protected async probar(servicio: 'correo' | 'antivirus' | 'rubrica'): Promise<void> {

@@ -164,6 +164,15 @@ Ver [docs/FIRMA-DIGITAL.md](../FIRMA-DIGITAL.md).
 
   En el último caso, firme un oficio de prueba con RÚBRICA: una publicación anterior perdió un arreglo y salía
   «No es su turno». Para desactivar la vigilancia, ponga `Rubrica:Vigilar` en `false`.
+- **El arreglo del turno, protegido.** «No es su turno» volvió tres veces porque se armó la imagen de RÚBRICA desde una
+  copia que no traía el arreglo. Ahora hay dos defensas:
+  - `docker/rubrica.Dockerfile` (repositorio de RÚBRICA) corre la prueba del turno antes de armar la imagen. Si la copia
+    no trae el arreglo, la compilación falla y no sale imagen. La imagen lleva la etiqueta `rubrica.commit` con su commit.
+  - `publicar-todo.ps1` copia la DLL de RÚBRICA que está corriendo y revisa su regla del turno con
+    `herramientas\VerificarRubrica`. El resumen dice «con arreglo del turno» o «SIN arreglo», y en ese caso la
+    verificación falla.
+
+  Antes de armar RÚBRICA, actualice la copia con `git pull origin main`.
 
 ## 7. Integraciones y sistemas conectados
 
@@ -363,19 +372,56 @@ Resumen. El detalle está en [deploy/LEAME.md](../../deploy/LEAME.md).
 - **Respaldos.**
   - Se hace uno diario, cifrado, con retención.
   - Revise que *Preparación para producción* muestre el último respaldo correcto.
-  - Pruebe una restauración completa al menos cada tres meses.
   - Copie los respaldos fuera del servidor.
+- **Prueba de restauración (mensual, automática).** El día 1 de cada mes, después del respaldo, el contenedor de
+  respaldos corre `probar-restauracion.sh`:
+  1. Comprueba las huellas del último respaldo.
+  2. Lo restaura en una base **aparte** (`sgdi_restauracion`) y extrae sus archivos en el volumen `sgdi-restauracion`.
+     La base en uso no se toca.
+  3. La API descifra una muestra al azar de 40 versiones de esa copia y compara la huella SHA-256 de cada una con la
+     registrada. También compara las cantidades con la base real.
+  4. Deja el resultado en la bitácora (`respaldo.prueba_restauracion`) y avisa en la campana si salió bien o mal.
+  5. Borra la base y los archivos de prueba.
+
+  El **acta** en PDF, con espacios de firma para TI y el Archivo Central, se descarga desde **Tablero › Estado de los
+  servicios › Este sistema › Acta de la prueba**. *Preparación para producción* la marca en aviso si pasaron más de 40
+  días. Para correrla a mano: `docker exec sgdi-pub-respaldo-1 sh /usr/local/bin/probar-restauracion.sh`. Para cambiar el
+  día use `SGDI_RESTAURACION_DIA` (0 la apaga). Lo que vive en Azure Blob no viaja en el respaldo: esa parte de la
+  muestra se lee del Blob con la clave que trae la copia, lo que prueba que la base restaurada sirve para abrirlo.
+- **Vigilancia del propio SGDI.** Cada 10 minutos la API revisa cuatro cosas:
+  - los errores del servidor (5 % o más de las peticiones, con al menos 5);
+  - la lentitud (1 de cada 20 peticiones tarda más de 3 s);
+  - la base de datos (más de 2 s para una consulta mínima);
+  - el disco (menos de 2 GB o menos del 10 % libre).
+
+  Si encuentra algo, avisa en la campana y por correo a quien administra los parámetros, una vez por problema, y avisa
+  otra vez cuando se normaliza. También avisa si SGDI arranca dos veces en menos de 15 minutos. Lo último que midió
+  aparece en **Tablero › Estado de los servicios › Este sistema (SGDI)**. Para apagarla: `Salud:Vigilar` en `false`.
+- **Vigía externo.** La vigilancia interna no puede avisar si la API entera está caída. Para eso está
+  `SGDI-PUBLICACION\vigilar-sgdi.ps1`, que revisa por Internet, igual que una persona, las tres direcciones de salud:
+  SGDI, el demo y RÚBRICA. Si una se cae o vuelve, manda un correo por Correo InnovaSoft a `SGDI_VIGILANCIA_PARA` (en
+  `.env`).
+  - `-Probar` manda un correo de prueba.
+  - `-Registrar` crea la tarea programada «SGDI - vigía», que corre cada 10 minutos.
+  - Su registro queda en `vigilancia.log`.
 - **Monitoreo.** `deploy/monitoreo/vigilar.sh` en el cron avisa por Teams, Slack o correo si cae la salud, se acerca
   el vencimiento del certificado, falta espacio o falla el respaldo.
+- **Limpieza de Docker.** Cada publicación deja imágenes nuevas en el servidor. `SGDI-PUBLICACION\limpiar-docker.ps1`
+  muestra cuáles sobran: conserva las 5 más nuevas de cada repositorio y las que usa algún contenedor. Con `-Aplicar`
+  las borra. `-RespaldosRubrica` agrega, desde el 30/12/2026, los respaldos del parche de RÚBRICA, solo si la DLL en
+  servicio sigue con el arreglo. No toca imágenes de otros proyectos.
 - **Actualizaciones.** Haga un respaldo antes de actualizar. Las migraciones de la base se aplican al iniciar.
 - **Publicar en un solo paso.** `SGDI-PUBLICACION\publicar-todo.ps1` publica en este orden, deteniéndose al primer error:
   1. Revisa que todo esté en un commit. Rechaza los cambios sin commit, salvo la configuración local.
   2. Publica producción.
   3. Publica el demo.
   4. Verifica las dos publicaciones: imagen de la versión, reinicios en 0 y salud de la API. También revisa la salud
-     de RÚBRICA.
+     de RÚBRICA y que su DLL traiga el arreglo del turno.
+  5. Corre las pruebas de punta a punta (`e2e\`, Playwright con el Edge instalado) contra el demo: ingreso, búsqueda,
+     expedientes, tablero, paleta, vigilancia y portal. Si fallan, el informe con capturas queda en `e2e\informe`.
 
-  `-SinDemo` publica solo producción, y `-SoloVerificar` solo revisa lo que está corriendo.
+  `-SinDemo` publica solo producción, `-SoloVerificar` solo revisa lo que está corriendo y `-SinPruebas` omite las
+  pruebas de punta a punta.
 - **Seguridad.** Revise [docs/SEGURIDAD.md](../SEGURIDAD.md). Antes de exponer el sistema a Internet, contrate una
   prueba de penetración externa.
 - **Carga.** `deploy/carga/carga.js` (k6) mide los tiempos de respuesta con volumen real en un ambiente de pruebas.

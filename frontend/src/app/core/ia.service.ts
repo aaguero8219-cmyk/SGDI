@@ -9,6 +9,8 @@ export interface SugerenciaIa {
   numeroRemitente?: string | null; unidadesDestino?: string[] | null;
   /** Campos propios del tipo documental extraídos del documento (ya validados), por clave. */
   metadatos?: Record<string, string> | null;
+  /** Expedientes abiertos donde probablemente va el documento (hasta 3), con el porqué. */
+  expedientes?: { id: string; codigo: string; titulo: string; motivo: string }[] | null;
 }
 export interface ResumenIa { resumen: string; puntos: string[]; fechas: string[]; modelo: string; generadoEn: string; }
 

@@ -76,9 +76,13 @@ services:
       Oficina__Secreto: ${SGDI_OFICINA_SECRETO:-}
       # El contenedor de respaldos deja aquí el resultado del último respaldo (lo lee Preparación para producción).
       Respaldos__Marca: /respaldos/ultimo.json
+      # Prueba de restauración mensual: el contenedor de respaldos restaura en una base aparte y la API verifica la muestra.
+      Respaldos__Restauracion__Marca: /respaldos/restauracion.json
+      Respaldos__Restauracion__Archivos: /restauracion/archivos
     volumes:
       - ${SGDI_ARCHIVOS_DIR:-sgdi-archivos}:/datos/archivos
       - sgdi-marca:/respaldos:ro
+      - sgdi-restauracion:/restauracion
     logging: *registro
 
   web:
@@ -144,6 +148,7 @@ services:
       - ${SGDI_ARCHIVOS_DIR:-sgdi-archivos}:/datos/archivos:ro
       - ${SGDI_RESPALDOS_DIR:-sgdi-respaldos}:/respaldos
       - sgdi-marca:/marca
+      - sgdi-restauracion:/restauracion
     logging: *registro
 
 volumes:
@@ -153,5 +158,6 @@ volumes:
   sgdi-caddy:
   sgdi-respaldos:
   sgdi-marca:
+  sgdi-restauracion:
   sgdi-oficina:
   sgdi-oficina-registro:

@@ -18,6 +18,46 @@ public static class EstadoServicios
     public const string Antivirus = "antivirus";
     public const string Rubrica = "rubrica";
     public const string RubricaHuella = "rubrica.huella";
+    public const string Sgdi = "sgdi";
+    public const string SgdiArranque = "sgdi.arranque";
+    public static readonly TimeSpan ReinicioSeguido = TimeSpan.FromMinutes(15);
+
+    /// <summary>
+    /// Guarda la salud del propio SGDI (lo que mide VigilanciaSgdi) y avisa a quien administra los parámetros cuando aparece
+    /// un problema o cambia cuál es, y cuando se normaliza. Devuelve cuántos avisos creó.
+    /// </summary>
+    public static async Task<int> RegistrarSaludAsync(SgdiDbContext db, ServicioNotificaciones avisos, IReadOnlyList<string> problemas, string resumen,
+        DateTimeOffset ahora, CancellationToken ct)
+    {
+        var antes = await db.ChequeosServicio.AsNoTracking().FirstOrDefaultAsync(x => x.Servicio == Sgdi, ct);
+        var ok = problemas.Count == 0;
+        var detalle = ok ? resumen : string.Join(" ", problemas);
+        await GuardarAsync(db, Sgdi, ok, detalle, ahora, ct);
+        Aviso? aviso = null;
+        if (!ok && (antes is null || antes.Ok || antes.Detalle != (detalle.Length > 500 ? detalle[..500] : detalle)))
+            aviso = new Aviso("sgdi.problema", "SGDI tiene un problema", detalle, "/tablero");
+        else if (ok && antes is { Ok: false })
+            aviso = new Aviso("sgdi.normal", "SGDI volvió a la normalidad", "La vigilancia ya no encuentra problemas: " + resumen, "/tablero");
+        if (aviso is null) return 0;
+        var admins = await ConPermisoAsync(db, Permisos.ParametrosGestionar, ahora, ct);
+        await avisos.AGrupoAsync(admins, aviso, null, ct);
+        return admins.Count;
+    }
+
+    /// <summary>
+    /// Anota el arranque de SGDI. Si el anterior fue hace menos de 15 minutos, avisa: dos arranques seguidos suelen ser un
+    /// reinicio por falla (una publicación reinicia una sola vez). Devuelve cuántos avisos creó.
+    /// </summary>
+    public static async Task<int> RegistrarArranqueAsync(SgdiDbContext db, ServicioNotificaciones avisos, DateTimeOffset ahora, CancellationToken ct)
+    {
+        var antes = await db.ChequeosServicio.AsNoTracking().Where(x => x.Servicio == SgdiArranque).Select(x => (DateTimeOffset?)x.RevisadoEn).FirstOrDefaultAsync(ct);
+        await GuardarAsync(db, SgdiArranque, true, $"Arrancó el {ahora.ToOffset(TimeSpan.FromHours(-6)):dd/MM/yyyy HH:mm}.", ahora, ct);
+        if (antes is not { } previo || ahora - previo > ReinicioSeguido) return 0;
+        var admins = await ConPermisoAsync(db, Permisos.ParametrosGestionar, ahora, ct);
+        await avisos.AGrupoAsync(admins, new Aviso("sgdi.reinicio", "SGDI se reinició seguido",
+            $"SGDI arrancó dos veces en {(int)Math.Ceiling((ahora - previo).TotalMinutes)} minutos. Si nadie lo publicó, revise el registro del contenedor de la API.", "/tablero"), null, ct);
+        return admins.Count;
+    }
 
     /// <summary>
     /// Vigilancia de RÚBRICA (firma digital): salud y huella del despliegue. Avisa en la campana a quien administra los
@@ -108,7 +148,7 @@ public static class EstadoServicios
         return avisados;
     }
 
-    internal static Task<List<Guid>> ConPermisoAsync(SgdiDbContext db, string permiso, DateTimeOffset ahora, CancellationToken ct)
+    public static Task<List<Guid>> ConPermisoAsync(SgdiDbContext db, string permiso, DateTimeOffset ahora, CancellationToken ct)
         => db.Usuarios.AsNoTracking()
             .Where(u => u.Activo && u.Roles.Any(r => (r.VigenteHasta == null || r.VigenteHasta > ahora) && r.Rol!.Activo && r.Rol.Permisos.Any(p => p.PermisoCodigo == permiso)))
             .Select(u => u.Id).ToListAsync(ct);

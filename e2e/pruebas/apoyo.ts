@@ -5,13 +5,19 @@ import AxeBuilder from '@axe-core/playwright';
  * Ingreso con el «Proveedor de pruebas» del entorno de desarrollo (OIDC simulado). En la demo o en un servidor real,
  * use SGDI_USUARIO y SGDI_CLAVE (cuenta de pruebas sin MFA).
  */
-export async function ingresar(page: Page): Promise<void> {
+export async function ingresar(page: Page, cuenta?: string): Promise<void> {
   await page.goto('/acceso');
-  const usuario = process.env['SGDI_USUARIO'];
+  let usuario = cuenta ?? process.env['SGDI_USUARIO'];
+  let clave = process.env['SGDI_CLAVE'];
+  // En el demo las cuentas y su contraseña son públicas (/api/demo): no hace falta ponerlas en variables.
+  if (!clave) {
+    const demo = await page.request.get('/api/demo').then((r) => (r.ok() ? r.json() : null)).catch(() => null);
+    if (demo?.activo) { clave = demo.contrasena; usuario ??= 'ana.rojas'; }
+  }
   if (usuario) {
     await page.getByLabel(/usuario|correo/i).first().fill(usuario);
-    await page.getByLabel(/contraseña/i).fill(process.env['SGDI_CLAVE'] ?? '');
-    await page.getByRole('button', { name: /ingresar/i }).click();
+    await page.getByRole('textbox', { name: /contraseña/i }).fill(clave ?? '');
+    await page.getByRole('button', { name: 'Ingresar', exact: true }).click();
   } else {
     await page.getByRole('link', { name: /proveedor de pruebas/i }).click();
   }
@@ -19,10 +25,12 @@ export async function ingresar(page: Page): Promise<void> {
   await cerrarResumen(page);
 }
 
-/** El resumen al ingresar se abre solo; las pruebas lo cierran para seguir. */
+/** El resumen al ingresar y el recorrido guiado de la primera vez se abren solos; las pruebas los cierran para seguir. */
 export async function cerrarResumen(page: Page): Promise<void> {
   await page.waitForTimeout(800);
   await page.evaluate(() => document.querySelector<HTMLDialogElement>('dialog.ri')?.close());
+  const salir = page.locator('.rec-tarjeta button.salir');
+  if (await salir.isVisible().catch(() => false)) await salir.click();
 }
 
 /** Navega dentro de la aplicación sin recargar (conserva la sesión, que vive en memoria). */

@@ -46,6 +46,9 @@ if (config.GetValue("Actas:VerificarLibros", true)) builder.Services.AddHostedSe
 if (config.GetValue("Alertas:Busquedas", true)) builder.Services.AddHostedService(sp => sp.GetRequiredService<AlertasBusqueda>());
 if (config.GetValue("Migracion:Continua", true)) builder.Services.AddHostedService<Sgdi.Api.Funciones.ServicioMigracionContinua>();
 if (config.GetValue("Rubrica:Vigilar", true)) builder.Services.AddHostedService<Sgdi.Api.Funciones.VigilanciaRubrica>();
+builder.Services.AddSingleton<Sgdi.Api.Funciones.MonitorPeticiones>();
+if (config.GetValue("Salud:Vigilar", true)) builder.Services.AddHostedService<Sgdi.Api.Funciones.VigilanciaSgdi>();
+builder.Services.AddHostedService<Sgdi.Api.Funciones.PruebaRestauracion>();
 builder.Services.AddScoped<IContextoUsuario>(sp => sp.GetRequiredService<ContextoUsuarioHttp>());
 builder.Services.AddScoped<ServicioTokens>();
 
@@ -269,6 +272,17 @@ app.Use(async (http, siguiente) =>
     h["X-Correlacion"] = System.Diagnostics.Activity.Current?.TraceId.ToString() ?? http.TraceIdentifier;
     await siguiente();
 });
+// Vigilancia: cuánto tarda cada petición a /api y si terminó en error del servidor (VigilanciaSgdi lo revisa cada 10 min).
+var monitorPeticiones = app.Services.GetRequiredService<Sgdi.Api.Funciones.MonitorPeticiones>();
+app.Use(async (http, siguiente) =>
+{
+    if (!Sgdi.Api.Funciones.MonitorPeticiones.Cuenta(http.Request.Path)) { await siguiente(); return; }
+    var cronometro = System.Diagnostics.Stopwatch.StartNew();
+    var fallo = false;
+    try { await siguiente(); }
+    catch { fallo = true; throw; }
+    finally { monitorPeticiones.Anotar(cronometro.ElapsedMilliseconds, fallo || http.Response.StatusCode >= 500); }
+});
 app.UseCors();
 app.UseRateLimiter();
 // CMIS: los clientes esperan el desafío Basic (la contraseña es la clave de API del sistema).
@@ -367,6 +381,7 @@ Digitalizacion.Mapear(app);
 DigitalizacionCaptura.Mapear(app);
 FirmaDigitalApi.Mapear(app);
 FirmaRubricaApi.Mapear(app);
+Sgdi.Api.Funciones.PruebaRestauracion.Mapear(app);
 IntegracionesApi.Mapear(app);
 SistemasApi.Mapear(app);
 ScimApi.Mapear(app);

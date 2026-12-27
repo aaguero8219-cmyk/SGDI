@@ -76,6 +76,15 @@ un documento o expediente (DOC-2026-…, OFI-0001-2026, EXP-…) y pulse Enter p
 3. Pulse **Registrar documento**. El archivo se cifra antes de guardarse y el documento recibe un código consecutivo
    (por ejemplo `DOC-2026-000123`).
 
+**Con IA.** Si la organización activó la IA, el botón **Sugerir datos con IA** propone el título, el asunto, el tipo, la
+serie y los demás datos. Solo llena lo que está vacío. Dos cosas más:
+- **Puede ir en un expediente abierto.** Si un expediente abierto que usted ve comparte palabras con el documento (y
+  mejor si es de la misma serie), aparece con el botón **Usar EXP-…**. Al usarlo, el documento queda en ese expediente.
+- **Sugerir apenas elija el archivo.** Marque esta casilla y la sugerencia se pide sola cada vez que elige un archivo,
+  sin apretar el botón. Se recuerda en ese navegador.
+
+La IA solo analiza documentos públicos o de uso interno. El texto del archivo se envía a Azure OpenAI.
+
 Los campos marcados con * son obligatorios. Si falta algo, el sistema lo indica junto al campo y lleva el cursor al
 primero que debe corregir.
 
@@ -97,6 +106,10 @@ opcional si tiene asunto, y lo demás está en «Más opciones». **Corresponden
 
 Solo aparecen los documentos que su nivel de acceso y su unidad le permiten ver. Cada consulta de una ficha queda
 registrada en la bitácora.
+
+**Preguntar en lenguaje natural.** En la barra **Ir a…** (Ctrl + K), escriba una frase de tres palabras o más, por
+ejemplo «oficios de Grecia sobre caminos en 2026». La primera opción es **Preguntar: «…»**, que la lleva a la
+**Búsqueda inteligente**. Ahí la IA convierte la frase en filtros que usted puede corregir, y respeta sus permisos.
 
 **Ver agrupado.** En Documentos y en Expedientes, el botón **Agrupada** muestra a la izquierda un árbol con cuántos hay
 en cada grupo, organizado por **área productora**, **proceso productor** o **serie documental** (las dos estructuras de

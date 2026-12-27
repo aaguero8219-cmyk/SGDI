@@ -93,6 +93,14 @@ public static class PreparacionApi
                 : $"{ultimo.Fecha:yyyy-MM-dd HH:mm} UTC (hace {horas:0} h){(ultimo.Bytes is { } b ? $", {b / 1048576.0:0.#} MB" : "")}.",
             ultimo is { Ok: true } && horas <= 26 ? null : "Active el servicio «respaldo» de deploy/compose.prod.yaml y revise su registro.");
 
+        var restauracion = await db.ChequeosServicio.AsNoTracking().FirstOrDefaultAsync(c => c.Servicio == PruebaRestauracion.Servicio, ct);
+        var diasRest = restauracion is null ? (double?)null : (hoy - restauracion.RevisadoEn).TotalDays;
+        Agregar("restauracion", "Respaldos", "Prueba de restauración (mensual)",
+            restauracion is null ? EstadoChequeo.Aviso : !restauracion.Ok ? EstadoChequeo.Error : diasRest > 40 ? EstadoChequeo.Aviso : EstadoChequeo.Ok,
+            restauracion is null ? "Todavía no se ha probado restaurar un respaldo."
+                : $"{restauracion.RevisadoEn:yyyy-MM-dd} UTC: {restauracion.Detalle}",
+            restauracion is { Ok: true } && diasRest <= 40 ? null : "El contenedor de respaldos la corre el día 1 de cada mes (probar-restauracion.sh); requiere el volumen /restauracion y Respaldos:Restauracion:Marca.");
+
         // ── Firma ──
         var sello = config["Firma:Claves:Activa"];
         Agregar("sello", "Firma", "Clave de sello de firmas electrónicas", !string.IsNullOrEmpty(sello) && !string.IsNullOrEmpty(config[$"Firma:Claves:Lista:{sello}"]) ? EstadoChequeo.Ok : EstadoChequeo.Error,

@@ -26,10 +26,15 @@ npx playwright test
 
 No use cuentas reales ni ponga contraseñas en archivos: solo variables de entorno de la sesión.
 
+**En el demo no hace falta ninguna variable más que `SGDI_URL`.** Las cuentas y su contraseña son públicas
+(`/api/demo`), así que las pruebas ingresan solas como `ana.rojas`, la administradora funcional. `publicar-todo.ps1` corre
+`criticos` y `flujos` contra el demo después de cada publicación.
+
 ## Qué cubren
 
 | Archivo | Contenido |
 |---|---|
+| `pruebas/criticos.spec.ts` | Lo que no puede romperse sin que alguien se entere: una frase en la paleta (Ctrl+K) va a la búsqueda inteligente; el tablero muestra la vigilancia del sistema, la prueba de restauración y RÚBRICA; registrar documento ofrece la sugerencia con IA; el portal ofrece ingresar con huella y recibe lo que se comparte. |
 | `pruebas/flujos.spec.ts` | Inicio, búsqueda y ficha de documento, expediente con su índice, tablero de gestión, asistente de alta (sin aplicar), vista para celular, panel de Office, verificación pública, manifiesto y service worker. |
 | `pruebas/movil.spec.ts` | *Mis pendientes* en pantalla de celular (Pixel 7) sin desplazamiento horizontal. |
 | `pruebas/accesibilidad.spec.ts` | axe-core (WCAG 2.0/2.1/2.2 A y AA) en 3 pantallas públicas y 10 con sesión, **en modo claro (proyecto `escritorio`) y oscuro (proyecto `oscuro`)**. Falla con infracciones serias o críticas; las moderadas quedan en el informe. |

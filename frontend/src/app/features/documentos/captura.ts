@@ -109,6 +109,12 @@ export class Captura {
   protected readonly ia = inject(IaService);
   protected readonly sugiriendo = signal(false);
   protected readonly sugerencia = signal<SugerenciaIa | null>(null);
+  /** Preferencia de cada persona (en este navegador): pedir la sugerencia apenas elige el archivo, sin apretar el botón. */
+  protected readonly sugerirSolo = signal(localStorage.getItem('sgdi.ia.sugerir-solo') === '1');
+  protected cambiarSugerirSolo(v: boolean): void {
+    this.sugerirSolo.set(v);
+    localStorage.setItem('sgdi.ia.sugerir-solo', v ? '1' : '0');
+  }
   protected readonly encima = signal(false);
   protected readonly progreso = signal<number | null>(null);
   protected readonly errores = signal<Record<string, string>>({});
@@ -197,6 +203,8 @@ export class Captura {
     if (!this.datos().titulo) this.campo('titulo', f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' '));
     void this.revisar(f);
     void this.huellaDe(f);
+    this.sugerencia.set(null);
+    if (this.sugerirSolo() && this.ia.estado()?.configurado && this.ia.permite(this.datos().nivelAcceso)) void this.sugerir();
   }
 
   /** Huella SHA-256 del archivo elegido (en el navegador), para avisar si ya se registró. */
