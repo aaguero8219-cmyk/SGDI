@@ -211,12 +211,13 @@ public static class LlavesAcceso
                 "Ingreso con llave de acceso de una cuenta desactivada o bloqueada.", "Usuario", u.Id.ToString()), ct);
             return Respuestas.Error(generico, 401);
         }
-        if (await parametros.BooleanoAsync(ClavesParametro.IngresoSoloFirmaDigital, false, ct))
-            return Respuestas.Error("El ingreso es solo con firma digital. Use «Ingresar con firma digital».", 403);
+        var exigencia = await ExigenciaFirma.EvaluarAsync(db, parametros, u.Id, ahora, ct);
+        if (exigencia.Exigida)
+            return Respuestas.Error("Su cuenta solo puede ingresar con firma digital. Use «Ingresar con firma digital».", 403);
 
         llave.Contador = resultado.SignCount;
         llave.UltimoUso = ahora;
         u.IntentosFallidos = 0;
-        return await Autenticacion.CompletarIngresoAsync(u, http, db, tokens, permisos, parametros, bitacora, ahora, "llave de acceso", ct);
+        return await Autenticacion.CompletarIngresoAsync(u, http, db, tokens, permisos, parametros, bitacora, ahora, "llave de acceso", ct, exigencia.Aviso);
     }
 }

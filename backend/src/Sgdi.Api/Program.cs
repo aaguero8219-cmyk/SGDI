@@ -394,6 +394,8 @@ ValoracionApi.Mapear(app);
 SolicitudesApi.Mapear(app);
 PortalCiudadanoApi.Mapear(app);
 PortalFirmaApi.Mapear(app);
+VinculoFirmaApi.Mapear(app);
+IngresoFirmaApi.Mapear(app);
 TramitesPortalApi.Mapear(app);
 PortalAppCiudadano.Mapear(app);
 AccesosMunicipalesApi.Mapear(app);

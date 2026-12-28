@@ -32,6 +32,10 @@ public static class AvisosSeguridad
         ["sesiones.revocadas"] = new("Se cerraron sus sesiones abiertas", "Una persona administradora cerró todas sus sesiones; deberá ingresar de nuevo." + NoFue, "/inicio"),
         ["usuario.roles_cambiados"] = new("Cambiaron sus roles en el sistema", "Se actualizaron sus roles y, con ellos, las opciones y documentos a los que tiene acceso." + NoFue),
         ["rol.emergencia_otorgada"] = new("Se le otorgó acceso de emergencia", "Tiene un acceso de emergencia temporal; todo lo que haga con él queda registrado." + NoFue),
+        ["usuario.firma_vinculada"] = new("Su firma digital quedó vinculada", "Su cuenta quedó ligada a la cédula de su certificado de firma digital: " +
+            "desde ahora puede ingresar con su tarjeta." + NoFue),
+        ["usuario.firma_vinculo_no_aprobado"] = new("No se aprobó el vínculo de su firma digital", "La administración no aprobó el vínculo que pidió. " +
+            "En Mi perfil verá el motivo; si corresponde, pida que revisen su cuenta."),
         ["usuario.identificacion"] = new("Se registró su identificación", "Se registró o cambió la identificación de su cuenta, que usa el ingreso y la firma con firma digital." + NoFue),
     };
 

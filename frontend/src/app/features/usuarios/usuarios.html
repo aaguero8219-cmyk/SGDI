@@ -5,7 +5,10 @@
     <p>Directorio de cuentas, sus roles y su estado. Todo cambio queda en la bitácora con quién, cuándo y qué cambió.</p>
   </div>
   @if (puedeGestionar()) {
-    <button class="btn" type="button" (click)="nuevo()"><app-icono nombre="user-plus" [tam]="16" />Nuevo usuario</button>
+    <div class="fila" style="gap:8px;flex-wrap:wrap">
+      <button class="btn sec" type="button" (click)="abrirCarga()"><app-icono nombre="fingerprint" [tam]="16" />Cargar cédulas</button>
+      <button class="btn" type="button" (click)="nuevo()"><app-icono nombre="user-plus" [tam]="16" />Nuevo usuario</button>
+    </div>
   }
 </div>
 
@@ -34,6 +37,9 @@
         @for (u of unidades(); track u.id) { <option [value]="u.id">{{ u.nombre }}</option> }
       </select>
     </label>
+    <label class="casilla pequeno" style="align-self:flex-end;padding-bottom:8px">
+      <input type="checkbox" [checked]="sinIdentificacion()" (change)="filtrar(() => sinIdentificacion.set($any($event.target).checked))" />Solo sin identificación
+    </label>
   </div>
 
   <div class="tabla-envoltura" [class.cargando]="cargando()" [attr.aria-busy]="cargando()">
@@ -56,6 +62,7 @@
               @else if (u.bloqueado) { <span class="pastilla error"><app-icono nombre="lock" [tam]="12" />Bloqueado</span> }
               @else { <span class="pastilla ok">Activo</span> }
               @if (u.mfaActivo) { <span class="pastilla info" title="Verificación en dos pasos"><app-icono nombre="shield-check" [tam]="12" />2FA</span> }
+              @if (u.activo && !u.identificacion) { <span class="pastilla aviso" title="Sin identificación no puede ingresar ni firmar con firma digital">Sin cédula</span> }
             </td>
             <td class="ocultar-movil pequeno">{{ u.ultimoIngreso | hace }}</td>
           </tr>
@@ -242,4 +249,53 @@
       <button class="btn" type="button" (click)="cerrarClave()">Listo</button>
     </div>
   }
+</dialog>
+
+<dialog #dlgCarga aria-labelledby="tit-carga">
+  <div class="dlg-cab"><div><h2 id="tit-carga">Cargar cédulas</h2>
+    <p>Para las cuentas que aún no tienen identificación. Sin ella no pueden ingresar ni firmar con firma digital.</p></div></div>
+  <div class="dlg-cuerpo">
+    <p class="pequeno">Pegue dos columnas copiadas de Excel, o cargue un CSV: <b>usuario o correo</b> e <b>identificación</b> (con o sin guiones).
+      La primera fila puede ser de títulos. No se reemplaza una identificación que ya exista: esas se corrigen en la ficha de la persona.</p>
+    <label class="campo"><span>Filas</span>
+      <textarea rows="7" class="mono" placeholder="jperez&#9;1-1234-0567&#10;maria.solis@empresa.go.cr&#9;206540321"
+                [ngModel]="cargaTexto()" (ngModelChange)="cargaTexto.set($event); cargaResultado.set(null)"></textarea>
+    </label>
+    <div class="fila" style="gap:8px;flex-wrap:wrap;align-items:center">
+      <label class="btn sec chico" style="position:relative;overflow:hidden"><app-icono nombre="upload" [tam]="14" />Elegir un CSV
+        <input type="file" accept=".csv,.txt,text/csv,text/plain" (change)="leerArchivoCarga($event)" style="position:absolute;inset:0;opacity:0;cursor:pointer" /></label>
+      <span class="tenue pequeno">{{ filasCarga().length }} fila(s) leídas</span>
+    </div>
+    @if (cargaResultado(); as r) {
+      <div class="aviso-banda pequeno" [class.ok]="r.aplicado" [class.info]="!r.aplicado" style="margin-top:12px" role="status">
+        <app-icono [nombre]="r.aplicado ? 'circle-check' : 'info'" />
+        <div>@if (r.aplicado) { Se registraron {{ r.resumen.aplicables }}. } @else { {{ r.resumen.aplicables }} se pueden registrar. }
+          {{ r.resumen.sinCambios }} sin cambios · {{ r.resumen.errores }} con error.</div>
+      </div>
+      <div class="tabla-envoltura" style="margin-top:8px;flex-shrink:0">
+        <table class="tabla compacta">
+          <thead><tr><th>Fila</th><th>Cuenta</th><th>Identificación</th><th>Resultado</th></tr></thead>
+          <tbody>
+            @for (f of r.filas; track f.fila) {
+              <tr>
+                <td class="mono">{{ f.fila }}</td>
+                <td><div class="doc"><b>{{ f.nombre ?? f.usuario }}</b>@if (f.nombre) { <small class="mono">{{ f.usuario }}</small> }</div></td>
+                <td class="mono">{{ f.identificacion ?? '—' }}</td>
+                <td><span class="pastilla" [class.ok]="f.estado === 'aplicar' || f.estado === 'aplicada'" [class.error]="f.estado === 'error'">{{ f.mensaje }}</span></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </div>
+  <div class="dlg-pie">
+    <button class="btn sec" type="button" (click)="dlgCarga.close()">Cerrar</button>
+    @if (!cargaResultado() || cargaResultado()?.aplicado) {
+      <button class="btn" type="button" (click)="enviarCarga(false)" [disabled]="cargaOcupada() || !filasCarga().length"><app-icono nombre="search" [tam]="16" />Revisar</button>
+    } @else {
+      <button class="btn" type="button" (click)="enviarCarga(true)" [disabled]="cargaOcupada() || !cargaResultado()?.resumen?.aplicables">
+        <app-icono nombre="save" [tam]="16" />Registrar {{ cargaResultado()?.resumen?.aplicables }}</button>
+    }
+  </div>
 </dialog>

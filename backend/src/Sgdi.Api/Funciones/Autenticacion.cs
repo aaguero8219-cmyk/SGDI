@@ -18,7 +18,8 @@ public sealed record UsuarioSesion(Guid Id, string NombreUsuario, string NombreC
     bool MfaActivo, bool DebeCambiarContrasena, bool DebeConfigurarMfa, IReadOnlyList<string> Roles, IReadOnlyList<string> Permisos,
     IReadOnlyList<string>? NombresRoles = null);
 
-public sealed record RespuestaIngreso(bool RequiereMfa, string? Desafio, string? Token, DateTimeOffset? ExpiraEn, UsuarioSesion? Usuario);
+/// <param name="Aviso">Mensaje para mostrar tras el ingreso (por ejemplo, la fecha desde la que se exigirá la firma digital).</param>
+public sealed record RespuestaIngreso(bool RequiereMfa, string? Desafio, string? Token, DateTimeOffset? ExpiraEn, UsuarioSesion? Usuario, string? Aviso = null);
 
 public sealed record OpcionMenuDto(string Codigo, string Titulo, string Grupo, string Ruta, string Icono, bool EnConstruccion);
 
@@ -99,18 +100,17 @@ public static class Autenticacion
             return Respuestas.Error(MensajeGenerico, 401);
         }
 
-        if (await parametros.BooleanoAsync(ClavesParametro.IngresoSoloFirmaDigital, false, ct))
+        var exigencia = await ExigenciaFirma.EvaluarAsync(db, parametros, u.Id, ahora, ct);
+        if (exigencia.Exigida)
         {
-            var administrador = await db.Set<UsuarioRol>().AnyAsync(r => r.UsuarioId == u.Id && (r.Rol!.Codigo == RolesSistema.Administrador || r.Rol.Codigo == RolesSistema.AccesoEmergencia)
-                && r.Rol.Activo && (r.VigenteHasta == null || r.VigenteHasta > DateTimeOffset.UtcNow), ct);
-            if (!administrador)
+            if (!exigencia.Administrador)
             {
                 await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Autenticacion, "ingreso.solo_firma", ResultadoEvento.Denegado, SeveridadEvento.Media,
-                    "Ingreso con contraseña rechazado: solo se permite el ingreso con firma digital.", "Usuario", u.Id.ToString()), ct);
-                return Respuestas.Error("El ingreso es solo con firma digital. Use «Ingresar con firma digital».", 403);
+                    $"Ingreso con contraseña rechazado: se exige firma digital ({exigencia.Motivo}).", "Usuario", u.Id.ToString()), ct);
+                return Respuestas.Error("Su cuenta solo puede ingresar con firma digital. Use «Ingresar con firma digital».", 403);
             }
             await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Seguridad, "ingreso.emergencia", ResultadoEvento.Exito, SeveridadEvento.Alta,
-                "Ingreso con contraseña de una cuenta administradora mientras el ingreso es solo con firma digital (acceso de emergencia).", "Usuario", u.Id.ToString()), ct);
+                $"Ingreso con contraseña de una cuenta administradora a la que se exige firma digital ({exigencia.Motivo}): acceso de emergencia.", "Usuario", u.Id.ToString()), ct);
         }
 
         if (rehash) u.HashContrasena = contrasenas.Hash(u, s.Contrasena);
@@ -126,7 +126,7 @@ public static class Autenticacion
             return Results.Ok(new RespuestaIngreso(true, tokens.Desafio(u.Id), null, null, null));
         }
 
-        return await CompletarIngresoAsync(u, http, db, tokens, permisos, parametros, bitacora, ahora, "contraseña", ct);
+        return await CompletarIngresoAsync(u, http, db, tokens, permisos, parametros, bitacora, ahora, "contraseña", ct, exigencia.Aviso);
     }
 
     private static async Task<IResult> VerificarMfa(SolicitudMfa s, HttpContext http, SgdiDbContext db, ServicioTokens tokens, ServicioMfa mfa,
@@ -157,11 +157,12 @@ public static class Autenticacion
         }
 
         u.IntentosFallidos = 0;
-        return await CompletarIngresoAsync(u, http, db, tokens, permisos, parametros, bitacora, ahora, "contraseña + TOTP", ct);
+        return await CompletarIngresoAsync(u, http, db, tokens, permisos, parametros, bitacora, ahora, "contraseña + TOTP", ct,
+            (await ExigenciaFirma.EvaluarAsync(db, parametros, u.Id, ahora, ct)).Aviso);
     }
 
     internal static async Task<IResult> CompletarIngresoAsync(Usuario u, HttpContext http, SgdiDbContext db, ServicioTokens tokens, ServicioPermisos permisos,
-        IServicioParametros parametros, IRegistroBitacora bitacora, DateTimeOffset ahora, string metodo, CancellationToken ct)
+        IServicioParametros parametros, IRegistroBitacora bitacora, DateTimeOffset ahora, string metodo, CancellationToken ct, string? aviso = null)
     {
         u.UltimoIngreso = ahora;
         await db.SaveChangesAsync(ct);
@@ -172,7 +173,7 @@ public static class Autenticacion
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Autenticacion, "ingreso.exitoso", Descripcion: $"Ingreso con {metodo}.",
             EntidadTipo: "Sesion", EntidadId: emitido.SesionId.ToString(), Detalle: new { metodo, sesion = emitido.SesionId }), ct);
         var dto = await UsuarioDtoAsync(u, permisos, parametros, ct);
-        return Results.Ok(new RespuestaIngreso(false, null, emitido.Token, emitido.ExpiraEn, dto));
+        return Results.Ok(new RespuestaIngreso(false, null, emitido.Token, emitido.ExpiraEn, dto, aviso));
     }
 
     private static async Task<IResult> Renovar(HttpContext http, ServicioTokens tokens, ServicioPermisos permisos, IServicioParametros parametros,

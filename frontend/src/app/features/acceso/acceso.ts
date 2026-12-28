@@ -6,6 +6,7 @@ import { firstValueFrom } from 'rxjs';
 import { ConfiguracionService } from '@core/configuracion.service';
 import { mensajeError } from '@core/interceptor';
 import { SesionService } from '@core/sesion.service';
+import { NotificacionesService } from '@core/notificaciones.service';
 import { Icono } from '@shared/icono';
 import { Tostadas } from '../../layout/tostadas';
 import { AgenteFirma } from '@shared/agente-firma';
@@ -29,6 +30,7 @@ export class Acceso {
   private readonly router = inject(Router);
   private readonly ruta = inject(ActivatedRoute);
   private readonly http = inject(HttpClient);
+  private readonly notificaciones = inject(NotificacionesService);
   private readonly agente = viewChild(AgenteFirma);
 
   protected readonly paso = signal<'credenciales' | 'mfa'>('credenciales');
@@ -83,6 +85,7 @@ export class Acceso {
     this.error.set('');
     try {
       const r = await this.sesion.ingresar(this.usuario().trim(), this.contrasena());
+      this.avisoIngreso = r.aviso ?? null;
       if (r.requiereMfa && r.desafio) {
         this.desafio = r.desafio;
         this.paso.set('mfa');
@@ -104,7 +107,8 @@ export class Acceso {
     this.enviando.set(true);
     this.error.set('');
     try {
-      await this.sesion.verificarMfa(this.desafio, this.codigo());
+      const r = await this.sesion.verificarMfa(this.desafio, this.codigo());
+      this.avisoIngreso = r.aviso ?? this.avisoIngreso;
       await this.continuar();
     } catch (e) {
       this.error.set(mensajeError(e, 'El código no es válido.'));
@@ -123,6 +127,7 @@ export class Acceso {
       const respuesta = await usarLlave(o.opciones);
       const r = await firstValueFrom(this.http.post<RespuestaIngreso>('/api/auth/llave', { desafio: o.desafio, respuesta }, { withCredentials: true }));
       await this.sesion.aceptarIngreso(r);
+      this.avisoIngreso = r.aviso ?? null;
       await this.continuar();
     } catch (e) {
       if (!cancelado(e)) this.error.set(mensajeError(e, 'No se pudo ingresar con la llave de acceso.'));
@@ -172,8 +177,12 @@ export class Acceso {
     this.error.set('');
   }
 
+  /** Aviso que trae el ingreso (por ejemplo, la fecha desde la que se exigirá la firma digital); se muestra al entrar. */
+  private avisoIngreso: string | null = null;
+
   private async continuar(): Promise<void> {
     const volver = this.ruta.snapshot.queryParamMap.get('volver');
     await this.router.navigateByUrl(volver?.startsWith('/') && !volver.startsWith('//') ? volver : '/inicio');
+    if (this.avisoIngreso) this.notificaciones.aviso(this.avisoIngreso, 20000);
   }
 }

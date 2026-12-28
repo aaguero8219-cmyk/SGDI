@@ -18,6 +18,12 @@ import { preguntar } from '@shared/pregunta';
 interface InicioMfa { token: string; secreto: string; uri: string; qrSvg: string; }
 
 interface CategoriaAviso { codigo: string; nombre: string; descripcion: string; obligatoria: boolean; activa: boolean; }
+interface EstadoFirma {
+  disponible: boolean;
+  identificacion: string | null;
+  vinculada: boolean;
+  ultima: { estado: string; nombreCertificado: string; motivo: string | null; creadoEn: string; resueltaEn: string | null; automatica: boolean } | null;
+}
 interface Preferencias { notificarPorCorreo: boolean; correo: string; categorias: CategoriaAviso[]; }
 
 @Component({
@@ -110,7 +116,38 @@ export class Perfil {
   protected readonly creandoLlave = signal(false);
   protected readonly errorLlave = signal('');
 
+  // Firma digital: vincular la cuenta a la cédula del certificado (pasa por RÚBRICA)
+  protected readonly firma = signal<EstadoFirma | null>(null);
+  protected readonly vinculando = signal(false);
+
+  private async cargarFirma(): Promise<void> {
+    try { this.firma.set(await firstValueFrom(this.http.get<EstadoFirma>('/api/perfil/firma-digital'))); } catch { this.firma.set(null); }
+  }
+
+  protected async vincularFirma(): Promise<void> {
+    this.vinculando.set(true);
+    try {
+      const r = await firstValueFrom(this.http.post<{ url: string }>('/api/perfil/firma-digital/vincular', {}));
+      location.assign(r.url);
+    } catch (e) {
+      this.avisos.error(mensajeError(e, 'No se pudo iniciar el vínculo.'));
+      this.vinculando.set(false);
+    }
+  }
+
+  /** Lo que devuelve el retorno de RÚBRICA en el fragmento (#firma-vinculada, #firma-pendiente o #firma-error). */
+  private leerRetornoFirma(): void {
+    const h = new URLSearchParams(location.hash.slice(1));
+    if (h.has('firma-vinculada')) this.avisos.ok(h.get('firma-vinculada') === 'ya' ? 'Su firma digital ya estaba vinculada a su cuenta.' : 'Su firma digital quedó vinculada: ya puede ingresar con su tarjeta.');
+    else if (h.has('firma-pendiente')) this.avisos.aviso('Recibimos su firma. El nombre del certificado no coincide del todo con el de su cuenta, así que la administración debe aprobar el vínculo.', 15000);
+    else if (h.has('firma-error')) this.avisos.error(h.get('firma-error') ?? 'No se pudo vincular la firma.');
+    else return;
+    history.replaceState(history.state, '', location.pathname + location.search);
+  }
+
   constructor() {
+    this.leerRetornoFirma();
+    void this.cargarFirma();
     void this.cargarSesiones();
     void this.cargarLlaves();
     void this.push.cargar();

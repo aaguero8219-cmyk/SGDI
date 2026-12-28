@@ -468,6 +468,10 @@ se muestra su situación tributaria.
 - **Verificación en dos pasos.** Actívela o vuelva a configurarla.
 - **Sesiones.** Verá sus sesiones abiertas en otros equipos y podrá cerrarlas.
 - **Avisos por correo.** Indique si los quiere recibir.
+- **Firma digital.** Pulse **Vincular mi firma digital** para entrar después con su tarjeta y su PIN, sin contraseña.
+  Pasará por RÚBRICA con su tarjeta. Si el nombre del certificado coincide con el de su cuenta, queda lista de una vez.
+  Si no, la administración aprueba el vínculo; la tarjeta muestra que está **Por aprobar** y, si lo rechazan, el
+  motivo. Si su cuenta ya tiene la cédula, la tarjeta lo indica y no hace falta vincular nada.
 
 Si pierde el teléfono de la verificación en dos pasos, pida a la persona administradora que la restablezca.
 
@@ -484,6 +488,10 @@ propuesta que aprueba el comité.
 
 **Al firmar dice que el código no coincide.** Digite en el agente el código que muestra **su** navegador. Si no inició
 usted la firma o el ingreso, cancele: alguien podría estar intentando suplantarle.
+
+**Al entrar me avisa que pronto solo podré ingresar con firma digital.** La organización exigirá la firma a su rol
+o a su unidad a partir de esa fecha. Si su cuenta no tiene su cédula, vincule su firma en **Mi perfil** antes de ese
+día; después, use **Ingresar con firma digital** en la pantalla de acceso.
 
 **Un documento dice «Indeterminada» al validar la firma.** No se pudo confirmar con el certificador la vigencia del
 certificado en ese momento; vuelva a validar más tarde.

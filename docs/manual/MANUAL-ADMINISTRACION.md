@@ -181,6 +181,42 @@ Ver [docs/FIRMA-DIGITAL.md](../FIRMA-DIGITAL.md).
     verificación falla.
 
   Antes de armar RÚBRICA, actualice la copia con `git pull origin main`.
+- **Ingreso del personal con Firma Digital (RÚBRICA).** La persona entra con su tarjeta y su PIN, sin contraseña, a la
+  cuenta cuya **identificación** coincide con la cédula del certificado. La página **Seguridad › Ingreso con firma
+  digital** guía la puesta en marcha y muestra qué paso falta:
+  1. **Registrar el SGDI en RÚBRICA.** En RÚBRICA (**Ingreso con Firma Digital**) registre la aplicación con las dos
+     direcciones de retorno que muestra la página (botón **Copiar**): la del personal
+     (`…/api/auth/oidc/rubrica/retorno`) y la del portal (`…/api/ciudadano/firma/retorno`). Pegue el identificador y el
+     secreto en **Integraciones › RÚBRICA**. La página comprueba que RÚBRICA responda.
+  2. **Ofrecer el ingreso.** En **Parametrización › Firma digital**, active **Ingresar con firma digital (RÚBRICA)**.
+  3. **Cédula en cada cuenta.** Hay dos caminos, y se pueden combinar:
+     - **Carga masiva** en **Usuarios › Cargar cédulas**. Pegue dos columnas copiadas de Excel (o un CSV): usuario o
+       correo, e identificación. Pulse **Revisar** para ver el resultado de cada fila sin aplicar nada, y luego
+       **Registrar**. No reemplaza una identificación existente, no acepta la propia cuenta ni una cédula que ya es de
+       otra cuenta, y descarta las cuentas repetidas. El filtro **Solo sin identificación** y la marca **Sin cédula**
+       muestran quién falta.
+     - **Cada persona vincula su firma** desde **Mi perfil › Firma digital** (pasa por RÚBRICA). Si cada palabra del
+       nombre de la cuenta aparece en el nombre del certificado, queda vinculada de una vez. Si no, queda en **Vínculos
+       por aprobar**: compare los nombres y apruebe o rechace con un motivo. Nadie aprueba su propio vínculo. Así, quien
+       tenga una contraseña robada no puede ligar su propia tarjeta a otra cuenta.
+  4. **Probar con una tarjeta real** con el botón **Probar ingreso**. La página muestra el último ingreso con firma.
+
+  **Exigir la firma de forma gradual.** En **Parametrización › Firma digital**:
+  - **Exigir firma digital a estos roles** y **a estas unidades**: códigos separados por coma. En las unidades cuenta
+    la principal y las adicionales.
+  - **Fecha desde la que se exige la firma** (AAAA-MM-DD). Antes de esa fecha, a quien le tocará se le avisa al entrar
+    con contraseña. Si la fecha está vacía o mal escrita, la exigencia rige desde ya.
+  - **Ingreso solo con firma digital** sigue exigiéndola a todas las cuentas desde que se activa.
+
+  A quien se le exige no puede entrar con contraseña, con llave de acceso ni con otro proveedor. Las cuentas con el rol
+  Administrador conservan la contraseña como acceso de emergencia; queda en la bitácora con severidad alta.
+
+  **Adopción.** La página muestra los ingresos de los últimos 3, 6 o 12 meses por método (firma, contraseña, otro), mes a
+  mes y por unidad. Una unidad donde nadie usa ya la contraseña aparece como **Lista** para exigirle la firma.
+
+  En la bitácora quedan `usuario.identificacion` (cada cédula registrada; la persona recibe un aviso de seguridad),
+  `usuario.firma_vinculada`, `usuario.firma_vinculo_solicitado`, `usuario.firma_vinculo_no_aprobado` e
+  `ingreso.solo_firma` (ingreso con contraseña rechazado).
 - **Ingreso al portal ciudadano con Firma Digital.** Usa la misma aplicación de RÚBRICA que el ingreso del personal
   (sección `Rubrica`: `ClienteId` y `ClienteSecreto`, en los secretos del servidor, nunca en el repositorio). Para activarlo:
   1. En RÚBRICA (**Ingreso con Firma Digital**, menú de administración), edite la aplicación de SGDI y agregue la

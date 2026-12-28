@@ -18,7 +18,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227161406_PortalTramitesFirma";
+    public override string LastMigrationId => "20261228004021_VinculosFirmaDigital";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -10880,6 +10880,73 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("sesiones");
             });
 
+        modelBuilder.Entity("Sgdi.Dominio.Seguridad.SolicitudVinculoFirma", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<bool>("Automatica")
+                    .HasColumnType("boolean")
+                    .HasColumnName("automatica");
+
+                b.Property<DateTimeOffset>("CreadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("creado_en");
+
+                b.Property<string>("Estado")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("estado");
+
+                b.Property<string>("Identificacion")
+                    .IsRequired()
+                    .HasMaxLength(30)
+                    .HasColumnType("character varying(30)")
+                    .HasColumnName("identificacion");
+
+                b.Property<string>("Motivo")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("motivo");
+
+                b.Property<string>("NombreCertificado")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("nombre_certificado");
+
+                b.Property<DateTimeOffset?>("ResueltaEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("resuelta_en");
+
+                b.Property<Guid?>("ResueltaPorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("resuelta_por_id");
+
+                b.Property<string>("SerieCertificado")
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)")
+                    .HasColumnName("serie_certificado");
+
+                b.Property<Guid>("UsuarioId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("usuario_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_solicitudes_vinculo_firma");
+
+                b.HasIndex("UsuarioId")
+                    .HasDatabaseName("ix_solicitudes_vinculo_firma_usuario_id");
+
+                b.HasIndex("Estado", "CreadoEn")
+                    .HasDatabaseName("ix_solicitudes_vinculo_firma_estado_creado_en");
+
+                b.ToTable("solicitudes_vinculo_firma");
+            });
+
         modelBuilder.Entity("Sgdi.Dominio.Seguridad.Unidad", b =>
             {
                 b.Property<Guid>("Id")
@@ -13311,6 +13378,18 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired()
                     .HasConstraintName("fk_sesiones_usuarios_usuario_id");
+
+                b.Navigation("Usuario");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Seguridad.SolicitudVinculoFirma", b =>
+            {
+                b.HasOne("Sgdi.Dominio.Seguridad.Usuario", "Usuario")
+                    .WithMany()
+                    .HasForeignKey("UsuarioId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_solicitudes_vinculo_firma_usuarios_usuario_id");
 
                 b.Navigation("Usuario");
             });

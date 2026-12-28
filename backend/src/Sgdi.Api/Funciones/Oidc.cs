@@ -111,20 +111,37 @@ public static class Oidc
 
     internal static string Base64Url(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
-    private sealed record Estado(string Proveedor, string State, string Nonce, string Verificador, string Volver);
+    /// <param name="Vincular">Cuenta que pidió vincular su firma desde «Mi perfil» (no abre sesión: liga la cédula).</param>
+    private sealed record Estado(string Proveedor, string State, string Nonce, string Verificador, string Volver, Guid? Vincular = null);
 
     private static async Task<IResult> Iniciar(string id, HttpContext http, IConfiguration config, IHttpClientFactory fabrica, IDataProtectionProvider proteccion,
-        IServicioParametros parametros, CancellationToken ct, string? volver = null)
+        IServicioParametros parametros, CancellationToken ct, string? volver = null, string? vincular = null)
     {
-        var p = (await DisponiblesAsync(config, parametros, ct)).FirstOrDefault(x => x.Id == id);
-        if (p is null) return Respuestas.NoEncontrado("El proveedor de identidad");
+        Guid? cuentaVincular = null;
+        ProveedorOidc? p;
+        if (vincular is not null)
+        {
+            // Vincular la firma no depende de que el ingreso con RÚBRICA esté activo: así se vinculan las cuentas antes de exigirlo.
+            cuentaVincular = VinculoFirmaApi.LeerBoleto(http, proteccion);
+            if (cuentaVincular is null) return VinculoFirmaApi.AlPerfil("firma-error", "La solicitud venció. Intente de nuevo desde Mi perfil.");
+            p = Proveedores(config).FirstOrDefault(x => x.Id == id && x.FirmaDigital && x.VincularPorCedula);
+            if (p is null) return VinculoFirmaApi.AlPerfil("firma-error", "El ingreso con firma digital no está configurado.");
+        }
+        else
+        {
+            p = (await DisponiblesAsync(config, parametros, ct)).FirstOrDefault(x => x.Id == id);
+            if (p is null) return Respuestas.NoEncontrado("El proveedor de identidad");
+        }
         OpenIdConnectConfiguration meta;
         try { meta = await Metadatos(p, fabrica).GetConfigurationAsync(ct); }
         catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or IOException)
-        { return Results.Redirect("/acceso#oidc-error=" + Uri.EscapeDataString($"No se pudo contactar a {p.Nombre}.")); }
+        {
+            return cuentaVincular is null ? Results.Redirect("/acceso#oidc-error=" + Uri.EscapeDataString($"No se pudo contactar a {p.Nombre}."))
+                : VinculoFirmaApi.AlPerfil("firma-error", $"No se pudo contactar a {p.Nombre}.");
+        }
 
         var verificador = Base64Url(RandomNumberGenerator.GetBytes(32));
-        var estado = new Estado(p.Id, Base64Url(RandomNumberGenerator.GetBytes(24)), Base64Url(RandomNumberGenerator.GetBytes(24)), verificador, VolverSeguro(volver));
+        var estado = new Estado(p.Id, Base64Url(RandomNumberGenerator.GetBytes(24)), Base64Url(RandomNumberGenerator.GetBytes(24)), verificador, VolverSeguro(volver), cuentaVincular);
         var protegido = proteccion.CreateProtector("Sgdi.Oidc.v1").ToTimeLimitedDataProtector().Protect(JsonSerializer.Serialize(estado), TimeSpan.FromMinutes(10));
         // Lax: el retorno llega por una navegación de nivel superior desde el proveedor.
         http.Response.Cookies.Append(CookieEstado, protegido, new CookieOptions
@@ -140,14 +157,13 @@ public static class Oidc
     /// <summary>Solo rutas internas de la interfaz (evita redirecciones abiertas).</summary>
     private static string VolverSeguro(string? v) => v is { Length: > 1 } && v[0] == '/' && v[1] != '/' && v[1] != '\\' ? v : "/inicio";
 
-    private static IResult Fallo(string mensaje) => Results.Redirect("/acceso#oidc-error=" + Uri.EscapeDataString(mensaje));
+    private static IResult Fallo(string mensaje, bool vincular = false)
+        => vincular ? VinculoFirmaApi.AlPerfil("firma-error", mensaje) : Results.Redirect("/acceso#oidc-error=" + Uri.EscapeDataString(mensaje));
 
     private static async Task<IResult> Retorno(string id, HttpContext http, IConfiguration config, IHttpClientFactory fabrica, IDataProtectionProvider proteccion,
         SgdiDbContext db, ServicioTokens tokens, ServicioPermisos permisos, IServicioParametros parametros, IRegistroBitacora bitacora, IContextoUsuario ctxUsuario,
         TimeProvider reloj, ILogger<ProveedorOidc> log, CancellationToken ct, string? code = null, string? state = null, string? error = null, string? error_description = null)
     {
-        var p = (await DisponiblesAsync(config, parametros, ct)).FirstOrDefault(x => x.Id == id);
-        if (p is null) return Fallo("Ese medio de ingreso no está disponible.");
         Estado? estado = null;
         if (http.Request.Cookies.TryGetValue(CookieEstado, out var cookie))
         {
@@ -155,12 +171,17 @@ public static class Oidc
             catch (CryptographicException) { estado = null; }
         }
         http.Response.Cookies.Delete(CookieEstado, new CookieOptions { Path = "/api/auth/oidc", Secure = http.Request.IsHttps, SameSite = SameSiteMode.Lax, HttpOnly = true });
+        var vincular = estado?.Vincular;
+        var p = vincular is null ? (await DisponiblesAsync(config, parametros, ct)).FirstOrDefault(x => x.Id == id)
+            : Proveedores(config).FirstOrDefault(x => x.Id == id && x.FirmaDigital && x.VincularPorCedula);
+        if (p is null) return Fallo("Ese medio de ingreso no está disponible.", vincular is not null);
 
         async Task<IResult> Rechazar(string motivo, string mensaje)
         {
-            await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Autenticacion, "ingreso.oidc_fallido", ResultadoEvento.Fallo, SeveridadEvento.Media,
-                $"Ingreso con {p.Nombre} rechazado: {motivo}", Detalle: new { proveedor = p.Id, motivo }), ct);
-            return Fallo(mensaje);
+            await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Autenticacion, vincular is null ? "ingreso.oidc_fallido" : "usuario.firma_vinculo_fallido",
+                ResultadoEvento.Fallo, SeveridadEvento.Media, $"{(vincular is null ? "Ingreso" : "Vínculo de firma")} con {p.Nombre} rechazado: {motivo}",
+                Detalle: new { proveedor = p.Id, motivo }), ct);
+            return Fallo(mensaje, vincular is not null);
         }
 
         if (error is not null) return await Rechazar($"el proveedor respondió «{error}» {error_description}", $"{p.Nombre} no autorizó el ingreso.");
@@ -203,6 +224,11 @@ public static class Oidc
         if (string.IsNullOrEmpty(sujeto)) return await Rechazar("id_token sin sub", "La identidad recibida no es válida.");
         var correo = (C("email") ?? C("preferred_username") ?? C("upn"))?.Trim().ToLowerInvariant();
         var verificado = C("email_verified") is { } ev && (ev.Equals("true", StringComparison.OrdinalIgnoreCase));
+        if (vincular is { } cuenta)
+        {
+            var nombreCert = C("name") ?? string.Join(' ', new[] { C("given_name"), C("family_name") }.Where(x => !string.IsNullOrWhiteSpace(x)));
+            return await VinculoFirmaApi.CompletarAsync(cuenta, p, sujeto, C("cedula"), nombreCert, C("certificado_serie"), db, bitacora, ctxUsuario, reloj.GetUtcNow(), ct);
+        }
 
         var ahora = reloj.GetUtcNow();
         var vinculo = await db.VinculosExternos.Include(v => v.Usuario!).ThenInclude(u => u.Unidad).FirstOrDefaultAsync(v => v.Proveedor == p.Id && v.Sujeto == sujeto, ct);
@@ -261,6 +287,8 @@ public static class Oidc
 
         ((ContextoUsuarioHttp)ctxUsuario).Fijar(u.Id, u.NombreUsuario);
         if (!u.Activo || u.EstaBloqueado(ahora)) return await Rechazar("cuenta inactiva o bloqueada", "Su cuenta está desactivada o bloqueada.");
+        if (!p.FirmaDigital && await ExigenciaFirma.EvaluarAsync(db, parametros, u.Id, ahora, ct) is { Exigida: true } exigida)
+            return await Rechazar($"se exige firma digital ({exigida.Motivo})", "Su cuenta solo puede ingresar con firma digital. Use «Ingresar con firma digital».");
         var v2 = vinculo ?? await db.VinculosExternos.FirstAsync(v => v.Proveedor == p.Id && v.Sujeto == sujeto, ct);
         v2.UltimoIngreso = ahora;
         await db.SaveChangesAsync(ct);

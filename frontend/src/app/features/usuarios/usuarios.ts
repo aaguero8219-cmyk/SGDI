@@ -1,6 +1,7 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { ConfiguracionService } from '@core/configuracion.service';
 import { erroresCampo, mensajeError } from '@core/interceptor';
@@ -26,6 +27,10 @@ interface Formulario {
   roles: Record<string, RolForm>;
 }
 
+/** Una fila de la carga masiva de cédulas, como la devuelve la API. */
+interface FilaCarga { fila: number; usuario: string; nombre: string | null; identificacion: string | null; estado: 'aplicar' | 'aplicada' | 'sin_cambios' | 'error'; mensaje: string; }
+interface ResultadoCarga { aplicado: boolean; resumen: { aplicables: number; sinCambios: number; errores: number }; filas: FilaCarga[]; }
+
 interface RolForm { activo: boolean; vigenteHasta: string; justificacion: string; }
 
 @Component({
@@ -44,6 +49,8 @@ export class Usuarios {
   protected readonly estado = signal<'' | 'true' | 'false'>('');
   protected readonly rolId = signal('');
   protected readonly unidadId = signal('');
+  /** Solo cuentas sin identificación (no pueden ingresar ni firmar con firma digital). Llega como ?sinIdentificacion=1. */
+  protected readonly sinIdentificacion = signal(inject(ActivatedRoute).snapshot.queryParamMap.get('sinIdentificacion') === '1');
   protected readonly pagina = signal(1);
   protected readonly tamano = computed(() => this.config.filasPorPagina());
   protected readonly datos = signal<Pagina<UsuarioLista> | null>(null);
@@ -62,6 +69,55 @@ export class Usuarios {
   protected readonly temporal = signal<{ usuario: string; clave: string } | null>(null);
   private readonly dlgForm = viewChild<ElementRef<HTMLDialogElement>>('dlgForm');
   private readonly dlgClave = viewChild<ElementRef<HTMLDialogElement>>('dlgClave');
+  private readonly dlgCarga = viewChild<ElementRef<HTMLDialogElement>>('dlgCarga');
+
+  // Carga masiva de cédulas: texto pegado desde Excel (tabulado) o un CSV con «usuario o correo» e «identificación».
+  protected readonly cargaTexto = signal('');
+  protected readonly cargaResultado = signal<ResultadoCarga | null>(null);
+  protected readonly cargaOcupada = signal(false);
+  protected readonly filasCarga = computed(() => Usuarios.leerFilas(this.cargaTexto()));
+
+  /** Separa por tabulador, punto y coma o coma; omite la fila de títulos y las vacías. */
+  static leerFilas(texto: string): { usuario: string; identificacion: string }[] {
+    const filas = texto.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 0).map((l) => {
+      const partes = l.split(l.includes('\t') ? '\t' : l.includes(';') ? ';' : ',').map((p) => p.trim().replace(/^"(.*)"$/, '$1'));
+      return { usuario: partes[0] ?? '', identificacion: partes.slice(1).join('') };
+    });
+    if (filas.length && !/\d/.test(filas[0].identificacion)) filas.shift();
+    return filas;
+  }
+
+  protected abrirCarga(): void {
+    this.cargaTexto.set('');
+    this.cargaResultado.set(null);
+    this.dlgCarga()?.nativeElement.showModal();
+  }
+
+  protected async leerArchivoCarga(ev: Event): Promise<void> {
+    const archivo = (ev.target as HTMLInputElement).files?.[0];
+    if (!archivo) return;
+    if (archivo.size > 1_000_000) { this.avisos.error('El archivo es demasiado grande (máximo 1 MB).'); return; }
+    this.cargaTexto.set(await archivo.text());
+    this.cargaResultado.set(null);
+  }
+
+  protected async enviarCarga(aplicar: boolean): Promise<void> {
+    const filas = this.filasCarga();
+    if (!filas.length) { this.avisos.error('Pegue o cargue al menos una fila con el usuario (o correo) y la identificación.'); return; }
+    this.cargaOcupada.set(true);
+    try {
+      const r = await firstValueFrom(this.http.post<ResultadoCarga>('/api/ingreso-firma/identificaciones', { filas, aplicar }));
+      this.cargaResultado.set(r);
+      if (r.aplicado) {
+        this.avisos.ok(`Se registraron ${r.resumen.aplicables} identificación(es).`);
+        void this.cargar();
+      }
+    } catch (e) {
+      this.avisos.error(mensajeError(e, 'No se pudo revisar la carga.'));
+    } finally {
+      this.cargaOcupada.set(false);
+    }
+  }
 
   protected readonly puedeGestionar = computed(() => this.sesion.tiene('usuarios.gestionar'));
   protected readonly reglas = signal<ReglaSod[]>([]);
@@ -95,7 +151,7 @@ export class Usuarios {
     void this.cargarCatalogos();
     // Recarga al cambiar filtros o página (el texto espera a que se deje de escribir).
     effect(() => {
-      const filtros = [this.texto(), this.estado(), this.rolId(), this.unidadId(), this.pagina(), this.tamano()];
+      const filtros = [this.texto(), this.estado(), this.rolId(), this.unidadId(), this.pagina(), this.tamano(), this.sinIdentificacion()];
       clearTimeout(this.espera);
       this.espera = setTimeout(() => void this.cargar(), filtros[0] ? 300 : 0);
     });
@@ -123,6 +179,7 @@ export class Usuarios {
     if (this.estado()) p = p.set('activo', this.estado());
     if (this.rolId()) p = p.set('rolId', this.rolId());
     if (this.unidadId()) p = p.set('unidadId', this.unidadId());
+    if (this.sinIdentificacion()) p = p.set('sinIdentificacion', true);
     try {
       this.datos.set(await firstValueFrom(this.http.get<Pagina<UsuarioLista>>('/api/usuarios', { params: p })));
     } finally {

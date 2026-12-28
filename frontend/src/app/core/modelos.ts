@@ -21,6 +21,8 @@ export interface RespuestaIngreso {
   token: string | null;
   expiraEn: string | null;
   usuario: UsuarioSesion | null;
+  /** Mensaje para mostrar tras el ingreso (p. ej., desde cuándo se exigirá la firma digital). */
+  aviso?: string | null;
 }
 
 export interface OpcionMenu {

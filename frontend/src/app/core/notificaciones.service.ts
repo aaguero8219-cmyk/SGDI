@@ -16,7 +16,7 @@ export class NotificacionesService {
 
   ok(texto: string): void { this.mostrar('ok', texto); }
   info(texto: string): void { this.mostrar('info', texto); }
-  aviso(texto: string): void { this.mostrar('aviso', texto, 7000); }
+  aviso(texto: string, ms = 7000): void { this.mostrar('aviso', texto, ms); }
   error(texto: string): void { this.mostrar('error', texto, 9000); }
 
   cerrar(id: number): void {

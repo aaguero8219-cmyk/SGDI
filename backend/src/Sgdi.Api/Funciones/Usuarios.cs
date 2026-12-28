@@ -60,7 +60,7 @@ public static class Usuarios
         u.UnidadesAdicionales.OrderBy(a => a.Unidad!.Nombre).Select(a => new UnidadAdicionalDto(a.UnidadId, a.Unidad!.Nombre)).ToList()));
 
     private static async Task<IResult> Listar(SgdiDbContext db, TimeProvider reloj, CancellationToken ct,
-        string? texto = null, bool? activo = null, Guid? rolId = null, Guid? unidadId = null, int pagina = 1, int tamano = 25)
+        string? texto = null, bool? activo = null, Guid? rolId = null, Guid? unidadId = null, int pagina = 1, int tamano = 25, bool sinIdentificacion = false)
     {
         tamano = Math.Clamp(tamano, 5, 200);
         pagina = Math.Max(1, pagina);
@@ -75,6 +75,7 @@ public static class Usuarios
         if (activo is not null) q = q.Where(u => u.Activo == activo);
         if (rolId is not null) q = q.Where(u => u.Roles.Any(r => r.RolId == rolId));
         if (unidadId is not null) q = q.Where(u => u.UnidadId == unidadId);
+        if (sinIdentificacion) q = q.Where(u => u.Identificacion == null);
         var total = await q.CountAsync(ct);
         var elementos = await Proyectar(q.OrderBy(u => u.NombreCompleto).Skip((pagina - 1) * tamano).Take(tamano), reloj.GetUtcNow()).ToListAsync(ct);
         return Results.Ok(new Pagina<UsuarioListaDto>(elementos, total, pagina, tamano));

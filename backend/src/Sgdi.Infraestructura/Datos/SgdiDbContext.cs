@@ -22,6 +22,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<RolPermiso> RolesPermisos => Set<RolPermiso>();
     public DbSet<UsuarioRol> UsuariosRoles => Set<UsuarioRol>();
     public DbSet<UsuarioUnidad> UsuariosUnidades => Set<UsuarioUnidad>();
+    public DbSet<SolicitudVinculoFirma> SolicitudesVinculoFirma => Set<SolicitudVinculoFirma>();
     public DbSet<Sgdi.Dominio.Archivo.TramitePortal> TramitesPortal => Set<Sgdi.Dominio.Archivo.TramitePortal>();
     public DbSet<Sesion> Sesiones => Set<Sesion>();
     public DbSet<LlaveAcceso> LlavesAcceso => Set<LlaveAcceso>();
@@ -262,6 +263,18 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.HasOne(x => x.Unidad).WithMany().HasForeignKey(x => x.UnidadId).OnDelete(DeleteBehavior.SetNull);
         });
         m.Entity<Sgdi.Dominio.Archivo.SolicitudInformacion>().HasOne(x => x.Tramite).WithMany().HasForeignKey(x => x.TramiteId).OnDelete(DeleteBehavior.SetNull);
+
+        m.Entity<SolicitudVinculoFirma>(e =>
+        {
+            e.ToTable("solicitudes_vinculo_firma");
+            e.Property(x => x.Identificacion).HasMaxLength(30);
+            e.Property(x => x.NombreCertificado).HasMaxLength(200);
+            e.Property(x => x.SerieCertificado).HasMaxLength(120);
+            e.Property(x => x.Motivo).HasMaxLength(500);
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(20);
+            e.HasIndex(x => new { x.Estado, x.CreadoEn });
+            e.HasOne(x => x.Usuario).WithMany().HasForeignKey(x => x.UsuarioId).OnDelete(DeleteBehavior.Cascade);
+        });
 
         m.Entity<UsuarioUnidad>(e =>
         {

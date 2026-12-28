@@ -132,6 +132,9 @@ public static class ClavesParametro
     public const string RubricaFirma = "firma_digital.rubrica_firma";
     public const string RubricaPortal = "firma_digital.rubrica_portal";
     public const string IngresoSoloFirmaDigital = "seguridad.ingreso_solo_firma_digital";
+    public const string IngresoFirmaRoles = "seguridad.ingreso_firma_roles";
+    public const string IngresoFirmaUnidades = "seguridad.ingreso_firma_unidades";
+    public const string IngresoFirmaDesde = "seguridad.ingreso_firma_desde";
     public const string FilasPorPagina = "interfaz.filas_por_pagina";
     public const string FormatoFecha = "interfaz.formato_fecha";
     public const string ResumenIngreso = "interfaz.resumen_ingreso";

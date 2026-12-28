@@ -151,6 +151,39 @@
     @if (errorMfa()) { <div class="aviso-banda error pequeno" role="alert" style="margin-top:10px"><app-icono nombre="circle-alert" /><div>{{ errorMfa() }}</div></div> }
   </section>
 
+  @if (firma(); as f) {
+    @if (f.disponible || f.identificacion) {
+      <section class="tarjeta" id="firma-digital">
+        <div class="tarjeta-cab">
+          <h2>Firma digital</h2>
+          @if (f.identificacion) { <span class="pastilla ok"><app-icono nombre="fingerprint" [tam]="13" />Vinculada</span> }
+          @else if (f.ultima?.estado === 'Pendiente') { <span class="pastilla aviso"><app-icono nombre="clock" [tam]="13" />Por aprobar</span> }
+        </div>
+        @if (f.identificacion) {
+          <p class="tenue pequeno">Su cuenta tiene la identificación {{ f.identificacion }}: puede ingresar y firmar con su tarjeta de firma digital y su PIN.
+            Si su identificación cambió, pídale a la administración que la corrija.</p>
+        } @else {
+          <p class="tenue pequeno">Ligue su cuenta a la cédula de su certificado para ingresar con su tarjeta de firma digital, sin contraseña.
+            Pasará por RÚBRICA con su tarjeta y su PIN. Si el nombre del certificado coincide con el de su cuenta, queda listo de una vez;
+            si no, la administración aprueba el vínculo.</p>
+          @if (f.ultima?.estado === 'Pendiente') {
+            <div class="aviso-banda info pequeno"><app-icono nombre="clock" /><div>Pidió el vínculo {{ f.ultima?.creadoEn | hace }} con el certificado de
+              <b>{{ f.ultima?.nombreCertificado }}</b>. Está esperando la aprobación de la administración.</div></div>
+          }
+          @if (f.ultima?.estado === 'Rechazada' && f.ultima?.motivo) {
+            <div class="aviso-banda aviso pequeno"><app-icono nombre="triangle-alert" /><div>No se aprobó el último vínculo: {{ f.ultima?.motivo }}</div></div>
+          }
+          @if (f.disponible) {
+            <div class="fila" style="margin-top:10px">
+              <button class="btn" type="button" (click)="vincularFirma()" [disabled]="vinculando()">
+                <app-icono nombre="fingerprint" [tam]="15" />{{ vinculando() ? 'Abriendo RÚBRICA…' : 'Vincular mi firma digital' }}</button>
+            </div>
+          }
+        }
+      </section>
+    }
+  }
+
   <section class="tarjeta" id="llaves">
     <div class="tarjeta-cab">
       <h2>Llaves de acceso</h2>
