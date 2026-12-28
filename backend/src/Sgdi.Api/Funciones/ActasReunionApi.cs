@@ -122,7 +122,15 @@ public static partial class ActasReunionApi
         transcripcion = transcripcion.Configurado, proveedor = transcripcion.Configurado ? transcripcion.Proveedor.ToString() : null,
         maximoMb = transcripcion.Configurado ? Math.Min(transcripcion.Maximo, MaximoArchivo) / (1024 * 1024) : MaximoArchivo / (1024 * 1024),
         ia = ia.Configurado, demostracion = Demostracion(transcripcion, ia, config),
+        limiteDemoMb = LimiteDemo(transcripcion, ia, config) is { } l ? l / (1024 * 1024) : (long?)null,
     };
+
+    /// <summary>
+    /// En el sitio de demostración con servicios reales, el audio que se transcribe tiene tope (cualquiera puede probarlo y cada
+    /// minuto se cobra): Demo:MaximoMbAudio, 8 MB por omisión (unos 15 minutos grabando desde el sistema, a 32 kbps).
+    /// </summary>
+    internal static long? LimiteDemo(ClienteTranscripcion transcripcion, ClienteIa ia, IConfiguration config)
+        => config.GetValue("Demo:Activo", false) && !Demostracion(transcripcion, ia, config) ? Math.Max(1, config.GetValue("Demo:MaximoMbAudio", 8)) * 1024L * 1024 : null;
 
     /// <summary>En el sitio de demostración sin servicios configurados, la transcripción y la propuesta son de ejemplo.</summary>
     internal static bool Demostracion(ClienteTranscripcion transcripcion, ClienteIa ia, IConfiguration config)
@@ -315,6 +323,8 @@ public static partial class ActasReunionApi
             var bytes = await almacenamiento.LeerArchivoAsync(p.Archivo, ct);
             await ms.WriteAsync(bytes, ct);
         }
+        if (LimiteDemo(transcripcion, ia, config) is { } tope && ms.Length > tope)
+            return Respuestas.Validacion("grabacion", $"En el sitio de demostración se transcriben grabaciones de hasta {tope / (1024 * 1024)} MB (unos 15 minutos). Cancele y grabe una reunión más corta.");
         var tipo = s.Tipo is { Length: > 0 } t && t.StartsWith("audio/", StringComparison.OrdinalIgnoreCase) ? t.Split(';')[0].Trim() : "audio/webm";
         var extension = tipo switch { "audio/ogg" => ".ogg", "audio/mp4" => ".m4a", "audio/mpeg" => ".mp3", "audio/wav" => ".wav", _ => ".webm" };
         await ReemplazarGrabacionAsync(db, almacenamiento, a, ms.ToArray(), $"grabacion-{a.Fecha:yyyyMMdd}{extension}", tipo, ct);
@@ -336,6 +346,7 @@ public static partial class ActasReunionApi
         var ext = Path.GetExtension(archivo.FileName);
         if (!Formatos.TryGetValue(ext, out var tipo)) return Respuestas.Validacion("archivo", "Formato no admitido: use mp3, m4a, wav, webm, ogg, flac, aac o mp4.");
         var maximo = transcripcion.Configurado ? Math.Min(transcripcion.Maximo, MaximoArchivo) : MaximoArchivo;
+        if (LimiteDemo(transcripcion, ia, config) is { } tope) maximo = Math.Min(maximo, tope);
         if (archivo.Length == 0 || archivo.Length > maximo) return Respuestas.Validacion("archivo", $"El archivo debe pesar hasta {maximo / (1024 * 1024)} MB.");
         using var ms = new MemoryStream();
         await archivo.CopyToAsync(ms, ct);

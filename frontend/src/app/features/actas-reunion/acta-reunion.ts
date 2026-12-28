@@ -17,7 +17,7 @@ interface Punto { titulo: string; desarrollo: string; segundo: number | null; }
 interface Acuerdo { texto: string; responsable: string | null; plazo: string | null; segundo: number | null; }
 interface Propuesta { resumen: string | null; puntos: Punto[]; acuerdos: Acuerdo[]; pendientes: string[]; faltantes: string[]; }
 interface Turno { indice: number; segundo: number; marca: string; hablante: string; nombre: string | null; texto: string; }
-interface Servicios { transcripcion: boolean; proveedor: string | null; maximoMb: number; ia: boolean; demostracion: boolean; }
+interface Servicios { transcripcion: boolean; proveedor: string | null; maximoMb: number; ia: boolean; demostracion: boolean; limiteDemoMb: number | null; }
 interface Acta {
   id: string; titulo: string; fecha: string; horaInicio: string | null; horaFin: string | null; lugar: string | null; modalidad: string; literal: boolean;
   estado: EstadoActa; error: string | null; duracionSegundos: number | null; borradorId: string; conFirma: string[];
@@ -263,7 +263,9 @@ const PASOS = [
       <!-- ── 2. Grabar ── -->
       @if (paso() === 2) {
         @if (a.servicios.demostracion) {
-          <div class="aviso-banda info"><app-icono nombre="info" /><div>Sitio de demostración: la grabación se guarda, pero la transcripción y la propuesta son de ejemplo (no se envía audio a ningún servicio).</div></div>
+          <div class="aviso-banda aviso"><app-icono nombre="triangle-alert" /><div><b>Este sitio de demostración no transcribe audio real.</b> La grabación se guarda, pero la transcripción y la minuta que verá son <b>de ejemplo</b> y no corresponden a lo que se diga. En el sistema de su organización, con la transcripción configurada, la minuta sale de la grabación.</div></div>
+        } @else if (a.servicios.limiteDemoMb) {
+          <div class="aviso-banda info"><app-icono nombre="info" /><div>Sitio de demostración: la grabación se transcribe de verdad, hasta unos 15 minutos ({{ a.servicios.limiteDemoMb }} MB).</div></div>
         } @else if (!a.servicios.transcripcion) {
           <div class="aviso-banda aviso"><app-icono nombre="triangle-alert" /><div>La transcripción automática no está configurada (Administración › Integraciones › Transcripción de audio). Puede grabar y guardar el audio, o pegar la transcripción o las notas.</div></div>
         }
@@ -336,6 +338,9 @@ const PASOS = [
 
       <!-- ── 3. Revisar ── -->
       @if (paso() === 3) {
+        @if (a.servicios.demostracion && a.turnos.length) {
+          <div class="aviso-banda aviso"><app-icono nombre="triangle-alert" /><div><b>Transcripción y propuesta de ejemplo.</b> Este sitio de demostración no tiene servicio de transcripción: su grabación quedó guardada (puede escucharla), pero el texto y los acuerdos de abajo son ficticios.</div></div>
+        }
         @if (procesando()) {
           <section class="tarjeta ar-procesando" aria-live="polite"><span class="ar-girar"><app-icono nombre="refresh-cw" [tam]="30" /></span>
             <b>{{ a.estado === 'Transcribiendo' ? 'Transcribiendo la grabación…' : 'La IA está redactando la propuesta de la minuta…' }}</b></section>
