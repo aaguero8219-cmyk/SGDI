@@ -26,7 +26,9 @@ interface Acta {
   grabacion: { nombre: string | null; tipo: string | null; tamano: number } | null; partes: number; consentimientoEn: string | null;
   hablantes: Record<string, string>; turnos: Turno[]; propuesta: Propuesta | null; porIa: boolean; servicios: Servicios;
 }
-interface PersonaBuscada { id: string; nombre: string; cargo: string | null; unidad: string | null; firma: boolean; }
+interface PersonaBuscada { id: string; nombre: string; cargo: string | null; unidad: string | null; miUnidad: boolean; firma: boolean; }
+
+function normalizar(t: string): string { return t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
 
 const PASOS = [
   { n: 1, t: 'Preparar', i: 'users' },
@@ -54,10 +56,18 @@ const PASOS = [
     .ar-tabla-part th { text-align: left; font-size: .76rem; text-transform: uppercase; letter-spacing: .04em; color: var(--texto-tenue); padding: .3rem .4rem; }
     .ar-tabla-part td { padding: .3rem .4rem; border-top: 1px solid var(--borde-suave); vertical-align: middle; }
     .ar-tabla-part input, .ar-tabla-part select { width: 100%; min-width: 0; }
-    .ar-resultados { list-style: none; margin: .3rem 0 0; padding: 0; border: 1px solid var(--borde); border-radius: var(--r-md); max-height: 240px; overflow: auto; }
-    .ar-resultados button { width: 100%; text-align: left; padding: .45rem .7rem; border: 0; background: transparent; font: inherit; cursor: pointer; display: grid; }
-    .ar-resultados button:hover, .ar-resultados button:focus-visible { background: var(--sup-2); }
-    .ar-resultados small { color: var(--texto-suave); }
+    .ar-agregar { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1rem; margin-top: 1rem; align-items: start; }
+    @media (max-width: 900px) { .ar-agregar { grid-template-columns: minmax(0, 1fr); } }
+    .ar-agregar h3 { font-size: .95rem; margin: 0; }
+    .ar-agregar-cab { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; margin-bottom: .5rem; }
+    .ar-usuarios, .ar-externo { border: 1px solid var(--borde-suave); border-radius: var(--r-md); padding: .8rem; background: var(--sup-1); }
+    .ar-filtros { display: flex; gap: .7rem; align-items: center; flex-wrap: wrap; margin-bottom: .5rem; }
+    .ar-lista-usuarios { list-style: none; margin: 0 0 .5rem; padding: 0; max-height: 300px; overflow: auto; border: 1px solid var(--borde-suave); border-radius: var(--r-md); background: var(--sup-0, #fff); }
+    .ar-usuario { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .6rem; align-items: center; padding: .45rem .7rem; cursor: pointer; border-bottom: 1px solid var(--borde-suave); }
+    .ar-lista-usuarios li:last-child .ar-usuario { border-bottom: 0; }
+    .ar-usuario:hover { background: var(--sup-2); }
+    .ar-usuario span { display: grid; min-width: 0; }
+    .ar-usuario small { color: var(--texto-suave); font-size: .8rem; }
     .ar-agenda-fila { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .5rem; align-items: center; margin-bottom: .4rem; }
     .ar-grabar { display: grid; justify-items: center; gap: .9rem; padding: 1.4rem 1rem; text-align: center; }
     .ar-boton-grabar { width: 96px; height: 96px; border-radius: 50%; border: 0; background: #c62828; color: #fff; display: grid; place-items: center; cursor: pointer; box-shadow: 0 6px 18px rgba(198, 40, 40, .35); }
@@ -162,18 +172,39 @@ const PASOS = [
             </div>
           }
           @if (!bloqueada()) {
-            <div class="ar-rejilla" style="margin-top:.8rem;align-items:end">
-              <label class="campo" style="grid-column:span 2"><span>Agregar del personal</span>
-                <input name="buscarPersona" type="search" autocomplete="off" placeholder="Escriba un nombre…" [ngModel]="buscar()" (ngModelChange)="buscarPersonas($event)" /></label>
-              <button class="btn sec" type="button" (click)="agregarExterno()"><app-icono nombre="user-plus" [tam]="16" />Persona externa</button>
-            </div>
-            @if (resultados().length) {
-              <ul class="ar-resultados" aria-label="Personas encontradas">
-                @for (r of resultados(); track r.id) {
-                  <li><button type="button" (click)="agregarPersona(r)"><b>{{ r.nombre }}</b><small>{{ r.cargo ?? 'Sin cargo' }}@if (r.unidad) { · {{ r.unidad }} }@if (r.firma) { · puede firmar }</small></button></li>
+            <div class="ar-agregar">
+              <div class="ar-usuarios">
+                <div class="ar-agregar-cab"><h3>Usuarios del sistema</h3>
+                  <span class="tenue pequeno">{{ marcados() }} de {{ usuarios().length }} en la reunión</span></div>
+                <div class="ar-filtros">
+                  <label class="campo" style="margin:0;flex:1">
+                    <input name="filtroUsuarios" type="search" aria-label="Filtrar usuarios" autocomplete="off" placeholder="Filtrar por nombre, cargo o unidad…" [ngModel]="buscar()" (ngModelChange)="buscar.set($event)" /></label>
+                  <label class="casilla" style="margin:0"><input type="checkbox" name="soloUnidad" [ngModel]="soloUnidad()" (ngModelChange)="soloUnidad.set($event)" /><span>Solo mi unidad</span></label>
+                </div>
+                <ul class="ar-lista-usuarios" aria-label="Usuarios del sistema">
+                  @for (u of usuariosVisibles(); track u.id) {
+                    <li><label class="ar-usuario">
+                      <input type="checkbox" [checked]="esAsistente(u.id)" (change)="alternarUsuario(u)" />
+                      <span><b>{{ u.nombre }}</b><small>{{ u.cargo ?? 'Sin cargo' }}@if (u.unidad) { · {{ u.unidad }} }</small></span>
+                      @if (u.firma) { <span class="pastilla" title="Puede firmar el acta">Firma</span> }
+                    </label></li>
+                  } @empty {
+                    <li class="tenue pequeno" style="padding:.6rem">{{ cargandoUsuarios() ? 'Cargando usuarios…' : 'Ningún usuario coincide.' }}</li>
+                  }
+                </ul>
+                @if (pendientesUnidad() > 0) {
+                  <button class="btn fantasma chico" type="button" (click)="agregarMiUnidad()"><app-icono nombre="users" [tam]="14" />Agregar a toda mi unidad ({{ pendientesUnidad() }})</button>
                 }
-              </ul>
-            }
+              </div>
+              <form class="ar-externo" (submit)="$event.preventDefault(); agregarExterno()">
+                <div class="ar-agregar-cab"><h3>Persona externa</h3></div>
+                <p class="tenue pequeno" style="margin:0 0 .5rem">Para quien no tiene cuenta en el sistema: invitados, proveedores, otras instituciones.</p>
+                <label class="campo"><span>Nombre completo</span><input name="extNombre" maxlength="200" required [ngModel]="extNombre()" (ngModelChange)="extNombre.set($event)" /></label>
+                <label class="campo"><span>Cargo</span><input name="extCargo" maxlength="200" [ngModel]="extCargo()" (ngModelChange)="extCargo.set($event)" /></label>
+                <label class="campo"><span>Institución o empresa</span><input name="extEntidad" maxlength="200" [ngModel]="extEntidad()" (ngModelChange)="extEntidad.set($event)" /></label>
+                <button class="btn sec" type="submit" [disabled]="extNombre().trim().length < 3"><app-icono nombre="user-plus" [tam]="16" />Agregar persona externa</button>
+              </form>
+            </div>
           }
         </section>
 
@@ -430,7 +461,19 @@ export class ActaReunion {
   protected readonly firmaEnOrden = signal(false);
   protected readonly conFirma = signal<Set<string>>(new Set());
   protected readonly buscar = signal('');
-  protected readonly resultados = signal<PersonaBuscada[]>([]);
+  protected readonly usuarios = signal<PersonaBuscada[]>([]);
+  protected readonly cargandoUsuarios = signal(true);
+  protected readonly soloUnidad = signal(false);
+  protected readonly extNombre = signal('');
+  protected readonly extCargo = signal('');
+  protected readonly extEntidad = signal('');
+  protected readonly usuariosVisibles = computed(() => {
+    const q = normalizar(this.buscar().trim());
+    return this.usuarios().filter((u) => (!this.soloUnidad() || u.miUnidad)
+      && (!q || normalizar(`${u.nombre} ${u.cargo ?? ''} ${u.unidad ?? ''}`).includes(q)));
+  });
+  protected readonly marcados = computed(() => this.usuarios().filter((u) => this.participantes().some((p) => p.usuarioId === u.id)).length);
+  protected readonly pendientesUnidad = computed(() => this.usuarios().filter((u) => u.miUnidad && !this.participantes().some((p) => p.usuarioId === u.id)).length);
   protected readonly consentimiento = signal(false);
   protected readonly texto = signal('');
   protected readonly subiendo = signal(false);
@@ -456,10 +499,10 @@ export class ActaReunion {
   protected readonly nivelPct = computed(() => Math.round(this.grab.nivel() * 100));
 
   private sondeo: ReturnType<typeof setInterval> | null = null;
-  private busqueda: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
     void this.cargar(true);
+    void this.cargarUsuarios();
     inject(DestroyRef).onDestroy(() => {
       if (this.sondeo) clearInterval(this.sondeo);
       const u = this.audioUrl();
@@ -536,30 +579,35 @@ export class ActaReunion {
     this.sucio.set(true);
   }
 
-  protected buscarPersonas(q: string): void {
-    this.buscar.set(q);
-    if (this.busqueda) clearTimeout(this.busqueda);
-    if (q.trim().length < 2) { this.resultados.set([]); return; }
-    this.busqueda = setTimeout(async () => {
-      try {
-        const r = await firstValueFrom(this.http.get<PersonaBuscada[]>('/api/actas-reunion/personas', { params: { q: q.trim() } }));
-        const ya = new Set(this.participantes().map((p) => p.usuarioId));
-        this.resultados.set(r.filter((x) => !ya.has(x.id)));
-      } catch { this.resultados.set([]); }
-    }, 250);
+  private async cargarUsuarios(): Promise<void> {
+    try { this.usuarios.set(await firstValueFrom(this.http.get<PersonaBuscada[]>('/api/actas-reunion/personas'))); }
+    catch { this.usuarios.set([]); }
+    finally { this.cargandoUsuarios.set(false); }
   }
 
-  protected agregarPersona(r: PersonaBuscada): void {
+  protected esAsistente(id: string): boolean { return this.participantes().some((p) => p.usuarioId === id); }
+
+  /** Marcar agrega a la persona a la reunión; desmarcar la quita (y de las firmas). */
+  protected alternarUsuario(u: PersonaBuscada): void {
+    const i = this.participantes().findIndex((p) => p.usuarioId === u.id);
+    if (i >= 0) { void this.quitar(i); return; }
     const hayPreside = this.participantes().some((p) => p.papel === 'Preside');
-    this.participantes.update((l) => [...l, { usuarioId: r.id, nombre: r.nombre, cargo: r.cargo, entidad: null, papel: hayPreside ? 'Asistente' : 'Preside', asistencia: 'Presente' }]);
-    if (r.firma) this.conFirma.update((s) => new Set([...s, r.id]));
-    this.buscar.set(''); this.resultados.set([]); this.sucio.set(true);
+    this.participantes.update((l) => [...l, { usuarioId: u.id, nombre: u.nombre, cargo: u.cargo, entidad: null, papel: hayPreside ? 'Asistente' : 'Preside', asistencia: 'Presente' }]);
+    if (u.firma) this.conFirma.update((s) => new Set([...s, u.id]));
+    this.sucio.set(true);
+  }
+
+  protected agregarMiUnidad(): void {
+    for (const u of this.usuarios().filter((x) => x.miUnidad && !this.esAsistente(x.id))) this.alternarUsuario(u);
   }
 
   protected agregarExterno(): void {
-    this.participantes.update((l) => [...l, { usuarioId: null, nombre: '', cargo: null, entidad: null, papel: 'Invitado', asistencia: 'Presente' }]);
+    const nombre = this.extNombre().trim();
+    if (nombre.length < 3) return;
+    this.participantes.update((l) => [...l, { usuarioId: null, nombre, cargo: this.extCargo().trim() || null, entidad: this.extEntidad().trim() || null, papel: 'Invitado', asistencia: 'Presente' }]);
+    this.extNombre.set(''); this.extCargo.set(''); this.extEntidad.set('');
     this.sucio.set(true);
-    this.enfocar(`pn${this.participantes().length - 1}`);
+    this.enfocar('extNombre');
   }
 
   protected cambiarAgenda(i: number, v: string): void { this.agenda.update((l) => l.map((x, j) => (j === i ? v : x))); this.sucio.set(true); }

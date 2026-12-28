@@ -19,7 +19,7 @@ en su expediente.
 
 | Paso | Qué hace la persona | Qué hace el sistema |
 |---|---|---|
-| 1. Preparar | Nombre, fecha, hora, lugar, modalidad; participantes del personal o externos con su papel (preside, secretaría, asistente, invitado) y asistencia; agenda. | Crea el borrador ACT con la plantilla del tipo y lo liga al expediente anual de actas de la unidad, que abre si no existe. |
+| 1. Preparar | Nombre, fecha, hora, lugar, modalidad; usuarios del sistema marcados en una lista (primero los de la unidad) y personas externas agregadas a mano, con su papel (preside, secretaría, asistente, invitado) y asistencia; agenda. | Crea el borrador ACT con la plantilla del tipo y lo liga al expediente anual de actas de la unidad, que abre si no existe. |
 | 2. Grabar | Confirma el aviso de grabación a los participantes y graba desde el navegador o el celular. También puede subir un audio o pegar la transcripción de Teams o Zoom. | Graba en partes de 30 s que guarda primero en el equipo (IndexedDB) y sube con reintento automático. Muestra el medidor de nivel y mantiene la pantalla encendida. Al terminar, une las partes y encola la transcripción. |
 | 3. Revisar | Asigna cada voz a un participante, escucha cualquier momento desde su marca de tiempo y corrige la propuesta. | Transcribe por voces (Azure AI Speech, Azure OpenAI o Whisper propio). La IA propone resumen, desarrollo por punto, acuerdos con responsable y plazo, pendientes y los datos que faltan. |
 | 4. Firmas y documento | Marca quiénes firman y su orden («Preside y secretaría» o «Todos los presentes»). | Pone a los firmantes como remitentes del borrador y escribe el acta en el cuerpo: datos, tabla de participantes, agenda, desarrollo, tabla de acuerdos y pendientes. |

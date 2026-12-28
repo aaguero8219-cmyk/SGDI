@@ -214,8 +214,10 @@ subiendo el archivo.
 **Trabajo › Redactar documento › Acta de reunión** (o **Producción documental › Actas de reunión**). Sirve para las
 reuniones de unidades, comisiones y equipos; las sesiones de Junta Directiva o Concejo siguen en **Sesiones y actas**.
 
-1. **Preparar**: nombre de la reunión, fecha, hora, lugar y modalidad. Agregue a los **participantes**: del personal
-   (búsquelos por nombre) o **personas externas** (nombre, cargo y entidad). Indique quién **preside**, quién hace de
+1. **Preparar**: nombre de la reunión, fecha, hora, lugar y modalidad. Marque a los **participantes** en la lista de
+   **usuarios del sistema**: aparecen primero los de su unidad, se filtran por nombre, cargo o unidad, y **Agregar a toda
+   mi unidad** los suma de una vez. A quien no tiene cuenta (invitados, proveedores, otras instituciones) agréguelo a
+   mano en **Persona externa**, con nombre, cargo e institución. Indique quién **preside**, quién hace de
    **secretaría** y la asistencia. Anote los **puntos de agenda**: la IA ordena el acta según ellos. Si quiere un
    desarrollo detallado, casi literal, marque la casilla correspondiente; si no, la IA resume cada punto.
 2. **Grabar**: confirme que avisó a los participantes que la reunión se graba y pulse el **botón rojo**. Funciona en la

@@ -96,17 +96,23 @@ public static partial class ActasReunionApi
         return Results.Ok(lista);
     }
 
-    /// <summary>Personal activo para agregar como participante; indica quién puede firmar el acta.</summary>
-    private static async Task<IResult> Personas(string? q, SgdiDbContext db, CancellationToken ct)
+    /// <summary>
+    /// Usuarios activos del sistema como posibles asistentes (primero los de la unidad de quien prepara el acta), con su cargo,
+    /// unidad y si pueden firmar. Con «q» se filtran por nombre, usuario, cargo o unidad.
+    /// </summary>
+    private static async Task<IResult> Personas(string? q, HttpContext http, SgdiDbContext db, CancellationToken ct)
     {
-        var texto = (q ?? "").Trim();
-        if (texto.Length < 2) return Results.Ok(Array.Empty<object>());
-        var minus = texto.ToLowerInvariant();
-        var lista = await db.Usuarios.AsNoTracking().Where(u => u.Activo && (u.NombreCompleto.ToLower().Contains(minus) || u.NombreUsuario.ToLower().Contains(minus)))
-            .OrderBy(u => u.NombreCompleto).Take(15)
-            .Select(u => new { u.Id, nombre = u.NombreCompleto, u.Cargo, unidad = u.Unidad != null ? u.Unidad.Nombre : null }).ToListAsync(ct);
+        var yo = http.User.IdObligatorio();
+        var miUnidad = await db.Usuarios.AsNoTracking().Where(u => u.Id == yo).Select(u => u.UnidadId).FirstOrDefaultAsync(ct);
+        var minus = (q ?? "").Trim().ToLowerInvariant();
+        var consulta = db.Usuarios.AsNoTracking().Where(u => u.Activo);
+        if (minus.Length > 0)
+            consulta = consulta.Where(u => u.NombreCompleto.ToLower().Contains(minus) || u.NombreUsuario.ToLower().Contains(minus)
+                || (u.Cargo != null && u.Cargo.ToLower().Contains(minus)) || (u.Unidad != null && u.Unidad.Nombre.ToLower().Contains(minus)));
+        var lista = await consulta.OrderBy(u => u.UnidadId == miUnidad ? 0 : 1).ThenBy(u => u.NombreCompleto).Take(500)
+            .Select(u => new { u.Id, nombre = u.NombreCompleto, u.Cargo, u.UnidadId, unidad = u.Unidad != null ? u.Unidad.Nombre : null }).ToListAsync(ct);
         var conFirma = (await Redaccion.ConPermisoAsync(db, Permisos.DocumentosFirmar, ct)).Select(p => p.Id).ToHashSet();
-        return Results.Ok(lista.Select(u => new { u.Id, u.nombre, u.Cargo, u.unidad, firma = conFirma.Contains(u.Id) }));
+        return Results.Ok(lista.Select(u => new { u.Id, u.nombre, u.Cargo, u.unidad, miUnidad = miUnidad != null && u.UnidadId == miUnidad, firma = conFirma.Contains(u.Id) }));
     }
 
     private static IResult Servicios(ClienteTranscripcion transcripcion, ClienteIa ia, IConfiguration config) => Results.Ok(EstadoServicios(transcripcion, ia, config));
