@@ -272,13 +272,18 @@ perder de qué trámite viene cada una.
   - la firma remota;
   - el agente;
   - los proveedores de ingreso OIDC.
-- **Transcripción de audio e IA (actas de reunión).** El servicio de **Integraciones › Transcripción de audio** (Azure AI
+- **Transcripción de audio e IA (minutas de reunión).** El servicio de **Integraciones › Transcripción de audio** (Azure AI
   Speech, Azure OpenAI o un servidor propio con Whisper) transcribe las grabaciones de las sesiones de los órganos
-  colegiados y también las de las **actas de reunión**. La propuesta del acta usa la IA de la organización. Sin
+  colegiados y también las de las **minutas de reunión**. La propuesta de la minuta usa la IA de la organización. Sin
   transcripción configurada, las personas pueden pegar la transcripción de Teams o Zoom. Sin IA, reciben la agenda para
-  redactar el acta a mano. Los avisos «Acta de reunión lista para revisar» y «Acta de reunión archivada» se ajustan en
-  **Plantillas de notificación**. Para que una persona firme actas de reunión necesita el permiso de firma de
+  redactar la minuta a mano. Los avisos «Minuta de reunión lista para revisar» y «Minuta de reunión archivada» se ajustan en
+  **Plantillas de notificación**. Para que una persona firme minutas de reunión necesita el permiso de firma de
   documentos.
+- **Plantilla de minuta.** El tipo documental **Minuta de reunión** (MIN) trae la plantilla «Minuta de reunión». Sus bloques
+  `{{minuta_datos}}`, `{{minuta_participantes}}`, `{{minuta_agenda}}`, `{{minuta_resumen}}`, `{{minuta_desarrollo}}`,
+  `{{minuta_acuerdos}}`, `{{minuta_pendientes}}` y `{{minuta_cierre}}` se pueden mover o quitar. También hay datos sueltos
+  para usar dentro de un texto: `{{minuta_titulo}}`, `{{minuta_fecha_reunion}}`, `{{minuta_hora_inicio}}`, `{{minuta_hora_fin}}`,
+  `{{minuta_lugar}}` y `{{minuta_modalidad}}`. La minuta no lleva destinatario.
 
   Los secretos se guardan cifrados, nunca se muestran y, si cambia el destino, se piden de nuevo. Cada integración
   tiene un botón de **prueba**.

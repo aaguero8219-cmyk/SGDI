@@ -37,7 +37,7 @@ type Bandeja = 'mios' | 'revisar' | 'firmar' | 'emitidos';
       <div><div class="ceja">Producción documental</div><h1>Redactar documento</h1>
         <p>Elija el tipo documental, llene los datos y escriba el cuerpo: el sistema lo arma con la plantilla, quien firma lo firma con firma digital y se envía.</p></div>
       @if (sesion.tiene('documentos.crear')) {
-        <div style="display:flex;gap:.5rem;flex-wrap:wrap"><a class="btn sec" routerLink="/actas-reunion"><app-icono nombre="mic" [tam]="16" />Acta de reunión</a>
+        <div style="display:flex;gap:.5rem;flex-wrap:wrap"><a class="btn sec" routerLink="/actas-reunion"><app-icono nombre="mic" [tam]="16" />Minuta de reunión</a>
           <button class="btn" type="button" (click)="abrirNuevo()"><app-icono nombre="plus" [tam]="16" />Nuevo documento</button></div> }
     </div>
     <section class="tarjeta">
@@ -82,8 +82,8 @@ type Bandeja = 'mios' | 'revisar' | 'firmar' | 'emitidos';
           }
           @if (!respondeA() && !filtro().trim()) {
             <div class="aviso-banda ia" style="margin-bottom:.6rem"><app-icono nombre="mic" />
-              <div><b>¿Es el acta de una reunión?</b> Grábela desde el sistema: la IA reconoce quién habla, propone los acuerdos y el acta se archiva sola.</div>
-              <a class="btn chico" routerLink="/actas-reunion" [queryParams]="{ nueva: 1 }" (click)="dlg.close()">Acta de reunión</a></div>
+              <div><b>¿Es la minuta de una reunión?</b> Grábela desde el sistema: la IA reconoce quién habla, propone los acuerdos y la minuta se archiva sola.</div>
+              <a class="btn chico" routerLink="/actas-reunion" [queryParams]="{ nueva: 1 }" (click)="dlg.close()">Minuta de reunión</a></div>
           }
           @if (modelos().length && !respondeA()) {
             <h3 class="grupo-tipos">Mis modelos</h3>

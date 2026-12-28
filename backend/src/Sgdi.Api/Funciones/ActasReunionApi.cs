@@ -25,10 +25,10 @@ using Sgdi.Infraestructura.Produccion;
 namespace Sgdi.Api.Funciones;
 
 /// <summary>
-/// Acta de reunión asistida: se preparan los datos (participantes y agenda), se graba la reunión desde el navegador o se sube
-/// el audio, el servicio de transcripción reconoce las voces y la IA propone el acta (puntos, acuerdos con responsable y plazo,
+/// Minuta de reunión asistida: se preparan los datos (participantes y agenda), se graba la reunión desde el navegador o se sube
+/// el audio, el servicio de transcripción reconoce las voces y la IA propone la minuta (puntos, acuerdos con responsable y plazo,
 /// pendientes). La persona corrige la propuesta y la pasa al borrador, que sigue la revisión y las firmas de siempre. Al
-/// emitirse, el acta queda en el expediente anual de actas de la unidad con la grabación y la transcripción como anexos.
+/// emitirse, la minuta queda en el expediente anual de actas de la unidad con la grabación y la transcripción como anexos.
 /// </summary>
 public static partial class ActasReunionApi
 {
@@ -41,8 +41,8 @@ public static partial class ActasReunionApi
     public sealed record SolicitudPropuesta([Required] PropuestaActaReunion Propuesta, Dictionary<string, string>? Hablantes);
     public sealed record SolicitudTexto([Required, MinLength(20), MaxLength(200_000)] string Texto);
 
-    /// <summary>Tipo documental del acta.</summary>
-    public const string TipoActa = "ACT";
+    /// <summary>Tipo documental de la minuta.</summary>
+    public const string TipoMinuta = "MIN";
     /// <summary>Máximo de una parte de la grabación del navegador (30 s de audio pesan unos 150 KB).</summary>
     public const long MaximoParte = 8L * 1024 * 1024;
     /// <summary>Máximo de un archivo subido (el servicio configurado puede aceptar menos).</summary>
@@ -63,7 +63,7 @@ public static partial class ActasReunionApi
 
     public static void Mapear(IEndpointRouteBuilder app)
     {
-        var g = app.MapGroup("/api/actas-reunion").WithTags("Producción · Actas de reunión");
+        var g = app.MapGroup("/api/actas-reunion").WithTags("Producción · Minutas de reunión");
         g.MapGet("/", Listar).RequierePermiso(Permisos.DocumentosCrear);
         g.MapGet("/servicios", Servicios).RequierePermiso(Permisos.DocumentosCrear);
         g.MapGet("/personas", Personas).RequierePermiso(Permisos.DocumentosCrear);
@@ -97,7 +97,7 @@ public static partial class ActasReunionApi
     }
 
     /// <summary>
-    /// Usuarios activos del sistema como posibles asistentes (primero los de la unidad de quien prepara el acta), con su cargo,
+    /// Usuarios activos del sistema como posibles asistentes (primero los de la unidad de quien prepara la minuta), con su cargo,
     /// unidad y si pueden firmar. Con «q» se filtran por nombre, usuario, cargo o unidad.
     /// </summary>
     private static async Task<IResult> Personas(string? q, HttpContext http, SgdiDbContext db, CancellationToken ct)
@@ -105,7 +105,7 @@ public static partial class ActasReunionApi
         var yo = http.User.IdObligatorio();
         var miUnidad = await db.Usuarios.AsNoTracking().Where(u => u.Id == yo).Select(u => u.UnidadId).FirstOrDefaultAsync(ct);
         var minus = (q ?? "").Trim().ToLowerInvariant();
-        var consulta = db.Usuarios.AsNoTracking().Where(u => u.Activo);
+        var consulta = db.Usuarios.AsNoTracking().Where(u => u.Activo && !u.Correo.EndsWith("@sistemas.invalid"));
         if (minus.Length > 0)
             consulta = consulta.Where(u => u.NombreCompleto.ToLower().Contains(minus) || u.NombreUsuario.ToLower().Contains(minus)
                 || (u.Cargo != null && u.Cargo.ToLower().Contains(minus)) || (u.Unidad != null && u.Unidad.Nombre.ToLower().Contains(minus)));
@@ -132,7 +132,7 @@ public static partial class ActasReunionApi
     {
         var yo = http.User.IdObligatorio();
         var a = await db.ActasReunion.FirstOrDefaultAsync(x => x.Id == id && x.CreadoPor == yo, ct);
-        return a is null ? (null, Respuestas.NoEncontrado("El acta")) : (a, null);
+        return a is null ? (null, Respuestas.NoEncontrado("La minuta")) : (a, null);
     }
 
     private static async Task<IResult> Ver(Guid id, HttpContext http, SgdiDbContext db, ClienteTranscripcion transcripcion, ClienteIa ia, IConfiguration config, CancellationToken ct)
@@ -178,28 +178,32 @@ public static partial class ActasReunionApi
         var zona = await parametros.TextoAsync(ClavesParametro.ZonaHoraria, ct) ?? "UTC";
         var fecha = s.Fecha ?? FechaLocal(ahora, zona);
 
-        // El acta va al expediente anual de actas de reunión de la unidad (se abre si no existe).
+        // La minuta va al expediente anual de minutas de reunión de la unidad (se abre si no existe).
         var (expedienteId, avisoExpediente) = yoUsuario.UnidadId is { } unidad
             ? await ExpedienteAnualAsync(db, acceso, consecutivos, productor, bitacora, yo, unidad, fecha.Year, reloj, ct) : (null, "Su cuenta no tiene unidad: elija el expediente en el documento.");
-        var plantilla = await db.Plantillas.AsNoTracking().Where(p => p.Activa && p.TipoDocumental == TipoActa).OrderByDescending(p => p.Predeterminada).ThenBy(p => p.Nombre)
+        var plantilla = await db.Plantillas.AsNoTracking().Where(p => p.Activa && p.TipoDocumental == TipoMinuta).OrderByDescending(p => p.Predeterminada).ThenBy(p => p.Nombre)
             .Select(p => (Guid?)p.Id).FirstOrDefaultAsync(ct);
         var (b, errorBorrador) = await Redaccion.NuevoAsync(new SolicitudNuevoBorrador(plantilla, s.Titulo.Trim(), expedienteId), yo, db, parametros, reloj, acceso, oficina,
-            almacenamiento, ct, TipoActa);
+            almacenamiento, ct, TipoMinuta);
         if (b is null) return errorBorrador!;
-        b.TipoDocumental = TipoActa;
+        b.TipoDocumental = TipoMinuta;
         b.Asunto = s.Titulo.Trim();
         b.CuerpoHtml ??= "";
         var acta = new ActaReunion
         {
             BorradorId = b.Id, Titulo = s.Titulo.Trim(), Fecha = fecha, HoraInicio = s.HoraInicio, Lugar = s.Lugar?.Trim(), Modalidad = s.Modalidad ?? "Presencial",
             UnidadId = yoUsuario.UnidadId, CreadoPor = yo,
-            // Quien la crea queda como secretaría de la reunión; los demás se agregan en la preparación.
-            Participantes = JsonSerializer.Serialize(new List<ParticipanteActa> { new(yo, yoUsuario.NombreCompleto, yoUsuario.Cargo, null, PapelesActa.Secretaria, "Presente") }, Json),
+            // Quien la crea queda como participante; los demás se agregan en la preparación.
+            Participantes = JsonSerializer.Serialize(new List<ParticipanteActa> { new(yo, yoUsuario.NombreCompleto, yoUsuario.Cargo, null, PapelesActa.Asistente, "Presente") }, Json),
         };
+        // El documento arranca con el esqueleto de la plantilla ya armado (sin variables a la vista); la propuesta lo completa después.
+        var modelo = plantilla is { } pid ? await db.Plantillas.AsNoTracking().Where(x => x.Id == pid).Select(x => x.Cuerpo).FirstOrDefaultAsync(ct) : null;
+        b.CuerpoHtml = CuerpoHtml.Depurar(Componer(modelo ?? ModeloPredeterminado, acta, new PropuestaActaReunion(null, [], [], [], [])));
+        b.Cuerpo = CuerpoHtml.Texto(b.CuerpoHtml);
         db.Borradores.Add(b);
         db.ActasReunion.Add(acta);
         await db.SaveChangesAsync(ct);
-        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "acta_reunion.creacion", Descripcion: $"Se preparó el acta de reunión «{acta.Titulo}».",
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "acta_reunion.creacion", Descripcion: $"Se preparó la minuta de reunión «{acta.Titulo}».",
             EntidadTipo: "ActaReunion", EntidadId: acta.Id.ToString(), Detalle: new { borrador = b.Id, expediente = expedienteId }), ct);
         return Results.Created($"/api/actas-reunion/{acta.Id}", new { acta.Id, borradorId = b.Id, aviso = avisoExpediente });
     }
@@ -208,16 +212,16 @@ public static partial class ActasReunionApi
     {
         var (a, error) = await CargarAsync(id, http, db, ct);
         if (a is null) return error!;
-        if (a.Estado == EstadoActaReunion.Archivada) return Respuestas.Error("El acta ya está archivada.", 409);
+        if (a.Estado == EstadoActaReunion.Archivada) return Respuestas.Error("La minuta ya está archivada.", 409);
         var b = await db.Borradores.FirstAsync(x => x.Id == a.BorradorId, ct);
-        if (b.Estado is not (EstadoBorrador.Borrador or EstadoBorrador.Devuelto)) return Respuestas.Error("El documento del acta ya se envió a firma: cambie los datos desde el documento.", 409);
+        if (b.Estado is not (EstadoBorrador.Borrador or EstadoBorrador.Devuelto)) return Respuestas.Error("El documento de la minuta ya se envió a firma: cambie los datos desde el documento.", 409);
         if (!PapelesActa.Modalidades.Contains(s.Modalidad)) return Respuestas.Validacion("modalidad", "Modalidad no válida.");
         if (s.HoraInicio is { Length: > 0 } hi && !HoraValida(hi)) return Respuestas.Validacion("horaInicio", "Use el formato HH:MM.");
         if (s.HoraFin is { Length: > 0 } hf && !HoraValida(hf)) return Respuestas.Validacion("horaFin", "Use el formato HH:MM.");
         var participantes = (s.Participantes ?? []).Where(p => !string.IsNullOrWhiteSpace(p.Nombre)).ToList();
         if (participantes.Count > MaxParticipantes) return Respuestas.Validacion("participantes", $"Hasta {MaxParticipantes} participantes.");
         if (participantes.FirstOrDefault(p => !PapelesActa.Todos.Contains(p.Papel) || !PapelesActa.Asistencias.Contains(p.Asistencia)) is not null)
-            return Respuestas.Validacion("participantes", "Papel o asistencia no válidos.");
+            return Respuestas.Validacion("participantes", "Asistencia no válida.");
         if (participantes.Any(p => p.Nombre.Length > 200 || p.Cargo?.Length > 200 || p.Entidad?.Length > 200))
             return Respuestas.Validacion("participantes", "Nombre, cargo y entidad: hasta 200 caracteres.");
         var internos = participantes.Where(p => p.UsuarioId is not null).Select(p => p.UsuarioId!.Value).Distinct().ToList();
@@ -226,7 +230,7 @@ public static partial class ActasReunionApi
         var agenda = (s.Agenda ?? []).Select(x => x.Trim()).Where(x => x.Length > 0).ToList();
         if (agenda.Count > MaxAgenda || agenda.Any(x => x.Length > 300)) return Respuestas.Validacion("agenda", $"Hasta {MaxAgenda} puntos de agenda de 300 caracteres.");
 
-        // Firmantes: del personal y con permiso de firma (firman como remitentes del acta). El primero la emite.
+        // Firmantes: del personal y con permiso de firma (firman como remitentes de la minuta). El primero la emite.
         var firmantes = (s.Firmantes ?? []).Distinct().ToList();
         if (firmantes.Count > 10) return Respuestas.Validacion("firmantes", "Hasta 10 personas firmantes.");
         if (firmantes.Count > 0)
@@ -249,8 +253,8 @@ public static partial class ActasReunionApi
         b.FirmanteId = firmantes.Count > 0 ? firmantes[0] : b.FirmanteId;
         b.FirmaEnOrden = s.FirmaEnOrden;
         b.Revision++;
-        // Quien firma debe poder agregar el acta al expediente de actas de la unidad.
-        if (b.ExpedienteId is { } eid) await DarAccesoExpedienteAsync(db, eid, firmantes, a.CreadoPor, "Firma actas de reunión de la unidad", reloj, ct);
+        // Quien firma debe poder agregar la minuta al expediente de minutas de la unidad.
+        if (b.ExpedienteId is { } eid) await DarAccesoExpedienteAsync(db, eid, firmantes, a.CreadoPor, "Firma minutas de reunión de la unidad", reloj, ct);
         await db.SaveChangesAsync(ct);
         return Results.NoContent();
     }
@@ -262,7 +266,7 @@ public static partial class ActasReunionApi
         var (a, error) = await CargarAsync(id, http, db, ct);
         if (a is null) return error!;
         if (a.Estado is EstadoActaReunion.Transcribiendo or EstadoActaReunion.Redactando or EstadoActaReunion.EnDocumento or EstadoActaReunion.Archivada)
-            return Respuestas.Error("El acta ya no admite una grabación nueva.", 409);
+            return Respuestas.Error("La minuta ya no admite una grabación nueva.", 409);
         // Una grabación nueva reemplaza a la anterior (y a las partes que hubieran quedado).
         await QuitarPartesAsync(db, almacenamiento, a.Id, ct);
         a.Estado = EstadoActaReunion.Grabando; a.ConsentimientoEn = reloj.GetUtcNow(); a.GrabacionIniciadaEn = a.ConsentimientoEn; a.Error = null;
@@ -328,7 +332,7 @@ public static partial class ActasReunionApi
         var (a, error) = await CargarAsync(id, http, db, ct);
         if (a is null) return error!;
         if (a.Estado is EstadoActaReunion.Transcribiendo or EstadoActaReunion.Redactando or EstadoActaReunion.EnDocumento or EstadoActaReunion.Archivada)
-            return Respuestas.Error("El acta ya no admite otra grabación.", 409);
+            return Respuestas.Error("La minuta ya no admite otra grabación.", 409);
         var ext = Path.GetExtension(archivo.FileName);
         if (!Formatos.TryGetValue(ext, out var tipo)) return Respuestas.Validacion("archivo", "Formato no admitido: use mp3, m4a, wav, webm, ogg, flac, aac o mp4.");
         var maximo = transcripcion.Configurado ? Math.Min(transcripcion.Maximo, MaximoArchivo) : MaximoArchivo;
@@ -355,13 +359,13 @@ public static partial class ActasReunionApi
         return Results.File(bytes, a.GrabacionTipo ?? "audio/webm", enableRangeProcessing: true);
     }
 
-    /// <summary>Vuelve a transcribir la grabación (si falló o se quiere repetir) o, con la transcripción hecha, solo vuelve a proponer el acta.</summary>
+    /// <summary>Vuelve a transcribir la grabación (si falló o se quiere repetir) o, con la transcripción hecha, solo vuelve a proponer la minuta.</summary>
     private static async Task<IResult> Procesar(Guid id, HttpContext http, SgdiDbContext db, ClienteTranscripcion transcripcion, ClienteIa ia, IConfiguration config, CancellationToken ct)
     {
         var (a, error) = await CargarAsync(id, http, db, ct);
         if (a is null) return error!;
-        if (a.Estado is EstadoActaReunion.Transcribiendo or EstadoActaReunion.Redactando) return Respuestas.Error("El acta ya se está procesando.", 409);
-        if (a.Estado is EstadoActaReunion.EnDocumento or EstadoActaReunion.Archivada) return Respuestas.Error("El acta ya pasó al documento.", 409);
+        if (a.Estado is EstadoActaReunion.Transcribiendo or EstadoActaReunion.Redactando) return Respuestas.Error("La minuta ya se está procesando.", 409);
+        if (a.Estado is EstadoActaReunion.EnDocumento or EstadoActaReunion.Archivada) return Respuestas.Error("La minuta ya pasó al documento.", 409);
         if (a.Segmentos is { Length: > 2 })
         {
             a.Estado = EstadoActaReunion.Redactando; a.Error = null; a.Intentos = 0;
@@ -373,13 +377,13 @@ public static partial class ActasReunionApi
         return await EncolarAsync(db, a, transcripcion, ia, config, ct);
     }
 
-    /// <summary>Sin grabación: se pega la transcripción de otra herramienta (Teams, Zoom) o las notas, y la IA propone el acta.</summary>
+    /// <summary>Sin grabación: se pega la transcripción de otra herramienta (Teams, Zoom) o las notas, y la IA propone la minuta.</summary>
     private static async Task<IResult> Texto(Guid id, SolicitudTexto s, HttpContext http, SgdiDbContext db, CancellationToken ct)
     {
         var (a, error) = await CargarAsync(id, http, db, ct);
         if (a is null) return error!;
         if (a.Estado is EstadoActaReunion.Transcribiendo or EstadoActaReunion.Redactando or EstadoActaReunion.EnDocumento or EstadoActaReunion.Archivada)
-            return Respuestas.Error("El acta no admite el texto en esta etapa.", 409);
+            return Respuestas.Error("La minuta no admite el texto en esta etapa.", 409);
         var (segmentos, hablantes) = SegmentosDeTexto(s.Texto, Participantes(a));
         if (segmentos.Count == 0) return Respuestas.Validacion("texto", "El texto no tiene contenido.");
         a.Segmentos = JsonSerializer.Serialize(segmentos, Json);
@@ -394,7 +398,7 @@ public static partial class ActasReunionApi
     {
         var (a, error) = await CargarAsync(id, http, db, ct);
         if (a is null) return error!;
-        if (a.Estado is EstadoActaReunion.Transcribiendo or EstadoActaReunion.Redactando or EstadoActaReunion.Archivada) return Respuestas.Error("El acta no admite cambios en esta etapa.", 409);
+        if (a.Estado is EstadoActaReunion.Transcribiendo or EstadoActaReunion.Redactando or EstadoActaReunion.Archivada) return Respuestas.Error("La minuta no admite cambios en esta etapa.", 409);
         var p = Limpiar(s.Propuesta);
         if (p.Puntos.Count > 60 || p.Acuerdos.Count > 100 || p.Pendientes.Count > 60) return Respuestas.Validacion("propuesta", "La propuesta tiene demasiados elementos.");
         if (JsonSerializer.Serialize(p, Json).Length > 400_000) return Respuestas.Validacion("propuesta", "La propuesta es demasiado larga.");
@@ -406,22 +410,24 @@ public static partial class ActasReunionApi
         return Results.NoContent();
     }
 
-    /// <summary>La propuesta revisada se escribe en el cuerpo del borrador del acta (con los datos, participantes y acuerdos).</summary>
+    /// <summary>La propuesta revisada se escribe en el cuerpo del borrador de la minuta (con los datos, participantes y acuerdos).</summary>
     private static async Task<IResult> PasarAlDocumento(Guid id, HttpContext http, SgdiDbContext db, IRegistroBitacora bitacora, CancellationToken ct)
     {
         var (a, error) = await CargarAsync(id, http, db, ct);
         if (a is null) return error!;
         if (a.Estado is EstadoActaReunion.Transcribiendo or EstadoActaReunion.Redactando) return Respuestas.Error("Espere a que termine la propuesta.", 409);
-        if (a.Estado == EstadoActaReunion.Archivada) return Respuestas.Error("El acta ya está archivada.", 409);
+        if (a.Estado == EstadoActaReunion.Archivada) return Respuestas.Error("La minuta ya está archivada.", 409);
         var b = await db.Borradores.FirstAsync(x => x.Id == a.BorradorId, ct);
-        if (b.Estado is not (EstadoBorrador.Borrador or EstadoBorrador.Devuelto)) return Respuestas.Error("El documento del acta ya se envió a firma.", 409);
+        if (b.Estado is not (EstadoBorrador.Borrador or EstadoBorrador.Devuelto)) return Respuestas.Error("El documento de la minuta ya se envió a firma.", 409);
         var propuesta = Propuesta(a) ?? new PropuestaActaReunion(null, Agenda(a).Select(t => new PuntoActaReunion(t, "", null)).ToList(), [], [], []);
-        b.CuerpoHtml = CuerpoHtml.Depurar(Html(a, propuesta));
+        // El contenido sigue el modelo de la plantilla del documento (ajustable); sin bloques de minuta, el predeterminado.
+        var modelo = b.PlantillaId is { } pid ? await db.Plantillas.AsNoTracking().Where(x => x.Id == pid).Select(x => x.Cuerpo).FirstOrDefaultAsync(ct) : null;
+        b.CuerpoHtml = CuerpoHtml.Depurar(Componer(modelo ?? ModeloPredeterminado, a, propuesta));
         b.Cuerpo = CuerpoHtml.Texto(b.CuerpoHtml);
         b.Titulo = a.Titulo; b.Asunto = a.Titulo; b.Revision++;
         a.Estado = EstadoActaReunion.EnDocumento;
         await db.SaveChangesAsync(ct);
-        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "acta_reunion.documento", Descripcion: $"La propuesta del acta «{a.Titulo}» se pasó al documento ({propuesta.Acuerdos.Count} acuerdos).",
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "acta_reunion.documento", Descripcion: $"La propuesta de la minuta «{a.Titulo}» se pasó al documento ({propuesta.Acuerdos.Count} acuerdos).",
             EntidadTipo: "ActaReunion", EntidadId: a.Id.ToString(), Detalle: new { borrador = b.Id, porIa = a.PropuestaPorIa }), ct);
         return Results.Ok(new { borradorId = b.Id });
     }
@@ -429,8 +435,8 @@ public static partial class ActasReunionApi
     // ── Archivo al emitir ──
 
     /// <summary>
-    /// Al emitirse el borrador de un acta de reunión: la grabación y la transcripción quedan como anexos confidenciales en el mismo
-    /// expediente, los participantes del personal reciben acceso y aviso, y el acta queda archivada. Si algo falla no se deshace la emisión.
+    /// Al emitirse el borrador de una minuta de reunión: la grabación y la transcripción quedan como anexos confidenciales en el mismo
+    /// expediente, los participantes del personal reciben acceso y aviso, y la minuta queda archivada. Si algo falla no se deshace la emisión.
     /// </summary>
     internal static async Task AlEmitirAsync(Guid borradorId, Guid documentoId, string codigo, Guid yo, IServiceProvider sp, CancellationToken ct)
     {
@@ -446,7 +452,7 @@ public static partial class ActasReunionApi
             var ahora = reloj.GetUtcNow();
             var doc = await db.Documentos.FirstAsync(d => d.Id == documentoId, ct);
             var internos = Participantes(a).Where(p => p.UsuarioId is not null).Select(p => p.UsuarioId!.Value).Append(a.CreadoPor).Distinct().ToList();
-            // El acta: la ven y descargan los participantes del personal.
+            // La minuta: la ven y descargan los participantes del personal.
             var yaTienen = await db.PermisosRecurso.Where(p => p.DocumentoId == doc.Id && p.UsuarioId != null).Select(p => p.UsuarioId!.Value).ToListAsync(ct);
             foreach (var u in internos.Except(yaTienen).Where(u => u != yo))
                 db.PermisosRecurso.Add(new PermisoRecurso { DocumentoId = doc.Id, UsuarioId = u, Nivel = NivelPermiso.Descargar, Motivo = "Participante de la reunión", OtorgadoPor = yo, CreadoEn = ahora });
@@ -457,7 +463,7 @@ public static partial class ActasReunionApi
                 using (var ms = new MemoryStream(contenido, writable: false)) g = await almacenamiento.GuardarAsync(ms, NivelesAcceso.Confidencial, ct);
                 var anexo = new Documento
                 {
-                    Codigo = await consecutivos.SiguienteAsync("documento", ct), Titulo = titulo, Asunto = $"Anexo del acta {codigo}", TipoDocumental = doc.TipoDocumental,
+                    Codigo = await consecutivos.SiguienteAsync("documento", ct), Titulo = titulo, Asunto = $"Anexo de la minuta {codigo}", TipoDocumental = doc.TipoDocumental,
                     NivelAcceso = NivelesAcceso.Confidencial, Soporte = "ELE", FechaDocumento = a.Fecha, ExpedienteId = doc.ExpedienteId, UnidadId = doc.UnidadId, CreadoPor = a.CreadoPor,
                     AreaProductoraId = doc.AreaProductoraId, ProcesoProductorId = doc.ProcesoProductorId, Serie = doc.Serie, Remitente = doc.Remitente,
                     Folio = doc.ExpedienteId is { } e ? await consecutivos.SiguienteFolioAsync(e, ct) : null,
@@ -470,7 +476,7 @@ public static partial class ActasReunionApi
                 foreach (var u in internos)
                     anexo.Permisos.Add(new PermisoRecurso { DocumentoId = anexo.Id, UsuarioId = u, Nivel = NivelPermiso.Descargar, Motivo = "Participante de la reunión", OtorgadoPor = yo, CreadoEn = ahora });
                 foreach (var f in RedaccionFormulario.RemitentesDe(await db.Borradores.AsNoTracking().FirstAsync(x => x.Id == borradorId, ct)).Except(internos))
-                    anexo.Permisos.Add(new PermisoRecurso { DocumentoId = anexo.Id, UsuarioId = f, Nivel = NivelPermiso.Descargar, Motivo = "Firmante del acta", OtorgadoPor = yo, CreadoEn = ahora });
+                    anexo.Permisos.Add(new PermisoRecurso { DocumentoId = anexo.Id, UsuarioId = f, Nivel = NivelPermiso.Descargar, Motivo = "Firmante de la minuta", OtorgadoPor = yo, CreadoEn = ahora });
                 db.Documentos.Add(anexo);
                 await db.SaveChangesAsync(ct);
                 return anexo.Id;
@@ -489,14 +495,14 @@ public static partial class ActasReunionApi
             a.Estado = EstadoActaReunion.Archivada; a.DocumentoId = documentoId; a.ArchivadaEn = ahora;
             await db.SaveChangesAsync(ct);
             await sp.GetRequiredService<IRegistroBitacora>().RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "acta_reunion.archivada",
-                Descripcion: $"El acta {codigo} «{a.Titulo}» quedó archivada con sus anexos.", EntidadTipo: "Documento", EntidadId: documentoId.ToString(),
+                Descripcion: $"La minuta {codigo} «{a.Titulo}» quedó archivada con sus anexos.", EntidadTipo: "Documento", EntidadId: documentoId.ToString(),
                 Detalle: new { acta = a.Id, grabacion = a.GrabacionDocumentoId, transcripcion = a.TranscripcionDocumentoId, expediente = doc.ExpedienteId }), ct);
-            await sp.GetRequiredService<ServicioNotificaciones>().AUsuariosAsync(internos, new Aviso("acta_reunion.archivada", $"Acta archivada: {codigo}",
-                $"El acta de «{a.Titulo}» ({a.Fecha:dd/MM/yyyy}) quedó emitida y archivada.", $"/documentos/{documentoId}"), yo, ct);
+            await sp.GetRequiredService<ServicioNotificaciones>().AUsuariosAsync(internos, new Aviso("acta_reunion.archivada", $"Minuta archivada: {codigo}",
+                $"La minuta de «{a.Titulo}» ({a.Fecha:dd/MM/yyyy}) quedó emitida y archivada.", $"/documentos/{documentoId}"), yo, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            log.LogError(ex, "No se pudieron archivar los anexos del acta de reunión {Acta}.", a.Id);
+            log.LogError(ex, "No se pudieron archivar los anexos de la minuta de reunión {Acta}.", a.Id);
         }
     }
 
@@ -541,7 +547,7 @@ public static partial class ActasReunionApi
         foreach (var p in partes) await almacenamiento.EliminarArchivoAsync(p.Archivo, CancellationToken.None);
     }
 
-    /// <summary>Expediente «Actas de reunión {año} · {unidad}»: se busca por su clave y, si no existe, se abre (con la serie de actas si está en el cuadro).</summary>
+    /// <summary>Expediente «Minutas de reunión {año} · {unidad}»: se busca por su clave y, si no existe, se abre (con la serie de actas si está en el cuadro).</summary>
     internal static async Task<(Guid? Id, string? Aviso)> ExpedienteAnualAsync(SgdiDbContext db, ControlAccesoDocumentos acceso, ServicioConsecutivos consecutivos,
         ServicioProductor productor, IRegistroBitacora bitacora, Guid yo, Guid unidad, int anio, TimeProvider reloj, CancellationToken ct)
     {
@@ -553,11 +559,11 @@ public static partial class ActasReunionApi
             var serie = await db.Clasificacion.AnyAsync(n => n.Codigo == "ACTA" && n.Activo && n.Tipo != Dominio.Archivo.TipoNodoClasificacion.Seccion, ct) ? "ACTA" : null;
             var r = await productor.ResolverAsync(null, null, null, unidad, serie, ct);
             if (!r.Ok && serie is not null) { serie = null; r = await productor.ResolverAsync(null, null, null, unidad, null, ct); }
-            if (!r.Ok) return (null, $"No se pudo abrir el expediente de actas de la unidad ({r.Error}). Elija el expediente en el documento.");
+            if (!r.Ok) return (null, $"No se pudo abrir el expediente de minutas de la unidad ({r.Error}). Elija el expediente en el documento.");
             var e = new Expediente
             {
-                Codigo = await consecutivos.SiguienteAsync("expediente", ct), Titulo = $"Actas de reunión {anio} · {nombreUnidad}",
-                Descripcion = "Actas de las reuniones de la unidad, con sus grabaciones y transcripciones (se abre solo con la primera acta del año).",
+                Codigo = await consecutivos.SiguienteAsync("expediente", ct), Titulo = $"Minutas de reunión {anio} · {nombreUnidad}",
+                Descripcion = "Minutas de las reuniones de la unidad, con sus grabaciones y transcripciones (se abre solo con la primera minuta del año).",
                 Serie = serie, NivelAcceso = NivelesAcceso.Interno, UnidadId = unidad, ResponsableId = yo, CreadoPor = yo, AreaProductoraId = r.AreaId, ProcesoProductorId = r.ProcesoId,
                 ClaveExterna = clave,
             };
@@ -567,10 +573,10 @@ public static partial class ActasReunionApi
                 EntidadTipo: "Expediente", EntidadId: e.Id.ToString()), ct);
             id = e.Id;
         }
-        // Quien prepara el acta debe poder agregarle documentos.
+        // Quien prepara la minuta debe poder agregarle documentos.
         if (await acceso.NivelExpedienteAsync((await acceso.SolicitanteAsync(yo, ct)).SinPrestamos(), id.Value, ct) < NivelPermiso.Editar)
         {
-            await DarAccesoExpedienteAsync(db, id.Value, [yo], yo, "Prepara actas de reunión de la unidad", reloj, ct);
+            await DarAccesoExpedienteAsync(db, id.Value, [yo], yo, "Prepara minutas de reunión de la unidad", reloj, ct);
             await db.SaveChangesAsync(ct);
         }
         return (id, null);
@@ -672,57 +678,97 @@ public static partial class ActasReunionApi
         var hablantes = Hablantes(a);
         var sb = new StringBuilder();
         sb.AppendLine($"Transcripción de la reunión «{a.Titulo}» del {a.Fecha:dd/MM/yyyy}");
-        sb.AppendLine("Generada automáticamente a partir de la grabación; el acta firmada es el documento oficial.");
+        sb.AppendLine("Generada automáticamente a partir de la grabación; la minuta firmada es el documento oficial.");
         sb.AppendLine();
         foreach (var t in TranscripcionActasApi.Turnos(Segmentos(a)))
             sb.AppendLine($"[{TranscripcionActasApi.Marca(t.Inicio)}] {(t.Hablante is null ? "" : (hablantes.GetValueOrDefault(t.Hablante) ?? $"Voz {t.Hablante}") + ": ")}{t.Texto}");
         return sb.ToString();
     }
 
-    /// <summary>Cuerpo del acta (HTML depurable): datos, participantes, agenda, desarrollo, acuerdos y pendientes.</summary>
-    internal static string Html(ActaReunion a, PropuestaActaReunion p)
+    /// <summary>Cuerpo de la minuta (HTML depurable): datos, participantes, agenda, desarrollo, acuerdos y pendientes.</summary>
+    /// <summary>
+    /// Modelo predeterminado del contenido de la minuta (el de la plantilla «Minuta de reunión» que se siembra). La organización lo
+    /// ajusta en Administración › Tipos documentales › Plantillas: puede mover, quitar o rodear de texto los bloques {{minuta_…}}.
+    /// Las líneas con datos del encabezado ({{consecutivo}}, {{fecha}}, {{asunto}}…) las pone el sistema arriba del documento.
+    /// </summary>
+    public const string ModeloPredeterminado = Semilla.ModeloMinuta;
+
+    /// <summary>Variables propias de la plantilla de minuta: bloques (párrafo propio) y datos sueltos (dentro de un texto).</summary>
+    public static readonly IReadOnlyList<(string Nombre, string Descripcion)> VariablesMinuta =
+    [
+        ("minuta_datos", "Minuta: fecha, hora, lugar y modalidad en una línea"), ("minuta_participantes", "Minuta: tabla de participantes y asistencia"),
+        ("minuta_agenda", "Minuta: puntos de agenda numerados"), ("minuta_resumen", "Minuta: resumen de la reunión"),
+        ("minuta_desarrollo", "Minuta: desarrollo por punto"), ("minuta_acuerdos", "Minuta: tabla de acuerdos con responsable y plazo"),
+        ("minuta_pendientes", "Minuta: temas pendientes"), ("minuta_cierre", "Minuta: frase de cierre con la hora de fin"),
+        ("minuta_titulo", "Minuta: nombre de la reunión"), ("minuta_fecha_reunion", "Minuta: fecha de la reunión"),
+        ("minuta_hora_inicio", "Minuta: hora de inicio"), ("minuta_hora_fin", "Minuta: hora de fin"),
+        ("minuta_lugar", "Minuta: lugar o enlace"), ("minuta_modalidad", "Minuta: modalidad (presencial, virtual o mixta)"),
+    ];
+
+    private static readonly string[] Bloques = ["minuta_datos", "minuta_participantes", "minuta_agenda", "minuta_resumen", "minuta_desarrollo", "minuta_acuerdos", "minuta_pendientes", "minuta_cierre"];
+
+    /// <summary>¿El texto de una plantilla trae bloques de minuta?</summary>
+    public static bool EsModeloMinuta(string? modelo) => modelo is not null && modelo.Contains("{{minuta_", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>La minuta con el modelo predeterminado.</summary>
+    internal static string Html(ActaReunion a, PropuestaActaReunion p) => Componer(ModeloPredeterminado, a, p);
+
+    /// <summary>
+    /// Arma el cuerpo de la minuta con el modelo de la plantilla: los bloques se reemplazan por su contenido; un título en negrita
+    /// justo antes de un bloque se vuelve encabezado y, si el bloque queda vacío (sin resumen o sin pendientes), se quitan los dos.
+    /// </summary>
+    internal static string Componer(string modelo, ActaReunion a, PropuestaActaReunion p)
+    {
+        if (!EsModeloMinuta(modelo)) modelo = ModeloPredeterminado;
+        var contenido = ContenidoBloques(a, p);
+        var vars = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["minuta_titulo"] = a.Titulo, ["minuta_fecha_reunion"] = a.Fecha.ToString("dd/MM/yyyy"), ["minuta_hora_inicio"] = a.HoraInicio ?? "",
+            ["minuta_hora_fin"] = a.HoraFin ?? "", ["minuta_lugar"] = a.Lugar ?? "", ["minuta_modalidad"] = a.Modalidad,
+        };
+        foreach (var b in Bloques) vars[b] = "MINUTABLOQUE" + b.ToUpperInvariant();
+        var html = RedaccionFormulario.CuerpoDesdeModelo(modelo, vars);
+        // Cada bloque va fuera de párrafo (son tablas, listas o varios párrafos).
+        html = Regex.Replace(html, @"(?:<br\s*/?>\s*)?MINUTABLOQUE(MINUTA_[A-Z_]+)(?:\s*<br\s*/?>)?", m => $"</p>§{m.Groups[1].Value.ToLowerInvariant()}§<p>");
+        html = Regex.Replace(html, @"<p>\s*</p>", "");
+        html = Regex.Replace(html, @"<p>\s*<strong>([^<]{1,150})</strong>\s*</p>\s*§(minuta_[a-z_]+)§", m =>
+            contenido.GetValueOrDefault(m.Groups[2].Value) is { Length: > 0 } ? $"<h3>{m.Groups[1].Value}</h3>§{m.Groups[2].Value}§" : "");
+        html = Regex.Replace(html, @"§(minuta_[a-z_]+)§", m => contenido.GetValueOrDefault(m.Groups[1].Value) ?? "");
+        return html;
+    }
+
+    private static Dictionary<string, string> ContenidoBloques(ActaReunion a, PropuestaActaReunion p)
     {
         static string E(string? s) => WebUtility.HtmlEncode(s ?? "");
         static string Parrafos(string s) => string.Join("", s.Replace("\r\n", "\n").Split("\n\n", StringSplitOptions.RemoveEmptyEntries).Select(x => $"<p>{E(x.Trim()).Replace("\n", "<br>")}</p>"));
-        var sb = new StringBuilder();
+        var r = new Dictionary<string, string>();
         var hora = a.HoraInicio is null ? "" : a.HoraFin is null ? $" · <strong>Hora:</strong> {E(a.HoraInicio)}" : $" · <strong>Hora:</strong> de {E(a.HoraInicio)} a {E(a.HoraFin)}";
-        sb.Append($"<p><strong>Fecha:</strong> {a.Fecha:dd/MM/yyyy}{hora}{(a.Lugar is null ? "" : $" · <strong>Lugar:</strong> {E(a.Lugar)}")} · <strong>Modalidad:</strong> {E(a.Modalidad)}</p>");
+        r["minuta_datos"] = $"<p><strong>Fecha:</strong> {a.Fecha:dd/MM/yyyy}{hora}{(a.Lugar is null ? "" : $" · <strong>Lugar:</strong> {E(a.Lugar)}")} · <strong>Modalidad:</strong> {E(a.Modalidad)}</p>";
         var participantes = Participantes(a);
-        if (participantes.Count > 0)
-        {
-            sb.Append("<h3>Participantes</h3><table><thead><tr><th>Nombre</th><th>Cargo o entidad</th><th>Papel</th><th>Asistencia</th></tr></thead><tbody>");
-            foreach (var x in participantes.OrderBy(x => x.Papel switch { PapelesActa.Preside => 0, PapelesActa.Secretaria => 1, PapelesActa.Asistente => 2, _ => 3 }))
-                sb.Append($"<tr><td>{E(x.Nombre)}</td><td>{E(string.Join(", ", new[] { x.Cargo, x.Entidad }.Where(c => !string.IsNullOrWhiteSpace(c))))}</td><td>{E(x.Papel)}</td><td>{E(x.Asistencia)}</td></tr>");
-            sb.Append("</tbody></table>");
-        }
+        r["minuta_participantes"] = participantes.Count == 0 ? "" :
+            "<table><thead><tr><th>Nombre</th><th>Cargo o entidad</th><th>Asistencia</th></tr></thead><tbody>"
+            + string.Concat(participantes.Select(x => $"<tr><td>{E(x.Nombre)}</td><td>{E(string.Join(", ", new[] { x.Cargo, x.Entidad }.Where(c => !string.IsNullOrWhiteSpace(c))))}</td><td>{E(x.Asistencia)}</td></tr>"))
+            + "</tbody></table>";
         var agenda = Agenda(a);
-        if (agenda.Count > 0) sb.Append("<h3>Agenda</h3><ol>").Append(string.Join("", agenda.Select(x => $"<li>{E(x)}</li>"))).Append("</ol>");
-        if (p.Resumen is { Length: > 0 } r) sb.Append("<h3>Resumen</h3>").Append(Parrafos(r));
-        if (p.Puntos.Count > 0)
-        {
-            sb.Append("<h3>Desarrollo</h3>");
-            var i = 0;
-            foreach (var x in p.Puntos) sb.Append($"<h4>{++i}. {E(x.Titulo)}</h4>").Append(Parrafos(x.Desarrollo.Length > 0 ? x.Desarrollo : "[Completar el desarrollo de este punto.]"));
-        }
-        sb.Append("<h3>Acuerdos</h3>");
-        if (p.Acuerdos.Count == 0) sb.Append("<p>No se tomaron acuerdos.</p>");
-        else
-        {
-            sb.Append("<table><thead><tr><th>N.º</th><th>Acuerdo</th><th>Responsable</th><th>Plazo</th></tr></thead><tbody>");
-            var i = 0;
-            foreach (var x in p.Acuerdos) sb.Append($"<tr><td>{++i}</td><td>{E(x.Texto)}</td><td>{E(x.Responsable ?? "[Por definir]")}</td><td>{E(x.Plazo ?? "[Por definir]")}</td></tr>");
-            sb.Append("</tbody></table>");
-        }
-        if (p.Pendientes.Count > 0) sb.Append("<h3>Temas pendientes</h3><ul>").Append(string.Join("", p.Pendientes.Select(x => $"<li>{E(x)}</li>"))).Append("</ul>");
-        sb.Append($"<p>Sin más asuntos que tratar, se levanta la reunión{(a.HoraFin is null ? "" : $" a las {E(a.HoraFin)}")}.</p>");
-        return sb.ToString();
+        r["minuta_agenda"] = agenda.Count == 0 ? "" : "<ol>" + string.Concat(agenda.Select(x => $"<li>{E(x)}</li>")) + "</ol>";
+        r["minuta_resumen"] = p.Resumen is { Length: > 0 } res ? Parrafos(res) : "";
+        var n = 0;
+        r["minuta_desarrollo"] = string.Concat(p.Puntos.Select(x => $"<h4>{++n}. {E(x.Titulo)}</h4>" + Parrafos(x.Desarrollo.Length > 0 ? x.Desarrollo : "[Completar el desarrollo de este punto.]")));
+        n = 0;
+        r["minuta_acuerdos"] = p.Acuerdos.Count == 0 ? "<p>No se tomaron acuerdos.</p>" :
+            "<table><thead><tr><th>N.º</th><th>Acuerdo</th><th>Responsable</th><th>Plazo</th></tr></thead><tbody>"
+            + string.Concat(p.Acuerdos.Select(x => $"<tr><td>{++n}</td><td>{E(x.Texto)}</td><td>{E(x.Responsable ?? "[Por definir]")}</td><td>{E(x.Plazo ?? "[Por definir]")}</td></tr>"))
+            + "</tbody></table>";
+        r["minuta_pendientes"] = p.Pendientes.Count == 0 ? "" : "<ul>" + string.Concat(p.Pendientes.Select(x => $"<li>{E(x)}</li>")) + "</ul>";
+        r["minuta_cierre"] = $"<p>Sin más asuntos que tratar, se levanta la reunión{(a.HoraFin is null ? "" : $" a las {E(a.HoraFin)}")}.</p>";
+        return r;
     }
 
     // ── Propuesta de la IA ──
 
     internal const string InstruccionesIa =
-        "Eres la secretaría de actas de una institución pública costarricense. Recibes los datos de una reunión (participantes y agenda) y su transcripción por voces, " +
-        "con la marca de tiempo en segundos de cada intervención. Redacta la propuesta del acta en español formal e impersonal (\"se acuerda\", \"se informa\"). " +
+        "Eres la secretaría que redacta las minutas de reunión de una institución pública costarricense. Recibes los datos de una reunión (participantes y agenda) y su transcripción por voces, " +
+        "con la marca de tiempo en segundos de cada intervención. Redacta la propuesta de la minuta en español formal e impersonal (\"se acuerda\", \"se informa\"). " +
         "No inventes nada: si un dato (responsable, plazo, cifra) no se dijo, déjalo en null y agrégalo a \"faltantes\". " +
         "Devuelve SOLO un JSON con esta forma: {\"hablantes\": {\"<voz>\": \"<nombre del participante>\"} (solo si se deduce con claridad, por ejemplo porque se presentan o los llaman por su nombre), " +
         "\"resumen\": string (3 a 6 líneas), \"puntos\": [{\"titulo\": string, \"desarrollo\": string, \"segundo\": number|null}], " +
@@ -736,7 +782,7 @@ public static partial class ActasReunionApi
         sb.AppendLine($"Reunión: {a.Titulo}. Fecha: {a.Fecha:dd/MM/yyyy}. Modalidad: {a.Modalidad}.");
         sb.AppendLine(a.Literal ? "Estilo: desarrollo detallado, cercano a lo literal en las intervenciones importantes." : "Estilo: desarrollo resumido de cada punto.");
         sb.AppendLine("Participantes:");
-        foreach (var p in Participantes(a)) sb.AppendLine($"- {p.Nombre}{(p.Cargo is null ? "" : $", {p.Cargo}")}{(p.Entidad is null ? "" : $" ({p.Entidad})")} · {p.Papel} · {p.Asistencia}");
+        foreach (var p in Participantes(a)) sb.AppendLine($"- {p.Nombre}{(p.Cargo is null ? "" : $", {p.Cargo}")}{(p.Entidad is null ? "" : $" ({p.Entidad})")} · {p.Asistencia}");
         var agenda = Agenda(a);
         if (agenda.Count > 0) { sb.AppendLine("Agenda:"); for (var i = 0; i < agenda.Count; i++) sb.AppendLine($"{i + 1}. {agenda[i]}"); }
         var hablantes = Hablantes(a);

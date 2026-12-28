@@ -81,6 +81,39 @@ public class PruebasActasReunion
     }
 
     [Fact]
+    public void La_plantilla_ajustable_ordena_los_bloques_y_respeta_el_texto_propio()
+    {
+        var p = new PropuestaActaReunion(null, [new PuntoActaReunion("Avance", "Se informa el avance.", null)],
+            [new AcuerdoActaReunion("Enviar el informe.", "José Chaves", "15 días", null)], [], []);
+        // Modelo de una organización: acuerdos primero, texto propio y sin agenda ni desarrollo.
+        var modelo = "**{{consecutivo}}**\n\nMinuta de «{{minuta_titulo}}» ({{minuta_modalidad}}).\n\n**Compromisos**\n\n{{minuta_acuerdos}}\n\n**Asistentes**\n\n{{minuta_participantes}}\n\n**Resumen**\n\n{{minuta_resumen}}\n\nRedactado por la secretaría.";
+        var html = System.Net.WebUtility.HtmlDecode(ActasReunionApi.Componer(modelo, Acta(), p));
+        Assert.Contains("Minuta de «Reunión de coordinación» (Mixta).", html);
+        Assert.True(html.IndexOf("<h3>Compromisos</h3>") < html.IndexOf("<h3>Asistentes</h3>"));
+        Assert.Contains("Enviar el informe.", html);
+        Assert.Contains("Laura Méndez", html);
+        // Sin resumen, su título se quita junto con el bloque; lo que no está en el modelo no aparece.
+        Assert.DoesNotContain("Resumen", html);
+        Assert.DoesNotContain("Avance", html);
+        Assert.DoesNotContain("{{", html);
+        Assert.DoesNotContain("MINUTABLOQUE", html);
+        Assert.Contains("Redactado por la secretaría.", html);
+        Assert.DoesNotContain("<p></p>", html);
+    }
+
+    [Fact]
+    public void Una_plantilla_sin_bloques_de_minuta_usa_el_modelo_predeterminado()
+    {
+        var p = new PropuestaActaReunion("Resumen breve.", [], [], ["Definir fecha"], []);
+        var html = System.Net.WebUtility.HtmlDecode(ActasReunionApi.Componer("Texto viejo de acta sin variables.", Acta(), p));
+        Assert.DoesNotContain("Texto viejo", html);
+        Assert.Contains("<h3>Participantes</h3>", html);
+        Assert.Contains("<h3>Temas pendientes</h3>", html);
+        Assert.Contains("Definir fecha", html);
+        Assert.Equal(ActasReunionApi.ModeloPredeterminado, Sgdi.Infraestructura.Datos.Semilla.ModeloMinuta);
+    }
+
+    [Fact]
     public void Sin_acuerdos_el_acta_lo_dice()
     {
         var html = ActasReunionApi.Html(Acta(), new PropuestaActaReunion(null, [], [], [], []));
@@ -140,7 +173,7 @@ public class PruebasActasReunion
         var (seg, _) = ActasReunionApi.SegmentosDeTexto("[00:00:30] Ana Rojas: Iniciamos.", ActasReunionApi.Participantes(a));
         a.Segmentos = JsonSerializer.Serialize(seg, ActasReunionApi.Json);
         var datos = ActasReunionApi.DatosParaIa(a);
-        Assert.Contains("Laura Méndez, Consultora (Proveedor S. A.) · Invitado · Presente", datos);
+        Assert.Contains("Laura Méndez, Consultora (Proveedor S. A.) · Presente", datos);
         Assert.Contains("2. Presupuesto 2027", datos);
         Assert.Contains("30 · 1: Iniciamos.", datos);
     }

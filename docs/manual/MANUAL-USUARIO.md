@@ -209,16 +209,16 @@ ajustar. Si guarda otro con el mismo nombre, lo reemplaza; la «x» lo quita de 
 Cualquier persona puede comprobar un documento emitido en la página pública de verificación, con el código impreso o
 subiendo el archivo.
 
-### Actas de reunión con grabación e IA
+### Minutas de reunión con grabación e IA
 
-**Trabajo › Redactar documento › Acta de reunión** (o **Producción documental › Actas de reunión**). Sirve para las
+**Trabajo › Redactar documento › Minuta de reunión** (o **Producción documental › Minutas de reunión**). Sirve para las
 reuniones de unidades, comisiones y equipos; las sesiones de Junta Directiva o Concejo siguen en **Sesiones y actas**.
 
 1. **Preparar**: nombre de la reunión, fecha, hora, lugar y modalidad. Marque a los **participantes** en la lista de
    **usuarios del sistema**: aparecen primero los de su unidad, se filtran por nombre, cargo o unidad, y **Agregar a toda
    mi unidad** los suma de una vez. A quien no tiene cuenta (invitados, proveedores, otras instituciones) agréguelo a
-   mano en **Persona externa**, con nombre, cargo e institución. Indique quién **preside**, quién hace de
-   **secretaría** y la asistencia. Anote los **puntos de agenda**: la IA ordena el acta según ellos. Si quiere un
+   mano en **Persona externa**, con nombre, cargo e institución. Indique la asistencia de cada persona. Anote los **puntos de agenda**: escriba cada uno y pulse **Enter**; puede pegar una lista (un punto por línea), y
+   reordenarlos con las flechas. La IA ordena la minuta según ellos. Si quiere un
    desarrollo detallado, casi literal, marque la casilla correspondiente; si no, la IA resume cada punto.
 2. **Grabar**: confirme que avisó a los participantes que la reunión se graba y pulse el **botón rojo**. Funciona en la
    computadora y en el celular. Puede **pausar** y **reanudar**; el contador, el medidor del micrófono y las partes
@@ -228,21 +228,29 @@ reuniones de unidades, comisiones y equipos; las sesiones de Junta Directiva o C
    - También puede **subir el audio** (grabación del celular o de Teams) o **pegar la transcripción** de Teams o Zoom
      («[00:01:05] Nombre: texto») o sus notas.
 3. **Revisar**: a la izquierda, la transcripción por voces. Indique **quién es cada voz** si la IA no lo dedujo, y pulse
-   cualquier **marca de tiempo** para escuchar ese momento. A la derecha, la **propuesta del acta**: resumen, **acuerdos
+   cualquier **marca de tiempo** para escuchar ese momento. A la derecha, la **propuesta de la minuta**: resumen, **acuerdos
    con responsable y plazo**, desarrollo por punto y temas pendientes. El recuadro **Datos por completar** muestra lo que
    no se dijo en la reunión (la IA no inventa datos). Todo es editable; **Volver a proponer** rehace la propuesta.
-4. **Firmas y documento**: marque quiénes firman (**Preside y secretaría** o **Todos los presentes**, con permiso de
-   firma) y el orden. **Pasar al documento y revisar** abre el acta en la redacción, ya armada con los datos, los
+4. **Firmas y documento**: marque quiénes firman (o **Todos los presentes** con permiso de firma) y el
+   orden. **Pasar al documento y revisar** abre la minuta en la redacción, ya armada con los datos, los
    participantes, la agenda, el desarrollo y la tabla de acuerdos. Desde ahí se revisa, se emite y se firma como
    cualquier documento.
 
-**Archivo automático.** La primera acta del año abre el expediente **«Actas de reunión {año} · {unidad}»**. Al emitirse,
-el acta queda ahí con la **grabación** y la **transcripción** como anexos **confidenciales**. Los participantes del
+**Plantilla ajustable.** La minuta es un tipo documental propio, **Minuta de reunión**, con su plantilla en
+**Administración › Tipos documentales › Plantillas**. Ahí se ajustan el encabezado y el texto, y se ordenan los bloques
+que el sistema llena: `{{minuta_participantes}}`, `{{minuta_agenda}}`, `{{minuta_acuerdos}}` y los demás. Un título en
+negrita justo antes de un bloque se vuelve encabezado y desaparece si el bloque queda vacío.
+
+**Micrófono.** La primera vez, el navegador pregunta si permite el micrófono: elija **Permitir**. Si lo bloqueó, pulse
+el candado de la barra de direcciones, cambie **Micrófono** a **Permitir** y recargue la página.
+
+**Archivo automático.** La primera minuta del año abre el expediente **«Minutas de reunión {año} · {unidad}»**. Al emitirse,
+la minuta queda ahí con la **grabación** y la **transcripción** como anexos **confidenciales**. Los participantes del
 personal reciben aviso y acceso; si alguna persona firmante es de otra unidad, recibe acceso al expediente para poder
 emitirla.
 
 > La transcripción usa el servicio configurado en **Integraciones › Transcripción de audio**, y la propuesta usa la IA
-> de la organización. Un acta **confidencial o restringida** solo se transcribe con un servidor propio y no se envía a
+> de la organización. Una minuta **confidencial o restringida** solo se transcribe con un servidor propio y no se envía a
 > la IA. En el sitio de demostración, la transcripción y la propuesta son de ejemplo.
 
 ### Tipos documentales (administración)

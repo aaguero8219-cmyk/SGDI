@@ -74,7 +74,7 @@ public static class Redaccion
     {
         var p = app.MapGroup("/api/plantillas").WithTags("Producción documental");
         p.MapGet("/", ListarPlantillas).RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.PlantillasGestionar);
-        p.MapGet("/variables", () => Results.Ok(VariablesPlantilla.Disponibles.Select(v => new { nombre = v.Nombre, descripcion = v.Descripcion })))
+        p.MapGet("/variables", () => Results.Ok(VariablesPlantilla.Disponibles.Concat(ActasReunionApi.VariablesMinuta).Select(v => new { nombre = v.Nombre, descripcion = v.Descripcion })))
             .RequiereAlgunPermiso(Permisos.DocumentosCrear, Permisos.PlantillasGestionar);
         p.MapPost("/", CrearPlantilla).RequierePermiso(Permisos.PlantillasGestionar);
         p.MapPut("/{id:guid}", EditarPlantilla).RequierePermiso(Permisos.PlantillasGestionar);
@@ -134,7 +134,7 @@ public static class Redaccion
         if (s.MargenesFondo is { Validos: false }) return Respuestas.Validacion("margenesFondo", $"Márgenes no válidos: entre 0 y {MargenesPagina.Maximo} cm, dejando espacio para el texto.");
         var propias = (s.Campos ?? []).Select(c => c.Clave.Trim()).Append(CuerpoHtml.Variable).Append(DocumentoWord.VariableFirma).ToHashSet();
         var desconocidas = VariablesPlantilla.Pendientes(s.Cuerpo)
-            .Where(v => !propias.Contains(v.ToLowerInvariant()) && VariablesPlantilla.Disponibles.All(d => d.Nombre != v.ToLowerInvariant())).ToList();
+            .Where(v => !propias.Contains(v.ToLowerInvariant()) && VariablesPlantilla.Disponibles.Concat(ActasReunionApi.VariablesMinuta).All(d => d.Nombre != v.ToLowerInvariant())).ToList();
         if (desconocidas.Count > 0) return Respuestas.Validacion("cuerpo", $"Variables desconocidas: {string.Join(", ", desconocidas.Select(v => "{{" + v + "}}"))}.");
         return null;
     }

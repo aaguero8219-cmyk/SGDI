@@ -92,6 +92,10 @@ const MODELOS: Record<string, Modelo> = {
       { clave: 'asistentes', etiqueta: 'Asistentes', tipo: 'TextoLargo', obligatorio: true, ayuda: 'Nombre y cargo, uno por línea.' }],
     cuerpo: '**ACTA {{consecutivo}}**\n\n{{lugar}}, {{fecha}}\n\n**De:** {{remitente}}\n\n**Para:** {{destinatario}}\n\n**Asunto:** {{asunto}}\n\n**Fecha de la sesión:** {{fecha_sesion}}\n\n**Hora de inicio:** {{hora_inicio}}\n\n**Lugar:** {{lugar_sesion}}\n\n**Asistentes**\n\n{{asistentes}}\n\n**Desarrollo y acuerdos**\n\n{{cuerpo}}',
   },
+  MIN: {
+    campos: [],
+    cuerpo: '**MINUTA DE REUNIÓN {{consecutivo}}**\n\n{{lugar}}, {{fecha}}\n\n**De:** {{remitente}}\n\n**Asunto:** {{asunto}}\n\n{{minuta_datos}}\n\n**Participantes**\n\n{{minuta_participantes}}\n\n**Agenda**\n\n{{minuta_agenda}}\n\n**Resumen**\n\n{{minuta_resumen}}\n\n**Desarrollo**\n\n{{minuta_desarrollo}}\n\n**Acuerdos**\n\n{{minuta_acuerdos}}\n\n**Temas pendientes**\n\n{{minuta_pendientes}}\n\n{{minuta_cierre}}',
+  },
   INF: {
     campos: [{ clave: 'periodo', etiqueta: 'Período del informe', tipo: 'Texto', obligatorio: false }],
     cuerpo: '**INFORME {{consecutivo}}**\n\nPARA: {{destinatario}}\nDE: {{remitente}}\nFECHA: {{fecha}}\nASUNTO: {{asunto}}\n\n**Período:** {{periodo}}\n\n{{cuerpo}}',
@@ -696,7 +700,8 @@ export class Plantillas {
     const f = this.form();
     if (!f) return [];
     const usadas = this.usadasEn(f.cuerpo);
-    return OBLIGATORIOS.map((o) => ({ nombre: o.nombre, ok: o.vars.some((v) => usadas.has(v)) }));
+    // Una minuta no tiene destinatario: la reciben los participantes.
+    return OBLIGATORIOS.filter((o) => !(f.tipoDocumental === 'MIN' && o.nombre === 'Destinatario')).map((o) => ({ nombre: o.nombre, ok: o.vars.some((v) => usadas.has(v)) }));
   });
   protected readonly faltanObligatorios = computed(() => this.obligatorios().filter((o) => !o.ok).map((o) => o.nombre));
   /** Variables del sistema que un dato propio no puede ocupar. */
@@ -709,7 +714,10 @@ export class Plantillas {
     const usadas = new Set(GRUPOS_VAR.flatMap((g) => g.nombres));
     const grupos = GRUPOS_VAR.map((g) => ({ titulo: g.titulo, vars: g.nombres.map((n) => todas.find((v) => v.nombre === n)).filter((v): v is VariablePlantilla => !!v) }));
     // «numero» repite a «consecutivo»; cualquier otra variable nueva del servidor cae en «Otras».
-    const otras = todas.filter((v) => !usadas.has(v.nombre) && v.nombre !== 'numero');
+    // Los bloques de la minuta solo se ofrecen en plantillas de minuta.
+    const minuta = todas.filter((v) => v.nombre.startsWith('minuta_'));
+    if (this.form()?.tipoDocumental === 'MIN' && minuta.length) grupos.push({ titulo: 'Minuta de reunión (se llenan al pasar la propuesta)', vars: minuta });
+    const otras = todas.filter((v) => !usadas.has(v.nombre) && v.nombre !== 'numero' && !v.nombre.startsWith('minuta_'));
     if (otras.length) grupos.push({ titulo: 'Otras', vars: otras });
     return grupos.filter((g) => g.vars.length);
   });
@@ -778,7 +786,7 @@ export class Plantillas {
     if (f.soloCuerpo) r.push({ ok: true, texto: f.requiereFirma ? 'Se firma con firma digital' : 'Se emite sin firma digital' });
     if (!this.esWord(f.id)) {
       const faltan = this.faltanObligatorios();
-      r.push({ ok: !faltan.length, texto: faltan.length ? `Faltan elementos obligatorios: ${faltan.join(', ')}` : 'Lleva consecutivo, fecha, remitente, destinatario y asunto', paso: 'diseno' });
+      r.push({ ok: !faltan.length, texto: faltan.length ? `Faltan elementos obligatorios: ${faltan.join(', ')}` : (this.form()?.tipoDocumental === 'MIN' ? 'Lleva consecutivo, fecha, remitente y asunto' : 'Lleva consecutivo, fecha, remitente, destinatario y asunto'), paso: 'diseno' });
     }
     const fondo = this.fondoActual();
     r.push({ ok: true, texto: fondo ? `Fondo «${fondo}» detrás del texto` : 'Sin fondo: lleva el membrete del sistema' });

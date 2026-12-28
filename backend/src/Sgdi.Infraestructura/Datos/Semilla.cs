@@ -26,6 +26,7 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         await CatalogosAsync(ct);
         await CuadroAsync(ct);
         await PlantillasAsync(ct);
+        await PlantillaMinutaAsync(ct);
         await MenuAsync(ct);
         await EstructuraAsync(ct);
         await RespuestasTipoAsync(ct);
@@ -380,6 +381,7 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
             ("tipo_documental", "MEM", "Memorando", null),
             ("tipo_documental", "CON", "Contrato", null),
             ("tipo_documental", "ACT", "Acta", null),
+            ("tipo_documental", "MIN", "Minuta de reunión", null),
             ("tipo_documental", "INF", "Informe", null),
             ("tipo_documental", "FAC", "Factura", null),
             ("tipo_documental", "IDX", "Índice de expediente", null),
@@ -462,6 +464,61 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
             N(c.Codigo, c.Nombre, TipoNodoClasificacion.Serie, adm, 2, 3, DisposicionFinal.Conservacion);
         await db.SaveChangesAsync(ct);
     }
+
+    /// <summary>
+    /// Plantilla de la minuta de reunión (se siembra una vez, también en bases existentes). Su texto ordena los bloques que el
+    /// sistema llena al pasar la propuesta al documento; la organización la ajusta en Tipos documentales › Plantillas.
+    /// </summary>
+    private async Task PlantillaMinutaAsync(CancellationToken ct)
+    {
+        if (await db.Plantillas.AnyAsync(p => p.TipoDocumental == "MIN", ct)) return;
+        db.Plantillas.Add(new Plantilla
+        {
+            Codigo = "MINUTA", Nombre = "Minuta de reunión", TipoDocumental = "MIN", Predeterminada = true,
+            Descripcion = "Minuta de una reunión grabada o transcrita: participantes, agenda, desarrollo y acuerdos con responsable y plazo.",
+            Cuerpo = ModeloMinuta,
+        });
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Igual que <c>ActasReunionApi.ModeloPredeterminado</c> (la API no es visible desde aquí).</summary>
+    public const string ModeloMinuta = """
+        **MINUTA DE REUNIÓN {{consecutivo}}**
+
+        {{lugar}}, {{fecha}}
+
+        **De:** {{remitente}}
+
+        **Asunto:** {{asunto}}
+
+        {{minuta_datos}}
+
+        **Participantes**
+
+        {{minuta_participantes}}
+
+        **Agenda**
+
+        {{minuta_agenda}}
+
+        **Resumen**
+
+        {{minuta_resumen}}
+
+        **Desarrollo**
+
+        {{minuta_desarrollo}}
+
+        **Acuerdos**
+
+        {{minuta_acuerdos}}
+
+        **Temas pendientes**
+
+        {{minuta_pendientes}}
+
+        {{minuta_cierre}}
+        """;
 
     /// <summary>Plantillas iniciales de redacción (solo si no hay ninguna).</summary>
     private async Task PlantillasAsync(CancellationToken ct)

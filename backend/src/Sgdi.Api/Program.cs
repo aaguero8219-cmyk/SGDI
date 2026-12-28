@@ -269,7 +269,7 @@ app.Use(async (http, siguiente) =>
     h.XContentTypeOptions = "nosniff";
     h.XFrameOptions = "DENY";
     h["Referrer-Policy"] = "no-referrer";
-    h["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
+    h["Permissions-Policy"] = "camera=(), microphone=(self), geolocation=()";
     h["Cross-Origin-Opener-Policy"] = "same-origin";
     if (http.Request.Path.StartsWithSegments("/api")) h.CacheControl = "no-store";
     h["X-Correlacion"] = System.Diagnostics.Activity.Current?.TraceId.ToString() ?? http.TraceIdentifier;

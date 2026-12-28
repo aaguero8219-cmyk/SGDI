@@ -25,7 +25,7 @@ function hoy(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-/** Mis actas de reunión y el inicio de una nueva (datos mínimos; lo demás se completa en el acta). */
+/** Mis minutas de reunión y el inicio de una nueva (datos mínimos; lo demás se completa en la minuta). */
 @Component({
   selector: 'app-actas-reunion',
   imports: [FormsModule, RouterLink, Icono, Vacio, FechaPipe],
@@ -39,10 +39,10 @@ function hoy(): string {
   `,
   template: `
     <div class="pagina-cab">
-      <div><div class="ceja">Producción documental</div><h1>Actas de reunión</h1>
+      <div><div class="ceja">Producción documental</div><h1>Minutas de reunión</h1>
         <p>Grabe la reunión desde el sistema: la transcripción reconoce quién habla, la IA propone los acuerdos con responsable y plazo,
-          usted revisa, elige quiénes firman y el acta se archiva sola en el expediente de actas de su unidad.</p></div>
-      <button class="btn" type="button" (click)="abrir()"><app-icono nombre="mic" [tam]="16" />Nueva acta</button>
+          usted revisa, elige quiénes firman y la minuta se archiva sola en el expediente de minutas de su unidad.</p></div>
+      <button class="btn" type="button" (click)="abrir()"><app-icono nombre="mic" [tam]="16" />Nueva minuta</button>
     </div>
 
     @if (!cargando() && !lista().length) {
@@ -57,7 +57,7 @@ function hoy(): string {
     }
 
     <section class="tarjeta">
-      <div class="tarjeta-cab"><h2>Mis actas</h2></div>
+      <div class="tarjeta-cab"><h2>Mis minutas</h2></div>
       <ul class="lista" [class.cargando]="cargando()" [attr.aria-busy]="cargando()">
         @for (a of lista(); track a.id) {
           <li class="con-boton"><a class="fila-boton" [routerLink]="a.estado === 'Archivada' && a.documentoId ? ['/documentos', a.documentoId] : ['/actas-reunion', a.id]">
@@ -68,14 +68,14 @@ function hoy(): string {
             <span class="fila-btn" style="align-self:center"><span [class]="'pastilla ' + clase(a.estado)">{{ nombre(a.estado) }}</span></span>
           </a></li>
         } @empty {
-          <li>@if (!cargando()) { <app-vacio icono="mic" titulo="Todavía no tiene actas de reunión." /> }</li>
+          <li>@if (!cargando()) { <app-vacio icono="mic" titulo="Todavía no tiene minutas de reunión." /> }</li>
         }
       </ul>
     </section>
 
     <dialog #dlg aria-labelledby="tit-nueva-acta" style="max-width:620px">
       <form (submit)="$event.preventDefault(); crear()">
-        <div class="dlg-cab"><div><h2 id="tit-nueva-acta">Nueva acta de reunión</h2><p>Lo demás (participantes, agenda y firmas) se completa en el acta.</p></div>
+        <div class="dlg-cab"><div><h2 id="tit-nueva-acta">Nueva minuta de reunión</h2><p>Lo demás (participantes, agenda y firmas) se completa en la minuta.</p></div>
           <button class="cerrar" type="button" (click)="dlg.close()" aria-label="Cerrar"><app-icono nombre="x" /></button></div>
         <div class="dlg-cuerpo">
           <label class="campo"><span>Nombre de la reunión</span>
@@ -92,7 +92,7 @@ function hoy(): string {
         </div>
         <div class="dlg-pie">
           <button class="btn fantasma" type="button" (click)="dlg.close()">Cancelar</button>
-          <button class="btn" type="submit" [disabled]="creando() || titulo().trim().length < 3">{{ creando() ? 'Preparando…' : 'Crear acta' }}</button>
+          <button class="btn" type="submit" [disabled]="creando() || titulo().trim().length < 3">{{ creando() ? 'Preparando…' : 'Crear minuta' }}</button>
         </div>
       </form>
     </dialog>

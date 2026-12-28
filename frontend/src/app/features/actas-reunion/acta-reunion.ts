@@ -38,7 +38,7 @@ const PASOS = [
 ] as const;
 
 /**
- * Acta de reunión asistida, en cuatro pasos: preparar (participantes y agenda), grabar (o subir el audio, o pegar la
+ * Minuta de reunión asistida, en cuatro pasos: preparar (participantes y agenda), grabar (o subir el audio, o pegar la
  * transcripción), revisar la propuesta de la IA junto a la transcripción con su audio, y elegir quiénes firman antes de
  * pasarla al documento, que sigue la revisión y las firmas de siempre y al emitirse se archiva con sus anexos.
  */
@@ -56,6 +56,7 @@ const PASOS = [
     .ar-tabla-part th { text-align: left; font-size: .76rem; text-transform: uppercase; letter-spacing: .04em; color: var(--texto-tenue); padding: .3rem .4rem; }
     .ar-tabla-part td { padding: .3rem .4rem; border-top: 1px solid var(--borde-suave); vertical-align: middle; }
     .ar-tabla-part input, .ar-tabla-part select { width: 100%; min-width: 0; }
+    .ar-oculto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .ar-agregar { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1rem; margin-top: 1rem; align-items: start; }
     @media (max-width: 900px) { .ar-agregar { grid-template-columns: minmax(0, 1fr); } }
     .ar-agregar h3 { font-size: .95rem; margin: 0; }
@@ -68,6 +69,24 @@ const PASOS = [
     .ar-usuario:hover { background: var(--sup-2); }
     .ar-usuario span { display: grid; min-width: 0; }
     .ar-usuario small { color: var(--texto-suave); font-size: .8rem; }
+    .ar-agenda { list-style: none; margin: 0 0 .7rem; padding: 0; display: grid; gap: .5rem; }
+    .ar-punto, .ar-nuevo-punto { display: grid; grid-template-columns: 2.25rem minmax(0, 1fr) auto; gap: .7rem; align-items: center; padding: .55rem .7rem; border: 1px solid var(--borde-suave); border-radius: var(--r-md); background: var(--sup-1); }
+    .ar-punto:focus-within, .ar-nuevo-punto:focus-within { border-color: var(--marca); box-shadow: 0 0 0 3px color-mix(in srgb, var(--marca) 15%, transparent); }
+    .ar-punto input, .ar-nuevo-punto input { width: 100%; font: inherit; font-size: 1rem; padding: .6rem .75rem; min-height: 2.75rem; border: 1px solid var(--borde); border-radius: var(--r-md); background: var(--sup-0, #fff); color: inherit; }
+    .ar-punto-num { display: inline-grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 999px; background: var(--marca); color: #fff; font-weight: 700; }
+    .ar-punto-num.nuevo { background: transparent; color: var(--marca); border: 2px dashed var(--marca); }
+    .ar-nuevo-punto { border-style: dashed; grid-template-columns: 2.25rem minmax(0, 1fr) auto; }
+    .ar-punto-acciones { display: inline-flex; gap: .25rem; }
+    .ar-icono-btn { display: inline-grid; place-items: center; width: 2.5rem; height: 2.5rem; border: 1px solid transparent; border-radius: var(--r-md); background: transparent; color: var(--texto-suave); cursor: pointer; }
+    .ar-icono-btn:hover:not(:disabled), .ar-icono-btn:focus-visible { background: var(--sup-2); color: var(--texto); }
+    .ar-icono-btn.peligro:hover:not(:disabled) { color: var(--error, #b42318); }
+    .ar-icono-btn:disabled { opacity: .35; cursor: default; }
+    @media (max-width: 600px) {
+      .ar-punto { grid-template-columns: 2.25rem minmax(0, 1fr); }
+      .ar-punto-acciones { grid-column: 1 / -1; justify-content: flex-end; }
+      .ar-nuevo-punto { grid-template-columns: minmax(0, 1fr) auto; }
+      .ar-nuevo-punto .ar-punto-num { display: none; }
+    }
     .ar-agenda-fila { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .5rem; align-items: center; margin-bottom: .4rem; }
     .ar-grabar { display: grid; justify-items: center; gap: .9rem; padding: 1.4rem 1rem; text-align: center; }
     .ar-boton-grabar { width: 96px; height: 96px; border-radius: 50%; border: 0; background: #c62828; color: #fff; display: grid; place-items: center; cursor: pointer; box-shadow: 0 6px 18px rgba(198, 40, 40, .35); }
@@ -105,23 +124,23 @@ const PASOS = [
   template: `
     @if (acta(); as a) {
       <div class="pagina-cab">
-        <div><div class="ceja"><a routerLink="/actas-reunion">Actas de reunión</a></div><h1>{{ a.titulo }}</h1>
+        <div><div class="ceja"><a routerLink="/actas-reunion">Minutas de reunión</a></div><h1>{{ a.titulo }}</h1>
           <p><span [class]="'pastilla ' + clase(a.estado)">{{ nombre(a.estado) }}</span>
             @if (a.expediente) { <span class="tenue pequeno"> · se archiva en <span class="mono">{{ a.expediente.codigo }}</span> «{{ a.expediente.titulo }}»</span> }</p></div>
-        @if (a.documento) { <a class="btn" [routerLink]="['/documentos', a.documento.id]"><app-icono nombre="file-text" [tam]="16" />Ver acta {{ a.documento.codigo }}</a> }
+        @if (a.documento) { <a class="btn" [routerLink]="['/documentos', a.documento.id]"><app-icono nombre="file-text" [tam]="16" />Ver minuta {{ a.documento.codigo }}</a> }
         @else if (a.estado === 'EnDocumento') { <a class="btn" [routerLink]="['/redactar', a.borradorId]"><app-icono nombre="pen-line" [tam]="16" />Abrir el documento</a> }
       </div>
 
       @if (a.estado === 'Archivada') {
         <div class="aviso-banda ok"><app-icono nombre="circle-check" />
-          <div>El acta quedó emitida y archivada en su expediente, con la grabación y la transcripción como anexos confidenciales. Los participantes del personal recibieron aviso y acceso.</div></div>
+          <div>La minuta quedó emitida y archivada en su expediente, con la grabación y la transcripción como anexos confidenciales. Los participantes del personal recibieron aviso y acceso.</div></div>
       } @else if (a.estado === 'EnDocumento') {
         <div class="aviso-banda info"><app-icono nombre="info" />
-          <div>La propuesta ya está en el documento del acta. Revísela ahí, envíela a firma y, cuando se emita, se archiva sola con sus anexos.
+          <div>La propuesta ya está en el documento de la minuta. Revísela ahí, envíela a firma y, cuando se emita, se archiva sola con sus anexos.
             @if (a.estadoBorrador === 'Borrador' || a.estadoBorrador === 'Devuelto') { Si necesita rehacerla, puede volver a pasar la propuesta (reemplaza el cuerpo). }</div></div>
       }
 
-      <ol class="pasos-acta" aria-label="Pasos del acta">
+      <ol class="pasos-acta" aria-label="Pasos de la minuta">
         @for (p of pasos; track p.n) {
           <li><button type="button" [attr.aria-current]="paso() === p.n ? 'step' : null" (click)="irA(p.n)">
             <app-icono [nombre]="p.i" [tam]="15" /><span class="num">{{ p.n }}.</span> {{ p.t }}</button></li>
@@ -151,7 +170,7 @@ const PASOS = [
           @if (participantes().length) {
             <div style="overflow-x:auto">
               <table class="ar-tabla-part">
-                <thead><tr><th>Nombre</th><th>Cargo</th><th>Entidad</th><th>Papel</th><th>Asistencia</th><th><span class="sr">Quitar</span></th></tr></thead>
+                <thead><tr><th>Nombre</th><th>Cargo</th><th>Entidad</th><th>Asistencia</th><th><span class="ar-oculto">Quitar</span></th></tr></thead>
                 <tbody>
                   @for (p of participantes(); track $index; let i = $index) {
                     <tr>
@@ -160,8 +179,6 @@ const PASOS = [
                       <td><input [attr.name]="'pc' + i" maxlength="200" [attr.aria-label]="'Cargo de ' + (p.nombre || 'el participante')" [disabled]="bloqueada()" [ngModel]="p.cargo ?? ''" (ngModelChange)="cambiar(i, { cargo: $event })" /></td>
                       <td>@if (p.usuarioId) { <span class="tenue pequeno">Personal</span> } @else {
                         <input [attr.name]="'pe' + i" maxlength="200" placeholder="Externa" [attr.aria-label]="'Entidad de ' + (p.nombre || 'el participante')" [disabled]="bloqueada()" [ngModel]="p.entidad ?? ''" (ngModelChange)="cambiar(i, { entidad: $event })" /> }</td>
-                      <td><select [attr.name]="'pp' + i" [attr.aria-label]="'Papel de ' + (p.nombre || 'el participante')" [disabled]="bloqueada()" [ngModel]="p.papel" (ngModelChange)="cambiar(i, { papel: $event })">
-                        @for (x of papeles; track x) { <option [value]="x">{{ x }}</option> }</select></td>
                       <td><select [attr.name]="'pa' + i" [attr.aria-label]="'Asistencia de ' + (p.nombre || 'el participante')" [disabled]="bloqueada()" [ngModel]="p.asistencia" (ngModelChange)="cambiar(i, { asistencia: $event })">
                         @for (x of asistencias; track x) { <option [value]="x">{{ x }}</option> }</select></td>
                       <td><button class="btn fantasma chico" type="button" [disabled]="bloqueada()" (click)="quitar(i)" [attr.aria-label]="'Quitar a ' + (p.nombre || 'el participante')"><app-icono nombre="x" [tam]="14" /></button></td>
@@ -186,7 +203,7 @@ const PASOS = [
                     <li><label class="ar-usuario">
                       <input type="checkbox" [checked]="esAsistente(u.id)" (change)="alternarUsuario(u)" />
                       <span><b>{{ u.nombre }}</b><small>{{ u.cargo ?? 'Sin cargo' }}@if (u.unidad) { · {{ u.unidad }} }</small></span>
-                      @if (u.firma) { <span class="pastilla" title="Puede firmar el acta">Firma</span> }
+                      @if (u.firma) { <span class="pastilla" title="Puede firmar la minuta">Firma</span> }
                     </label></li>
                   } @empty {
                     <li class="tenue pequeno" style="padding:.6rem">{{ cargandoUsuarios() ? 'Cargando usuarios…' : 'Ningún usuario coincide.' }}</li>
@@ -209,13 +226,35 @@ const PASOS = [
         </section>
 
         <section class="tarjeta">
-          <div class="tarjeta-cab"><h2>Agenda</h2><span class="tenue pequeno">La IA ordena el acta según estos puntos</span></div>
-          @for (x of agenda(); track $index; let i = $index) {
-            <div class="ar-agenda-fila"><span class="tenue">{{ i + 1 }}.</span>
-              <input [attr.name]="'ag' + i" maxlength="300" [attr.aria-label]="'Punto de agenda ' + (i + 1)" [disabled]="bloqueada()" [ngModel]="x" (ngModelChange)="cambiarAgenda(i, $event)" />
-              <button class="btn fantasma chico" type="button" [disabled]="bloqueada()" (click)="quitarAgenda(i)" [attr.aria-label]="'Quitar el punto ' + (i + 1)"><app-icono nombre="x" [tam]="14" /></button></div>
+          <div class="tarjeta-cab"><h2>Agenda</h2><span class="tenue pequeno">{{ agenda().length }} {{ agenda().length === 1 ? 'punto' : 'puntos' }} · la IA ordena la minuta según ellos</span></div>
+          @if (agenda().length) {
+            <ol class="ar-agenda" aria-label="Puntos de agenda">
+              @for (x of agenda(); track $index; let i = $index; let ultimo = $last) {
+                <li class="ar-punto">
+                  <span class="ar-punto-num" aria-hidden="true">{{ i + 1 }}</span>
+                  <input [attr.name]="'ag' + i" maxlength="300" [attr.aria-label]="'Punto de agenda ' + (i + 1)" [disabled]="bloqueada()" [ngModel]="x" (ngModelChange)="cambiarAgenda(i, $event)" placeholder="Escriba el punto…" />
+                  @if (!bloqueada()) {
+                    <span class="ar-punto-acciones">
+                      <button class="ar-icono-btn" type="button" [disabled]="i === 0" (click)="moverAgenda(i, -1)" [attr.aria-label]="'Subir el punto ' + (i + 1)" title="Subir"><app-icono nombre="chevron-up" [tam]="18" /></button>
+                      <button class="ar-icono-btn" type="button" [disabled]="ultimo" (click)="moverAgenda(i, 1)" [attr.aria-label]="'Bajar el punto ' + (i + 1)" title="Bajar"><app-icono nombre="chevron-down" [tam]="18" /></button>
+                      <button class="ar-icono-btn peligro" type="button" (click)="quitarAgenda(i)" [attr.aria-label]="'Quitar el punto ' + (i + 1)" title="Quitar"><app-icono nombre="trash-2" [tam]="18" /></button>
+                    </span>
+                  }
+                </li>
+              }
+            </ol>
+          } @else {
+            <p class="tenue" style="margin:.2rem 0 .8rem">Todavía no hay puntos. Escriba el primero abajo y pulse <b>Enter</b>.</p>
           }
-          @if (!bloqueada()) { <button class="btn fantasma chico" type="button" (click)="agregarAgenda()"><app-icono nombre="plus" [tam]="14" />Agregar punto</button> }
+          @if (!bloqueada()) {
+            <form class="ar-nuevo-punto" (submit)="$event.preventDefault(); agregarAgenda()">
+              <span class="ar-punto-num nuevo" aria-hidden="true"><app-icono nombre="plus" [tam]="18" /></span>
+              <input name="nuevoPunto" maxlength="2000" autocomplete="off" aria-label="Nuevo punto de agenda" placeholder="Nuevo punto de agenda (Enter para agregar)"
+                [ngModel]="nuevoPunto()" (ngModelChange)="nuevoPunto.set($event)" (paste)="pegarAgenda($event)" />
+              <button class="btn" type="submit" [disabled]="!nuevoPunto().trim()">Agregar</button>
+            </form>
+            <p class="tenue pequeno" style="margin:.4rem 0 0">Consejo: puede pegar una lista (un punto por línea) y se agregan todos.</p>
+          }
         </section>
         <div class="ar-pie-paso"><span></span>
           <button class="btn" type="button" (click)="irA(2)" [disabled]="guardando()">Siguiente: grabar<app-icono nombre="arrow-right" [tam]="16" /></button></div>
@@ -231,7 +270,7 @@ const PASOS = [
         @if (procesando()) {
           <section class="tarjeta ar-procesando" aria-live="polite">
             <span class="ar-girar"><app-icono nombre="refresh-cw" [tam]="30" /></span>
-            <b>{{ a.estado === 'Transcribiendo' ? 'Transcribiendo la grabación…' : 'La IA está redactando la propuesta del acta…' }}</b>
+            <b>{{ a.estado === 'Transcribiendo' ? 'Transcribiendo la grabación…' : 'La IA está redactando la propuesta de la minuta…' }}</b>
             <p class="tenue">Puede salir de esta pantalla: le llegará un aviso cuando esté lista.</p>
           </section>
         } @else if (pendienteLocal(); as pl) {
@@ -280,9 +319,9 @@ const PASOS = [
               </section>
               <section class="tarjeta">
                 <div class="tarjeta-cab"><h2>Pegar transcripción o notas</h2></div>
-                <p class="tenue pequeno">La transcripción de Teams o Zoom («[00:01:05] Nombre: texto») o sus notas: la IA arma el acta igual.</p>
+                <p class="tenue pequeno">La transcripción de Teams o Zoom («[00:01:05] Nombre: texto») o sus notas: la IA arma la minuta igual.</p>
                 <textarea name="texto" rows="5" maxlength="200000" aria-label="Transcripción o notas de la reunión" [disabled]="bloqueada()" [ngModel]="texto()" (ngModelChange)="texto.set($event)"></textarea>
-                <button class="btn sec" type="button" style="margin-top:.5rem" (click)="enviarTexto()" [disabled]="texto().trim().length < 20 || bloqueada()"><app-icono nombre="sparkles" [tam]="16" />Proponer el acta</button>
+                <button class="btn sec" type="button" style="margin-top:.5rem" (click)="enviarTexto()" [disabled]="texto().trim().length < 20 || bloqueada()"><app-icono nombre="sparkles" [tam]="16" />Proponer la minuta</button>
               </section>
             </div>
           }
@@ -299,7 +338,7 @@ const PASOS = [
       @if (paso() === 3) {
         @if (procesando()) {
           <section class="tarjeta ar-procesando" aria-live="polite"><span class="ar-girar"><app-icono nombre="refresh-cw" [tam]="30" /></span>
-            <b>{{ a.estado === 'Transcribiendo' ? 'Transcribiendo la grabación…' : 'La IA está redactando la propuesta del acta…' }}</b></section>
+            <b>{{ a.estado === 'Transcribiendo' ? 'Transcribiendo la grabación…' : 'La IA está redactando la propuesta de la minuta…' }}</b></section>
         } @else if (!propuesta()) {
           <section class="tarjeta"><p class="tenue">Todavía no hay propuesta: grabe la reunión, suba el audio o pegue la transcripción.</p>
             <button class="btn" type="button" (click)="irA(2)">Ir a grabar</button></section>
@@ -331,7 +370,7 @@ const PASOS = [
             </section>
 
             <section class="tarjeta">
-              <div class="tarjeta-cab"><h2>Propuesta del acta</h2>
+              <div class="tarjeta-cab"><h2>Propuesta de la minuta</h2>
                 <span class="pastilla" [class.info]="a.porIa">{{ a.porIa ? 'Propuesta por IA: revísela' : 'Para redactar a mano' }}</span></div>
               @if (propuesta()!.faltantes.length) {
                 <div class="aviso-banda aviso"><app-icono nombre="triangle-alert" />
@@ -389,18 +428,17 @@ const PASOS = [
       <!-- ── 4. Firmas y documento ── -->
       @if (paso() === 4) {
         <section class="tarjeta">
-          <div class="tarjeta-cab"><h2>¿Quiénes firman el acta?</h2>
+          <div class="tarjeta-cab"><h2>¿Quiénes firman la minuta?</h2>
             @if (!bloqueada()) {
               <span style="display:flex;gap:.4rem;flex-wrap:wrap">
-                <button class="btn fantasma chico" type="button" (click)="sugerirFirmantes(false)">Preside y secretaría</button>
-                <button class="btn fantasma chico" type="button" (click)="sugerirFirmantes(true)">Todos los presentes</button></span>
+                <button class="btn fantasma chico" type="button" (click)="sugerirFirmantes()">Todos los presentes</button></span>
             }</div>
-          <p class="tenue pequeno">Firman con firma digital desde el documento. El primero de la lista emite el acta; los demás la firman después{{ firmaEnOrden() ? ', en este orden' : '' }}.
+          <p class="tenue pequeno">Firman con firma digital desde el documento. El primero de la lista emite la minuta; los demás la firman después{{ firmaEnOrden() ? ', en este orden' : '' }}.
             Solo pueden firmar las personas del personal con permiso de firma.</p>
           @for (p of internos(); track p.usuarioId) {
             <div class="ar-firmante">
               <input type="checkbox" [id]="'f-' + p.usuarioId" [disabled]="!puedeFirmar(p.usuarioId!) || bloqueada()" [checked]="firmantes().includes(p.usuarioId!)" (change)="alternarFirmante(p.usuarioId!)" />
-              <label [for]="'f-' + p.usuarioId"><b>{{ p.nombre }}</b> <small class="tenue">{{ p.papel }}@if (p.cargo) { · {{ p.cargo }} }@if (!puedeFirmar(p.usuarioId!)) { · sin permiso de firma }</small></label>
+              <label [for]="'f-' + p.usuarioId"><b>{{ p.nombre }}</b> <small class="tenue">{{ p.cargo ?? (p.entidad ?? '') }}@if (!puedeFirmar(p.usuarioId!)) { · sin permiso de firma }</small></label>
               @if (firmantes().includes(p.usuarioId!)) {
                 <span class="ar-orden"><span class="pastilla">{{ firmantes().indexOf(p.usuarioId!) + 1 }}</span>
                   <button class="btn fantasma chico" type="button" [disabled]="bloqueada() || firmantes().indexOf(p.usuarioId!) === 0" (click)="mover(p.usuarioId!, -1)" [attr.aria-label]="'Subir a ' + p.nombre"><app-icono nombre="chevron-up" [tam]="14" /></button>
@@ -414,7 +452,7 @@ const PASOS = [
         <section class="tarjeta">
           <div class="tarjeta-cab"><h2>Archivo</h2></div>
           @if (a.expediente) {
-            <p>Al emitirse, el acta queda en <a [routerLink]="['/expedientes', a.expediente.id]"><span class="mono">{{ a.expediente.codigo }}</span> «{{ a.expediente.titulo }}»</a>,
+            <p>Al emitirse, la minuta queda en <a [routerLink]="['/expedientes', a.expediente.id]"><span class="mono">{{ a.expediente.codigo }}</span> «{{ a.expediente.titulo }}»</a>,
               con la grabación y la transcripción como anexos confidenciales. Los participantes del personal reciben aviso y acceso.</p>
           } @else { <p class="tenue">No hay expediente asignado: elíjalo en el documento antes de emitir.</p> }
         </section>
@@ -426,7 +464,7 @@ const PASOS = [
         </div>
       }
     } @else if (!cargando()) {
-      <section class="tarjeta"><p>No se encontró el acta.</p><a class="btn" routerLink="/actas-reunion">Volver</a></section>
+      <section class="tarjeta"><p>No se encontró la minuta.</p><a class="btn" routerLink="/actas-reunion">Volver</a></section>
     }
   `,
 })
@@ -439,7 +477,6 @@ export class ActaReunion {
   private readonly id = inject(ActivatedRoute).snapshot.paramMap.get('id')!;
 
   protected readonly pasos = PASOS;
-  protected readonly papeles: Papel[] = ['Preside', 'Secretaría', 'Asistente', 'Invitado'];
   protected readonly asistencias: Asistencia[] = ['Presente', 'Ausente', 'Justificada'];
   protected readonly disponible = Grabadora.disponible();
 
@@ -507,7 +544,7 @@ export class ActaReunion {
       if (this.sondeo) clearInterval(this.sondeo);
       const u = this.audioUrl();
       if (u) URL.revokeObjectURL(u);
-      if (this.grab.estado() === 'grabando' || this.grab.estado() === 'pausada') this.avisos.aviso('La grabación sigue en curso: vuelva al acta para terminarla.');
+      if (this.grab.estado() === 'grabando' || this.grab.estado() === 'pausada') this.avisos.aviso('La grabación sigue en curso: vuelva a la minuta para terminarla.');
     });
   }
 
@@ -539,7 +576,7 @@ export class ActaReunion {
     else if (!this.procesando() && this.sondeo) {
       clearInterval(this.sondeo); this.sondeo = null;
       const a = this.acta();
-      if (a?.estado === 'Lista') { this.avisos.ok('La propuesta del acta está lista.'); this.paso.set(3); }
+      if (a?.estado === 'Lista') { this.avisos.ok('La propuesta de la minuta está lista.'); this.paso.set(3); }
     }
   }
 
@@ -591,8 +628,7 @@ export class ActaReunion {
   protected alternarUsuario(u: PersonaBuscada): void {
     const i = this.participantes().findIndex((p) => p.usuarioId === u.id);
     if (i >= 0) { void this.quitar(i); return; }
-    const hayPreside = this.participantes().some((p) => p.papel === 'Preside');
-    this.participantes.update((l) => [...l, { usuarioId: u.id, nombre: u.nombre, cargo: u.cargo, entidad: null, papel: hayPreside ? 'Asistente' : 'Preside', asistencia: 'Presente' }]);
+    this.participantes.update((l) => [...l, { usuarioId: u.id, nombre: u.nombre, cargo: u.cargo, entidad: null, papel: 'Asistente', asistencia: 'Presente' }]);
     if (u.firma) this.conFirma.update((s) => new Set([...s, u.id]));
     this.sucio.set(true);
   }
@@ -604,7 +640,7 @@ export class ActaReunion {
   protected agregarExterno(): void {
     const nombre = this.extNombre().trim();
     if (nombre.length < 3) return;
-    this.participantes.update((l) => [...l, { usuarioId: null, nombre, cargo: this.extCargo().trim() || null, entidad: this.extEntidad().trim() || null, papel: 'Invitado', asistencia: 'Presente' }]);
+    this.participantes.update((l) => [...l, { usuarioId: null, nombre, cargo: this.extCargo().trim() || null, entidad: this.extEntidad().trim() || null, papel: 'Asistente', asistencia: 'Presente' }]);
     this.extNombre.set(''); this.extCargo.set(''); this.extEntidad.set('');
     this.sucio.set(true);
     this.enfocar('extNombre');
@@ -612,7 +648,31 @@ export class ActaReunion {
 
   protected cambiarAgenda(i: number, v: string): void { this.agenda.update((l) => l.map((x, j) => (j === i ? v : x))); this.sucio.set(true); }
   protected quitarAgenda(i: number): void { this.agenda.update((l) => l.filter((_, j) => j !== i)); this.sucio.set(true); }
-  protected agregarAgenda(): void { this.agenda.update((l) => [...l, '']); this.sucio.set(true); this.enfocar(`ag${this.agenda().length - 1}`); }
+  protected readonly nuevoPunto = signal('');
+
+  /** Agrega lo escrito en «Nuevo punto» (una línea = un punto) y deja el cursor ahí para seguir escribiendo. */
+  protected agregarAgenda(texto = this.nuevoPunto()): void {
+    const puntos = texto.split(/\r?\n/).map((x) => x.replace(/^\s*(\d+[.)-]|[-•*])\s*/, '').trim()).filter((x) => x.length > 0);
+    if (!puntos.length) return;
+    this.agenda.update((l) => [...l.filter((x) => x.trim()), ...puntos.map((x) => x.slice(0, 300))]);
+    this.nuevoPunto.set('');
+    this.sucio.set(true);
+    this.enfocar('nuevoPunto');
+  }
+
+  /** Pegar una lista de varias líneas agrega un punto por línea. */
+  protected pegarAgenda(e: ClipboardEvent): void {
+    const texto = e.clipboardData?.getData('text') ?? '';
+    if (!/\r?\n/.test(texto.trim())) return;
+    e.preventDefault();
+    this.agregarAgenda(texto);
+  }
+
+  protected moverAgenda(i: number, d: number): void {
+    const j = i + d;
+    this.agenda.update((l) => { const c = [...l]; [c[i], c[j]] = [c[j], c[i]]; return c; });
+    this.sucio.set(true);
+  }
 
   /** Lleva el cursor al campo recién agregado. */
   private enfocar(nombre: string): void {
@@ -627,12 +687,27 @@ export class ActaReunion {
       await this.grab.iniciar(this.id, () => firstValueFrom(this.http.post(`/api/actas-reunion/${this.id}/grabacion/iniciar`, {})));
       await this.cargar();
     } catch (e) {
-      const m = e instanceof DOMException && (e.name === 'NotAllowedError' || e.name === 'SecurityError')
-        ? 'El navegador no dio permiso para usar el micrófono. Permítalo en el candado de la barra de direcciones.'
-        : e instanceof DOMException && e.name === 'NotFoundError' ? 'No se encontró un micrófono.' : mensajeError(e);
-      this.avisos.error(m);
+      this.avisos.error(await this.motivoMicrofono(e));
       await this.grab.descartar();
     }
+  }
+
+  /** Explica por qué no se pudo usar el micrófono y qué hacer, según el navegador. */
+  private async motivoMicrofono(e: unknown): Promise<string> {
+    if (!window.isSecureContext) return 'El micrófono solo funciona con una conexión segura (https). Abra el SGDI con https.';
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined')
+      return 'Este navegador no permite grabar audio. Use Edge, Chrome, Firefox o Safari actualizados, o suba el audio grabado con el celular.';
+    const nombre = e instanceof DOMException ? e.name : '';
+    if (nombre === 'NotAllowedError' || nombre === 'SecurityError') {
+      let estado = '';
+      try { estado = (await navigator.permissions.query({ name: 'microphone' as PermissionName })).state; } catch { /* sin consulta de permisos */ }
+      return estado === 'denied'
+        ? 'El micrófono está bloqueado para este sitio. Pulse el candado (o el ícono del micrófono) en la barra de direcciones, elija «Permitir» en Micrófono y recargue la página.'
+        : 'El navegador no dio permiso para usar el micrófono. Pulse de nuevo «Grabar» y elija «Permitir» cuando el navegador lo pregunte. Revise también que Windows permita el micrófono a su navegador (Configuración › Privacidad › Micrófono).';
+    }
+    if (nombre === 'NotFoundError' || nombre === 'OverconstrainedError') return 'No se encontró un micrófono. Conecte uno o revise que esté habilitado en el equipo.';
+    if (nombre === 'NotReadableError' || nombre === 'AbortError') return 'El micrófono está ocupado por otra aplicación (Teams, Zoom…). Ciérrela o suelte el micrófono e intente de nuevo.';
+    return mensajeError(e);
   }
 
   protected async detener(): Promise<void> {
@@ -696,7 +771,7 @@ export class ActaReunion {
   }
 
   protected async reproponer(): Promise<void> {
-    if (!(await preguntar('¿Volver a proponer el acta? Se reemplazan los cambios hechos a la propuesta (las voces que asignó se conservan).', { aceptar: 'Volver a proponer' }))) return;
+    if (!(await preguntar('¿Volver a proponer la minuta? Se reemplazan los cambios hechos a la propuesta (las voces que asignó se conservan).', { aceptar: 'Volver a proponer' }))) return;
     if (this.propuestaSucia()) { this.propuestaSucia.set(false); }
     await firstValueFrom(this.http.put(`/api/actas-reunion/${this.id}/propuesta`, { propuesta: this.propuesta(), hablantes: this.hablantes() })).catch(() => undefined);
     await this.reprocesar();
@@ -774,26 +849,23 @@ export class ActaReunion {
     this.sucio.set(true);
   }
 
-  /** Preside y secretaría (en ese orden) o todos los presentes del personal con permiso de firma. */
-  protected sugerirFirmantes(todos: boolean): void {
-    const orden: Record<Papel, number> = { Preside: 0, 'Secretaría': 1, Asistente: 2, Invitado: 3 };
-    const lista = this.internos()
-      .filter((p) => this.puedeFirmar(p.usuarioId!) && p.asistencia === 'Presente' && (todos || p.papel === 'Preside' || p.papel === 'Secretaría'))
-      .sort((a, b) => orden[a.papel] - orden[b.papel]).map((p) => p.usuarioId!);
-    if (!lista.length) { this.avisos.aviso(todos ? 'Ninguna persona presente del personal puede firmar.' : 'Marque quién preside y quién hace de secretaría (con permiso de firma) en «Preparar».'); return; }
+  /** Todos los presentes del personal con permiso de firma, en el orden de la lista de participantes. */
+  protected sugerirFirmantes(): void {
+    const lista = this.internos().filter((p) => this.puedeFirmar(p.usuarioId!) && p.asistencia === 'Presente').map((p) => p.usuarioId!);
+    if (!lista.length) { this.avisos.aviso('Ninguna persona presente del personal puede firmar.'); return; }
     this.firmantes.set(lista);
     this.sucio.set(true);
   }
 
   protected async pasarAlDocumento(): Promise<void> {
     const a = this.acta()!;
-    if (a.estado === 'EnDocumento' && !(await preguntar('¿Volver a pasar la propuesta? Reemplaza el cuerpo actual del documento del acta.', { aceptar: 'Reemplazar' }))) return;
+    if (a.estado === 'EnDocumento' && !(await preguntar('¿Volver a pasar la propuesta? Reemplaza el cuerpo actual del documento de la minuta.', { aceptar: 'Reemplazar' }))) return;
     if (this.sucio() && !(await this.guardar())) return;
     if (this.propuestaSucia() && !(await this.guardarPropuesta())) return;
     this.guardando.set(true);
     try {
       const r = await firstValueFrom(this.http.post<{ borradorId: string }>(`/api/actas-reunion/${this.id}/documento`, {}));
-      this.avisos.ok('El acta está en el documento: revísela y envíela a firma.');
+      this.avisos.ok('La minuta está en el documento: revísela y envíela a firma.');
       await this.router.navigate(['/redactar', r.borradorId]);
     } catch (e) { this.avisos.error(mensajeError(e)); }
     finally { this.guardando.set(false); }

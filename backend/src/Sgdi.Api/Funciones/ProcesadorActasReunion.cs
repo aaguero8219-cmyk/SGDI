@@ -10,7 +10,7 @@ using Sgdi.Infraestructura.Notificaciones;
 namespace Sgdi.Api.Funciones;
 
 /// <summary>
-/// Cola de las actas de reunión: transcribe la grabación (Transcribiendo → Redactando) y pide a la IA la propuesta del acta
+/// Cola de las minutas de reunión: transcribe la grabación (Transcribiendo → Redactando) y pide a la IA la propuesta de la minuta
 /// (Redactando → Lista). Sin IA, la propuesta es la agenda vacía para redactar a mano. En el sitio de demostración sin servicios
 /// configurados, la transcripción y la propuesta son de ejemplo (no se envía audio a ningún servicio).
 /// </summary>
@@ -33,7 +33,7 @@ public sealed class ProcesadorActasReunion(IServiceScopeFactory fabrica, TimePro
             try { while (await UnaAsync(detener)) { } }
             catch (Exception ex) when (ex is not OperationCanceledException || !detener.IsCancellationRequested)
             {
-                log.LogError(ex, "Error al procesar actas de reunión.");
+                log.LogError(ex, "Error al procesar minutas de reunión.");
             }
             await Senal.WaitAsync(TimeSpan.FromSeconds(30), detener);
         }
@@ -105,7 +105,7 @@ public sealed class ProcesadorActasReunion(IServiceScopeFactory fabrica, TimePro
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            log.LogWarning(ex, "Falló el procesamiento del acta de reunión {Id}.", a.Id);
+            log.LogWarning(ex, "Falló el procesamiento de la minuta de reunión {Id}.", a.Id);
             var m = ex is TaskCanceledException ? "El servicio tardó demasiado en responder." : ex.Message;
             a.Estado = EstadoActaReunion.Error; a.Error = m.Length > 990 ? m[..990] : m; a.TerminadoEn = reloj.GetUtcNow(); a.IniciadoEn = null;
             await db.SaveChangesAsync(CancellationToken.None);
@@ -118,8 +118,8 @@ public sealed class ProcesadorActasReunion(IServiceScopeFactory fabrica, TimePro
     {
         if (!cliente.Configurado) throw new InvalidOperationException("La transcripción no está configurada (Integraciones › Transcripción de audio).");
         if (cliente.Proveedor != ProveedorTranscripcion.ServidorPropio && !PoliticaIa.Permitido(nivel))
-            throw new InvalidOperationException("El acta es confidencial o restringida: su grabación solo la puede transcribir un servidor propio.");
-        if (a.Grabacion is null) throw new InvalidOperationException("El acta no tiene grabación.");
+            throw new InvalidOperationException("La minuta es confidencial o restringida: su grabación solo la puede transcribir un servidor propio.");
+        if (a.Grabacion is null) throw new InvalidOperationException("La minuta no tiene grabación.");
         var almacenamiento = scope.ServiceProvider.GetRequiredService<ServicioAlmacenamiento>();
         var bytes = await almacenamiento.LeerArchivoAsync(a.Grabacion, ct);
         var frases = ActasReunionApi.Participantes(a).Select(p => p.Nombre).Concat(ActasReunionApi.Agenda(a).Where(x => x.Length <= 60)).Append(a.Titulo).ToList();
@@ -136,19 +136,19 @@ public sealed class ProcesadorActasReunion(IServiceScopeFactory fabrica, TimePro
         try
         {
             await scope.ServiceProvider.GetRequiredService<ServicioNotificaciones>().AUsuariosAsync([a.CreadoPor], new Aviso("acta_reunion.lista",
-                ok ? $"Acta lista para revisar: {a.Titulo}" : $"No se pudo procesar el acta: {a.Titulo}",
+                ok ? $"Minuta lista para revisar: {a.Titulo}" : $"No se pudo procesar la minuta: {a.Titulo}",
                 ok ? "Revise los acuerdos propuestos y páselos al documento." : a.Error, $"/actas-reunion/{a.Id}"), null, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // El aviso no es indispensable: el estado queda en la pantalla del acta.
+            // El aviso no es indispensable: el estado queda en la pantalla de la minuta.
             _ = ex;
         }
     }
 
     // ── Demostración ──
 
-    /// <summary>Transcripción ficticia armada con los participantes y la agenda del acta (solo en el sitio de demostración).</summary>
+    /// <summary>Transcripción ficticia armada con los participantes y la agenda de la minuta (solo en el sitio de demostración).</summary>
     internal static void Ejemplo(ActaReunion a)
     {
         var personas = ActasReunionApi.Participantes(a).Where(p => p.Asistencia == "Presente").Select(p => p.Nombre).DefaultIfEmpty("Participante").ToList();
