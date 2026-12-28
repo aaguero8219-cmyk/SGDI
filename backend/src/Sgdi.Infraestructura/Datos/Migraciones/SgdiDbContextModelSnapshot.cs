@@ -18,7 +18,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228004021_VinculosFirmaDigital";
+    public override string LastMigrationId => "20261228022138_IntentosYCertificadosFirma";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -10572,6 +10572,61 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("plantillas");
             });
 
+        modelBuilder.Entity("Sgdi.Dominio.Seguridad.CertificadoIngreso", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("CreadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("creado_en");
+
+                b.Property<string>("Emisor")
+                    .HasMaxLength(400)
+                    .HasColumnType("character varying(400)")
+                    .HasColumnName("emisor");
+
+                b.Property<string>("Medio")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("medio");
+
+                b.Property<string>("NombreCertificado")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("nombre_certificado");
+
+                b.Property<string>("Serie")
+                    .IsRequired()
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)")
+                    .HasColumnName("serie");
+
+                b.Property<DateTimeOffset>("UltimoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("ultimo_en");
+
+                b.Property<Guid>("UsuarioId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("usuario_id");
+
+                b.Property<int>("Veces")
+                    .HasColumnType("integer")
+                    .HasColumnName("veces");
+
+                b.HasKey("Id")
+                    .HasName("pk_certificados_ingreso");
+
+                b.HasIndex("UsuarioId", "Serie")
+                    .IsUnique()
+                    .HasDatabaseName("ix_certificados_ingreso_usuario_id_serie");
+
+                b.ToTable("certificados_ingreso");
+            });
+
         modelBuilder.Entity("Sgdi.Dominio.Seguridad.Delegacion", b =>
             {
                 b.Property<Guid>("Id")
@@ -10635,6 +10690,75 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasDatabaseName("ix_delegaciones_titular_id_hasta");
 
                 b.ToTable("delegaciones");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Seguridad.IntentoFirmaSinCuenta", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("CreadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("creado_en");
+
+                b.Property<string>("Estado")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("estado");
+
+                b.Property<string>("Identificacion")
+                    .IsRequired()
+                    .HasMaxLength(30)
+                    .HasColumnType("character varying(30)")
+                    .HasColumnName("identificacion");
+
+                b.Property<string>("Medio")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("medio");
+
+                b.Property<string>("NombreCertificado")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("nombre_certificado");
+
+                b.Property<DateTimeOffset?>("ResueltoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("resuelto_en");
+
+                b.Property<Guid?>("ResueltoPorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("resuelto_por_id");
+
+                b.Property<string>("SerieCertificado")
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)")
+                    .HasColumnName("serie_certificado");
+
+                b.Property<DateTimeOffset>("UltimoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("ultimo_en");
+
+                b.Property<Guid?>("UsuarioAsignadoId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("usuario_asignado_id");
+
+                b.Property<int>("Veces")
+                    .HasColumnType("integer")
+                    .HasColumnName("veces");
+
+                b.HasKey("Id")
+                    .HasName("pk_intentos_firma_sin_cuenta");
+
+                b.HasIndex("Estado", "Identificacion")
+                    .HasDatabaseName("ix_intentos_firma_sin_cuenta_estado_identificacion");
+
+                b.ToTable("intentos_firma_sin_cuenta");
             });
 
         modelBuilder.Entity("Sgdi.Dominio.Seguridad.LlaveAcceso", b =>
@@ -13314,6 +13438,18 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Docx");
 
                 b.Navigation("Fondo");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Seguridad.CertificadoIngreso", b =>
+            {
+                b.HasOne("Sgdi.Dominio.Seguridad.Usuario", "Usuario")
+                    .WithMany()
+                    .HasForeignKey("UsuarioId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_certificados_ingreso_usuarios_usuario_id");
+
+                b.Navigation("Usuario");
             });
 
         modelBuilder.Entity("Sgdi.Dominio.Seguridad.Delegacion", b =>

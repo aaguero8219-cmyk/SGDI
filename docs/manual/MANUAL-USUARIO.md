@@ -471,7 +471,9 @@ se muestra su situación tributaria.
 - **Firma digital.** Pulse **Vincular mi firma digital** para entrar después con su tarjeta y su PIN, sin contraseña.
   Pasará por RÚBRICA con su tarjeta. Si el nombre del certificado coincide con el de su cuenta, queda lista de una vez.
   Si no, la administración aprueba el vínculo; la tarjeta muestra que está **Por aprobar** y, si lo rechazan, el
-  motivo. Si su cuenta ya tiene la cédula, la tarjeta lo indica y no hace falta vincular nada.
+  motivo. Si su cuenta ya tiene la cédula, la tarjeta lo indica y no hace falta vincular nada. Si entra con una tarjeta
+  distinta de la de siempre (por ejemplo, porque la renovó), le llega un aviso de seguridad: si no fue usted, avise a
+  soporte.
 
 Si pierde el teléfono de la verificación en dos pasos, pida a la persona administradora que la restablezca.
 

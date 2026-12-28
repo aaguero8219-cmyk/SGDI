@@ -629,6 +629,8 @@ public static class FirmaDigitalApi
             return Results.Ok(new { resultado = "Confirmado. Vuelva al navegador." });
         }
         var cuentas = await db.Usuarios.Where(u => u.Identificacion == id && u.Activo).Select(u => u.Id).Take(2).ToListAsync(ct);
+        if (cuentas.Count == 0)
+            await RegistroIngresoFirma.IntentoSinCuentaAsync(db, id, cert.GetNameInfo(X509NameType.SimpleName, false), cert.SerialNumber, "agente", reloj.GetUtcNow(), ct);
         if (cuentas.Count != 1) return await Negar(cuentas.Count == 0 ? "sin cuenta activa con esa identificación" : "más de una cuenta",
             "Su certificado es válido, pero no hay una cuenta activa asociada a su identificación. Solicítela a la persona administradora.");
         s.UsuarioResultanteId = cuentas[0];
@@ -636,6 +638,7 @@ public static class FirmaDigitalApi
         await db.SaveChangesAsync(ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Autenticacion, "ingreso.firma_digital", Descripcion: "Identidad validada con firma digital; el navegador recibe la sesión.",
             EntidadTipo: "Usuario", EntidadId: cuentas[0].ToString(), Detalle: new { serie = cert.SerialNumber, emisor = cert.Issuer }), ct);
+        await RegistroIngresoFirma.CertificadoAsync(db, bitacora, cuentas[0], cert.SerialNumber, cert.Issuer, cert.GetNameInfo(X509NameType.SimpleName, false), "agente", reloj.GetUtcNow(), ct);
         // La defensa contra relevo se basa en la IP: detrás de una misma red (NAT) no distingue equipos. Por eso cada
         // ingreso con firma se avisa a la persona, para que reaccione si no fue ella.
         if (await parametros.BooleanoAsync(ClavesParametro.FirmaDigitalAvisoIngreso, true, ct))

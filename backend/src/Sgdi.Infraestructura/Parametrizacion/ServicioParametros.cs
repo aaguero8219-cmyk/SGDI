@@ -135,6 +135,7 @@ public static class ClavesParametro
     public const string IngresoFirmaRoles = "seguridad.ingreso_firma_roles";
     public const string IngresoFirmaUnidades = "seguridad.ingreso_firma_unidades";
     public const string IngresoFirmaDesde = "seguridad.ingreso_firma_desde";
+    public const string ScimIdentificacion = "seguridad.scim_identificacion";
     public const string FilasPorPagina = "interfaz.filas_por_pagina";
     public const string FormatoFecha = "interfaz.formato_fecha";
     public const string ResumenIngreso = "interfaz.resumen_ingreso";

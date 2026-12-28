@@ -2,7 +2,7 @@ import { Injectable, signal } from '@angular/core';
 import { SesionFirmaCreada } from './firma-digital';
 
 /** Pedido de confirmación con tarjeta que llega en un 428 de la API. */
-export interface PedidoConfirmacion extends SesionFirmaCreada { detalle?: string; }
+export interface PedidoConfirmacion extends SesionFirmaCreada { detalle?: string; /** Se puede confirmar también por RÚBRICA, sin el agente. */ rubrica?: boolean; }
 
 /**
  * Confirmación reforzada: el interceptor recibe un 428, abre el diálogo del agente y, cuando la tarjeta de la misma persona

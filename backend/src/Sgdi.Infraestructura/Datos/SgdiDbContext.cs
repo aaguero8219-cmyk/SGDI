@@ -23,6 +23,8 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<UsuarioRol> UsuariosRoles => Set<UsuarioRol>();
     public DbSet<UsuarioUnidad> UsuariosUnidades => Set<UsuarioUnidad>();
     public DbSet<SolicitudVinculoFirma> SolicitudesVinculoFirma => Set<SolicitudVinculoFirma>();
+    public DbSet<IntentoFirmaSinCuenta> IntentosFirmaSinCuenta => Set<IntentoFirmaSinCuenta>();
+    public DbSet<CertificadoIngreso> CertificadosIngreso => Set<CertificadoIngreso>();
     public DbSet<Sgdi.Dominio.Archivo.TramitePortal> TramitesPortal => Set<Sgdi.Dominio.Archivo.TramitePortal>();
     public DbSet<Sesion> Sesiones => Set<Sesion>();
     public DbSet<LlaveAcceso> LlavesAcceso => Set<LlaveAcceso>();
@@ -273,6 +275,27 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.Motivo).HasMaxLength(500);
             e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(20);
             e.HasIndex(x => new { x.Estado, x.CreadoEn });
+            e.HasOne(x => x.Usuario).WithMany().HasForeignKey(x => x.UsuarioId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        m.Entity<IntentoFirmaSinCuenta>(e =>
+        {
+            e.ToTable("intentos_firma_sin_cuenta");
+            e.Property(x => x.Identificacion).HasMaxLength(30);
+            e.Property(x => x.NombreCertificado).HasMaxLength(200);
+            e.Property(x => x.SerieCertificado).HasMaxLength(120);
+            e.Property(x => x.Medio).HasMaxLength(20);
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(20);
+            e.HasIndex(x => new { x.Estado, x.Identificacion });
+        });
+        m.Entity<CertificadoIngreso>(e =>
+        {
+            e.ToTable("certificados_ingreso");
+            e.Property(x => x.Serie).HasMaxLength(120);
+            e.Property(x => x.Emisor).HasMaxLength(400);
+            e.Property(x => x.NombreCertificado).HasMaxLength(200);
+            e.Property(x => x.Medio).HasMaxLength(20);
+            e.HasIndex(x => new { x.UsuarioId, x.Serie }).IsUnique();
             e.HasOne(x => x.Usuario).WithMany().HasForeignKey(x => x.UsuarioId).OnDelete(DeleteBehavior.Cascade);
         });
 

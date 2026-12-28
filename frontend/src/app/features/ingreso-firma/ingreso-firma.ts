@@ -1,12 +1,12 @@
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { mensajeError } from '@core/interceptor';
 import { NotificacionesService } from '@core/notificaciones.service';
 import { SesionService } from '@core/sesion.service';
-import { HacePipe, Vacio } from '@shared/comunes';
+import { FechaPipe, HacePipe, Vacio } from '@shared/comunes';
 import { Icono } from '@shared/icono';
 import { pedirTexto, preguntar } from '@shared/pregunta';
 
@@ -27,6 +27,8 @@ interface Vinculo {
   id: string; usuarioId: string; usuario: string; nombreCuenta: string; unidad: string | null; nombreCertificado: string; identificacion: string;
   serieCertificado: string | null; estado: string; creadoEn: string;
 }
+interface Intento { id: string; identificacion: string; nombreCertificado: string; medio: string; veces: number; primeroEn: string; ultimoEn: string; }
+interface CuentaSinCedula { id: string; nombreUsuario: string; nombreCompleto: string; correo: string; unidad: string | null; }
 interface MesAdopcion { mes: string; firma: number; contrasena: number; otro: number; personasFirma: number; personas: number; }
 interface UnidadAdopcion { unidad: string; ingresos: number; firma: number; contrasena: number; otro: number; personas: number; soloFirma: number; usaContrasena: number; }
 interface Adopcion { desde: string; meses: number; total: number; firma: number; contrasena: number; otro: number; porcentajeFirma: number; porMes: MesAdopcion[]; porUnidad: UnidadAdopcion[]; }
@@ -39,7 +41,7 @@ const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'o
  */
 @Component({
   selector: 'app-ingreso-firma',
-  imports: [FormsModule, RouterLink, Icono, Vacio, HacePipe],
+  imports: [FormsModule, RouterLink, Icono, Vacio, HacePipe, FechaPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   styles: `
     .disposicion { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.2rem; align-items: start; }
@@ -76,6 +78,11 @@ const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'o
     .vinc dd { margin: 0; }
     .acciones { display: flex; gap: .3rem; flex-wrap: wrap; align-items: start; }
     .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .invitar { display: grid; gap: .6rem; }
+    .cuentas { list-style: none; margin: .5rem 0 0; padding: 0; display: grid; gap: .3rem; max-height: 320px; overflow: auto; }
+    .cuentas button { width: 100%; text-align: left; display: grid; gap: .1rem; padding: .5rem .7rem; border: 1px solid var(--borde); border-radius: var(--r-md); background: var(--superficie); cursor: pointer; font: inherit; color: inherit; }
+    .cuentas button:hover, .cuentas button:focus-visible { border-color: var(--azul); }
+    .cuentas button[aria-pressed="true"] { border-color: var(--azul); box-shadow: 0 0 0 2px color-mix(in srgb, var(--azul) 25%, transparent); }
   `,
   template: `
     <div class="pagina-cab">
@@ -132,6 +139,51 @@ const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'o
       </section>
 
       <div style="display:grid;gap:1.2rem">
+        @if (puedeAprobar() && estado(); as e) {
+          <section class="tarjeta invitar">
+            <div class="tarjeta-cab"><h2>Invitar a vincular la firma</h2>
+              @if (e.cuentas.sinIdentificacion) { <span class="pastilla aviso">{{ e.cuentas.sinIdentificacion }} sin cédula</span> }</div>
+            <p class="tenue pequeno" style="margin:0">Envía por correo, a cada cuenta activa sin identificación, una invitación a «Vincular mi firma digital» desde Mi perfil.
+              Además, 7 días y 1 día antes de la fecha de exigencia el sistema recuerda solo a quienes aún no la tengan.</p>
+            @if (e.cuentas.sinIdentificacion) {
+              <div class="fila-btn">
+                <button class="btn chico" type="button" (click)="invitar(false)" [disabled]="ocupado() || !e.rubrica.configurada"><app-icono nombre="mail" [tam]="14" />Invitar a todas ({{ e.cuentas.sinIdentificacion }})</button>
+                @if (e.cuentas.exigidasSinCedula) {
+                  <button class="btn sec chico" type="button" (click)="invitar(true)" [disabled]="ocupado() || !e.rubrica.configurada">Solo a quienes se exige ({{ e.cuentas.exigidasSinCedula }})</button>
+                }
+              </div>
+              @if (!e.rubrica.configurada) { <small class="tenue">Primero registre el sistema en RÚBRICA: sin eso no pueden vincular su firma.</small> }
+            } @else {
+              <small class="tenue">Todas las cuentas activas tienen su identificación.</small>
+            }
+          </section>
+
+          <section class="tarjeta">
+            <div class="tarjeta-cab"><h2>Tarjetas sin cuenta</h2>
+              @if (intentos().length) { <span class="pastilla aviso">{{ intentos().length }}</span> }</div>
+            <p class="tenue pequeno" style="margin-top:0">Personas que se identificaron con una firma digital válida, pero ninguna cuenta tiene su cédula. Asigne la cédula a la cuenta correcta o descarte el intento.</p>
+            @for (i of intentos(); track i.id) {
+              <div class="vinc">
+                <div>
+                  <b>{{ i.nombreCertificado }}</b>
+                  <dl>
+                    <dt>Cédula</dt><dd class="mono">{{ i.identificacion }}</dd>
+                    <dt>Intentos</dt><dd>{{ i.veces }} · {{ i.medio === 'rubrica' ? 'por RÚBRICA' : 'con el agente' }}</dd>
+                    <dt>Primero</dt><dd>{{ i.primeroEn | fecha }}</dd>
+                    <dt>Último</dt><dd>{{ i.ultimoEn | hace }}</dd>
+                  </dl>
+                </div>
+                <div class="acciones">
+                  <button class="btn chico" type="button" (click)="abrirAsignar(i)" [disabled]="ocupado()" [attr.aria-label]="'Asignar la cédula de ' + i.nombreCertificado + ' a una cuenta'"><app-icono nombre="user-check" [tam]="14" />Asignar</button>
+                  <button class="btn sec chico" type="button" (click)="descartar(i)" [disabled]="ocupado()" [attr.aria-label]="'Descartar el intento de ' + i.nombreCertificado">Descartar</button>
+                </div>
+              </div>
+            } @empty {
+              <app-vacio icono="fingerprint" titulo="No hay intentos con tarjetas sin cuenta" />
+            }
+          </section>
+        }
+
         @if (puedeAprobar()) {
           <section class="tarjeta">
             <div class="tarjeta-cab"><h2>Vínculos por aprobar</h2>
@@ -215,6 +267,30 @@ const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'o
         </section>
       </div>
     </div>
+
+    <dialog #dlgAsignar aria-labelledby="tit-asignar" (close)="asignando.set(null)">
+      @if (asignando(); as i) {
+        <form (submit)="$event.preventDefault(); asignar()" novalidate>
+          <div class="dlg-cab"><div><h2 id="tit-asignar">Asignar la cédula</h2>
+            <p>La cédula {{ i.identificacion }} del certificado de <b>{{ i.nombreCertificado }}</b> quedará en la cuenta que elija, y esa persona podrá ingresar y firmar con su tarjeta.</p></div>
+            <button class="cerrar" type="button" (click)="dlgAsignar.close()" aria-label="Cerrar"><app-icono nombre="x" /></button></div>
+          <div class="dlg-cuerpo">
+            <label class="campo"><span>Buscar la cuenta (solo las que no tienen identificación)</span>
+              <input type="search" name="buscar" autocomplete="off" [ngModel]="buscar()" (ngModelChange)="buscarCuentas($event)" placeholder="Nombre, usuario o correo" /></label>
+            <ul class="cuentas" aria-label="Cuentas sin identificación">
+              @for (c of cuentas(); track c.id) {
+                <li><button type="button" [attr.aria-pressed]="elegida() === c.id" (click)="elegida.set(c.id)">
+                  <b>{{ c.nombreCompleto }}</b><small class="tenue">{{ c.nombreUsuario }} · {{ c.correo }}@if (c.unidad) { · {{ c.unidad }} }</small></button></li>
+              } @empty { <li class="tenue pequeno">{{ buscar() ? 'Ninguna cuenta sin identificación coincide.' : 'Escriba para buscar.' }}</li> }
+            </ul>
+          </div>
+          <div class="dlg-pie">
+            <button class="btn sec" type="button" (click)="dlgAsignar.close()">Cancelar</button>
+            <button class="btn" type="submit" [disabled]="!elegida() || ocupado()">Asignar</button>
+          </div>
+        </form>
+      }
+    </dialog>
   `,
 })
 export class IngresoFirma {
@@ -224,6 +300,13 @@ export class IngresoFirma {
 
   protected readonly estado = signal<EstadoIngreso | null>(null);
   protected readonly vinculos = signal<Vinculo[]>([]);
+  protected readonly intentos = signal<Intento[]>([]);
+  protected readonly asignando = signal<Intento | null>(null);
+  protected readonly buscar = signal('');
+  protected readonly cuentas = signal<CuentaSinCedula[]>([]);
+  protected readonly elegida = signal<string | null>(null);
+  private readonly dlgAsignar = viewChild<ElementRef<HTMLDialogElement>>('dlgAsignar');
+  private busqueda: ReturnType<typeof setTimeout> | null = null;
   protected readonly adopcion = signal<Adopcion | null>(null);
   protected readonly meses = signal(6);
   protected readonly error = signal('');
@@ -238,13 +321,15 @@ export class IngresoFirma {
   private async cargar(): Promise<void> {
     this.error.set('');
     try {
-      const [estado, vinculos] = await Promise.all([
+      const [estado, vinculos, intentos] = await Promise.all([
         firstValueFrom(this.http.get<EstadoIngreso>('/api/ingreso-firma/estado')),
         this.puedeAprobar() ? firstValueFrom(this.http.get<Vinculo[]>('/api/ingreso-firma/vinculos')) : Promise.resolve([] as Vinculo[]),
+        this.puedeAprobar() ? firstValueFrom(this.http.get<Intento[]>('/api/ingreso-firma/intentos')) : Promise.resolve([] as Intento[]),
         this.cargarAdopcion(),
       ]);
       this.estado.set(estado);
       this.vinculos.set(vinculos);
+      this.intentos.set(intentos);
     } catch (e) {
       this.error.set(mensajeError(e, 'No se pudo cargar el estado del ingreso con firma digital.'));
     }
@@ -306,6 +391,88 @@ export class IngresoFirma {
     try {
       await firstValueFrom(this.http.post(`/api/ingreso-firma/vinculos/${v.id}/${accion}`, cuerpo));
       this.avisos.ok(mensaje);
+      await this.cargar();
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+  protected async invitar(soloExigidas: boolean): Promise<void> {
+    const n = soloExigidas ? this.estado()?.cuentas.exigidasSinCedula : this.estado()?.cuentas.sinIdentificacion;
+    if (!(await preguntar(`Se enviará por correo una invitación a vincular la firma digital a ${n} cuenta(s) sin identificación${soloExigidas ? ' a las que se exige la firma' : ''}.`,
+      { titulo: 'Invitar a vincular la firma', aceptar: 'Enviar' }))) return;
+    this.ocupado.set(true);
+    try {
+      const r = await firstValueFrom(this.http.post<{ enviadas: number }>('/api/ingreso-firma/invitar', { soloExigidas }));
+      this.avisos.ok(r.enviadas ? `Invitación enviada a ${r.enviadas} cuenta(s).` : 'No había cuentas para invitar.');
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  protected abrirAsignar(i: Intento): void {
+    this.asignando.set(i);
+    this.elegida.set(null);
+    this.cuentas.set([]);
+    this.buscar.set('');
+    this.dlgAsignar()?.nativeElement.showModal();
+    this.buscarCuentas(IngresoFirma.sugerencia(i.nombreCertificado));
+  }
+
+  /**
+   * Primera búsqueda a partir del nombre del certificado («NOMBRE APELLIDO1 APELLIDO2 (FIRMA)»): el primer apellido, en
+   * minúsculas y sin la parte entre paréntesis. Las tildes no vienen en el certificado, así que se buscan aparte si hace falta.
+   */
+  static sugerencia(nombre: string): string {
+    const p = nombre.replace(/\(.*?\)/g, ' ').trim().split(/\s+/).filter((x) => x.length > 1);
+    const palabra = p.length >= 3 ? p[p.length - 2] : (p[p.length - 1] ?? '');
+    return palabra.toLowerCase();
+  }
+
+  protected buscarCuentas(texto: string): void {
+    this.buscar.set(texto);
+    if (this.busqueda) clearTimeout(this.busqueda);
+    this.busqueda = setTimeout(() => void this.consultarCuentas(texto.trim()), 250);
+  }
+
+  private async consultarCuentas(texto: string): Promise<void> {
+    if (!texto) { this.cuentas.set([]); return; }
+    try {
+      const p = await firstValueFrom(this.http.get<{ elementos: CuentaSinCedula[] }>('/api/usuarios',
+        { params: { texto, activo: true, sinIdentificacion: true, tamano: 10 } }));
+      if (this.buscar().trim() === texto) this.cuentas.set(p.elementos);
+    } catch {
+      this.cuentas.set([]);
+    }
+  }
+
+  protected async asignar(): Promise<void> {
+    const i = this.asignando();
+    const id = this.elegida();
+    if (!i || !id) return;
+    this.ocupado.set(true);
+    try {
+      await firstValueFrom(this.http.post(`/api/ingreso-firma/intentos/${i.id}/asignar`, { usuarioId: id }));
+      this.dlgAsignar()?.nativeElement.close();
+      this.avisos.ok('Cédula asignada. La persona ya puede ingresar con su tarjeta.');
+      await this.cargar();
+    } catch (e) {
+      this.avisos.error(mensajeError(e));
+    } finally {
+      this.ocupado.set(false);
+    }
+  }
+
+  protected async descartar(i: Intento): Promise<void> {
+    if (!(await preguntar(`El intento de ${i.nombreCertificado} saldrá de la lista. Si vuelve a intentarlo, aparecerá de nuevo.`,
+      { titulo: 'Descartar el intento', aceptar: 'Descartar' }))) return;
+    this.ocupado.set(true);
+    try {
+      await firstValueFrom(this.http.post(`/api/ingreso-firma/intentos/${i.id}/descartar`, {}));
+      this.avisos.ok('Intento descartado.');
       await this.cargar();
     } catch (e) {
       this.avisos.error(mensajeError(e));

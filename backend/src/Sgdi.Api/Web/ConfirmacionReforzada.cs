@@ -16,7 +16,7 @@ namespace Sgdi.Api.Web;
 /// una sesión para el agente. La confirmación es de un solo uso, vence en minutos y queda atada a la persona y a la huella
 /// del cambio exacto: el navegador repite la misma solicitud con <c>X-Confirmacion</c> y el servidor comprueba que sea idéntica.
 /// </summary>
-public sealed class ConfirmacionReforzada(SgdiDbContext db, IServicioParametros parametros, IRegistroBitacora bitacora, TimeProvider reloj)
+public sealed class ConfirmacionReforzada(SgdiDbContext db, IServicioParametros parametros, IRegistroBitacora bitacora, TimeProvider reloj, IConfiguration? config = null)
 {
     public const string Cabecera = "X-Confirmacion";
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -61,7 +61,8 @@ public sealed class ConfirmacionReforzada(SgdiDbContext db, IServicioParametros 
         return Results.Json(new
         {
             title = "Confirme con su tarjeta", status = 428, detail = $"Este cambio exige confirmar con su tarjeta de firma digital: {descripcion}",
-            confirmacion = new { id = s.Id, codigo = s.Codigo, enlace = $"sgdi-firma://confirmar?servidor={Uri.EscapeDataString(s.Origen)}&token={token}", venceEn = s.VenceEn },
+            confirmacion = new { id = s.Id, codigo = s.Codigo, enlace = $"sgdi-firma://confirmar?servidor={Uri.EscapeDataString(s.Origen)}&token={token}", venceEn = s.VenceEn,
+                rubrica = config is not null && Funciones.Oidc.Proveedores(config).Any(p => p.Id == Funciones.Oidc.IdRubrica) },
         }, statusCode: StatusCodes.Status428PreconditionRequired);
     }
 }

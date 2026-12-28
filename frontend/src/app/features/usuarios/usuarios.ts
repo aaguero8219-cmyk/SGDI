@@ -15,6 +15,8 @@ import { opcionDe } from '@core/fuentes';
 
 import { preguntar } from '@shared/pregunta';
 import { hoyLocal } from '@core/hoy';
+/** Un certificado con que la persona ingresó con firma digital. */
+interface CertificadoIngreso { serie: string; emisor: string | null; nombreCertificado: string | null; medio: string; veces: number; primeroEn: string; ultimoEn: string; }
 interface Formulario {
   id: string | null;
   nombreUsuario: string;
@@ -63,6 +65,7 @@ export class Usuarios {
 
   protected readonly detalle = signal<UsuarioDetalle | null>(null);
   protected readonly sesionesUsuario = signal<Sesion[]>([]);
+  protected readonly certificados = signal<CertificadoIngreso[]>([]);
   protected readonly form = signal<Formulario | null>(null);
   protected readonly errores = signal<Record<string, string>>({});
   protected readonly guardando = signal(false);
@@ -189,7 +192,13 @@ export class Usuarios {
 
   async abrir(u: UsuarioLista): Promise<void> {
     this.detalle.set(await firstValueFrom(this.http.get<UsuarioDetalle>(`/api/usuarios/${u.id}`)));
-    this.sesionesUsuario.set(await firstValueFrom(this.http.get<Sesion[]>(`/api/usuarios/${u.id}/sesiones`)));
+    this.certificados.set([]);
+    const [sesiones, certificados] = await Promise.all([
+      firstValueFrom(this.http.get<Sesion[]>(`/api/usuarios/${u.id}/sesiones`)),
+      firstValueFrom(this.http.get<CertificadoIngreso[]>(`/api/ingreso-firma/certificados/${u.id}`)).catch(() => [] as CertificadoIngreso[]),
+    ]);
+    this.sesionesUsuario.set(sesiones);
+    this.certificados.set(certificados);
   }
 
   nuevo(): void {

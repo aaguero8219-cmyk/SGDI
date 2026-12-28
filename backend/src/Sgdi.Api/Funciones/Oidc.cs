@@ -112,14 +112,23 @@ public static class Oidc
     internal static string Base64Url(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
     /// <param name="Vincular">Cuenta que pidió vincular su firma desde «Mi perfil» (no abre sesión: liga la cédula).</param>
-    private sealed record Estado(string Proveedor, string State, string Nonce, string Verificador, string Volver, Guid? Vincular = null);
+    private sealed record Estado(string Proveedor, string State, string Nonce, string Verificador, string Volver, Guid? Vincular = null, Guid? Confirmar = null, Guid? ConfirmarUsuario = null);
 
     private static async Task<IResult> Iniciar(string id, HttpContext http, IConfiguration config, IHttpClientFactory fabrica, IDataProtectionProvider proteccion,
-        IServicioParametros parametros, CancellationToken ct, string? volver = null, string? vincular = null)
+        IServicioParametros parametros, CancellationToken ct, string? volver = null, string? vincular = null, string? confirmar = null)
     {
         Guid? cuentaVincular = null;
+        (Guid Sesion, Guid Usuario)? confirmacion = null;
         ProveedorOidc? p;
-        if (vincular is not null)
+        if (confirmar is not null)
+        {
+            // Confirmación reforzada con la tarjeta por RÚBRICA (en una ventana aparte): tampoco depende del parámetro de ingreso.
+            confirmacion = ConfirmacionRubrica.LeerBoleto(http, proteccion);
+            if (confirmacion is null) return ConfirmacionRubrica.Pagina(false, "La solicitud venció. Repita el cambio.");
+            p = Proveedores(config).FirstOrDefault(x => x.Id == id && x.FirmaDigital && x.VincularPorCedula);
+            if (p is null) return ConfirmacionRubrica.Pagina(false, "La confirmación con RÚBRICA no está configurada.");
+        }
+        else if (vincular is not null)
         {
             // Vincular la firma no depende de que el ingreso con RÚBRICA esté activo: así se vinculan las cuentas antes de exigirlo.
             cuentaVincular = VinculoFirmaApi.LeerBoleto(http, proteccion);
@@ -136,12 +145,14 @@ public static class Oidc
         try { meta = await Metadatos(p, fabrica).GetConfigurationAsync(ct); }
         catch (Exception ex) when (ex is InvalidOperationException or HttpRequestException or IOException)
         {
+            if (confirmacion is not null) return ConfirmacionRubrica.Pagina(false, $"No se pudo contactar a {p.Nombre}.");
             return cuentaVincular is null ? Results.Redirect("/acceso#oidc-error=" + Uri.EscapeDataString($"No se pudo contactar a {p.Nombre}."))
                 : VinculoFirmaApi.AlPerfil("firma-error", $"No se pudo contactar a {p.Nombre}.");
         }
 
         var verificador = Base64Url(RandomNumberGenerator.GetBytes(32));
-        var estado = new Estado(p.Id, Base64Url(RandomNumberGenerator.GetBytes(24)), Base64Url(RandomNumberGenerator.GetBytes(24)), verificador, VolverSeguro(volver), cuentaVincular);
+        var estado = new Estado(p.Id, Base64Url(RandomNumberGenerator.GetBytes(24)), Base64Url(RandomNumberGenerator.GetBytes(24)), verificador, VolverSeguro(volver), cuentaVincular,
+            confirmacion?.Sesion, confirmacion?.Usuario);
         var protegido = proteccion.CreateProtector("Sgdi.Oidc.v1").ToTimeLimitedDataProtector().Protect(JsonSerializer.Serialize(estado), TimeSpan.FromMinutes(10));
         // Lax: el retorno llega por una navegación de nivel superior desde el proveedor.
         http.Response.Cookies.Append(CookieEstado, protegido, new CookieOptions
@@ -157,8 +168,8 @@ public static class Oidc
     /// <summary>Solo rutas internas de la interfaz (evita redirecciones abiertas).</summary>
     private static string VolverSeguro(string? v) => v is { Length: > 1 } && v[0] == '/' && v[1] != '/' && v[1] != '\\' ? v : "/inicio";
 
-    private static IResult Fallo(string mensaje, bool vincular = false)
-        => vincular ? VinculoFirmaApi.AlPerfil("firma-error", mensaje) : Results.Redirect("/acceso#oidc-error=" + Uri.EscapeDataString(mensaje));
+    private static IResult Fallo(string mensaje, bool vincular = false, bool confirmar = false)
+        => confirmar ? ConfirmacionRubrica.Pagina(false, mensaje) : vincular ? VinculoFirmaApi.AlPerfil("firma-error", mensaje) : Results.Redirect("/acceso#oidc-error=" + Uri.EscapeDataString(mensaje));
 
     private static async Task<IResult> Retorno(string id, HttpContext http, IConfiguration config, IHttpClientFactory fabrica, IDataProtectionProvider proteccion,
         SgdiDbContext db, ServicioTokens tokens, ServicioPermisos permisos, IServicioParametros parametros, IRegistroBitacora bitacora, IContextoUsuario ctxUsuario,
@@ -172,16 +183,18 @@ public static class Oidc
         }
         http.Response.Cookies.Delete(CookieEstado, new CookieOptions { Path = "/api/auth/oidc", Secure = http.Request.IsHttps, SameSite = SameSiteMode.Lax, HttpOnly = true });
         var vincular = estado?.Vincular;
-        var p = vincular is null ? (await DisponiblesAsync(config, parametros, ct)).FirstOrDefault(x => x.Id == id)
+        var confirmar = estado?.Confirmar is not null;
+        var p = vincular is null && !confirmar ? (await DisponiblesAsync(config, parametros, ct)).FirstOrDefault(x => x.Id == id)
             : Proveedores(config).FirstOrDefault(x => x.Id == id && x.FirmaDigital && x.VincularPorCedula);
-        if (p is null) return Fallo("Ese medio de ingreso no está disponible.", vincular is not null);
+        if (p is null) return Fallo("Ese medio de ingreso no está disponible.", vincular is not null, confirmar);
 
         async Task<IResult> Rechazar(string motivo, string mensaje)
         {
-            await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Autenticacion, vincular is null ? "ingreso.oidc_fallido" : "usuario.firma_vinculo_fallido",
-                ResultadoEvento.Fallo, SeveridadEvento.Media, $"{(vincular is null ? "Ingreso" : "Vínculo de firma")} con {p.Nombre} rechazado: {motivo}",
+            await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Autenticacion,
+                confirmar ? "confirmacion.invalida" : vincular is null ? "ingreso.oidc_fallido" : "usuario.firma_vinculo_fallido",
+                ResultadoEvento.Fallo, SeveridadEvento.Media, $"{(confirmar ? "Confirmación con tarjeta" : vincular is null ? "Ingreso" : "Vínculo de firma")} con {p.Nombre} rechazado: {motivo}",
                 Detalle: new { proveedor = p.Id, motivo }), ct);
-            return Fallo(mensaje, vincular is not null);
+            return Fallo(mensaje, vincular is not null, confirmar);
         }
 
         if (error is not null) return await Rechazar($"el proveedor respondió «{error}» {error_description}", $"{p.Nombre} no autorizó el ingreso.");
@@ -224,6 +237,8 @@ public static class Oidc
         if (string.IsNullOrEmpty(sujeto)) return await Rechazar("id_token sin sub", "La identidad recibida no es válida.");
         var correo = (C("email") ?? C("preferred_username") ?? C("upn"))?.Trim().ToLowerInvariant();
         var verificado = C("email_verified") is { } ev && (ev.Equals("true", StringComparison.OrdinalIgnoreCase));
+        if (estado.Confirmar is { } sesionConfirmar && estado.ConfirmarUsuario is { } usuarioConfirmar)
+            return await ConfirmacionRubrica.CompletarAsync(sesionConfirmar, usuarioConfirmar, C("cedula") ?? sujeto, C("certificado_serie"), db, bitacora, reloj.GetUtcNow(), ct);
         if (vincular is { } cuenta)
         {
             var nombreCert = C("name") ?? string.Join(' ', new[] { C("given_name"), C("family_name") }.Where(x => !string.IsNullOrWhiteSpace(x)));
@@ -241,8 +256,11 @@ public static class Oidc
             if (u is not null && u.Identificacion != cedula) u = null;
             u ??= await db.Usuarios.Include(x => x.Unidad).FirstOrDefaultAsync(x => x.Identificacion == cedula, ct);
             if (u is null)
+            {
+                await RegistroIngresoFirma.IntentoSinCuentaAsync(db, cedula, C("name"), C("certificado_serie"), "rubrica", ahora, ct);
                 return await Rechazar($"ninguna cuenta tiene la identificación {Dominio.FirmaDigital.Identificaciones.Enmascarar(cedula)}",
                     "Su firma digital es válida, pero ninguna cuenta del sistema tiene su número de identificación. Solicite que lo registren en su cuenta.");
+            }
             if (vinculo is null)
             {
                 db.VinculosExternos.Add(new VinculoExterno { UsuarioId = u.Id, Proveedor = p.Id, Sujeto = sujeto, Correo = null });
@@ -309,6 +327,7 @@ public static class Oidc
             Descripcion: p.FirmaDigital ? $"Ingreso con firma digital por {p.Nombre} (certificado {C("certificado_serie") ?? "?"})." : $"Ingreso con {p.Nombre} (OpenID Connect).",
             EntidadTipo: "Sesion", EntidadId: emitido.SesionId.ToString(),
             Detalle: new { metodo = p.FirmaDigital ? "firma_digital" : "oidc", proveedor = p.Id, sesion = emitido.SesionId, certificado = C("certificado_serie"), emisor = C("certificado_emisor") }), ct);
+        if (p.FirmaDigital) await RegistroIngresoFirma.CertificadoAsync(db, bitacora, u.Id, C("certificado_serie"), C("certificado_emisor"), C("name"), "rubrica", ahora, ct);
         log.LogInformation("Ingreso OIDC de {Usuario} con {Proveedor}.", u.NombreUsuario, p.Id);
         // La interfaz obtiene el token de acceso con la cookie de renovación.
         return Results.Redirect("/acceso#oidc-ok=" + Uri.EscapeDataString(estado.Volver));

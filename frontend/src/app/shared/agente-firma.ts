@@ -39,6 +39,7 @@ export interface OperacionAgente<T> {
           </div>
           <p class="pequeno tenue" style="text-align:center;margin-top:.8rem"><app-icono nombre="refresh-cw" [tam]="12" class="giro" /> Esperando al agente…
             ¿No se abre? Instale el agente de firma de la organización o pida ayuda a soporte.</p>
+          <ng-content />
         } @else if (estado() === 'error') {
           <div class="aviso-banda error"><app-icono nombre="shield-alert" /><div>{{ error() }}</div></div>
         } @else {

@@ -49,6 +49,7 @@ if (config.GetValue("Rubrica:Vigilar", true)) builder.Services.AddHostedService<
 builder.Services.AddSingleton<Sgdi.Api.Funciones.MonitorPeticiones>();
 if (config.GetValue("Salud:Vigilar", true)) builder.Services.AddHostedService<Sgdi.Api.Funciones.VigilanciaSgdi>();
 builder.Services.AddHostedService<Sgdi.Api.Funciones.PruebaRestauracion>();
+builder.Services.AddHostedService<Sgdi.Api.Funciones.RecordatoriosFirma>();
 builder.Services.AddScoped<IContextoUsuario>(sp => sp.GetRequiredService<ContextoUsuarioHttp>());
 builder.Services.AddScoped<ServicioTokens>();
 
@@ -396,6 +397,8 @@ PortalCiudadanoApi.Mapear(app);
 PortalFirmaApi.Mapear(app);
 VinculoFirmaApi.Mapear(app);
 IngresoFirmaApi.Mapear(app);
+IngresoFirmaGestion.Mapear(app);
+ConfirmacionRubrica.Mapear(app);
 TramitesPortalApi.Mapear(app);
 PortalAppCiudadano.Mapear(app);
 AccesosMunicipalesApi.Mapear(app);

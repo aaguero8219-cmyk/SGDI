@@ -89,7 +89,7 @@ SGDI y qué parametrizar, cómo gestionar la seguridad y cómo operar el servido
 | Grupo | Parámetros destacados |
 | --- | --- |
 | General, Apariencia e Interfaz | Nombre, colores, zona horaria, filas por página |
-| Seguridad y Sesiones | Exigir verificación en dos pasos, intentos de ingreso, minutos de inactividad, políticas de contraseña, rol por defecto de SCIM |
+| Seguridad y Sesiones | Exigir verificación en dos pasos, intentos de ingreso, minutos de inactividad, políticas de contraseña, rol por defecto de SCIM, cédula desde SCIM |
 | Documentos | Tamaño máximo, extensiones permitidas, exigir expediente, prefijos y dígitos de los consecutivos |
 | Producción documental | Exigir revisión antes de emitir, lugar de emisión, URL de verificación |
 | Archivo | Modelo productor (área, proceso, ambos o cualquiera), validar serie por productor, **comité colegiado** y quórum, **tablas de plazos con aprobación** y con **aval externo**, **aval externo** obligatorio antes de eliminar, control de digitalización por otra persona |
@@ -160,6 +160,10 @@ Ver [docs/FIRMA-DIGITAL.md](../FIRMA-DIGITAL.md).
   - identificaciones;
   - integraciones;
   - restablecer credenciales.
+
+  Se confirma con el agente de firma o, si RÚBRICA está configurada, con **Confirmar con RÚBRICA**: abre una ventana
+  aparte donde la persona pasa su tarjeta. Sirve en equipos sin el agente instalado. En ambos casos la cédula del
+  certificado debe ser la de la cuenta que hace el cambio, y la confirmación vale para ese cambio exacto y una sola vez.
 - **Re-sellado.** El sistema renueva los sellos de tiempo de las firmas de archivo antes de que venzan. Desde
   Almacenamiento se puede forzar.
 - **Vigilancia de RÚBRICA.** Si la firma con RÚBRICA está configurada, el sistema revisa cada 30 minutos su salud y la
@@ -199,6 +203,16 @@ Ver [docs/FIRMA-DIGITAL.md](../FIRMA-DIGITAL.md).
        nombre de la cuenta aparece en el nombre del certificado, queda vinculada de una vez. Si no, queda en **Vínculos
        por aprobar**: compare los nombres y apruebe o rechace con un motivo. Nadie aprueba su propio vínculo. Así, quien
        tenga una contraseña robada no puede ligar su propia tarjeta a otra cuenta.
+     - **Invitar por correo.** En la tarjeta **Invitar a vincular la firma**, envíe a todas las cuentas sin
+       identificación (o solo a las que se exige la firma) un correo con el paso a paso para vincularla desde Mi perfil.
+       Además, **7 días y 1 día antes** de la fecha de exigencia, el sistema lo recuerda solo a quienes aún no tienen la
+       cédula (cada recordatorio sale una sola vez).
+     - **Desde el directorio (SCIM).** Si su directorio guarda la cédula en el atributo `employeeNumber` (extensión
+       *enterprise*), active **Tomar la cédula del directorio (SCIM)** en Parametrización › Seguridad. Solo llena cuentas
+       sin identificación y nunca toma una cédula que ya es de otra cuenta.
+     - **Tarjetas sin cuenta.** Si alguien entra con una firma válida pero ninguna cuenta tiene su cédula, aparece en
+       **Tarjetas sin cuenta** (nombre del certificado, cédula enmascarada, cuántas veces y cuándo). Pulse **Asignar**,
+       busque la cuenta y confirme, o **Descartar**. Si vuelve a intentarlo, aparece de nuevo.
   4. **Probar con una tarjeta real** con el botón **Probar ingreso**. La página muestra el último ingreso con firma.
 
   **Exigir la firma de forma gradual.** En **Parametrización › Firma digital**:
@@ -214,9 +228,14 @@ Ver [docs/FIRMA-DIGITAL.md](../FIRMA-DIGITAL.md).
   **Adopción.** La página muestra los ingresos de los últimos 3, 6 o 12 meses por método (firma, contraseña, otro), mes a
   mes y por unidad. Una unidad donde nadie usa ya la contraseña aparece como **Lista** para exigirle la firma.
 
+  **Tarjetas de cada persona.** La ficha del usuario muestra con qué certificados ingresó (serie, emisor, por RÚBRICA o
+  con el agente, cuántas veces y cuándo). Cuando alguien entra con una tarjeta distinta de las anteriores (por ejemplo,
+  porque la renovó), recibe un aviso de seguridad y queda `usuario.certificado_nuevo` en la bitácora.
+
   En la bitácora quedan `usuario.identificacion` (cada cédula registrada; la persona recibe un aviso de seguridad),
-  `usuario.firma_vinculada`, `usuario.firma_vinculo_solicitado`, `usuario.firma_vinculo_no_aprobado` e
-  `ingreso.solo_firma` (ingreso con contraseña rechazado).
+  `usuario.firma_vinculada`, `usuario.firma_vinculo_solicitado`, `usuario.firma_vinculo_no_aprobado`,
+  `usuario.certificado_nuevo`, `ingreso_firma.invitacion`, `ingreso_firma.recordatorio`,
+  `ingreso_firma.intento_descartado` e `ingreso.solo_firma` (ingreso con contraseña rechazado).
 - **Ingreso al portal ciudadano con Firma Digital.** Usa la misma aplicación de RÚBRICA que el ingreso del personal
   (sección `Rubrica`: `ClienteId` y `ClienteSecreto`, en los secretos del servidor, nunca en el repositorio). Para activarlo:
   1. En RÚBRICA (**Ingreso con Firma Digital**, menú de administración), edite la aplicación de SGDI y agregue la

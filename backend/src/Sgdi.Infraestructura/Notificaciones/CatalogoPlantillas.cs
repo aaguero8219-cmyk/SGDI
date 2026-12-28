@@ -261,6 +261,8 @@ public static partial class CatalogoPlantillas
         Texto("seguridad.ingreso_firma", "Ingreso con firma digital", "Ingresó a su cuenta con firma digital.", "Ingreso con su firma digital", "Desde Chrome en Windows, a las 08:15."),
         Texto("seguridad.usuario_firma_vinculada", "Firma digital vinculada", "Su cuenta quedó ligada a su firma digital.", "Su firma digital quedó vinculada", "Desde ahora puede ingresar con su tarjeta."),
         Texto("seguridad.usuario_firma_vinculo_no_aprobado", "Vínculo de firma no aprobado", "La administración no aprobó el vínculo de su firma.", "No se aprobó el vínculo de su firma digital", "En Mi perfil verá el motivo."),
+        Texto("seguridad.usuario_certificado_nuevo", "Tarjeta de firma distinta", "Se ingresó con un certificado distinto de los usados antes.", "Ingresó con una tarjeta de firma distinta", "Si no fue usted, avise a soporte."),
+        Texto("seguridad.invitacion_firma", "Invitación a vincular la firma digital", "Se invita a la persona a vincular su firma digital.", "Vincule su firma digital", "Desde Mi perfil, con su tarjeta y su PIN."),
         Texto("seguridad.usuario_alta", "Cuenta creada", "Se creó su cuenta.", "Se creó su cuenta", "Ya tiene acceso al sistema."),
         Texto("seguridad.contrasena_cambiada", "Contraseña cambiada", "Se cambió la contraseña de su cuenta.", "Se cambió la contraseña de su cuenta", "Se cerraron las demás sesiones."),
         Texto("seguridad.contrasena_restablecida", "Contraseña restablecida", "Una persona administradora restableció su contraseña.", "Se restableció su contraseña", "Cámbiela al ingresar."),

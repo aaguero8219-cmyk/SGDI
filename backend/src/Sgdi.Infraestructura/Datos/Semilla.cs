@@ -298,6 +298,8 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         P(ClavesParametro.PapeleraDias, "Seguridad", 31, "Días para recuperar lo anulado o descartado (papelera)", TipoParametro.Entero, "30",
             "Durante este plazo se puede restaurar un documento anulado o un borrador descartado desde la papelera. 0 = no se puede recuperar. " +
             "Pasado el plazo el documento sigue archivado como anulado (nunca se borra).", min: 0, max: 365),
+        P(ClavesParametro.ScimIdentificacion, "Seguridad", 32, "Tomar la cédula del directorio (SCIM)", TipoParametro.Booleano, "false",
+            "Toma la identificación del atributo employeeNumber (extensión enterprise) que envía el directorio. Solo se llena en cuentas sin identificación y si la cédula no es de otra cuenta; nunca reemplaza una existente. Actívelo solo si su directorio guarda ahí la cédula."),
         P(ClavesParametro.ScimRolPorDefecto, "Seguridad", 30, "Rol de las cuentas aprovisionadas por el directorio (SCIM)", TipoParametro.Texto, "colaborador", "Código del rol que reciben las cuentas nuevas que crea el directorio; vacío = sin rol.", max: 60),
         P(ClavesParametro.FirmaDigitalHabilitada, "Firma digital", 1, "Firma digital certificada", TipoParametro.Booleano, "false", "Permite firmar PDF con el certificado de firma de la persona (PAdES B-LTA) mediante el agente de escritorio. Requiere el servicio de firma.", publico: true),
         P(ClavesParametro.FirmaDigitalIngreso, "Firma digital", 2, "Ingresar con firma digital", TipoParametro.Booleano, "false", "Muestra el ingreso con el certificado de autenticación. La identificación del certificado debe coincidir con la de exactamente una cuenta activa.", publico: true),

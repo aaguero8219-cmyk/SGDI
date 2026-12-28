@@ -144,6 +144,23 @@
         } @empty { <li class="tenue pequeno">Sin sesiones registradas.</li> }
       </ul>
     </section>
+    <section>
+      <span class="etiqueta">Tarjetas de firma con que ingresó</span>
+      <ul class="lista">
+        @for (c of certificados(); track c.serie) {
+          <li>
+            <span class="ico-c" [class.ok]="$first"><app-icono nombre="fingerprint" /></span>
+            <span class="txt"><b>{{ c.nombreCertificado ?? 'Certificado' }}</b>
+              <small>Serie <span class="mono">{{ c.serie }}</span></small>
+              <small>{{ c.emisor ?? 'Emisor desconocido' }}</small>
+              <small>{{ c.medio === 'rubrica' ? 'Por RÚBRICA' : 'Con el agente' }} · {{ c.veces }} ingreso(s) · desde {{ c.primeroEn | fecha }} · último {{ c.ultimoEn | hace }}</small></span>
+          </li>
+        } @empty { <li class="tenue pequeno">Aún no ha ingresado con firma digital.</li> }
+      </ul>
+      @if (certificados().length > 1) {
+        <p class="tenue pequeno" style="margin:.3rem 0 0">Usó más de una tarjeta: es normal si renovó su firma. Cada cambio de tarjeta le llega como aviso de seguridad.</p>
+      }
+    </section>
   }
 </app-cajon>
 

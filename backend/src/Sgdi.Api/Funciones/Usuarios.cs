@@ -70,7 +70,8 @@ public static class Usuarios
             var t = $"%{texto.Trim()}%";
             q = db.Database.IsNpgsql()
                 ? q.Where(u => EF.Functions.ILike(u.NombreCompleto, t) || EF.Functions.ILike(u.NombreUsuario, t) || EF.Functions.ILike(u.Correo, t))
-                : q.Where(u => u.NombreCompleto.Contains(texto) || u.NombreUsuario.Contains(texto) || u.Correo.Contains(texto));
+                : q.Where(u => u.NombreCompleto.Contains(texto.Trim(), StringComparison.OrdinalIgnoreCase) || u.NombreUsuario.Contains(texto.Trim(), StringComparison.OrdinalIgnoreCase)
+                    || u.Correo.Contains(texto.Trim(), StringComparison.OrdinalIgnoreCase));
         }
         if (activo is not null) q = q.Where(u => u.Activo == activo);
         if (rolId is not null) q = q.Where(u => u.Roles.Any(r => r.RolId == rolId));

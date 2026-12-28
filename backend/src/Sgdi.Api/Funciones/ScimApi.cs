@@ -111,7 +111,7 @@ public static partial class ScimApi
         return u is null ? Error(404, "La cuenta no existe o no la administra este aprovisionamiento.") : Scim(Recurso(u, v!, u.Unidad?.Nombre, http));
     }
 
-    private sealed record Datos(string? UserName, string? ExternalId, string? Nombre, string? Correo, string? Cargo, string? Departamento, bool? Activo);
+    private sealed record Datos(string? UserName, string? ExternalId, string? Nombre, string? Correo, string? Cargo, string? Departamento, bool? Activo, string? Identificacion = null);
 
     private static Datos Leer(JsonObject o)
     {
@@ -120,11 +120,15 @@ public static partial class ScimApi
         var nombre = Texto(o["displayName"]) ?? Texto(o["name"]?["formatted"]) ?? string.Join(' ', new[] { Texto(o["name"]?["givenName"]), Texto(o["name"]?["familyName"]) }.Where(x => !string.IsNullOrWhiteSpace(x)));
         var correo = o["emails"] is JsonArray em ? em.OfType<JsonObject>().OrderByDescending(e => Bool(e["primary"]) == true).Select(e => Texto(e["value"])).FirstOrDefault(x => x is not null) : null;
         return new Datos(Texto(o["userName"]), Texto(o["externalId"]), string.IsNullOrWhiteSpace(nombre) ? null : nombre, correo, Texto(o["title"]),
-            Texto(o[EsquemaEmpresa]?["department"]), Bool(o["active"]));
+            Texto(o[EsquemaEmpresa]?["department"]), Bool(o["active"]), Texto(o[EsquemaEmpresa]?["employeeNumber"]));
     }
 
-    private static async Task<string?> AplicarAsync(Usuario u, Datos d, SgdiDbContext db, CancellationToken ct)
+    private static async Task<string?> AplicarAsync(Usuario u, Datos d, SgdiDbContext db, CancellationToken ct, bool tomarCedula = false)
     {
+        // La cédula del directorio solo llena un vacío: nunca reemplaza una existente ni toma la de otra cuenta.
+        if (tomarCedula && u.Identificacion is null && Dominio.FirmaDigital.Identificaciones.Normalizar(d.Identificacion) is { } ced
+            && ced.Length is >= 9 and <= 12 && ced.All(char.IsAsciiDigit) && !await db.Usuarios.AnyAsync(x => x.Identificacion == ced && x.Id != u.Id, ct))
+            u.Identificacion = ced;
         if (d.Nombre is not null) u.NombreCompleto = d.Nombre.Length > 160 ? d.Nombre[..160] : d.Nombre;
         if (d.Correo is not null)
         {
@@ -168,7 +172,8 @@ public static partial class ScimApi
         nombre = nombre.Length > 80 ? nombre[..80] : nombre.Length < 3 ? nombre + "-usr" : nombre;
         if (await db.Usuarios.AnyAsync(x => x.NombreUsuario == nombre, ct)) nombre = $"{(nombre.Length > 74 ? nombre[..74] : nombre)}-{Random.Shared.Next(10000, 99999)}";
         var u = new Usuario { NombreUsuario = nombre, NombreCompleto = d.Nombre ?? userName, Correo = correo, DebeCambiarContrasena = false, HashContrasena = null, Activo = d.Activo ?? true };
-        if (await AplicarAsync(u, d with { Activo = null }, db, ct) is { } e) return Error(400, e, "invalidValue");
+        var tomarCedula = await parametros.BooleanoAsync(ClavesParametro.ScimIdentificacion, false, ct);
+        if (await AplicarAsync(u, d with { Activo = null }, db, ct, tomarCedula) is { } e) return Error(400, e, "invalidValue");
         var codigoRol = await parametros.TextoAsync(ClavesParametro.ScimRolPorDefecto, ct);
         var rol = string.IsNullOrWhiteSpace(codigoRol) ? null : await db.Roles.FirstOrDefaultAsync(r => r.Codigo == codigoRol && r.Activo, ct);
         if (rol is not null) u.Roles.Add(new UsuarioRol { UsuarioId = u.Id, RolId = rol.Id, AsignadoEn = reloj.GetUtcNow() });
@@ -177,7 +182,8 @@ public static partial class ScimApi
         db.VinculosExternos.Add(v);
         await db.SaveChangesAsync(ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Seguridad, "scim.alta", Severidad: SeveridadEvento.Media,
-            Descripcion: $"Aprovisionamiento desde el directorio: alta de {u.NombreUsuario}{(rol is null ? "" : $" con el rol {rol.Nombre}")}.", EntidadTipo: "Usuario", EntidadId: u.Id.ToString()), ct);
+            Descripcion: $"Aprovisionamiento desde el directorio: alta de {u.NombreUsuario}{(rol is null ? "" : $" con el rol {rol.Nombre}")}{(u.Identificacion is null ? "" : ", con su identificación")}.",
+            EntidadTipo: "Usuario", EntidadId: u.Id.ToString(), Detalle: new { identificacion = u.Identificacion is not null }), ct);
         http.Response.Headers.Location = $"/scim/v2/Users/{u.Id}";
         return Scim(Recurso(u, v, null, http), 201);
     }
@@ -185,11 +191,17 @@ public static partial class ScimApi
     private static async Task<IResult> Guardar(Usuario u, VinculoExterno v, Datos d, HttpContext http, SgdiDbContext db, ServicioPermisos permisos, IRegistroBitacora bitacora, string operacion, CancellationToken ct)
     {
         var antes = u.Activo;
-        if (await AplicarAsync(u, d, db, ct) is { } e) return Error(400, e, "invalidValue");
+        var cedulaAntes = u.Identificacion;
+        var tomarCedula = await http.RequestServices.GetRequiredService<IServicioParametros>().BooleanoAsync(ClavesParametro.ScimIdentificacion, false, ct);
+        if (await AplicarAsync(u, d, db, ct, tomarCedula) is { } e) return Error(400, e, "invalidValue");
         if (d.UserName is { } un) v.Correo = un.Trim().ToLowerInvariant();
         if (d.ExternalId is { } ex) v.Sujeto = ex.Trim();
         await db.SaveChangesAsync(ct);
         if (antes != u.Activo) permisos.Invalidar(u.Id);
+        if (cedulaAntes is null && u.Identificacion is not null)
+            await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Seguridad, "usuario.identificacion", Severidad: SeveridadEvento.Alta,
+                Descripcion: $"Identificación de {u.NombreUsuario} tomada del directorio ({Dominio.FirmaDigital.Identificaciones.Enmascarar(u.Identificacion)}).",
+                EntidadTipo: "Usuario", EntidadId: u.Id.ToString(), Detalle: new { origen = "scim" }), ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Seguridad, "scim.cambio", Severidad: antes != u.Activo ? SeveridadEvento.Alta : SeveridadEvento.Info,
             Descripcion: $"Aprovisionamiento ({operacion}) de {u.NombreUsuario}{(antes != u.Activo ? (u.Activo ? ": reactivada" : ": desactivada") : "")}.", EntidadTipo: "Usuario", EntidadId: u.Id.ToString()), ct);
         return Scim(Recurso(u, v, u.Unidad?.Nombre, http));
