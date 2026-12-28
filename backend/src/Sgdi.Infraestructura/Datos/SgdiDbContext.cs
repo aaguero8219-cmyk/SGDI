@@ -87,6 +87,8 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<ReglaDistribucion> ReglasDistribucion => Set<ReglaDistribucion>();
     public DbSet<Plantilla> Plantillas => Set<Plantilla>();
     public DbSet<Borrador> Borradores => Set<Borrador>();
+    public DbSet<ActaReunion> ActasReunion => Set<ActaReunion>();
+    public DbSet<ParteGrabacionActa> PartesGrabacionActa => Set<ParteGrabacionActa>();
     public DbSet<EventoBorrador> EventosBorrador => Set<EventoBorrador>();
     public DbSet<ModeloPersonal> ModelosPersonales => Set<ModeloPersonal>();
     public DbSet<SolicitudAccesoExpediente> AccesosExpediente => Set<SolicitudAccesoExpediente>();
@@ -2012,6 +2014,30 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.Property(x => x.Sentido).HasConversion<string>().HasMaxLength(10);
             e.HasIndex(x => new { x.VotacionId, x.UsuarioId }).IsUnique();
             e.HasOne<VotacionSesion>().WithMany().HasForeignKey(x => x.VotacionId).OnDelete(DeleteBehavior.Cascade);
+        });
+        m.Entity<ActaReunion>(e =>
+        {
+            e.ToTable("actas_reunion");
+            e.Property(x => x.Titulo).HasMaxLength(300);
+            e.Property(x => x.HoraInicio).HasMaxLength(5);
+            e.Property(x => x.HoraFin).HasMaxLength(5);
+            e.Property(x => x.Lugar).HasMaxLength(300);
+            e.Property(x => x.Modalidad).HasMaxLength(20);
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.GrabacionNombre).HasMaxLength(200);
+            e.Property(x => x.GrabacionTipo).HasMaxLength(100);
+            e.Property(x => x.Error).HasMaxLength(1000);
+            e.OwnsOne(x => x.Grabacion, a => Archivo(a, "grabacion_"));
+            e.HasOne(x => x.Borrador).WithMany().HasForeignKey(x => x.BorradorId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => x.BorradorId).IsUnique();
+            e.HasIndex(x => x.Estado);
+            e.HasIndex(x => x.CreadoPor);
+        });
+        m.Entity<ParteGrabacionActa>(e =>
+        {
+            e.ToTable("partes_grabacion_acta");
+            e.OwnsOne(x => x.Archivo, a => Archivo(a, "archivo_"));
+            e.HasIndex(x => new { x.ActaId, x.Indice }).IsUnique();
         });
         m.Entity<TranscripcionSesion>(e =>
         {

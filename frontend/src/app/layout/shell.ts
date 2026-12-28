@@ -20,6 +20,7 @@ interface ItemPaleta { codigo: string; titulo: string; grupo: string; ruta: stri
 /** Acciones directas de la paleta (aparecen al escribir; cada una con el permiso que exige). */
 const ACCIONES_PALETA: (ItemPaleta & { permiso: string; claves: string })[] = [
   { codigo: 'acc:nuevo', titulo: 'Nuevo documento', grupo: 'Acción · redactar un oficio, memorando…', ruta: '/redactar?nuevo=1', icono: 'pen-line', permiso: 'documentos.crear', claves: 'nuevo redactar oficio memorando crear escribir' },
+  { codigo: 'acc:acta', titulo: 'Acta de reunión', grupo: 'Acción · grabar la reunión y redactar el acta con IA', ruta: '/actas-reunion?nueva=1', icono: 'mic', permiso: 'documentos.crear', claves: 'acta reunion grabar audio minuta acuerdos transcribir' },
   { codigo: 'acc:registrar', titulo: 'Registrar documento', grupo: 'Acción · subir un archivo', ruta: '/captura', icono: 'file-text', permiso: 'documentos.crear', claves: 'registrar subir cargar archivo capturar' },
   { codigo: 'acc:varios', titulo: 'Registrar varios documentos', grupo: 'Acción · subir muchos archivos a la vez', ruta: '/captura/varios', icono: 'files', permiso: 'documentos.crear', claves: 'registrar varios lote masivo subir' },
   { codigo: 'acc:bandeja', titulo: 'Mi bandeja', grupo: 'Acción · lo que le distribuyeron', ruta: '/bandeja', icono: 'inbox', permiso: 'documentos.ver', claves: 'bandeja pendientes atender recibidos' },

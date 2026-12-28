@@ -272,6 +272,13 @@ perder de qué trámite viene cada una.
   - la firma remota;
   - el agente;
   - los proveedores de ingreso OIDC.
+- **Transcripción de audio e IA (actas de reunión).** El servicio de **Integraciones › Transcripción de audio** (Azure AI
+  Speech, Azure OpenAI o un servidor propio con Whisper) transcribe las grabaciones de las sesiones de los órganos
+  colegiados y también las de las **actas de reunión**. La propuesta del acta usa la IA de la organización. Sin
+  transcripción configurada, las personas pueden pegar la transcripción de Teams o Zoom. Sin IA, reciben la agenda para
+  redactar el acta a mano. Los avisos «Acta de reunión lista para revisar» y «Acta de reunión archivada» se ajustan en
+  **Plantillas de notificación**. Para que una persona firme actas de reunión necesita el permiso de firma de
+  documentos.
 
   Los secretos se guardan cifrados, nunca se muestran y, si cambia el destino, se piden de nuevo. Cada integración
   tiene un botón de **prueba**.

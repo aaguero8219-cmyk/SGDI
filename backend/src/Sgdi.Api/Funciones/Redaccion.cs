@@ -298,7 +298,7 @@ public static class Redaccion
         return Results.Ok(await ConPermisoAsync(db, permiso, ct));
     }
 
-    private static Task<List<PersonaOpcion>> ConPermisoAsync(SgdiDbContext db, string permiso, CancellationToken ct)
+    internal static Task<List<PersonaOpcion>> ConPermisoAsync(SgdiDbContext db, string permiso, CancellationToken ct)
     {
         var ahora = DateTimeOffset.UtcNow;
         return db.Usuarios.AsNoTracking()
@@ -493,7 +493,20 @@ public static class Redaccion
     private static async Task<IResult> Crear(SolicitudNuevoBorrador s, HttpContext http, SgdiDbContext db, IServicioParametros parametros, TimeProvider reloj,
         ControlAccesoDocumentos acceso, ServicioOficina oficina, ServicioAlmacenamiento almacenamiento, CancellationToken ct)
     {
-        var yo = http.User.IdObligatorio();
+        var (b, error) = await NuevoAsync(s, http.User.IdObligatorio(), db, parametros, reloj, acceso, oficina, almacenamiento, ct);
+        if (b is null) return error!;
+        db.Borradores.Add(b);
+        await db.SaveChangesAsync(ct);
+        return Results.Created($"/api/borradores/{b.Id}", new { b.Id });
+    }
+
+    /// <summary>
+    /// Arma un borrador nuevo (sin guardarlo): plantilla, datos, remitente sugerido y el documento base. Lo usan «Nuevo documento»
+    /// y el acta de reunión asistida (que fija el tipo documental cuando no hay plantilla del tipo).
+    /// </summary>
+    internal static async Task<(Borrador? B, IResult? Error)> NuevoAsync(SolicitudNuevoBorrador s, Guid yo, SgdiDbContext db, IServicioParametros parametros, TimeProvider reloj,
+        ControlAccesoDocumentos acceso, ServicioOficina oficina, ServicioAlmacenamiento almacenamiento, CancellationToken ct, string? tipoSinPlantilla = null)
+    {
         // Respuesta vinculada: el documento debe ser visible para quien responde y estar vigente.
         RespuestaBase? resp = null;
         if (s.RespondeA is { } rid)
@@ -501,7 +514,7 @@ public static class Redaccion
             var sol = await acceso.SolicitanteAsync(yo, ct);
             resp = await ControlAccesoDocumentos.Filtrar(db.Documentos.AsNoTracking(), sol).Where(d => d.Id == rid && d.Estado == EstadoDocumento.Registrado)
                 .Select(d => new RespuestaBase(d.Id, d.NumeroOficial ?? d.Codigo, d.Titulo, d.Asunto, d.Remitente, d.NivelAcceso, d.ExpedienteId)).FirstOrDefaultAsync(ct);
-            if (resp is null) return Respuestas.Validacion("respondeA", "El documento que quiere responder no existe, no tiene acceso o está anulado.");
+            if (resp is null) return (null, Respuestas.Validacion("respondeA", "El documento que quiere responder no existe, no tiene acceso o está anulado."));
             // Su expediente, si sigue abierto y la persona puede agregarle documentos: la respuesta queda en el mismo trámite.
             if (s.ExpedienteId is null && resp.ExpedienteId is { } re && await acceso.NivelExpedienteAsync(sol.SinPrestamos(), re, ct) >= NivelPermiso.Editar
                 && await db.Expedientes.AnyAsync(e => e.Id == re && e.Estado == EstadoExpediente.Abierto, ct))
@@ -510,10 +523,10 @@ public static class Redaccion
         // Solo un expediente abierto en el que la persona puede agregar documentos (si no, el borrador revelaría su título).
         if (s.ExpedienteId is { } eid0 && (await acceso.NivelExpedienteAsync((await acceso.SolicitanteAsync(yo, ct)).SinPrestamos(), eid0, ct) < NivelPermiso.Editar
             || !await db.Expedientes.AnyAsync(e => e.Id == eid0 && e.Estado == EstadoExpediente.Abierto, ct)))
-            return Respuestas.Validacion("expedienteId", "El expediente no existe, no tiene acceso o está cerrado.");
+            return (null, Respuestas.Validacion("expedienteId", "El expediente no existe, no tiene acceso o está cerrado."));
         Plantilla? p = null;
         if (s.PlantillaId is { } pid && (p = await db.Plantillas.AsNoTracking().FirstOrDefaultAsync(x => x.Id == pid && x.Activa, ct)) is null)
-            return Respuestas.Validacion("plantillaId", "La plantilla no existe o está inactiva.");
+            return (null, Respuestas.Validacion("plantillaId", "La plantilla no existe o está inactiva."));
         var asunto = resp is null ? p?.AsuntoSugerido : Recortar($"Respuesta a {resp.Codigo}: {resp.Asunto ?? resp.Titulo}", 500);
         var destinatario = resp?.Remitente;
         var vars = await VariablesAsync(db, parametros, yo, destinatario, asunto, reloj, ct);
@@ -523,7 +536,7 @@ public static class Redaccion
                 : resp is not null ? Recortar($"Respuesta a {resp.Codigo} «{resp.Titulo}»", 300)
                 // Sin título escrito, nace vacío: al guardar toma el asunto si sigue vacío.
                 : p?.AsuntoSugerido?.Trim() ?? "",
-            TipoDocumental = p?.TipoDocumental ?? "OFI", Asunto = asunto, Destinatario = destinatario, RespondeAId = resp?.Id,
+            TipoDocumental = p?.TipoDocumental ?? tipoSinPlantilla ?? "OFI", Asunto = asunto, Destinatario = destinatario, RespondeAId = resp?.Id,
             // La respuesta no baja el nivel de acceso del documento que responde (si la plantilla sugiere uno más abierto).
             NivelAcceso = resp is not null && Restriccion(resp.NivelAcceso) > Restriccion(p?.NivelAccesoSugerido ?? NivelesAcceso.Interno)
                 ? resp.NivelAcceso : p?.NivelAccesoSugerido ?? NivelesAcceso.Interno,
@@ -561,10 +574,9 @@ public static class Redaccion
         else if (oficina.Configurado)
             await OficinaApi.GuardarDocxAsync(b, await OficinaApi.DocxInicialAsync(p, p?.Cuerpo ?? "", b.TipoDocumental, vars, db, parametros, almacenamiento, ct),
                 almacenamiento, reloj, nuevaClave: true, ct);
-        db.Borradores.Add(b);
-        await db.SaveChangesAsync(ct);
-        return Results.Created($"/api/borradores/{b.Id}", new { b.Id });
+        return (b, null);
     }
+
 
     /// <summary>
     /// «Usar como base»: un borrador nuevo con el tipo, la plantilla, los destinatarios, los datos y el cuerpo de otro (para los
@@ -1162,6 +1174,8 @@ public static class Redaccion
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "documento.emision", Severidad: SeveridadEvento.Media,
             Descripcion: $"Emisión y firma de {nombreDoc} «{b.Titulo}»{(sup is null ? "" : $" en suplencia de {sup.Nombre}")} ({metodo}).", EntidadTipo: "Documento", EntidadId: docId.ToString(),
             Detalle: new { codigo = codigoDoc, numero = numeroDoc, verificacion, sha256 = huellaPdf, metodo, borrador = id, enSuplenciaDe = sup?.Id }), ct);
+        // Acta de reunión asistida: queda archivada con la grabación y la transcripción como anexos, y se avisa a los participantes.
+        await ActasReunionApi.AlEmitirAsync(id, docId, nombreDoc, yo, http.RequestServices, ct);
         // El titular se entera de lo que se firmó en su nombre.
         if (sup is not null)
             await avisos.AUsuariosAsync([sup.Id], new Aviso("documento.firma_suplencia", $"Firmado en su suplencia: {nombreDoc}",

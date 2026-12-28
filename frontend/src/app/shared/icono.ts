@@ -12,7 +12,7 @@ import {
   Paperclip, BellRing, MessageSquareQuote,
   HeartPulse, GraduationCap, Rocket, WandSparkles, Gauge, Leaf, TrendingUp, Activity, Timer, MailCheck, SquareCheck,
   Folder, Bookmark, Share2,
-  DoorOpen, User, Camera, Crop, RotateCw,
+  DoorOpen, User, Camera, Crop, RotateCw, Mic, Square,
   createElement, type IconNode,
 } from 'lucide';
 
@@ -40,7 +40,7 @@ export const ICONOS: Record<string, IconNode> = {
   workflow: Workflow, 'list-tree': ListTree, 'chevron-up': ChevronUp, cloud: Cloud, 'cloud-upload': CloudUpload,
   'scan-line': ScanLine, 'map-pin': MapPin, 'git-compare': GitCompare, pencil: Pencil, boxes: Boxes, 'list-ordered': ListOrdered,
   'folder-input': FolderInput, 'maximize-2': Maximize2, 'minimize-2': Minimize2, upload: Upload, 'message-square-text': MessageSquareText, eraser: Eraser, 'badge-check': BadgeCheck, 'circle-help': CircleHelp, compass: Compass,
-  play: Play, pause: Pause, sparkles: Sparkles, bot: Bot, captions: Captions, 'square-play': SquarePlay, 'volume-2': Volume2,
+  play: Play, pause: Pause, mic: Mic, square: Square, sparkles: Sparkles, bot: Bot, captions: Captions, 'square-play': SquarePlay, 'volume-2': Volume2,
   files: Files, printer: Printer, split: Split, 'scan-text': ScanText,
   bold: Bold, italic: Italic, underline: Underline, strikethrough: Strikethrough, list: List, 'align-left': AlignLeft,
   'align-center': AlignCenter, 'align-right': AlignRight, 'align-justify': AlignJustify, 'indent-increase': IndentIncrease, 'indent-decrease': IndentDecrease,
