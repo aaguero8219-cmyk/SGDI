@@ -94,6 +94,21 @@ public sealed class PruebasSemillaDemo : IDisposable
             Assert.Equal(await db.Roles.CountAsync(r => r.DelSistema && r.Codigo != RolesSistema.AccesoEmergencia), demo.SelectMany(u => u.Roles).Select(r => r.Rol!.Codigo).Distinct().Count());
             Assert.True((await db.Usuarios.SingleAsync(u => u.NombreUsuario == "admin")).DebeCambiarContrasena);
 
+            // Portal ciudadano: cada persona entra con la contraseña común y ve trámites en su situación.
+            var hasher = new Microsoft.AspNetCore.Identity.PasswordHasher<CuentaCiudadana>();
+            foreach (var d in SemillaDemo.Ciudadanos)
+            {
+                var c = await db.CuentasCiudadanas.SingleAsync(x => x.Correo == d.Correo);
+                Assert.True(c.Activa && c.CorreoVerificadoEn is not null);
+                Assert.NotEqual(Microsoft.AspNetCore.Identity.PasswordVerificationResult.Failed, hasher.VerifyHashedPassword(c, c.HashContrasena, SemillaDemo.ContrasenaPorDefecto));
+                Assert.True(await db.Solicitudes.AnyAsync(s => s.CuentaCiudadanaId == c.Id), $"{d.Nombre} no tiene trámites.");
+                Assert.Equal(d.Firma, c.CedulaFirma is not null);
+            }
+            Assert.True(await db.Solicitudes.AnyAsync(s => s.CuentaCiudadanaId != null && s.Estado == EstadoSolicitud.Prevenida && s.SubsanarAntes != null));
+            Assert.True(await db.Solicitudes.AnyAsync(s => s.CuentaCiudadanaId != null && s.Estado == EstadoSolicitud.Atendida && s.Documentos.Any()));
+            var paula = SemillaDemo.Ciudadanos.Single(c => c.Correo.StartsWith("paula.", StringComparison.Ordinal)).Correo;
+            Assert.True(await db.NotificacionesFormales.AnyAsync(n => n.Correo == paula && n.Error == null));
+
             // Expedientes en todas las fases y documentos con contenido cifrado y versiones.
             Assert.InRange(antes["expedientes"], 30, 60);
             foreach (var fase in Enum.GetValues<FaseArchivo>()) Assert.True(await db.Expedientes.AnyAsync(e => e.Fase == fase), $"Sin expedientes en {fase}.");

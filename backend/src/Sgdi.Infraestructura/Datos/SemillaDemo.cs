@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -13,6 +14,7 @@ using Sgdi.Dominio.Documentos;
 using Sgdi.Dominio.FirmaDigital;
 using Sgdi.Dominio.Integraciones;
 using Sgdi.Dominio.Notificaciones;
+using Sgdi.Dominio.Privacidad;
 using Sgdi.Dominio.Produccion;
 using Sgdi.Dominio.Seguridad;
 using Sgdi.Infraestructura.Almacenamiento;
@@ -27,6 +29,13 @@ namespace Sgdi.Infraestructura.Datos;
 
 /// <summary>Cuenta de demostración: una por rol del sistema, con la contraseña común de <c>Demo:Contrasena</c>.</summary>
 public sealed record CuentaDemo(string Usuario, string Nombre, string CodigoRol, string NombreRol, string Unidad, string Cargo, string Descripcion, string[]? OtrosRoles = null);
+
+/// <summary>
+/// Persona de demostración del portal ciudadano: entra con su correo y la contraseña común, y ve trámites en una situación
+/// distinta (recién presentado, por subsanar, con firma digital, con respuesta y notificación en el buzón).
+/// </summary>
+/// <param name="Solicitante">Nombre con que la semilla registra su solicitud (para ligarla a la cuenta).</param>
+public sealed record CiudadanoDemo(string Correo, string Nombre, string Perfil, string Descripcion, string Identificacion, string Telefono, string Solicitante, bool Firma = false);
 
 /// <summary>
 /// Modo demo (<c>Demo:Activo</c>): después de la semilla normal crea cuentas por rol y una organización ficticia con datos
@@ -81,6 +90,23 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
             "Solo consulta los documentos y expedientes a los que tiene acceso, sin registrar ni modificar."),
     ];
 
+    /// <summary>Cuentas del portal ciudadano, una por situación típica de una persona que hace trámites.</summary>
+    public static readonly IReadOnlyList<CiudadanoDemo> Ciudadanos =
+    [
+        new("marco.brenes@correo-demo.example", "Marco Antonio Brenes Calderón", "Solicitud recién presentada",
+            "Acaba de pedir información pública: ve el número, el plazo y en qué va. Puede presentar otro trámite o una cita.",
+            "109870321", "8801-1001", "Marco Antonio Brenes Calderón"),
+        new("rosa.quiros@correo-demo.example", "Rosa Elena Quirós Mata", "Debe subsanar",
+            "Tiene una petición en trámite fuera de plazo y otra con una prevención: le piden aclarar un dato antes de una fecha.",
+            "205430876", "8802-2002", "Rosa Elena Quirós Mata"),
+        new("luis.arce@correo-demo.example", "Luis Fernando Arce Solís", "Con firma digital vinculada",
+            "Su cuenta tiene la firma digital comprobada; su solicitud de acceso a datos personales ya fue atendida.",
+            "112340567", "8803-3003", "Luis Fernando Arce Solís", Firma: true),
+        new("paula.mendez@correo-demo.example", "Paula Méndez Rojas", "Respuesta y notificación",
+            "Periodista: recibió la respuesta con la versión pública del informe para descargar y una notificación formal en su buzón.",
+            "304560789", "8804-4004", "Diario Digital La Voz (ficticio)"),
+    ];
+
     /// <summary>Personas ficticias sin acceso (no tienen contraseña): integran el comité, son responsables y destinatarios.</summary>
     /// <remarks>Quien es responsable de acuerdos lleva además un rol con acceso al módulo (Extra), para poder atenderlos.</remarks>
     private static readonly (string Usuario, string Nombre, string? Rol, string Unidad, string Cargo, string? Extra)[] Personal =
@@ -129,6 +155,7 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
         _hoy = DateOnly.FromDateTime(_ahora.UtcDateTime);
         await UnidadesAsync(ct);
         await CuentasAsync(ct);
+        await CiudadanosAsync(ct);
         if (await db.Tareas.AnyAsync(t => t.Codigo == Marca, ct))
         {
             log.LogInformation("Modo demo: los datos de demostración ya estaban cargados.");
@@ -394,6 +421,37 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
         _u = existentes;
     }
 
+    private static readonly PasswordHasher<CuentaCiudadana> HasherCiudadano =
+        new(Microsoft.Extensions.Options.Options.Create(new PasswordHasherOptions { IterationCount = ServicioContrasenas.Iteraciones }));
+
+    /// <summary>Cuentas del portal ciudadano: se crean o se dejan listas en cada arranque (contraseña común, sin bloqueo, correo verificado).</summary>
+    private async Task CiudadanosAsync(CancellationToken ct)
+    {
+        var clave = Contrasena(config);
+        var correos = Ciudadanos.Select(c => c.Correo).ToList();
+        var existentes = await db.CuentasCiudadanas.Where(c => correos.Contains(c.Correo)).ToDictionaryAsync(c => c.Correo, ct);
+        foreach (var d in Ciudadanos)
+        {
+            if (!existentes.TryGetValue(d.Correo, out var c))
+            {
+                c = new CuentaCiudadana { Correo = d.Correo, NombreCompleto = d.Nombre, Identificacion = d.Identificacion, Telefono = d.Telefono, HashContrasena = "-" };
+                c.HashContrasena = HasherCiudadano.HashPassword(c, clave);
+                db.CuentasCiudadanas.Add(c);
+            }
+            else if (HasherCiudadano.VerifyHashedPassword(c, c.HashContrasena, clave) == PasswordVerificationResult.Failed)
+            {
+                c.HashContrasena = HasherCiudadano.HashPassword(c, clave);
+                c.Sello++;
+            }
+            c.Activa = true;
+            c.CorreoVerificadoEn ??= _ahora;
+            c.IntentosFallidos = 0;
+            c.BloqueadaHasta = null;
+            if (d.Firma && c.CedulaFirma is null) { c.CedulaFirma = d.Identificacion; c.FirmaVinculadaEn = _ahora.AddDays(-40); }
+        }
+        await db.SaveChangesAsync(ct);
+    }
+
     private async Task PreparacionAsync(CancellationToken ct)
     {
         _empresa = await parametros.TextoAsync(ClavesParametro.NombreEmpresa, ct) ?? "Empresa";
@@ -409,6 +467,7 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
         _formatos["sesion"] = ("SES", digArchivo);
         _formatos["propuesta_plazos"] = ("TPC", digArchivo);
         _formatos["solicitud"] = (await parametros.TextoAsync(ClavesParametro.PrefijoSolicitud, ct) ?? "SOL", digArchivo);
+        _formatos["notificacion"] = ("NTF", digArchivo);
         _tipos = await db.Catalogos.AsNoTracking().Where(c => c.Catalogo == "tipo_documental").ToDictionaryAsync(c => c.Codigo, c => c.Nombre, ct);
     }
 
@@ -1816,7 +1875,7 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
             FundamentoTachado = "Datos personales de terceros (identificación, teléfono y correo) protegidos por la ley de protección de datos personales.",
         };
         db.Documentos.Add(Fecha(vpu, fechaVpu));
-        await GuardarVersionAsync(vpu, 1, vpuPdf, $"{vpu.Codigo}-version-publica.pdf", "application/pdf", U("valeria.soto"), fechaVpu, "Versión pública con datos tachados", ct);
+        var versionVpu = await GuardarVersionAsync(vpu, 1, vpuPdf, $"{vpu.Codigo}-version-publica.pdf", "application/pdf", U("valeria.soto"), fechaVpu, "Versión pública con datos tachados", ct);
 
         (TipoSolicitud Tipo, string Nombre, string Asunto, string Detalle, EstadoSolicitud Estado, int Restantes, string Canal, ResultadoSolicitud? Resultado, string? Respuesta,
             string? Fundamento, int Prorroga, string? Unidad, string? Asignado)[] lista =
@@ -1875,6 +1934,58 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
             if (n == 6) s.DocumentoEntradaId = _docs["S13"].Id;
             db.Solicitudes.Add(Fecha(s, recibidaEn));
         }
+        await db.SaveChangesAsync(ct);
+        await PortalCiudadanoAsync(vpu, versionVpu, Plazo(TipoSolicitud.Peticion), feriados, ct);
+    }
+
+    /// <summary>
+    /// Liga las solicitudes de la historia a las cuentas del portal (el portal las muestra en «Mis trámites»), agrega una
+    /// solicitud con prevención por subsanar y una notificación formal en el buzón de la periodista.
+    /// </summary>
+    private async Task PortalCiudadanoAsync(Documento vpu, VersionDocumento versionVpu, int plazoPeticion, IReadOnlyCollection<Feriado> feriados, CancellationToken ct)
+    {
+        var correos = Ciudadanos.Select(c => c.Correo).ToList();
+        var cuentas = await db.CuentasCiudadanas.Where(c => correos.Contains(c.Correo)).ToDictionaryAsync(c => c.Correo, ct);
+        var porNombre = Ciudadanos.ToDictionary(c => c.Solicitante);
+        foreach (var s in db.Solicitudes.Local.Where(s => s.CuentaCiudadanaId is null && porNombre.ContainsKey(s.SolicitanteNombre)).ToList())
+        {
+            var d = porNombre[s.SolicitanteNombre];
+            var c = cuentas[d.Correo];
+            s.CuentaCiudadanaId = c.Id;
+            s.SolicitanteNombre = d.Nombre;
+            s.SolicitanteIdentificacion = d.Identificacion;
+            s.SolicitanteCorreo = d.Correo;
+            s.SolicitanteTelefono = d.Telefono;
+            s.MedioNotificacion = $"Correo electrónico: {d.Correo}";
+            s.Canal = "Portal ciudadano";
+        }
+
+        var rosa = Ciudadanos.First(c => c.Correo.StartsWith("rosa.", StringComparison.Ordinal));
+        var recibida = _hoy.AddDays(-12);
+        while (!CalendarioHabil.EsHabil(recibida, feriados)) recibida = recibida.AddDays(-1);
+        var recibidaEn = new DateTimeOffset(recibida.ToDateTime(new TimeOnly(16, 10)), TimeSpan.Zero);
+        var prevenida = new SolicitudInformacion
+        {
+            Codigo = await CodigoAsync("solicitud", recibidaEn, ct), Tipo = TipoSolicitud.Peticion, SolicitanteNombre = rosa.Nombre, SolicitanteIdentificacion = rosa.Identificacion,
+            SolicitanteCorreo = rosa.Correo, SolicitanteTelefono = rosa.Telefono, MedioNotificacion = $"Correo electrónico: {rosa.Correo}", Canal = "Portal ciudadano",
+            Asunto = "Constancia de pagos realizados en el último año", Detalle = "Solicito una constancia de los pagos que he realizado durante el último año.",
+            RecibidaEn = recibidaEn, UnidadId = _un["FIN"].Id, AsignadaA = U("jose.chaves"), Estado = EstadoSolicitud.Prevenida, PlazoDias = plazoPeticion,
+            Vence = CalendarioHabil.Sumar(recibida, plazoPeticion, feriados), CreadoPor = U("valeria.soto"), CuentaCiudadanaId = cuentas[rosa.Correo].Id,
+            Prevencion = "Indique el número de cliente o de contrato al que corresponden los pagos, para emitir la constancia correcta.",
+            PrevenidaEn = Hace(3, 14), SubsanarAntes = CalendarioHabil.Sumar(_hoy, 5, feriados),
+        };
+        db.Solicitudes.Add(Fecha(prevenida, recibidaEn));
+
+        var paula = Ciudadanos.First(c => c.Correo.StartsWith("paula.", StringComparison.Ordinal));
+        var enviada = Hace(14, 16);
+        db.NotificacionesFormales.Add(new NotificacionFormal
+        {
+            Codigo = await CodigoAsync("notificacion", enviada, ct), DocumentoId = vpu.Id, Version = versionVpu.Numero, HuellaDocumento = versionVpu.HuellaSha256.ToLowerInvariant(),
+            Destinatario = paula.Nombre, Correo = paula.Correo, EnviadaEn = enviada, AbiertaEn = enviada.AddHours(3), Aperturas = 1,
+            Mensaje = "Se le notifica la versión pública del informe de adjudicación que pidió en su solicitud de información.",
+            TenidaPorNotificadaEl = DateOnly.FromDateTime(enviada.UtcDateTime).AddDays(1),
+            HuellaToken = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Guid.NewGuid().ToByteArray())), CreadoPor = U("valeria.soto"),
+        });
         await db.SaveChangesAsync(ct);
     }
 

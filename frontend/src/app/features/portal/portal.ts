@@ -1,8 +1,9 @@
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
+import { firstValueFrom } from 'rxjs';
 import {
   CiudadanoService, ConsultaDocumento, EstadoSolicitud, ResultadoSolicitud, SolicitudCiudadana, SolicitudCiudadanaDetalle, TIPOS_SOLICITUD, TipoSolicitud, TramitePublico,
 } from '@core/ciudadano';
@@ -14,6 +15,7 @@ import { Icono } from '@shared/icono';
 import { PortalMarco } from './marco';
 import { PortalInicio } from './portal-inicio';
 
+interface InfoDemoPortal { activo: boolean; contrasena: string; ciudadanos: { correo: string; nombre: string; perfil: string; descripcion: string; firma: boolean }[]; }
 type Vista = 'inicio' | 'ingresar' | 'registro' | 'codigo' | 'recuperar' | 'solicitudes' | 'nueva' | 'detalle' | 'consulta' | 'sinCuenta' | 'compartido';
 const TIPOS_ARCHIVO = '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png';
 const CON_SESION: Vista[] = ['solicitudes', 'nueva', 'detalle'];
@@ -88,6 +90,24 @@ function leerFirmaPendiente(): { ticket: string; nombre: string; cedula: string 
               }
               <p class="pt-alterno"><a routerLink="/portal/recuperar">¿Olvidó su contraseña?</a></p>
               <p class="pt-alterno">¿No tiene cuenta? <a routerLink="/portal/registro">Créela aquí</a> o <a routerLink="/portal/presentar">presente sin cuenta</a></p>
+              @if (demo(); as d) {
+                <section class="pt-demo" aria-labelledby="tit-demo-portal">
+                  <div class="pt-demo-cab"><h2 id="tit-demo-portal"><app-icono nombre="users" [tam]="16" />Personas de demostración</h2>
+                    <small>Contraseña: <code>{{ d.contrasena }}</code></small></div>
+                  <p>Elija una persona para entrar y ver el portal como ella. Los datos son ficticios y se reinician.</p>
+                  <div class="pt-demo-lista">
+                    @for (c of d.ciudadanos; track c.correo) {
+                      <button type="button" class="pt-demo-cuenta" (click)="usarDemo(c.correo, d.contrasena)" [disabled]="ocupado()"
+                        [attr.aria-label]="'Ingresar como ' + c.nombre + ' (' + c.perfil + ')'">
+                        <span class="pt-demo-avatar" aria-hidden="true">{{ iniciales(c.nombre) }}</span>
+                        <span class="pt-demo-txt"><b>{{ c.perfil }}@if (c.firma) { <app-icono nombre="badge-check" [tam]="13" /> }</b>
+                          <small class="pt-demo-nombre">{{ c.nombre }}</small><small>{{ c.descripcion }}</small></span>
+                        <app-icono nombre="chevron-right" [tam]="15" />
+                      </button>
+                    }
+                  </div>
+                </section>
+              }
             </form>
             }
           </div>
@@ -663,6 +683,9 @@ export class Portal {
   protected readonly tipos = TIPOS_SOLICITUD;
   protected readonly correo = signal('');
   protected readonly contrasena = signal('');
+  /** Instancia de demostración: personas del portal con la contraseña común (solo existe con Demo:Activo en el servidor). */
+  protected readonly demo = signal<InfoDemoPortal | null>(null);
+  private readonly http = inject(HttpClient);
   protected readonly nombre = signal('');
   protected readonly identificacion = signal('');
   protected readonly telefono = signal('');
@@ -737,6 +760,7 @@ export class Portal {
     inject(DestroyRef).onDestroy(() => window.removeEventListener('online', alVolver));
     void this.ciudadano.tramites().then((t) => this.tramites.set(t));
     void this.ciudadano.firmaDisponible().then((d) => this.firmaDisponible.set(d));
+    void firstValueFrom(this.http.get<InfoDemoPortal>('/api/demo')).then((d) => this.demo.set(d?.activo && d.ciudadanos?.length ? d : null)).catch(() => undefined);
     void this.ciudadano.canales().then((c) => { this.canales.set(c); if (this.vista() === 'solicitudes') void this.cargarAvisos(); });
     effect(() => {
       const v = this.vista();
@@ -826,6 +850,17 @@ export class Portal {
       this.cancelarFirma();
       await this.router.navigateByUrl(this.destino());
     } catch (e) { this.fallo(e); } finally { this.ocupado.set(false); this.contrasena.set(''); }
+  }
+
+  /** Llena el formulario con la persona de demostración elegida e ingresa. */
+  protected async usarDemo(correo: string, contrasena: string): Promise<void> {
+    this.correo.set(correo);
+    this.contrasena.set(contrasena);
+    await this.ingresar();
+  }
+
+  protected iniciales(nombre: string): string {
+    return nombre.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join('').toUpperCase();
   }
 
   protected async ingresar(): Promise<void> {
