@@ -89,6 +89,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<Borrador> Borradores => Set<Borrador>();
     public DbSet<ActaReunion> ActasReunion => Set<ActaReunion>();
     public DbSet<ParteGrabacionActa> PartesGrabacionActa => Set<ParteGrabacionActa>();
+    public DbSet<ObservacionMinuta> ObservacionesMinuta => Set<ObservacionMinuta>();
     public DbSet<EventoBorrador> EventosBorrador => Set<EventoBorrador>();
     public DbSet<ModeloPersonal> ModelosPersonales => Set<ModeloPersonal>();
     public DbSet<SolicitudAccesoExpediente> AccesosExpediente => Set<SolicitudAccesoExpediente>();
@@ -2032,6 +2033,21 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.HasIndex(x => x.BorradorId).IsUnique();
             e.HasIndex(x => x.Estado);
             e.HasIndex(x => x.CreadoPor);
+        });
+        m.Entity<ObservacionMinuta>(e =>
+        {
+            e.ToTable("observaciones_minuta");
+            e.Property(x => x.Nombre).HasMaxLength(200);
+            e.Property(x => x.Tipo).HasConversion<string>().HasMaxLength(10);
+            e.Property(x => x.Estado).HasConversion<string>().HasMaxLength(10);
+            e.Property(x => x.TextoOriginal).HasMaxLength(8000);
+            e.Property(x => x.TextoPropuesto).HasMaxLength(8000);
+            e.Property(x => x.TextoAplicado).HasMaxLength(8000);
+            e.Property(x => x.Motivo).HasMaxLength(2000);
+            e.Property(x => x.Respuesta).HasMaxLength(2000);
+            e.Property(x => x.ResueltoPorNombre).HasMaxLength(200);
+            e.HasOne<ActaReunion>().WithMany().HasForeignKey(x => x.ActaId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.ActaId, x.Estado });
         });
         m.Entity<ParteGrabacionActa>(e =>
         {

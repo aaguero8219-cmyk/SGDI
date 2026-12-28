@@ -83,6 +83,7 @@ public static class CuerpoWordApi
         var b = await DelAutorEditableAsync(id, yo, db, ct);
         if (b is null) return Respuestas.NoEncontrado("El borrador");
         if (b.CuerpoHtml is null || b.Docx is null) return Respuestas.Error("Solo el cuerpo de los documentos por tipo documental se trabaja en Word de escritorio.", 409);
+        if (!await ActasReunionApi.CuerpoLibreAsync(db, b.Id, yo, reloj.GetUtcNow(), ct)) return Respuestas.Error(ActasReunionApi.SoloJefatura, 409);
         if (b.CuerpoWord is null)
         {
             var docx = CuerpoWord.Base(await almacenamiento.LeerArchivoAsync(b.Docx, ct), b.CuerpoHtml);
@@ -159,6 +160,7 @@ public static class CuerpoWordApi
         {
             var b = await DelAutorEditableAsync(id, yo, db, ct);
             if (b?.CuerpoWord is null) return Guardado.NoEditable;
+            if (!await ActasReunionApi.CuerpoLibreAsync(db, b.Id, yo, reloj.GetUtcNow(), ct)) return Guardado.NoEditable;
             var anterior = b.CuerpoWord;
             var version = RedaccionRevision.Instantanea(b);
             var nuevo = await almacenamiento.GuardarArchivoAsync(docx, b.NivelAcceso, ct);

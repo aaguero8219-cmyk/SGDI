@@ -82,6 +82,7 @@ public static partial class ActasReunionApi
         g.MapPost("/{id:guid}/texto", Texto).RequierePermiso(Permisos.DocumentosCrear);
         g.MapPut("/{id:guid}/propuesta", GuardarPropuesta).RequierePermiso(Permisos.DocumentosCrear);
         g.MapPost("/{id:guid}/documento", PasarAlDocumento).RequierePermiso(Permisos.DocumentosCrear);
+        MapearObservaciones(g);
     }
 
     // ── Consultas ──
@@ -156,9 +157,10 @@ public static partial class ActasReunionApi
         var turnos = TranscripcionActasApi.Turnos(Segmentos(a));
         var internos = Participantes(a).Where(p => p.UsuarioId is not null).Select(p => p.UsuarioId!.Value).ToHashSet();
         var conFirma = (await Redaccion.ConPermisoAsync(db, Permisos.DocumentosFirmar, ct)).Select(p => p.Id).Where(internos.Contains).ToList();
+        var observacionesPendientes = await db.ObservacionesMinuta.CountAsync(o => o.ActaId == a.Id && o.Estado == EstadoObservacionMinuta.Pendiente, ct);
         return Results.Ok(new
         {
-            conFirma,
+            conFirma, a.CirculadaEn, observacionesPendientes,
             a.Id, a.Titulo, a.Fecha, a.HoraInicio, a.HoraFin, a.Lugar, a.Modalidad, a.Literal, a.Estado, a.Error, a.DuracionSegundos, a.BorradorId,
             participantes = Participantes(a), agenda = Agenda(a),
             firmantes = firmantes.Select(f => nombres.FirstOrDefault(n => n.Id == f) is { } n ? new { id = f, nombre = n.NombreCompleto, cargo = n.Cargo } : new { id = f, nombre = "(persona sin acceso)", cargo = (string?)null }),
@@ -430,6 +432,7 @@ public static partial class ActasReunionApi
         if (a.Estado == EstadoActaReunion.Archivada) return Respuestas.Error("La minuta ya está archivada.", 409);
         var b = await db.Borradores.FirstAsync(x => x.Id == a.BorradorId, ct);
         if (b.Estado is not (EstadoBorrador.Borrador or EstadoBorrador.Devuelto)) return Respuestas.Error("El documento de la minuta ya se envió a firma.", 409);
+        if (a.CirculadaEn is not null) return Respuestas.Error("La minuta ya se envió a los participantes: el cuerpo se ajusta desde la revisión (la jefatura lo cambia y aprueba las observaciones).", 409);
         var propuesta = Propuesta(a) ?? new PropuestaActaReunion(null, Agenda(a).Select(t => new PuntoActaReunion(t, "", null)).ToList(), [], [], []);
         // El contenido sigue el modelo de la plantilla del documento (ajustable); sin bloques de minuta, el predeterminado.
         var modelo = b.PlantillaId is { } pid ? await db.Plantillas.AsNoTracking().Where(x => x.Id == pid).Select(x => x.Cuerpo).FirstOrDefaultAsync(ct) : null;

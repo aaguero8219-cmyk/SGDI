@@ -735,8 +735,9 @@ public static class Redaccion
             var (valores, ev) = RedaccionFormulario.ValidarValores(await CamposDeAsync(b, db, ct), s.Campos);
             if (ev is not null) return ev;
             if (RedaccionFormulario.ValidarEnvio(s.Destinos, s.Correos, s.NivelAcceso) is { } ee) return ee;
-            // Con el cuerpo en Word, lo guarda Word; aquí solo cambian los datos.
-            if (b.CuerpoWord is null)
+            // Con el cuerpo en Word, lo guarda Word; aquí solo cambian los datos. El cuerpo de una minuta solo lo cambia su jefatura:
+            // las demás personas proponen los cambios como observaciones desde la revisión de la minuta.
+            if (b.CuerpoWord is null && await ActasReunionApi.CuerpoLibreAsync(db, b.Id, yo, reloj.GetUtcNow(), ct))
             {
                 var html = CuerpoHtml.Depurar(s.CuerpoHtml);
                 if (html.Length > RedaccionFormulario.MaximoHtml) return Respuestas.Validacion("cuerpoHtml", "El cuerpo es demasiado grande (imágenes muy pesadas).");
@@ -846,6 +847,7 @@ public static class Redaccion
         var remitentes = RedaccionFormulario.RemitentesDe(b);
         if (b.Remitentes is null && b.FirmanteId is null) return Respuestas.Validacion("remitentes", "Elija a los remitentes del documento.");
         if (remitentes.Contains(yo)) return Respuestas.Validacion("remitentes", "Usted es remitente: emítalo y fírmelo directamente.");
+        if (await ActasReunionApi.PendientesAsync(db, b.Id, ct) is > 0 and var pendientesMinuta) return Respuestas.Error(ActasReunionApi.MensajePendientes(pendientesMinuta), 409);
         var conFirma = (await ConPermisoAsync(db, Permisos.DocumentosFirmar, ct)).Select(p => p.Id).ToHashSet();
         if (remitentes.Any(r => !conFirma.Contains(r))) return Respuestas.Validacion("remitentes", "Una de las personas remitentes no puede firmar documentos.");
         if (RedaccionFormulario.Faltantes(await CamposDeAsync(b, db, ct), RedaccionFormulario.Valores(b.Campos), b.Cuerpo, b.Titulo) is { Count: > 0 } faltan)
@@ -1029,6 +1031,7 @@ public static class Redaccion
         var listo = b.Estado == EstadoBorrador.Aprobado || (enRedaccion && (formulario ? b.AutorId == yo : !exigeRevision));
         if (!listo) return Respuestas.Error(formulario ? "Quien redacta debe enviarle el documento a firma antes de emitirlo."
             : exigeRevision ? "El borrador debe estar aprobado por un revisor antes de emitirse." : "Este borrador no se puede emitir.", 409);
+        if (await ActasReunionApi.PendientesAsync(db, b.Id, ct) is > 0 and var pendientesMinuta) return Respuestas.Error(ActasReunionApi.MensajePendientes(pendientesMinuta), 409);
         // En Word: el editor entrega sus cambios y se completan las variables con los datos actuales del borrador.
         byte[]? word = null;
         if (formulario)

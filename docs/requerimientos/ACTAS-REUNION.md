@@ -23,6 +23,7 @@ en su expediente.
 | 2. Grabar | Confirma el aviso de grabación a los participantes y graba desde el navegador o el celular. También puede subir un audio o pegar la transcripción de Teams o Zoom. | Graba en partes de 30 s que guarda primero en el equipo (IndexedDB) y sube con reintento automático. Muestra el medidor de nivel y mantiene la pantalla encendida. Al terminar, une las partes y encola la transcripción. |
 | 3. Revisar | Asigna cada voz a un participante, escucha cualquier momento desde su marca de tiempo y corrige la propuesta. | Transcribe por voces (Azure AI Speech, Azure OpenAI o Whisper propio). La IA propone resumen, desarrollo por punto, acuerdos con responsable y plazo, pendientes y los datos que faltan. |
 | 4. Firmas y documento | Marca quiénes firman y su orden (uno a uno o «Todos los presentes»). | Pone a los firmantes como remitentes del borrador y escribe la minuta en el cuerpo: datos, tabla de participantes, agenda, desarrollo, tabla de acuerdos y pendientes. |
+| 4 b. Observaciones | Quien preparó la minuta o la jefatura la envía a los participantes, con plazo. Los participantes proponen cambios por párrafo o comentarios generales; la jefatura los aprueba, los ajusta o los descarta. | Avisa a los participantes, a la jefatura por cada observación y a quien observó con el resultado. Aplica al cuerpo los cambios aprobados y no deja enviar a firma con observaciones pendientes. |
 | 5. Emisión | Revisa, emite y firma desde la redacción, como cualquier documento. | Archiva la minuta en el expediente, con la grabación y la transcripción como anexos confidenciales. Da acceso y avisa a los participantes del personal. |
 
 ## 4. Reglas
@@ -44,7 +45,34 @@ en su expediente.
 8. **Bitácora.** Creación, inicio y fin de la grabación, subida de audio, paso al documento, archivo y apertura del
    expediente.
 
-## 5. Plantilla ajustable
+## 5. Observaciones de los participantes
+
+1. **Quién cambia el cuerpo.** Solo la jefatura vigente de la unidad de la minuta, incluida quien tiene esa unidad como
+   adicional. Si la unidad no tiene jefatura vigente, quien preparó la minuta. La regla vale en la revisión, en la
+   redacción del documento (el cuerpo que envía otra persona se ignora y el editor aparece bloqueado) y en Word de
+   escritorio.
+2. **Envío.** Quien preparó la minuta o la jefatura la envía a los participantes del personal con un plazo sugerido de
+   hasta 60 días. El plazo es informativo: se reciben observaciones mientras el documento está en redacción. Una vez
+   enviada, ya no se puede «volver a pasar la propuesta», porque reemplazaría lo aprobado.
+3. **Tipos de observación.**
+   - Reescribir un párrafo, un punto de lista o una celda.
+   - Agregar un párrafo o un punto después de otro (no dentro de una tabla).
+   - Quitar un párrafo, o vaciar una celda.
+   - Observación general: la jefatura la acepta y la incorpora a mano.
+4. **Ubicación del párrafo.** Se guarda su posición y su texto. Al aprobar, si la posición ya no coincide, se busca por
+   el texto. Si no aparece una única vez, se avisa de un conflicto y la jefatura puede incorporarla a mano y marcarla
+   como aprobada, o descartarla.
+5. **Resolución.** Aprobar (tal cual o ajustada, con nota opcional) o descartar (con motivo opcional). Quien observó
+   puede retirar su observación mientras esté pendiente.
+6. **Conformidad.** Cada participante puede dejar constancia de que revisó el texto sin observaciones. La jefatura ve
+   quién revisó, quién observó y quién no respondió.
+7. **Firma.** No se envía a firma ni se emite con observaciones pendientes. Al salir de la redacción, la minuta deja de
+   recibirlas.
+8. **Avisos y bitácora.** Avisos `acta_reunion.observaciones`, `acta_reunion.observacion` y
+   `acta_reunion.observacion_resuelta`. En la bitácora quedan el envío, cada observación, su resolución y cada edición
+   directa del cuerpo.
+
+## 6. Plantilla ajustable
 
 La plantilla «Minuta de reunión» (tipo MIN) ordena el contenido con bloques que el sistema llena al pasar la propuesta al
 documento: `{{minuta_datos}}`, `{{minuta_participantes}}`, `{{minuta_agenda}}`, `{{minuta_resumen}}`,
@@ -52,10 +80,12 @@ documento: `{{minuta_datos}}`, `{{minuta_participantes}}`, `{{minuta_agenda}}`, 
 (título, fecha, horas, lugar, modalidad). La organización la ajusta en Tipos documentales › Plantillas. Si la plantilla
 no trae bloques, se usa el modelo predeterminado.
 
-## 6. Componentes técnicos
+## 7. Componentes técnicos
 
 - **Dominio:** `ActaReunion` y `ParteGrabacionActa` (tablas `actas_reunion` y `partes_grabacion_acta`, migración
   `ActasReunion`).
+- **Observaciones:** `ObservacionMinuta` (tabla `observaciones_minuta`, migración `ObservacionesMinuta`) y
+  `BloquesCuerpo`, que ubica y aplica los cambios por párrafo. Pantalla `/actas-reunion/:id/revision`.
 - **API:** `/api/actas-reunion` (crear, ver, guardar, personas, servicios, grabación por partes, subida, audio, texto,
   propuesta, documento).
 - **Procesamiento:** servicio en segundo plano `ProcesadorActasReunion`. Transcribe, pide la propuesta a la IA y avisa
@@ -67,7 +97,7 @@ no trae bloques, se usa el modelo predeterminado.
 - **Demostración:** con `Demo:Activo` y sin servicios configurados, la transcripción y la propuesta son de ejemplo; no
   se envía audio a ningún servicio.
 
-## 7. Criterios de aceptación (fase 1)
+## 8. Criterios de aceptación (fase 1)
 
 1. Una reunión de una hora se graba en el navegador sin perder audio aunque se caiga la red: las partes se guardan en
    el equipo y se reintentan; si se cierra la pestaña, se recuperan al volver.
@@ -75,7 +105,7 @@ no trae bloques, se usa el modelo predeterminado.
 3. La minuta firmada queda archivada en su expediente, con sus anexos, sin ningún paso manual.
 4. Cada acuerdo tiene responsable y plazo, o queda señalado como «Por definir».
 
-## 8. Fase 2 (propuesta)
+## 9. Fase 2 (propuesta)
 
 - Firmantes externos por enlace de firma externa.
 - Acuerdos convertidos en tareas de seguimiento con vencimientos y alertas.

@@ -25,8 +25,11 @@ interface Acta {
   expediente: { id: string; codigo: string; titulo: string } | null; documento: { id: string; codigo: string } | null;
   grabacion: { nombre: string | null; tipo: string | null; tamano: number } | null; partes: number; consentimientoEn: string | null;
   hablantes: Record<string, string>; turnos: Turno[]; propuesta: Propuesta | null; porIa: boolean; servicios: Servicios;
+  circuladaEn: string | null; observacionesPendientes: number;
 }
 interface PersonaBuscada { id: string; nombre: string; cargo: string | null; unidad: string | null; miUnidad: boolean; firma: boolean; }
+
+function fechaIso(d: Date): string { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
 
 function normalizar(t: string): string { return t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
 
@@ -56,6 +59,8 @@ const PASOS = [
     .ar-tabla-part th { text-align: left; font-size: .76rem; text-transform: uppercase; letter-spacing: .04em; color: var(--texto-tenue); padding: .3rem .4rem; }
     .ar-tabla-part td { padding: .3rem .4rem; border-top: 1px solid var(--borde-suave); vertical-align: middle; }
     .ar-tabla-part input, .ar-tabla-part select { width: 100%; min-width: 0; }
+    .ar-circular { display: flex; gap: .7rem; align-items: end; flex-wrap: wrap; margin-top: .6rem; }
+    .ar-circular label { display: grid; gap: .25rem; font-size: .85rem; }
     .ar-oculto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .ar-agregar { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1rem; margin-top: 1rem; align-items: start; }
     @media (max-width: 900px) { .ar-agregar { grid-template-columns: minmax(0, 1fr); } }
@@ -137,7 +142,7 @@ const PASOS = [
       } @else if (a.estado === 'EnDocumento') {
         <div class="aviso-banda info"><app-icono nombre="info" />
           <div>La propuesta ya está en el documento de la minuta. Revísela ahí, envíela a firma y, cuando se emita, se archiva sola con sus anexos.
-            @if (a.estadoBorrador === 'Borrador' || a.estadoBorrador === 'Devuelto') { Si necesita rehacerla, puede volver a pasar la propuesta (reemplaza el cuerpo). }</div></div>
+            @if (a.circuladaEn) { Ya se envió a los participantes: sus observaciones las aprueba o descarta la jefatura en la revisión. } @else if (a.estadoBorrador === 'Borrador' || a.estadoBorrador === 'Devuelto') { Si necesita rehacerla, puede volver a pasar la propuesta (reemplaza el cuerpo). }</div></div>
       }
 
       <ol class="pasos-acta" aria-label="Pasos de la minuta">
@@ -454,6 +459,26 @@ const PASOS = [
           <label class="casilla" style="margin-top:.7rem"><input type="checkbox" name="enOrden" [disabled]="bloqueada()" [ngModel]="firmaEnOrden()" (ngModelChange)="firmaEnOrden.set($event); sucio.set(true)" />
             <span>Firmar en orden (cada persona recibe el aviso cuando le toca)</span></label>
         </section>
+        @if (a.estado === 'EnDocumento') {
+          <section class="tarjeta">
+            <div class="tarjeta-cab"><h2>Observaciones de los participantes</h2>
+              @if (a.observacionesPendientes) { <span class="pastilla aviso">{{ a.observacionesPendientes }} pendiente(s)</span> }</div>
+            @if (a.circuladaEn) {
+              <p>Se envió a los participantes el {{ fechaHora(a.circuladaEn) }}. Proponen ajustes por párrafo; la jefatura los aprueba (pasan al documento) o los descarta.
+                No se puede enviar a firma con observaciones pendientes.</p>
+              <a class="btn" [routerLink]="['/actas-reunion', a.id, 'revision']"><app-icono nombre="message-square-text" [tam]="16" />Abrir la revisión</a>
+            } @else {
+              <p class="tenue pequeno">Antes de firmar, envíe el texto a los participantes del personal. Cada persona puede proponer cambios por párrafo o
+                comentarios generales; solo la jefatura modifica el cuerpo directamente y aprueba o descarta lo propuesto.</p>
+              <div class="ar-circular">
+                <label>Plazo para observaciones<input type="date" name="plazo" [min]="hoy" [ngModel]="plazo()" (ngModelChange)="plazo.set($event)" /></label>
+                <button class="btn" type="button" (click)="circular()" [disabled]="bloqueada() || circulando() || !internos().length">
+                  <app-icono nombre="send" [tam]="16" />{{ circulando() ? 'Enviando…' : 'Enviar a los participantes' }}</button>
+                <a class="btn fantasma" [routerLink]="['/actas-reunion', a.id, 'revision']">Ver la revisión</a>
+              </div>
+            }
+          </section>
+        }
         <section class="tarjeta">
           <div class="tarjeta-cab"><h2>Archivo</h2></div>
           @if (a.expediente) {
@@ -463,7 +488,7 @@ const PASOS = [
         </section>
         <div class="ar-pie-paso"><button class="btn fantasma" type="button" (click)="irA(3)"><app-icono nombre="arrow-left" [tam]="16" />Revisar</button>
           @if (a.estado === 'Archivada') { }
-          @else if (bloqueada()) { <a class="btn" [routerLink]="['/redactar', a.borradorId]">Abrir el documento</a> }
+          @else if (bloqueada() || a.circuladaEn) { <a class="btn" [routerLink]="['/redactar', a.borradorId]">Abrir el documento</a> }
           @else { <button class="btn" type="button" (click)="pasarAlDocumento()" [disabled]="guardando() || !firmantes().length">
             <app-icono nombre="file-text" [tam]="16" />{{ a.estado === 'EnDocumento' ? 'Volver a pasar al documento' : 'Pasar al documento y revisar' }}</button> }
         </div>
@@ -541,6 +566,9 @@ export class ActaReunion {
   protected readonly nivelPct = computed(() => Math.round(this.grab.nivel() * 100));
 
   private sondeo: ReturnType<typeof setInterval> | null = null;
+  protected readonly hoy = fechaIso(new Date());
+  protected readonly plazo = signal(fechaIso(new Date(Date.now() + 2 * 86_400_000)));
+  protected readonly circulando = signal(false);
 
   constructor() {
     void this.cargar(true);
@@ -876,7 +904,21 @@ export class ActaReunion {
     finally { this.guardando.set(false); }
   }
 
+  protected async circular(): Promise<void> {
+    const n = this.internos().length;
+    if (!(await preguntar(`¿Enviar la minuta a ${n} participante(s) del personal para que hagan observaciones?`, { aceptar: 'Enviar' }))) return;
+    this.circulando.set(true);
+    try {
+      await firstValueFrom(this.http.post(`/api/actas-reunion/${this.id}/circular`, { hasta: this.plazo() || null }));
+      this.avisos.ok('Se avisó a los participantes. Las observaciones llegan a la jefatura para aprobarlas o descartarlas.');
+      await this.router.navigate(['/actas-reunion', this.id, 'revision']);
+    } catch (e) { this.avisos.error(mensajeError(e)); }
+    finally { this.circulando.set(false); }
+  }
+
   // ── Formato ──
+
+  protected fechaHora(iso: string): string { return new Date(iso).toLocaleString('es-CR', { dateStyle: 'medium', timeStyle: 'short' }); }
 
   protected nombre(e: EstadoActa): string { return NOMBRE_ESTADO_ACTA[e] ?? e; }
   protected clase(e: EstadoActa): string { return CLASE_ESTADO_ACTA[e] ?? ''; }

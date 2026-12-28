@@ -222,41 +222,51 @@ interface EnteCorreo { id: string; nombre: string; correo: string | null; contac
           }
           @case ('cuerpo') {
             <div class="tarjeta-cab"><div><h2>Cuerpo del documento</h2><p>Escriba solo el contenido. El encabezado, los datos, la firma y el pie los pone la plantilla; el formato que dé aquí se respeta.</p></div></div>
+            @if (minuta(); as mn) {
+              @if (!mn.cuerpoLibre) {
+                <div class="aviso-banda info"><app-icono nombre="lock" /><div><b>El cuerpo de esta minuta solo lo modifica la jefatura.</b>
+                  Proponga sus cambios como observaciones: la jefatura los aprueba (pasan al documento) o los descarta.
+                  <a [routerLink]="['/actas-reunion', mn.actaId, 'revision']">Ir a la revisión de la minuta</a></div></div>
+              } @else if (mn.pendientes) {
+                <div class="aviso-banda aviso"><app-icono nombre="message-square-text" /><div>Hay {{ mn.pendientes }} observación(es) de participantes por resolver.
+                  <a [routerLink]="['/actas-reunion', mn.actaId, 'revision']">Revisarlas</a></div></div>
+              }
+            }
             @if (b.cuerpoEnWord) {
               <div class="cuerpo-word" role="status">
                 <span class="ico-c info"><app-icono nombre="file-text" [tam]="22" /></span>
                 <div class="txt">
-                  <b>{{ editable() ? 'El cuerpo se trabaja en Word' : 'El cuerpo se trabajó en Word' }}</b>
+                  <b>{{ cuerpoEditable() ? 'El cuerpo se trabaja en Word' : 'El cuerpo se trabajó en Word' }}</b>
                   <small>@if (b.cuerpoWordGuardadoEn) { Último guardado: {{ b.cuerpoWordGuardadoEn | fecha }} }
                     @if (wordAbierto()) { <span class="pastilla info"><app-icono nombre="lock" [tam]="11" /> Abierto en Word</span> }</small>
-                  @if (editable()) {
+                  @if (cuerpoEditable()) {
                     <p class="pequeno tenue">Use todas las herramientas de Word y guarde con <kbd>Ctrl</kbd>+<kbd>S</kbd>: los cambios llegan solos aquí. Al armar el documento, la plantilla del tipo documental pone el membrete, los datos, la firma, la página y la tipografía institucional.</p>
                   }
                 </div>
                 <div class="acciones-word">
-                  @if (editable()) { <button class="btn" type="button" (click)="abrirWord()" [disabled]="abriendoWord()"><app-icono nombre="file-text" [tam]="16" />Abrir en Word</button> }
+                  @if (cuerpoEditable()) { <button class="btn" type="button" (click)="abrirWord()" [disabled]="abriendoWord()"><app-icono nombre="file-text" [tam]="16" />Abrir en Word</button> }
                   <button class="btn sec" type="button" (click)="ir('revision')"><app-icono nombre="eye" [tam]="16" />Ver documento armado</button>
                 </div>
               </div>
               <div class="fila-word">
                 <button class="btn fantasma chico" type="button" (click)="descargarCuerpoWord()"><app-icono nombre="download" [tam]="14" />Descargar .docx</button>
-                @if (editable()) {
+                @if (cuerpoEditable()) {
                   <label class="btn fantasma chico" title="Reemplaza el cuerpo con un .docx trabajado en Word">
                     <app-icono nombre="upload" [tam]="14" />Subir .docx
                     <input type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden (change)="subirCuerpoWord($any($event.target))" /></label>
                   <button class="btn fantasma chico" type="button" (click)="dejarWord()"><app-icono nombre="undo-2" [tam]="14" />Volver al editor del navegador</button>
                 }
               </div>
-              @if (editable()) {
+              @if (cuerpoEditable()) {
                 <small class="ayuda">¿No se abrió Word? Necesita Word de escritorio (Microsoft 365 o 2016 en adelante) y aceptar abrir el enlace. También puede descargar el .docx, trabajarlo y subirlo.</small>
               }
             } @else {
-              @if (editable() && oficina.disponible()) {
+              @if (cuerpoEditable() && oficina.disponible()) {
                 <div class="aviso-banda info pequeno ofrece-word"><app-icono nombre="file-text" />
                   <div><b>¿Prefiere Word?</b> Trabaje el cuerpo en el Word de su equipo, con todo su formato; al guardar vuelve aquí y el sistema lo monta en la plantilla.</div>
                   <button class="btn sec chico" type="button" (click)="abrirWord()" [disabled]="abriendoWord()"><app-icono nombre="file-text" [tam]="14" />Abrir en Word</button></div>
               }
-              <app-editor-texto [valor]="f().cuerpoHtml" (cambio)="campo('cuerpoHtml', $event)" [deshabilitado]="!editable()" />
+              <app-editor-texto [valor]="f().cuerpoHtml" (cambio)="campo('cuerpoHtml', $event)" [deshabilitado]="!cuerpoEditable()" />
             }
             @if (errores()['cuerpoHtml'] || errores()['cuerpo']) { <small class="error-campo">{{ errores()['cuerpoHtml'] || errores()['cuerpo'] }}</small> }
           }
@@ -505,6 +515,9 @@ export class BorradorFormulario {
     && this.remitentesGuardados().includes(this.comoRemitente()!) && this.puedoFirmar());
   /** Quien firma pidió corregirlo: puede cambiar todo antes de aprobarlo. */
   protected readonly corrigiendo = signal(false);
+  /** Si el borrador es de una minuta: el cuerpo solo lo cambia su jefatura (las demás personas proponen observaciones). */
+  protected readonly minuta = signal<{ actaId: string; cuerpoLibre: boolean; pendientes: number } | null>(null);
+  protected readonly cuerpoEditable = computed(() => this.editable() && (this.minuta()?.cuerpoLibre ?? true));
   protected readonly editable = computed(() => (this.esAutor() && (this.b()?.estado === 'Borrador' || this.b()?.estado === 'Devuelto'))
     || (this.firmanteRecibe() && this.corrigiendo()));
   protected readonly puedoFirmar = computed(() => this.sesion.tiene('documentos.firmar'));
@@ -689,6 +702,12 @@ export class BorradorFormulario {
     try {
       const b = await firstValueFrom(this.http.get<ModeloBorrador>(`/api/borradores/${this.id()}`));
       this.b.set(b);
+      if (b.tipoDocumental === 'MIN') {
+        this.http.get<{ minuta: boolean; actaId: string; cuerpoLibre: boolean; pendientes: number }>(`/api/actas-reunion/de-borrador/${b.id}`).subscribe({
+          next: (m) => this.minuta.set(m.minuta ? { actaId: m.actaId, cuerpoLibre: m.cuerpoLibre, pendientes: m.pendientes } : null),
+          error: () => this.minuta.set(null),
+        });
+      } else this.minuta.set(null);
       if (b.estado !== 'Aprobado') { this.corrigiendo.set(false); this.devuelve.set(false); }
       const campos: Record<string, string> = {};
       for (const [k, v] of Object.entries(b.campos ?? {})) campos[k] = v ?? '';

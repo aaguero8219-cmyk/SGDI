@@ -77,6 +77,12 @@ public sealed class ActaReunion : Entidad, IAuditable, IConFechas
     public Guid? GrabacionDocumentoId { get; set; }
     public Guid? TranscripcionDocumentoId { get; set; }
     public DateTimeOffset? ArchivadaEn { get; set; }
+    /// <summary>Cuándo se envió el documento a los participantes para que hagan observaciones (nulo: todavía no).</summary>
+    public DateTimeOffset? CirculadaEn { get; set; }
+    /// <summary>Plazo sugerido para las observaciones (informativo: se reciben mientras el documento está en redacción).</summary>
+    public DateOnly? ObservacionesHasta { get; set; }
+    /// <summary>Participantes que revisaron el texto y lo dieron por bueno (JSON: lista de conformidades).</summary>
+    public string? Conformidades { get; set; }
 
     public Guid CreadoPor { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
@@ -116,3 +122,48 @@ public sealed record AcuerdoActaReunion(string Texto, string? Responsable, strin
 /// <summary>Propuesta del acta: resumen, puntos, acuerdos, pendientes y lo que no se dijo y hay que completar.</summary>
 public sealed record PropuestaActaReunion(string? Resumen, IReadOnlyList<PuntoActaReunion> Puntos, IReadOnlyList<AcuerdoActaReunion> Acuerdos,
     IReadOnlyList<string> Pendientes, IReadOnlyList<string> Faltantes);
+
+/// <summary>Qué propone una observación al cuerpo de la minuta.</summary>
+public enum TipoObservacionMinuta
+{
+    /// <summary>Reescribir un párrafo, un punto de lista o una celda.</summary>
+    Cambio,
+    /// <summary>Agregar un párrafo (o un punto) después de otro.</summary>
+    Agregar,
+    /// <summary>Quitar un párrafo o un punto.</summary>
+    Eliminar,
+    /// <summary>Comentario general: la jefatura lo incorpora a mano si lo acepta.</summary>
+    General,
+}
+
+public enum EstadoObservacionMinuta { Pendiente, Aprobada, Descartada, Retirada }
+
+/// <summary>
+/// Observación de un participante al cuerpo de la minuta en redacción. El cuerpo solo lo cambia directamente la jefatura:
+/// las demás personas proponen y la jefatura aprueba (el cambio pasa al documento) o descarta (no se aplica).
+/// </summary>
+public sealed class ObservacionMinuta : Entidad, IAuditable, IConFechas
+{
+    public Guid ActaId { get; set; }
+    public Guid UsuarioId { get; set; }
+    public required string Nombre { get; set; }
+    public TipoObservacionMinuta Tipo { get; set; }
+    /// <summary>Posición del párrafo en el cuerpo cuando se hizo la observación (nulo en las generales).</summary>
+    public int? Bloque { get; set; }
+    /// <summary>Texto del párrafo tal como estaba: si el cuerpo cambió, se ubica por este texto.</summary>
+    public string? TextoOriginal { get; set; }
+    public string? TextoPropuesto { get; set; }
+    public string? Motivo { get; set; }
+    public EstadoObservacionMinuta Estado { get; set; }
+    /// <summary>Respuesta de la jefatura al aprobar con ajustes o al descartar.</summary>
+    public string? Respuesta { get; set; }
+    /// <summary>Texto que quedó en el documento (si la jefatura lo ajustó al aprobar).</summary>
+    public string? TextoAplicado { get; set; }
+    /// <summary>La jefatura la aprobó y la incorporó a mano (comentario general o párrafo que ya había cambiado).</summary>
+    public bool AplicadaAMano { get; set; }
+    public Guid? ResueltoPorId { get; set; }
+    public string? ResueltoPorNombre { get; set; }
+    public DateTimeOffset? ResueltoEn { get; set; }
+    public DateTimeOffset CreadoEn { get; set; }
+    public DateTimeOffset? ModificadoEn { get; set; }
+}

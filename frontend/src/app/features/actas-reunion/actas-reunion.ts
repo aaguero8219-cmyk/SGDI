@@ -20,6 +20,11 @@ export const CLASE_ESTADO_ACTA: Record<EstadoActa, string> = {
 
 interface ActaLista { id: string; titulo: string; fecha: string; horaInicio: string | null; lugar: string | null; estado: EstadoActa; borradorId: string; documentoId: string | null; codigo: string | null; duracionSegundos: number | null; }
 
+interface MinutaParaRevisar {
+  id: string; titulo: string; fecha: string; circuladaEn: string | null; observacionesHasta: string | null; jefatura: boolean; pendientes: number; mias: number;
+  conforme: boolean; preparo: string;
+}
+
 function hoy(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -53,6 +58,27 @@ function hoy(): string {
           <li><span class="ico-c"><app-icono nombre="sparkles" /></span><span><b>3. Revisar</b><small>La IA propone puntos, acuerdos y pendientes.</small></span></li>
           <li><span class="ico-c"><app-icono nombre="signature" /></span><span><b>4. Firmar y archivar</b><small>Firman quienes usted elija; se archiva solo.</small></span></li>
         </ol>
+      </section>
+    }
+
+    @if (revisiones().length) {
+      <section class="tarjeta">
+        <div class="tarjeta-cab"><h2>Para su revisión</h2><small class="tenue">Minutas de otras personas en las que participó o que dirige como jefatura</small></div>
+        <ul class="lista">
+          @for (v of revisiones(); track v.id) {
+            <li class="con-boton"><a class="fila-boton" [routerLink]="['/actas-reunion', v.id, 'revision']">
+              <span class="ico-c"><app-icono nombre="message-square-text" /></span>
+              <span class="txt"><b>{{ v.titulo }}</b>
+                <small>{{ v.fecha | fecha: false }} · preparó {{ v.preparo }}@if (v.observacionesHasta) { · plazo {{ v.observacionesHasta | fecha: false }} }</small></span>
+              <span class="fila-btn" style="align-self:center">
+                @if (v.jefatura) { <span class="pastilla" [class.aviso]="v.pendientes > 0">{{ v.pendientes ? v.pendientes + ' por resolver' : 'Sin pendientes' }}</span> }
+                @else if (v.conforme) { <span class="pastilla ok">Revisada</span> }
+                @else if (v.mias) { <span class="pastilla info">{{ v.mias }} observación(es)</span> }
+                @else { <span class="pastilla aviso">Por revisar</span> }
+              </span>
+            </a></li>
+          }
+        </ul>
       </section>
     }
 
@@ -105,6 +131,7 @@ export class ActasReunion {
   private readonly dlg = viewChild.required<ElementRef<HTMLDialogElement>>('dlg');
 
   protected readonly lista = signal<ActaLista[]>([]);
+  protected readonly revisiones = signal<MinutaParaRevisar[]>([]);
   protected readonly cargando = signal(true);
   protected readonly creando = signal(false);
   protected readonly titulo = signal('');
@@ -119,6 +146,7 @@ export class ActasReunion {
   }
 
   private async cargar(): Promise<void> {
+    this.http.get<MinutaParaRevisar[]>('/api/actas-reunion/revisiones').subscribe({ next: (r) => this.revisiones.set(r), error: () => this.revisiones.set([]) });
     try { this.lista.set(await firstValueFrom(this.http.get<ActaLista[]>('/api/actas-reunion'))); }
     catch (e) { this.avisos.error(mensajeError(e)); }
     finally { this.cargando.set(false); }

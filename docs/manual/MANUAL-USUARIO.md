@@ -236,6 +236,31 @@ reuniones de unidades, comisiones y equipos; las sesiones de Junta Directiva o C
    participantes, la agenda, el desarrollo y la tabla de acuerdos. Desde ahí se revisa, se emite y se firma como
    cualquier documento.
 
+**Observaciones de los participantes.** El cuerpo de la minuta lo modifica directamente **solo la jefatura** de la
+unidad. Las demás personas proponen sus ajustes y la jefatura decide:
+
+1. En el paso 4, quien preparó la minuta (o la jefatura) pulsa **Enviar a los participantes**, con un plazo sugerido.
+   Los participantes del personal reciben un aviso con el enlace a la **revisión de la minuta**. También la encuentran
+   en **Minutas de reunión › Para su revisión**.
+2. Cada participante hace **clic en un párrafo**, un punto de lista o una celda y elige **Reescribir**, **Agregar
+   después** o **Quitar**. Puede anotar el motivo. Antes de enviar ve el cambio marcado: en rojo lo que se quita y en
+   verde lo que se pone. Para algo que no es de un párrafo concreto está la **Observación general**. Mientras la
+   observación siga pendiente, quien la hizo puede **retirarla**. Si no tiene nada que corregir, pulsa **Revisé: sin
+   observaciones**.
+3. La jefatura recibe un aviso por cada observación. En la revisión ve el texto con los párrafos observados marcados en
+   dorado, y la lista de observaciones con las diferencias resaltadas:
+   - **Aprobar**: el cambio pasa al documento tal como se propuso.
+   - **Ajustar y aprobar**: la jefatura corrige el texto propuesto antes de aplicarlo, y puede dejar una nota.
+   - **Descartar**: el cambio no se aplica. El motivo es opcional y le llega a quien observó.
+   - **Editar el cuerpo directamente**: la jefatura escribe sobre el documento sin pasar por observaciones.
+4. Quien observó recibe un aviso con el resultado. Si el párrafo cambió desde que se observó, el sistema lo busca por
+   su texto. Si ya no lo encuentra, avisa a la jefatura para que incorpore el cambio a mano y la marque como aprobada.
+5. La minuta **no se puede enviar a firma ni emitir** con observaciones pendientes. Una vez enviada a firma, ya no
+   recibe observaciones.
+
+En la redacción del documento, el editor del cuerpo aparece bloqueado para quien no es jefatura, con un enlace a la
+revisión. Si la unidad no tiene jefatura vigente, quien preparó la minuta hace sus veces.
+
 **Plantilla ajustable.** La minuta es un tipo documental propio, **Minuta de reunión**, con su plantilla en
 **Administración › Tipos documentales › Plantillas**. Ahí se ajustan el encabezado y el texto, y se ordenan los bloques
 que el sistema llena: `{{minuta_participantes}}`, `{{minuta_agenda}}`, `{{minuta_acuerdos}}` y los demás. Un título en

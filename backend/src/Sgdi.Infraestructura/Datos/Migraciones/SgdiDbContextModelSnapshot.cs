@@ -18,7 +18,7 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228040956_ActasReunion";
+    public override string LastMigrationId => "20261228184713_ObservacionesMinuta";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -10081,6 +10081,14 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("borrador_id");
 
+                b.Property<DateTimeOffset?>("CirculadaEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("circulada_en");
+
+                b.Property<string>("Conformidades")
+                    .HasColumnType("text")
+                    .HasColumnName("conformidades");
+
                 b.Property<DateTimeOffset?>("ConsentimientoEn")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("consentimiento_en");
@@ -10174,6 +10182,10 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset?>("ModificadoEn")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("modificado_en");
+
+                b.Property<DateOnly?>("ObservacionesHasta")
+                    .HasColumnType("date")
+                    .HasColumnName("observaciones_hasta");
 
                 b.Property<string>("Participantes")
                     .IsRequired()
@@ -10636,6 +10648,102 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .HasDatabaseName("ix_modelos_personales_usuario_id_nombre");
 
                 b.ToTable("modelos_personales");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Produccion.ObservacionMinuta", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid>("ActaId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("acta_id");
+
+                b.Property<bool>("AplicadaAMano")
+                    .HasColumnType("boolean")
+                    .HasColumnName("aplicada_a_mano");
+
+                b.Property<int?>("Bloque")
+                    .HasColumnType("integer")
+                    .HasColumnName("bloque");
+
+                b.Property<DateTimeOffset>("CreadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("creado_en");
+
+                b.Property<string>("Estado")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("estado");
+
+                b.Property<DateTimeOffset?>("ModificadoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("modificado_en");
+
+                b.Property<string>("Motivo")
+                    .HasMaxLength(2000)
+                    .HasColumnType("character varying(2000)")
+                    .HasColumnName("motivo");
+
+                b.Property<string>("Nombre")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("nombre");
+
+                b.Property<string>("Respuesta")
+                    .HasMaxLength(2000)
+                    .HasColumnType("character varying(2000)")
+                    .HasColumnName("respuesta");
+
+                b.Property<DateTimeOffset?>("ResueltoEn")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("resuelto_en");
+
+                b.Property<Guid?>("ResueltoPorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("resuelto_por_id");
+
+                b.Property<string>("ResueltoPorNombre")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("resuelto_por_nombre");
+
+                b.Property<string>("TextoAplicado")
+                    .HasMaxLength(8000)
+                    .HasColumnType("character varying(8000)")
+                    .HasColumnName("texto_aplicado");
+
+                b.Property<string>("TextoOriginal")
+                    .HasMaxLength(8000)
+                    .HasColumnType("character varying(8000)")
+                    .HasColumnName("texto_original");
+
+                b.Property<string>("TextoPropuesto")
+                    .HasMaxLength(8000)
+                    .HasColumnType("character varying(8000)")
+                    .HasColumnName("texto_propuesto");
+
+                b.Property<string>("Tipo")
+                    .IsRequired()
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("tipo");
+
+                b.Property<Guid>("UsuarioId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("usuario_id");
+
+                b.HasKey("Id")
+                    .HasName("pk_observaciones_minuta");
+
+                b.HasIndex("ActaId", "Estado")
+                    .HasDatabaseName("ix_observaciones_minuta_acta_id_estado");
+
+                b.ToTable("observaciones_minuta");
             });
 
         modelBuilder.Entity("Sgdi.Dominio.Produccion.ParteGrabacionActa", b =>
@@ -13590,6 +13698,16 @@ partial class SgdiDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired()
                     .HasConstraintName("fk_modelos_personales_usuarios_usuario_id");
+            });
+
+        modelBuilder.Entity("Sgdi.Dominio.Produccion.ObservacionMinuta", b =>
+            {
+                b.HasOne("Sgdi.Dominio.Produccion.ActaReunion", null)
+                    .WithMany()
+                    .HasForeignKey("ActaId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired()
+                    .HasConstraintName("fk_observaciones_minuta_actas_reunion_acta_id");
             });
 
         modelBuilder.Entity("Sgdi.Dominio.Produccion.ParteGrabacionActa", b =>
