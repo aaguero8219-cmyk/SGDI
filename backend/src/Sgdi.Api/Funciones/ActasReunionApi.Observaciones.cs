@@ -2,9 +2,11 @@ using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Sgdi.Api.Web;
+using Sgdi.Dominio.Archivo;
 using Sgdi.Dominio.Bitacora;
 using Sgdi.Dominio.Produccion;
 using Sgdi.Dominio.Seguridad;
+using Sgdi.Infraestructura.Archivo;
 using Sgdi.Infraestructura.Bitacora;
 using Sgdi.Infraestructura.Datos;
 using Sgdi.Infraestructura.Notificaciones;
@@ -12,6 +14,7 @@ using Sgdi.Infraestructura.Oficina;
 
 namespace Sgdi.Api.Funciones;
 
+/// <summary>Envío a los participantes; el plazo es siempre de tres días hábiles (Hasta se ignora: se conserva por compatibilidad).</summary>
 public sealed record SolicitudCircularMinuta(DateOnly? Hasta, [MaxLength(1000)] string? Mensaje);
 
 public sealed record SolicitudObservacionMinuta(TipoObservacionMinuta Tipo, int? Bloque, [MaxLength(BloquesCuerpo.MaximoTexto)] string? TextoOriginal,
@@ -28,11 +31,14 @@ public sealed record ConformidadMinuta(Guid UsuarioId, string Nombre, DateTimeOf
 /// Revisión del cuerpo de la minuta por los participantes. El cuerpo solo lo cambia directamente la jefatura de la unidad
 /// (si la unidad no tiene jefatura vigente, quien preparó la minuta). Las demás personas proponen cambios por párrafo o
 /// comentarios generales; la jefatura los aprueba (pasan al documento) o los descarta. No se envía a firma ni se emite con
-/// observaciones pendientes.
+/// observaciones pendientes. Los participantes tienen tres días hábiles desde el envío para revisarla; vencido el plazo (o si
+/// todos respondieron antes), la jefatura puede enviarla a firma aunque alguien no haya respondido.
 /// </summary>
 public static partial class ActasReunionApi
 {
     private const int MaximoPendientesPorPersona = 60;
+    /// <summary>Días hábiles que tienen los participantes para revisar la minuta.</summary>
+    public const int DiasRevision = 3;
     internal const string SoloJefatura = "El cuerpo de la minuta solo lo modifica la jefatura: proponga el cambio como observación desde la revisión de la minuta.";
 
     /// <summary>Qué puede hacer una persona en la revisión de una minuta.</summary>
@@ -53,6 +59,7 @@ public static partial class ActasReunionApi
         g.MapPost("/{id:guid}/observaciones/{oid:guid}/descartar", Descartar).RequierePermiso(Permisos.DocumentosVer);
         g.MapPost("/{id:guid}/conforme", Conforme).RequierePermiso(Permisos.DocumentosVer);
         g.MapPut("/{id:guid}/cuerpo", GuardarCuerpo).RequierePermiso(Permisos.DocumentosVer);
+        g.MapPost("/{id:guid}/enviar-firma", EnviarAFirmaJefatura).RequierePermiso(Permisos.DocumentosVer);
     }
 
     // ── Quién es quién ──
@@ -90,6 +97,58 @@ public static partial class ActasReunionApi
 
     internal static string MensajePendientes(int n)
         => $"La minuta tiene {n} observación(es) de participantes sin resolver: la jefatura debe aprobarlas o descartarlas antes de enviarla a firma.";
+
+    internal static DateOnly Hoy(TimeProvider reloj) => DateOnly.FromDateTime(reloj.GetLocalNow().DateTime);
+
+    /// <summary>Estado del plazo de revisión: hasta cuándo corre, si venció y quiénes no han respondido.</summary>
+    internal sealed record PlazoRevision(bool Circulada, DateOnly? Hasta, bool Vencido, int Restantes, int Revisores, List<Guid> SinResponder)
+    {
+        /// <summary>La revisión terminó: venció el plazo o respondieron todos.</summary>
+        public bool Terminada => Circulada && (Vencido || SinResponder.Count == 0);
+    }
+
+    /// <summary>Último día del plazo: el guardado al enviarla o, si falta, tres días hábiles desde el día del envío.</summary>
+    internal static DateOnly? Vence(ActaReunion a, IReadOnlyCollection<Feriado> feriados, TimeProvider reloj)
+        => a.ObservacionesHasta ?? (a.CirculadaEn is { } c
+            ? CalendarioHabil.Sumar(DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(c, reloj.LocalTimeZone).DateTime), DiasRevision, feriados) : null);
+
+    /// <summary>
+    /// Quienes revisan (participantes del personal que no son jefatura ni prepararon la minuta) y cuáles no han respondido: responder
+    /// es dar la conformidad o presentar al menos una observación.
+    /// </summary>
+    internal static async Task<PlazoRevision> PlazoAsync(SgdiDbContext db, ActaReunion a, List<Guid> jefaturas, IReadOnlyCollection<Feriado> feriados,
+        TimeProvider reloj, CancellationToken ct)
+    {
+        var revisores = Participantes(a).Where(p => p.UsuarioId is { } u && u != a.CreadoPor && !jefaturas.Contains(u)).Select(p => p.UsuarioId!.Value).Distinct().ToList();
+        var observaron = await db.ObservacionesMinuta.AsNoTracking().Where(o => o.ActaId == a.Id && o.Estado != EstadoObservacionMinuta.Retirada)
+            .Select(o => o.UsuarioId).Distinct().ToListAsync(ct);
+        var conformes = Conformidades(a).Select(c => c.UsuarioId).ToHashSet();
+        var sin = revisores.Where(r => !conformes.Contains(r) && !observaron.Contains(r)).ToList();
+        var hasta = Vence(a, feriados, reloj);
+        var hoy = Hoy(reloj);
+        var vencido = hasta is { } h && hoy > h;
+        var restantes = hasta is { } v && !vencido ? CalendarioHabil.Restantes(hoy, v, feriados) : 0;
+        return new PlazoRevision(a.CirculadaEn is not null, hasta, vencido, restantes, revisores.Count, sin);
+    }
+
+    /// <summary>
+    /// Por qué la minuta del borrador no puede ir a firma todavía (null si puede o no es de una minuta): observaciones sin resolver,
+    /// no se ha enviado a los participantes o su plazo de revisión sigue corriendo y falta quien responda.
+    /// </summary>
+    internal static async Task<string?> BloqueoFirmaAsync(SgdiDbContext db, Guid borradorId, TimeProvider reloj, CancellationToken ct)
+    {
+        var a = await db.ActasReunion.AsNoTracking().FirstOrDefaultAsync(x => x.BorradorId == borradorId, ct);
+        if (a is null) return null;
+        if (await PendientesAsync(db, borradorId, ct) is > 0 and var n) return MensajePendientes(n);
+        var jefaturas = await JefaturasMinutaAsync(db, a, reloj.GetUtcNow(), ct);
+        var plazo = await PlazoAsync(db, a, jefaturas, await db.Feriados.AsNoTracking().ToListAsync(ct), reloj, ct);
+        if (plazo.Revisores == 0) return null;
+        if (!plazo.Circulada) return $"Antes de enviarla a firma, envíe la minuta a los participantes: tienen {DiasRevision} días hábiles para revisarla.";
+        if (!plazo.Terminada)
+            return $"Los participantes tienen hasta el {plazo.Hasta:dd/MM/yyyy} para revisar la minuta ({plazo.SinResponder.Count} sin responder). "
+                + "Cuando venza el plazo, o respondan todos, la jefatura puede enviarla a firma.";
+        return null;
+    }
 
     private static async Task<(ActaReunion? A, Borrador? B, RolMinuta? Rol, IResult? Error)> CargarRevisionAsync(Guid id, HttpContext http, SgdiDbContext db,
         TimeProvider reloj, CancellationToken ct, bool seguimiento = true)
@@ -140,15 +199,17 @@ public static partial class ActasReunionApi
                 && ((a.CirculadaEn != null && a.Participantes.Contains(texto)) || (a.UnidadId != null && unidades.Contains(a.UnidadId))))
             .OrderByDescending(a => a.CirculadaEn ?? a.CreadoEn).Take(100).ToListAsync(ct);
         var lista = new List<object>();
+        var feriados = await db.Feriados.AsNoTracking().ToListAsync(ct);
         foreach (var a in candidatas)
         {
             var rol = await RolAsync(db, a, yo, ahora, ct);
             if (!rol.Jefatura && !(rol.Participante && a.CirculadaEn is not null)) continue;
             var pendientes = await db.ObservacionesMinuta.CountAsync(o => o.ActaId == a.Id && o.Estado == EstadoObservacionMinuta.Pendiente, ct);
             var mias = await db.ObservacionesMinuta.CountAsync(o => o.ActaId == a.Id && o.UsuarioId == yo && o.Estado != EstadoObservacionMinuta.Retirada, ct);
+            var hasta = Vence(a, feriados, reloj);
             lista.Add(new
             {
-                a.Id, a.Titulo, a.Fecha, a.CirculadaEn, a.ObservacionesHasta, jefatura = rol.Jefatura, pendientes, mias,
+                a.Id, a.Titulo, a.Fecha, a.CirculadaEn, ObservacionesHasta = hasta, vencido = hasta is { } h && Hoy(reloj) > h, jefatura = rol.Jefatura, pendientes, mias,
                 conforme = Conformidades(a).Any(c => c.UsuarioId == yo),
                 preparo = await NombreAsync(db, a.CreadoPor, ct),
             });
@@ -180,17 +241,24 @@ public static partial class ActasReunionApi
             .OrderBy(o => o.CreadoEn).ToListAsync(ct);
         var editable = EnRedaccion(a, b!);
         var conformes = Conformidades(a);
+        var plazo = await PlazoAsync(db, a, jefaturas, await db.Feriados.AsNoTracking().ToListAsync(ct), reloj, ct);
+        var bloqueo = editable ? await BloqueoFirmaAsync(db, a.BorradorId, reloj, ct) : null;
+        var cerrada = plazo.Circulada && plazo.Vencido;
         // La jefatura resuelve: no figura entre quienes revisan.
         var internos = Participantes(a).Where(p => p.UsuarioId is { } u && !jefaturas.Contains(u)).ToList();
         return Results.Ok(new
         {
-            a.Id, a.Titulo, a.Fecha, a.HoraInicio, a.Lugar, a.Modalidad, a.Estado, a.BorradorId, a.CirculadaEn, a.ObservacionesHasta, yo,
+            a.Id, a.Titulo, a.Fecha, a.HoraInicio, a.Lugar, a.Modalidad, a.Estado, a.BorradorId, a.CirculadaEn, ObservacionesHasta = plazo.Hasta, yo,
             documento = new { estado = b!.Estado, b.Revision, b.CuerpoHtml, enWord = b.CuerpoWord is not null },
             editable,
             rol = new { rol!.Creador, rol.Jefatura, rol.Participante },
             puedeCircular = editable && (rol.Creador || rol.Jefatura),
-            puedeObservar = editable && !rol.Jefatura && (rol.Creador || a.CirculadaEn is not null),
+            puedeObservar = editable && !rol.Jefatura && !cerrada && (rol.Creador || a.CirculadaEn is not null),
             puedeResolver = rol.Jefatura,
+            plazo = new { dias = DiasRevision, hasta = plazo.Hasta, vencido = plazo.Vencido, restantes = plazo.Restantes, terminada = plazo.Terminada,
+                revisores = plazo.Revisores, sinResponder = plazo.SinResponder.Count },
+            puedeEnviarFirma = editable && rol.Jefatura && bloqueo is null,
+            bloqueoFirma = editable && rol.Jefatura ? bloqueo : null,
             jefaturas = nombresJefatura,
             participantes = internos.Select(p => new
             {
@@ -216,14 +284,16 @@ public static partial class ActasReunionApi
         if (a is null) return error!;
         if (!rol!.Creador && !rol.Jefatura) return Respuestas.Error("La envían a revisión quien preparó la minuta o la jefatura.", 403);
         if (!EnRedaccion(a, b!)) return Respuestas.Error("El documento de la minuta ya no está en redacción.", 409);
-        var hoy = DateOnly.FromDateTime(reloj.GetLocalNow().DateTime);
-        if (s.Hasta is { } h && (h < hoy || h > hoy.AddDays(60))) return Respuestas.Validacion("hasta", "El plazo debe ser entre hoy y los próximos 60 días.");
+        var hasta = CalendarioHabil.Sumar(Hoy(reloj), DiasRevision, await db.Feriados.AsNoTracking().ToListAsync(ct));
         var reenvio = a.CirculadaEn is not null;
+        // Cada envío (también el reenvío tras ajustar el texto) abre un nuevo plazo de tres días hábiles.
         a.CirculadaEn = reloj.GetUtcNow();
-        a.ObservacionesHasta = s.Hasta;
+        a.ObservacionesHasta = hasta;
+        a.RecordatorioEn = null;
+        a.PlazoAvisadoEn = null;
         await db.SaveChangesAsync(ct);
         var destino = Participantes(a).Where(p => p.UsuarioId is not null).Select(p => p.UsuarioId!.Value).Distinct().ToList();
-        var plazo = s.Hasta is { } d ? $" Plazo: {d:dd/MM/yyyy}." : "";
+        var plazo = $" Tiene {DiasRevision} días hábiles: hasta el {hasta:dd/MM/yyyy}. Si no responde, la jefatura podrá enviarla a firma con el texto vigente.";
         var mensaje = (s.Mensaje?.Trim() is { Length: > 0 } m ? m + " " : "") + "Revise el texto y proponga ajustes si hace falta: la jefatura los aprueba antes de que pasen al documento." + plazo;
         await avisos.AUsuariosAsync(destino, new Aviso("acta_reunion.observaciones",
             reenvio ? $"Minuta actualizada para sus observaciones: {a.Titulo}" : $"Minuta para sus observaciones: {a.Titulo}", mensaje, Enlace(a.Id)), yo, ct);
@@ -243,6 +313,7 @@ public static partial class ActasReunionApi
         if (rol!.Jefatura) return Respuestas.Error("La jefatura cambia el cuerpo directamente: no necesita hacer observaciones.", 409);
         if (!rol.Creador && a.CirculadaEn is null) return Respuestas.Error("La minuta todavía no se ha enviado a observaciones.", 409);
         if (!EnRedaccion(a, b!)) return Respuestas.Error("El documento de la minuta ya no recibe observaciones.", 409);
+        if (await PlazoCerradoAsync(db, a, reloj, ct) is { } cerrado) return Respuestas.Error(cerrado, 409);
         if (await db.ObservacionesMinuta.CountAsync(o => o.ActaId == a.Id && o.UsuarioId == yo && o.Estado == EstadoObservacionMinuta.Pendiente, ct) >= MaximoPendientesPorPersona)
             return Respuestas.Error($"Tiene {MaximoPendientesPorPersona} observaciones pendientes: espere a que la jefatura las resuelva.", 409);
         var propuesto = s.TextoPropuesto?.Replace("\r", "").Trim();
@@ -380,6 +451,7 @@ public static partial class ActasReunionApi
         if (a is null) return error!;
         if (rol!.Jefatura || !rol.Participante) return Respuestas.Error("La conformidad la dan los participantes.", 409);
         if (!EnRedaccion(a, b!)) return Respuestas.Error("El documento de la minuta ya no está en redacción.", 409);
+        if (await PlazoCerradoAsync(db, a, reloj, ct) is { } cerrado) return Respuestas.Error(cerrado, 409);
         var lista = Conformidades(a);
         lista.RemoveAll(c => c.UsuarioId == yo);
         lista.Add(new ConformidadMinuta(yo, await NombreAsync(db, yo, ct), reloj.GetUtcNow()));
@@ -408,5 +480,39 @@ public static partial class ActasReunionApi
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "acta_reunion.cuerpo",
             Descripcion: $"La jefatura modificó el cuerpo de la minuta «{a.Titulo}».", EntidadTipo: "ActaReunion", EntidadId: a.Id.ToString()), ct);
         return Results.Ok(new { revision = b.Revision, cuerpoHtml = b.CuerpoHtml });
+    }
+
+    /// <summary>Mensaje si el plazo de revisión de una minuta enviada a los participantes ya venció (null si sigue abierto).</summary>
+    private static async Task<string?> PlazoCerradoAsync(SgdiDbContext db, ActaReunion a, TimeProvider reloj, CancellationToken ct)
+    {
+        if (a.CirculadaEn is null) return null;
+        var hasta = Vence(a, await db.Feriados.AsNoTracking().ToListAsync(ct), reloj);
+        return hasta is { } h && Hoy(reloj) > h
+            ? $"El plazo para revisar la minuta venció el {h:dd/MM/yyyy}: ya no se reciben observaciones. Si hace falta un cambio, coméntelo con la jefatura."
+            : null;
+    }
+
+    /// <summary>
+    /// La jefatura envía la minuta a firma en nombre de quien la preparó, cuando terminó la revisión (venció el plazo o respondieron
+    /// todos) y no quedan observaciones pendientes. Si la jefatura es remitente, después la emite y firma desde el documento.
+    /// </summary>
+    private static async Task<IResult> EnviarAFirmaJefatura(Guid id, HttpContext http, SgdiDbContext db, ServicioNotificaciones avisos,
+        IRegistroBitacora bitacora, TimeProvider reloj, CancellationToken ct)
+    {
+        var yo = http.User.IdObligatorio();
+        var (a, b, rol, error) = await CargarRevisionAsync(id, http, db, reloj, ct);
+        if (a is null) return error!;
+        if (!rol!.Jefatura) return Respuestas.Error("Solo la jefatura envía la minuta a firma desde la revisión.", 403);
+        if (!EnRedaccion(a, b!)) return Respuestas.Error("El documento de la minuta ya no está en redacción.", 409);
+        if (await BloqueoFirmaAsync(db, b!.Id, reloj, ct) is { } bloqueo) return Respuestas.Error(bloqueo, 409);
+        var resultado = await Redaccion.PasarAFirmaAsync(b, yo, db, bitacora, reloj, avisos, ct);
+        if (b.Estado != EstadoBorrador.Aprobado) return resultado;
+        var nombre = await NombreAsync(db, yo, ct);
+        if (b.AutorId != yo)
+            await avisos.AUsuariosAsync([b.AutorId], new Aviso("borrador.firma", $"Minuta enviada a firma: {a.Titulo}",
+                $"{nombre} envió a firma la minuta al terminar la revisión de los participantes.", $"/redactar/{b.Id}"), yo, ct);
+        await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "acta_reunion.enviada_firma",
+            Descripcion: $"{nombre} envió a firma la minuta «{a.Titulo}» al terminar la revisión.", EntidadTipo: "ActaReunion", EntidadId: a.Id.ToString()), ct);
+        return Results.Ok(new { borradorId = b.Id, remitente = RedaccionFormulario.RemitentesDe(b).Contains(yo) });
     }
 }

@@ -23,7 +23,7 @@ en su expediente.
 | 2. Grabar | Confirma el aviso de grabación a los participantes y graba desde el navegador o el celular. También puede subir un audio o pegar la transcripción de Teams o Zoom. | Graba en partes de 30 s que guarda primero en el equipo (IndexedDB) y sube con reintento automático. Muestra el medidor de nivel y mantiene la pantalla encendida. Al terminar, une las partes y encola la transcripción. |
 | 3. Revisar | Asigna cada voz a un participante, escucha cualquier momento desde su marca de tiempo y corrige la propuesta. | Transcribe por voces (Azure AI Speech, Azure OpenAI o Whisper propio). La IA propone resumen, desarrollo por punto, acuerdos con responsable y plazo, pendientes y los datos que faltan. |
 | 4. Firmas y documento | Marca quiénes firman y su orden (uno a uno o «Todos los presentes»). | Pone a los firmantes como remitentes del borrador y escribe la minuta en el cuerpo: datos, tabla de participantes, agenda, desarrollo, tabla de acuerdos y pendientes. |
-| 4 b. Observaciones | Quien preparó la minuta o la jefatura la envía a los participantes, con plazo. Los participantes proponen cambios por párrafo o comentarios generales; la jefatura los aprueba, los ajusta o los descarta. | Avisa a los participantes, a la jefatura por cada observación y a quien observó con el resultado. Aplica al cuerpo los cambios aprobados y no deja enviar a firma con observaciones pendientes. |
+| 4 b. Observaciones | Quien preparó la minuta o la jefatura la envía a los participantes, que tienen 3 días hábiles para revisarla. Los participantes proponen cambios por párrafo o comentarios generales; la jefatura los aprueba, los ajusta o los descarta. | Avisa a los participantes, a la jefatura por cada observación y a quien observó con el resultado. Aplica al cuerpo los cambios aprobados. Recuerda el último día a quien no respondió y avisa a la jefatura al terminar la revisión; no deja enviar a firma con observaciones pendientes ni antes de que termine la revisión. |
 | 5. Emisión | Revisa, emite y firma desde la redacción, como cualquier documento. | Archiva la minuta en el expediente, con la grabación y la transcripción como anexos confidenciales. Da acceso y avisa a los participantes del personal. |
 
 ## 4. Reglas
@@ -51,9 +51,10 @@ en su expediente.
    adicional. Si la unidad no tiene jefatura vigente, quien preparó la minuta. La regla vale en la revisión, en la
    redacción del documento (el cuerpo que envía otra persona se ignora y el editor aparece bloqueado) y en Word de
    escritorio.
-2. **Envío.** Quien preparó la minuta o la jefatura la envía a los participantes del personal con un plazo sugerido de
-   hasta 60 días. El plazo es informativo: se reciben observaciones mientras el documento está en redacción. Una vez
-   enviada, ya no se puede «volver a pasar la propuesta», porque reemplazaría lo aprobado.
+2. **Envío y plazo.** Quien preparó la minuta o la jefatura la envía a los participantes del personal. Tienen **3 días
+   hábiles** para revisarla, contados desde el día siguiente al envío, sin sábados, domingos ni los días no hábiles del
+   calendario institucional. Cada reenvío abre un plazo nuevo. Vencido el plazo ya no se reciben observaciones ni
+   conformidades. Una vez enviada, ya no se puede «volver a pasar la propuesta», porque reemplazaría lo aprobado.
 3. **Tipos de observación.**
    - Reescribir un párrafo, un punto de lista o una celda.
    - Agregar un párrafo o un punto después de otro (no dentro de una tabla).
@@ -66,10 +67,17 @@ en su expediente.
    puede retirar su observación mientras esté pendiente.
 6. **Conformidad.** Cada participante puede dejar constancia de que revisó el texto sin observaciones. La jefatura ve
    quién revisó, quién observó y quién no respondió.
-7. **Firma.** No se envía a firma ni se emite con observaciones pendientes. Al salir de la redacción, la minuta deja de
-   recibirlas.
+7. **Firma.** Si la minuta tiene participantes del personal que revisar (además de la jefatura y de quien la preparó):
+   - no se envía a firma ni se emite sin haberla enviado antes a los participantes;
+   - mientras el plazo corre, se espera a quien no ha respondido (responder es dar la conformidad o presentar al menos
+     una observación). Si respondieron todos, la revisión termina antes;
+   - vencido el plazo, **la jefatura puede enviarla a firma** desde la revisión aunque alguien no haya respondido: se
+     entiende que no tiene observaciones. Lo hace en nombre de quien la preparó; si la jefatura es remitente, después la
+     emite y firma desde el documento;
+   - nunca con observaciones pendientes. Al salir de la redacción, la minuta deja de recibirlas.
 8. **Avisos y bitácora.** Avisos `acta_reunion.observaciones`, `acta_reunion.observacion` y
-   `acta_reunion.observacion_resuelta`. En la bitácora quedan el envío, cada observación, su resolución y cada edición
+   `acta_reunion.observacion_resuelta`; el último día del plazo, `acta_reunion.plazo` a quien no ha respondido; al
+   terminar la revisión, `acta_reunion.revision_terminada` a la jefatura (una sola vez por envío). En la bitácora quedan el envío, cada observación, su resolución y cada edición
    directa del cuerpo.
 
 ## 6. Plantilla ajustable

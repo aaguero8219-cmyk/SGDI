@@ -239,8 +239,9 @@ reuniones de unidades, comisiones y equipos; las sesiones de Junta Directiva o C
 **Observaciones de los participantes.** El cuerpo de la minuta lo modifica directamente **solo la jefatura** de la
 unidad. Las demás personas proponen sus ajustes y la jefatura decide:
 
-1. En el paso 4, quien preparó la minuta (o la jefatura) pulsa **Enviar a los participantes**, con un plazo sugerido.
-   Los participantes del personal reciben un aviso con el enlace a la **revisión de la minuta**. También la encuentran
+1. En el paso 4, quien preparó la minuta (o la jefatura) pulsa **Enviar a los participantes**. Desde ese momento tienen
+   **3 días hábiles** para revisarla (sin fines de semana ni feriados); la revisión muestra hasta qué día y cuántos días
+   quedan. El último día, quien no ha respondido recibe un recordatorio. Los participantes del personal reciben un aviso con el enlace a la **revisión de la minuta**. También la encuentran
    en **Minutas de reunión › Para su revisión**.
 2. Cada participante hace **clic en un párrafo**, un punto de lista o una celda y elige **Reescribir**, **Agregar
    después** o **Quitar**. Puede anotar el motivo. Antes de enviar ve el cambio marcado: en rojo lo que se quita y en
@@ -255,8 +256,10 @@ unidad. Las demás personas proponen sus ajustes y la jefatura decide:
    - **Editar el cuerpo directamente**: la jefatura escribe sobre el documento sin pasar por observaciones.
 4. Quien observó recibe un aviso con el resultado. Si el párrafo cambió desde que se observó, el sistema lo busca por
    su texto. Si ya no lo encuentra, avisa a la jefatura para que incorpore el cambio a mano y la marque como aprobada.
-5. La minuta **no se puede enviar a firma ni emitir** con observaciones pendientes. Una vez enviada a firma, ya no
-   recibe observaciones.
+5. **Envío a firma.** Cuando vence el plazo, o antes si todos respondieron, la jefatura recibe un aviso y en la revisión
+   aparece **Enviar a firma**. Quien no respondió en el plazo se entiende sin observaciones. Vencido el plazo ya no se
+   reciben observaciones. La minuta **nunca se envía a firma ni se emite** con observaciones pendientes, ni antes de
+   haberla enviado a los participantes. Una vez enviada a firma, ya no recibe observaciones.
 
 En la redacción del documento, el editor del cuerpo aparece bloqueado para quien no es jefatura, con un enlace a la
 revisión. Si la unidad no tiene jefatura vigente, quien preparó la minuta hace sus veces.

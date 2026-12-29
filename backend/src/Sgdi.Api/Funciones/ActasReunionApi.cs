@@ -160,7 +160,7 @@ public static partial class ActasReunionApi
         var observacionesPendientes = await db.ObservacionesMinuta.CountAsync(o => o.ActaId == a.Id && o.Estado == EstadoObservacionMinuta.Pendiente, ct);
         return Results.Ok(new
         {
-            conFirma, a.CirculadaEn, observacionesPendientes,
+            conFirma, a.CirculadaEn, a.ObservacionesHasta, observacionesPendientes,
             a.Id, a.Titulo, a.Fecha, a.HoraInicio, a.HoraFin, a.Lugar, a.Modalidad, a.Literal, a.Estado, a.Error, a.DuracionSegundos, a.BorradorId,
             participantes = Participantes(a), agenda = Agenda(a),
             firmantes = firmantes.Select(f => nombres.FirstOrDefault(n => n.Id == f) is { } n ? new { id = f, nombre = n.NombreCompleto, cargo = n.Cargo } : new { id = f, nombre = "(persona sin acceso)", cargo = (string?)null }),

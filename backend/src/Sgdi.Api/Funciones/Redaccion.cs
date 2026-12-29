@@ -847,7 +847,20 @@ public static class Redaccion
         var remitentes = RedaccionFormulario.RemitentesDe(b);
         if (b.Remitentes is null && b.FirmanteId is null) return Respuestas.Validacion("remitentes", "Elija a los remitentes del documento.");
         if (remitentes.Contains(yo)) return Respuestas.Validacion("remitentes", "Usted es remitente: emítalo y fírmelo directamente.");
-        if (await ActasReunionApi.PendientesAsync(db, b.Id, ct) is > 0 and var pendientesMinuta) return Respuestas.Error(ActasReunionApi.MensajePendientes(pendientesMinuta), 409);
+        if (await ActasReunionApi.BloqueoFirmaAsync(db, b.Id, reloj, ct) is { } bloqueo) return Respuestas.Error(bloqueo, 409);
+        return await PasarAFirmaAsync(b, yo, db, bitacora, reloj, avisos, ct);
+    }
+
+    /// <summary>
+    /// Pasa a «por firmar» un documento de formulario en redacción y avisa a los remitentes. Lo usa quien redacta y, en las
+    /// minutas de reunión cuyo plazo de revisión terminó, la jefatura en nombre de quien la preparó.
+    /// </summary>
+    internal static async Task<IResult> PasarAFirmaAsync(Borrador b, Guid yo, SgdiDbContext db, IRegistroBitacora bitacora, TimeProvider reloj,
+        ServicioNotificaciones avisos, CancellationToken ct)
+    {
+        var id = b.Id;
+        var remitentes = RedaccionFormulario.RemitentesDe(b);
+        if (b.Remitentes is null && b.FirmanteId is null) return Respuestas.Validacion("remitentes", "Elija a los remitentes del documento.");
         var conFirma = (await ConPermisoAsync(db, Permisos.DocumentosFirmar, ct)).Select(p => p.Id).ToHashSet();
         if (remitentes.Any(r => !conFirma.Contains(r))) return Respuestas.Validacion("remitentes", "Una de las personas remitentes no puede firmar documentos.");
         if (RedaccionFormulario.Faltantes(await CamposDeAsync(b, db, ct), RedaccionFormulario.Valores(b.Campos), b.Cuerpo, b.Titulo) is { Count: > 0 } faltan)
@@ -856,7 +869,7 @@ public static class Redaccion
         RedaccionRevision.Anotar(db, b, yo, TiposEventoBorrador.EnvioFirma, null, reloj);
         await db.SaveChangesAsync(ct);
         var autor = await db.Usuarios.Where(u => u.Id == yo).Select(u => u.NombreCompleto).FirstAsync(ct);
-        await avisos.AUsuariosAsync(remitentes, new Aviso("borrador.firma", $"Pendiente de su firma: «{b.Titulo}»", $"{autor} le envió un documento para firmar.", $"/redactar/{id}"), yo, ct);
+        await avisos.AUsuariosAsync(remitentes.Where(r => r != yo).ToList(), new Aviso("borrador.firma", $"Pendiente de su firma: «{b.Titulo}»", $"{autor} le envió un documento para firmar.", $"/redactar/{id}"), yo, ct);
         await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "borrador.envio_firma", Descripcion: $"Envío a firma del borrador «{b.Titulo}».",
             EntidadTipo: "Borrador", EntidadId: id.ToString()), ct);
         return Results.NoContent();
@@ -1031,7 +1044,7 @@ public static class Redaccion
         var listo = b.Estado == EstadoBorrador.Aprobado || (enRedaccion && (formulario ? b.AutorId == yo : !exigeRevision));
         if (!listo) return Respuestas.Error(formulario ? "Quien redacta debe enviarle el documento a firma antes de emitirlo."
             : exigeRevision ? "El borrador debe estar aprobado por un revisor antes de emitirse." : "Este borrador no se puede emitir.", 409);
-        if (await ActasReunionApi.PendientesAsync(db, b.Id, ct) is > 0 and var pendientesMinuta) return Respuestas.Error(ActasReunionApi.MensajePendientes(pendientesMinuta), 409);
+        if (await ActasReunionApi.BloqueoFirmaAsync(db, b.Id, reloj, ct) is { } bloqueoMinuta) return Respuestas.Error(bloqueoMinuta, 409);
         // En Word: el editor entrega sus cambios y se completan las variables con los datos actuales del borrador.
         byte[]? word = null;
         if (formulario)

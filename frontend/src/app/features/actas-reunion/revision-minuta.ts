@@ -1,7 +1,7 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, ElementRef, ViewEncapsulation, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { mensajeError } from '@core/interceptor';
 import { NotificacionesService } from '@core/notificaciones.service';
@@ -23,6 +23,8 @@ interface Revision {
   documento: { estado: string; revision: number; cuerpoHtml: string | null; enWord: boolean };
   editable: boolean; rol: { creador: boolean; jefatura: boolean; participante: boolean };
   puedeCircular: boolean; puedeObservar: boolean; puedeResolver: boolean; jefaturas: string[];
+  plazo: { dias: number; hasta: string | null; vencido: boolean; restantes: number; terminada: boolean; revisores: number; sinResponder: number };
+  puedeEnviarFirma: boolean; bloqueoFirma: string | null;
   participantes: { id: string; nombre: string; asistencia: string; observaciones: number; conforme: string | null }[];
   observaciones: Observacion[];
 }
@@ -98,6 +100,8 @@ const CLASE_ESTADO: Record<EstadoObs, string> = { Pendiente: 'aviso', Aprobada: 
     .rm-hoja .rm-bloque.rm-con-obs::after { content: attr(data-n); position: absolute; right: -.4rem; top: -.55rem; min-width: 1.2rem; height: 1.2rem; padding: 0 .3rem;
       border-radius: 999px; background: #C9A84C; color: #1D2958; font: 700 .7rem/1.2rem system-ui, sans-serif; text-align: center; }
     .rm-hoja .rm-bloque.rm-sel { background: #e3ebfa; box-shadow: 0 0 0 3px #1D2958; }
+    .rm-firma { display: flex; gap: .6rem; align-items: center; justify-content: space-between; flex-wrap: wrap; width: 100%; }
+    .rm-firma .btn { white-space: nowrap; }
     .rm-guia { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; font-size: .86rem; color: var(--texto-suave); margin: 0 0 .6rem; }
     .rm-guia .btn { white-space: nowrap; }
     .rm-compositor textarea { width: 100%; min-height: 7rem; font: inherit; line-height: 1.5; }
@@ -133,10 +137,13 @@ const CLASE_ESTADO: Record<EstadoObs, string> = { Pendiente: 'aviso', Aprobada: 
           <h1>{{ m.titulo }}</h1>
           <div class="rm-meta">
             <span>{{ m.fecha | fecha: false }}@if (m.horaInicio) { · {{ m.horaInicio }} }@if (m.lugar) { · {{ m.lugar }} }</span>
-            @if (m.editable) { <span class="pastilla info">En redacción · recibe observaciones</span> }
+            @if (m.editable && m.circuladaEn && m.plazo.vencido) { <span class="pastilla">Plazo de revisión vencido</span> }
+            @else if (m.editable) { <span class="pastilla info">En redacción · recibe observaciones</span> }
             @else if (m.estado === 'Archivada') { <span class="pastilla ok">Emitida y archivada</span> }
             @else { <span class="pastilla">Enviada a firma · ya no recibe observaciones</span> }
-            @if (m.observacionesHasta && m.editable) { <span class="pastilla aviso">Plazo: {{ m.observacionesHasta | fecha: false }}</span> }
+            @if (m.observacionesHasta && m.editable && !m.plazo.vencido) {
+              <span class="pastilla aviso">Hasta el {{ m.observacionesHasta | fecha: false }} · {{ textoRestantes(m.plazo.restantes) }}</span>
+            }
           </div>
         </div>
         <div class="rm-acciones">
@@ -155,6 +162,26 @@ const CLASE_ESTADO: Record<EstadoObs, string> = { Pendiente: 'aviso', Aprobada: 
       @if (m.puedeCircular && !m.circuladaEn) {
         <div class="aviso-banda aviso"><app-icono nombre="triangle-alert" /><div>Los participantes todavía no han recibido la minuta.
           <button class="btn chico" type="button" style="margin-left:.4rem" (click)="circular()"><app-icono nombre="send" [tam]="14" />Enviar a los participantes</button></div></div>
+      }
+      @if (m.rol.jefatura && m.editable && m.circuladaEn) {
+        <div class="aviso-banda" [class.ok]="m.puedeEnviarFirma" [class.info]="!m.puedeEnviarFirma">
+          <app-icono [nombre]="m.puedeEnviarFirma ? 'circle-check' : 'clock'" />
+          <div class="rm-firma">
+            @if (m.puedeEnviarFirma) {
+              <span><b>Terminó la revisión.</b>
+                @if (m.plazo.vencido && m.plazo.sinResponder) { Venció el plazo y {{ m.plazo.sinResponder }} persona(s) no respondieron: se entiende que no tienen observaciones. }
+                @else if (m.plazo.vencido) { Venció el plazo de revisión. }
+                @else { Respondieron todos los participantes. }
+                Ya puede enviarla a firma.</span>
+              <button class="btn chico" type="button" (click)="enviarAFirma()" [disabled]="ocupado()"><app-icono nombre="pen-line" [tam]="14" />Enviar a firma</button>
+            } @else {
+              <span>{{ m.bloqueoFirma }}</span>
+            }
+          </div>
+        </div>
+      } @else if (m.editable && m.circuladaEn && m.plazo.vencido && !m.rol.jefatura) {
+        <div class="aviso-banda aviso"><app-icono nombre="clock" /><div>El plazo para revisar la minuta venció el {{ m.observacionesHasta | fecha: false }}: ya no se reciben observaciones.
+          {{ m.jefaturas.length > 1 ? 'Las jefaturas pueden' : 'La jefatura puede' }} enviarla a firma con el texto vigente.</div></div>
       }
       @if (m.documento.enWord && m.editable) {
         <div class="aviso-banda aviso"><app-icono nombre="triangle-alert" /><div>El cuerpo se está trabajando en Word: solo se reciben observaciones generales, que la jefatura incorpora en Word.</div></div>
@@ -316,6 +343,7 @@ const CLASE_ESTADO: Record<EstadoObs, string> = { Pendiente: 'aviso', Aprobada: 
 export class RevisionMinuta {
   private readonly http = inject(HttpClient);
   private readonly avisos = inject(NotificacionesService);
+  private readonly router = inject(Router);
   private readonly id = inject(ActivatedRoute).snapshot.paramMap.get('id')!;
   private readonly hoja = viewChild<ElementRef<HTMLDivElement>>('hoja');
 
@@ -517,8 +545,32 @@ export class RevisionMinuta {
   }
 
   protected async circular(): Promise<void> {
-    if (!(await preguntar('¿Enviar la minuta a los participantes del personal para que hagan observaciones?', { aceptar: 'Enviar' }))) return;
+    if (!(await preguntar('¿Enviar la minuta a los participantes del personal? Tendrán 3 días hábiles para revisarla y enviar sus observaciones.', { aceptar: 'Enviar' }))) return;
     await this.accion(() => this.http.post(`/api/actas-reunion/${this.id}/circular`, {}), 'Se avisó a los participantes.');
+  }
+
+  protected textoRestantes(n: number): string {
+    return n <= 0 ? 'vence hoy' : n === 1 ? 'queda 1 día hábil' : `quedan ${n} días hábiles`;
+  }
+
+  protected async enviarAFirma(): Promise<void> {
+    const m = this.r();
+    if (!m) return;
+    const sin = m.plazo.sinResponder;
+    const aviso = sin && m.plazo.vencido ? ` ${sin} participante(s) no respondieron en el plazo.` : '';
+    if (!(await preguntar(`¿Enviar la minuta a firma con el texto vigente?${aviso} Después ya no se reciben observaciones.`, { aceptar: 'Enviar a firma' }))) return;
+    this.ocupado.set(true);
+    try {
+      const res = await firstValueFrom(this.http.post<{ borradorId: string; remitente: boolean }>(`/api/actas-reunion/${this.id}/enviar-firma`, {}));
+      if (res.remitente) {
+        this.avisos.ok('La minuta quedó lista para firmar: emítala y fírmela desde el documento.');
+        await this.router.navigate(['/redactar', res.borradorId]);
+      } else {
+        this.avisos.ok('Se envió a firma: las personas firmantes recibieron el aviso.');
+        await this.cargar();
+      }
+    } catch (e) { this.avisos.error(mensajeError(e)); }
+    finally { this.ocupado.set(false); }
   }
 
   protected editar(): void {

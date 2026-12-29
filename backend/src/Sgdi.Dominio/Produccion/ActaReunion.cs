@@ -79,8 +79,15 @@ public sealed class ActaReunion : Entidad, IAuditable, IConFechas
     public DateTimeOffset? ArchivadaEn { get; set; }
     /// <summary>Cuándo se envió el documento a los participantes para que hagan observaciones (nulo: todavía no).</summary>
     public DateTimeOffset? CirculadaEn { get; set; }
-    /// <summary>Plazo sugerido para las observaciones (informativo: se reciben mientras el documento está en redacción).</summary>
+    /// <summary>
+    /// Último día del plazo de revisión: tres días hábiles desde el envío a los participantes. Vencido, ya no se reciben
+    /// observaciones y la jefatura puede enviarla a firma aunque alguien no haya respondido.
+    /// </summary>
     public DateOnly? ObservacionesHasta { get; set; }
+    /// <summary>Cuándo se recordó a quienes no habían respondido que el plazo vence ese día.</summary>
+    public DateTimeOffset? RecordatorioEn { get; set; }
+    /// <summary>Cuándo se avisó a la jefatura que la revisión terminó (plazo vencido o todos respondieron).</summary>
+    public DateTimeOffset? PlazoAvisadoEn { get; set; }
     /// <summary>Participantes que revisaron el texto y lo dieron por bueno (JSON: lista de conformidades).</summary>
     public string? Conformidades { get; set; }
 

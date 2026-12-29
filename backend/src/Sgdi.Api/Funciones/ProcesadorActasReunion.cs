@@ -18,6 +18,7 @@ public sealed class ProcesadorActasReunion(IServiceScopeFactory fabrica, TimePro
 {
     private static readonly SemaphoreSlim Senal = new(0, 1);
     private const int MaximoIntentos = 3;
+    private DateTimeOffset ultimaRevisionPlazos = DateTimeOffset.MinValue;
 
     public static void Despertar()
     {
@@ -30,7 +31,15 @@ public sealed class ProcesadorActasReunion(IServiceScopeFactory fabrica, TimePro
         await Task.Delay(TimeSpan.FromSeconds(5), detener);
         while (!detener.IsCancellationRequested)
         {
-            try { while (await UnaAsync(detener)) { } }
+            try
+            {
+                while (await UnaAsync(detener)) { }
+                if (reloj.GetUtcNow() - ultimaRevisionPlazos >= TimeSpan.FromMinutes(5))
+                {
+                    ultimaRevisionPlazos = reloj.GetUtcNow();
+                    await RevisarPlazosAsync(detener);
+                }
+            }
             catch (Exception ex) when (ex is not OperationCanceledException || !detener.IsCancellationRequested)
             {
                 log.LogError(ex, "Error al procesar minutas de reunión.");
@@ -129,6 +138,59 @@ public sealed class ProcesadorActasReunion(IServiceScopeFactory fabrica, TimePro
         if (r.Segmentos.Count == 0) throw new InvalidOperationException("El servicio no reconoció voz en la grabación.");
         a.Segmentos = JsonSerializer.Serialize(r.Segmentos, ActasReunionApi.Json);
         a.DuracionSegundos ??= r.DuracionSegundos;
+    }
+
+    /// <summary>
+    /// Plazo de revisión de las minutas enviadas a los participantes: el último día recuerda a quienes no han respondido, y al
+    /// vencer (o cuando respondieron todos) avisa a la jefatura que ya puede enviarla a firma. Cada aviso sale una sola vez por envío.
+    /// </summary>
+    internal async Task RevisarPlazosAsync(CancellationToken ct)
+    {
+        using var scope = fabrica.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<SgdiDbContext>();
+        var avisos = scope.ServiceProvider.GetRequiredService<ServicioNotificaciones>();
+        var actas = await db.ActasReunion.Where(a => a.Estado == EstadoActaReunion.EnDocumento && a.CirculadaEn != null && a.PlazoAvisadoEn == null
+                && db.Borradores.Any(b => b.Id == a.BorradorId && (b.Estado == EstadoBorrador.Borrador || b.Estado == EstadoBorrador.Devuelto)))
+            .Take(200).ToListAsync(ct);
+        if (actas.Count == 0) return;
+        var feriados = await db.Feriados.AsNoTracking().ToListAsync(ct);
+        var hoy = ActasReunionApi.Hoy(reloj);
+        foreach (var a in actas)
+        {
+            try
+            {
+                var jefaturas = await ActasReunionApi.JefaturasMinutaAsync(db, a, reloj.GetUtcNow(), ct);
+                var plazo = await ActasReunionApi.PlazoAsync(db, a, jefaturas, feriados, reloj, ct);
+                var enlace = $"/actas-reunion/{a.Id}/revision";
+                if (plazo.Revisores == 0)
+                {
+                    // Nadie más que la jefatura o quien la preparó: no hay revisión que vigilar.
+                    a.PlazoAvisadoEn = reloj.GetUtcNow();
+                    await db.SaveChangesAsync(ct);
+                }
+                else if (plazo.Terminada)
+                {
+                    var pendientes = await db.ObservacionesMinuta.CountAsync(o => o.ActaId == a.Id && o.Estado == EstadoObservacionMinuta.Pendiente, ct);
+                    var porque = plazo.Vencido ? $"Venció el plazo de revisión ({plazo.SinResponder.Count} sin responder)" : "Respondieron todos los participantes";
+                    var siguiente = pendientes > 0 ? $"resuelva las {pendientes} observación(es) pendientes y envíela a firma." : "ya puede enviarla a firma.";
+                    a.PlazoAvisadoEn = reloj.GetUtcNow();
+                    await db.SaveChangesAsync(ct);
+                    await avisos.AUsuariosAsync(jefaturas, new Aviso("acta_reunion.revision_terminada", $"Terminó la revisión de la minuta: {a.Titulo}",
+                        $"{porque}: {siguiente}", enlace), null, ct);
+                }
+                else if (a.RecordatorioEn is null && plazo.Hasta == hoy && plazo.SinResponder.Count > 0)
+                {
+                    a.RecordatorioEn = reloj.GetUtcNow();
+                    await db.SaveChangesAsync(ct);
+                    await avisos.AUsuariosAsync(plazo.SinResponder, new Aviso("acta_reunion.plazo", $"Hoy vence el plazo para revisar la minuta: {a.Titulo}",
+                        "Si no envía observaciones hoy, la jefatura podrá enviar la minuta a firma con el texto actual.", enlace), null, ct);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log.LogWarning(ex, "No se pudo revisar el plazo de la minuta {Id}.", a.Id);
+            }
+        }
     }
 
     private static async Task AvisarAsync(IServiceScope scope, ActaReunion a, bool ok, CancellationToken ct)

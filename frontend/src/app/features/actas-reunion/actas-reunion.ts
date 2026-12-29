@@ -21,7 +21,7 @@ export const CLASE_ESTADO_ACTA: Record<EstadoActa, string> = {
 interface ActaLista { id: string; titulo: string; fecha: string; horaInicio: string | null; lugar: string | null; estado: EstadoActa; borradorId: string; documentoId: string | null; codigo: string | null; duracionSegundos: number | null; }
 
 interface MinutaParaRevisar {
-  id: string; titulo: string; fecha: string; circuladaEn: string | null; observacionesHasta: string | null; jefatura: boolean; pendientes: number; mias: number;
+  id: string; titulo: string; fecha: string; circuladaEn: string | null; observacionesHasta: string | null; vencido: boolean; jefatura: boolean; pendientes: number; mias: number;
   conforme: boolean; preparo: string;
 }
 
@@ -69,7 +69,7 @@ function hoy(): string {
             <li class="con-boton"><a class="fila-boton" [routerLink]="['/actas-reunion', v.id, 'revision']">
               <span class="ico-c"><app-icono nombre="message-square-text" /></span>
               <span class="txt"><b>{{ v.titulo }}</b>
-                <small>{{ v.fecha | fecha: false }} · preparó {{ v.preparo }}@if (v.observacionesHasta) { · plazo {{ v.observacionesHasta | fecha: false }} }</small></span>
+                <small>{{ v.fecha | fecha: false }} · preparó {{ v.preparo }}@if (v.vencido) { · plazo vencido } @else if (v.observacionesHasta) { · revisar hasta el {{ v.observacionesHasta | fecha: false }} }</small></span>
               <span class="fila-btn" style="align-self:center">
                 @if (v.jefatura) { <span class="pastilla" [class.aviso]="v.pendientes > 0">{{ v.pendientes ? v.pendientes + ' por resolver' : 'Sin pendientes' }}</span> }
                 @else if (v.conforme) { <span class="pastilla ok">Revisada</span> }
