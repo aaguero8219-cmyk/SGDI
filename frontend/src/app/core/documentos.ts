@@ -34,6 +34,7 @@ export interface ExpedienteDetalle {
   areasProductorasAdicionales?: string[] | null;
   valoracion?: Valoracion | null;
   miNivel: 'Ninguno' | 'Ver' | 'Descargar' | 'Editar' | 'Administrar';
+  enteExternoId?: string | null; enteExterno?: string | null;
 }
 export interface VersionDocumento {
   numero: number; nombreArchivo: string; tipoContenido: string; tamano: number; huellaSha256: string; proveedor: string; kekId: string;

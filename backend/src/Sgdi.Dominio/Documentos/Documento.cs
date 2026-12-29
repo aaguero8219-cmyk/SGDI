@@ -71,6 +71,9 @@ public sealed class Expediente : Entidad, IAuditable, IConFechas
     /// <summary>Sistema conectado que abrió el expediente y clave de su trámite (archivado automático).</summary>
     public Guid? SistemaOrigenId { get; set; }
     public string? ClaveExterna { get; set; }
+    /// <summary>Organización externa a la que pertenece el asunto (p. ej. una municipalidad): sus personas autorizadas lo consultan en el portal.</summary>
+    public Guid? EnteExternoId { get; set; }
+    public Sgdi.Dominio.Parametrizacion.EnteExterno? EnteExterno { get; set; }
     public Guid CreadoPor { get; set; }
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }

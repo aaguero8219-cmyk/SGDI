@@ -15,6 +15,7 @@ using Sgdi.Dominio.FirmaDigital;
 using Sgdi.Dominio.Integraciones;
 using Sgdi.Dominio.Notificaciones;
 using Sgdi.Dominio.Privacidad;
+using Sgdi.Dominio.Parametrizacion;
 using Sgdi.Dominio.Produccion;
 using Sgdi.Dominio.Seguridad;
 using Sgdi.Infraestructura.Almacenamiento;
@@ -113,6 +114,107 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
         new("paula.mendez@correo-demo.example", "Paula Méndez Rojas", "Respuesta y notificación",
             "Periodista: recibió la respuesta con la versión pública del informe para descargar y una notificación formal en su buzón.",
             "304560789", "8804-4004", "Diario Digital La Voz (ficticio)"),
+        new("carolina.vargas@correo-demo.example", "Carolina Vargas Montero", "Funcionaria municipal con permiso",
+            "Encargada de presupuesto de la Municipalidad de Cartago: la jefatura de Finanzas le dio permiso para ver y descargar los expedientes de su municipalidad.",
+            "303330444", "8805-5005", "Municipalidad de Cartago"),
+    ];
+
+    /// <summary>Gobiernos locales de Costa Rica (provincia, cantón, nombre): 84 municipalidades y los concejos municipales de distrito.</summary>
+    public static readonly IReadOnlyList<(string Provincia, string Canton, string Nombre)> GobiernosLocales =
+    [
+        ("San José", "San José", "Municipalidad de San José"),
+        ("San José", "Escazú", "Municipalidad de Escazú"),
+        ("San José", "Desamparados", "Municipalidad de Desamparados"),
+        ("San José", "Puriscal", "Municipalidad de Puriscal"),
+        ("San José", "Tarrazú", "Municipalidad de Tarrazú"),
+        ("San José", "Aserrí", "Municipalidad de Aserrí"),
+        ("San José", "Mora", "Municipalidad de Mora"),
+        ("San José", "Goicoechea", "Municipalidad de Goicoechea"),
+        ("San José", "Santa Ana", "Municipalidad de Santa Ana"),
+        ("San José", "Alajuelita", "Municipalidad de Alajuelita"),
+        ("San José", "Vázquez de Coronado", "Municipalidad de Vázquez de Coronado"),
+        ("San José", "Acosta", "Municipalidad de Acosta"),
+        ("San José", "Tibás", "Municipalidad de Tibás"),
+        ("San José", "Moravia", "Municipalidad de Moravia"),
+        ("San José", "Montes de Oca", "Municipalidad de Montes de Oca"),
+        ("San José", "Turrubares", "Municipalidad de Turrubares"),
+        ("San José", "Dota", "Municipalidad de Dota"),
+        ("San José", "Curridabat", "Municipalidad de Curridabat"),
+        ("San José", "Pérez Zeledón", "Municipalidad de Pérez Zeledón"),
+        ("San José", "León Cortés Castro", "Municipalidad de León Cortés Castro"),
+        ("Alajuela", "Alajuela", "Municipalidad de Alajuela"),
+        ("Alajuela", "San Ramón", "Municipalidad de San Ramón"),
+        ("Alajuela", "Grecia", "Municipalidad de Grecia"),
+        ("Alajuela", "San Mateo", "Municipalidad de San Mateo"),
+        ("Alajuela", "Atenas", "Municipalidad de Atenas"),
+        ("Alajuela", "Naranjo", "Municipalidad de Naranjo"),
+        ("Alajuela", "Palmares", "Municipalidad de Palmares"),
+        ("Alajuela", "Poás", "Municipalidad de Poás"),
+        ("Alajuela", "Orotina", "Municipalidad de Orotina"),
+        ("Alajuela", "San Carlos", "Municipalidad de San Carlos"),
+        ("Alajuela", "Zarcero", "Municipalidad de Zarcero"),
+        ("Alajuela", "Sarchí", "Municipalidad de Sarchí"),
+        ("Alajuela", "Upala", "Municipalidad de Upala"),
+        ("Alajuela", "Los Chiles", "Municipalidad de Los Chiles"),
+        ("Alajuela", "Guatuso", "Municipalidad de Guatuso"),
+        ("Alajuela", "Río Cuarto", "Municipalidad de Río Cuarto"),
+        ("Cartago", "Cartago", "Municipalidad de Cartago"),
+        ("Cartago", "Paraíso", "Municipalidad de Paraíso"),
+        ("Cartago", "La Unión", "Municipalidad de La Unión"),
+        ("Cartago", "Jiménez", "Municipalidad de Jiménez"),
+        ("Cartago", "Turrialba", "Municipalidad de Turrialba"),
+        ("Cartago", "Alvarado", "Municipalidad de Alvarado"),
+        ("Cartago", "Oreamuno", "Municipalidad de Oreamuno"),
+        ("Cartago", "El Guarco", "Municipalidad de El Guarco"),
+        ("Heredia", "Heredia", "Municipalidad de Heredia"),
+        ("Heredia", "Barva", "Municipalidad de Barva"),
+        ("Heredia", "Santo Domingo", "Municipalidad de Santo Domingo"),
+        ("Heredia", "Santa Bárbara", "Municipalidad de Santa Bárbara"),
+        ("Heredia", "San Rafael", "Municipalidad de San Rafael"),
+        ("Heredia", "San Isidro", "Municipalidad de San Isidro"),
+        ("Heredia", "Belén", "Municipalidad de Belén"),
+        ("Heredia", "Flores", "Municipalidad de Flores"),
+        ("Heredia", "San Pablo", "Municipalidad de San Pablo"),
+        ("Heredia", "Sarapiquí", "Municipalidad de Sarapiquí"),
+        ("Guanacaste", "Liberia", "Municipalidad de Liberia"),
+        ("Guanacaste", "Nicoya", "Municipalidad de Nicoya"),
+        ("Guanacaste", "Santa Cruz", "Municipalidad de Santa Cruz"),
+        ("Guanacaste", "Bagaces", "Municipalidad de Bagaces"),
+        ("Guanacaste", "Carrillo", "Municipalidad de Carrillo"),
+        ("Guanacaste", "Cañas", "Municipalidad de Cañas"),
+        ("Guanacaste", "Abangares", "Municipalidad de Abangares"),
+        ("Guanacaste", "Tilarán", "Municipalidad de Tilarán"),
+        ("Guanacaste", "Nandayure", "Municipalidad de Nandayure"),
+        ("Guanacaste", "La Cruz", "Municipalidad de La Cruz"),
+        ("Guanacaste", "Hojancha", "Municipalidad de Hojancha"),
+        ("Puntarenas", "Puntarenas", "Municipalidad de Puntarenas"),
+        ("Puntarenas", "Esparza", "Municipalidad de Esparza"),
+        ("Puntarenas", "Buenos Aires", "Municipalidad de Buenos Aires"),
+        ("Puntarenas", "Montes de Oro", "Municipalidad de Montes de Oro"),
+        ("Puntarenas", "Osa", "Municipalidad de Osa"),
+        ("Puntarenas", "Quepos", "Municipalidad de Quepos"),
+        ("Puntarenas", "Golfito", "Municipalidad de Golfito"),
+        ("Puntarenas", "Coto Brus", "Municipalidad de Coto Brus"),
+        ("Puntarenas", "Parrita", "Municipalidad de Parrita"),
+        ("Puntarenas", "Corredores", "Municipalidad de Corredores"),
+        ("Puntarenas", "Garabito", "Municipalidad de Garabito"),
+        ("Puntarenas", "Monteverde", "Municipalidad de Monteverde"),
+        ("Puntarenas", "Puerto Jiménez", "Municipalidad de Puerto Jiménez"),
+        ("Limón", "Limón", "Municipalidad de Limón"),
+        ("Limón", "Pococí", "Municipalidad de Pococí"),
+        ("Limón", "Siquirres", "Municipalidad de Siquirres"),
+        ("Limón", "Talamanca", "Municipalidad de Talamanca"),
+        ("Limón", "Matina", "Municipalidad de Matina"),
+        ("Limón", "Guácimo", "Municipalidad de Guácimo"),
+        ("Puntarenas", "Puntarenas", "Concejo Municipal de Distrito de Paquera"),
+        ("Puntarenas", "Puntarenas", "Concejo Municipal de Distrito de Lepanto"),
+        ("Puntarenas", "Puntarenas", "Concejo Municipal de Distrito de Cóbano"),
+        ("Puntarenas", "Puntarenas", "Concejo Municipal de Distrito de Isla Chira"),
+        ("Alajuela", "San Carlos", "Concejo Municipal de Distrito de Pocosol"),
+        ("Alajuela", "San Carlos", "Concejo Municipal de Distrito de Venecia"),
+        ("Alajuela", "Alajuela", "Concejo Municipal de Distrito de San Isidro de Peñas Blancas"),
+        ("Cartago", "Turrialba", "Concejo Municipal de Distrito de Cervantes"),
+        ("Cartago", "Turrialba", "Concejo Municipal de Distrito de Tucurrique")
     ];
 
     /// <summary>Personas ficticias sin acceso (no tienen contraseña): integran el comité, son responsables y destinatarios.</summary>
@@ -164,6 +266,7 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
         await UnidadesAsync(ct);
         await CuentasAsync(ct);
         await CiudadanosAsync(ct);
+        await GobiernosLocalesAsync(ct);
         if (await db.Tareas.AnyAsync(t => t.Codigo == Marca, ct))
         {
             log.LogInformation("Modo demo: los datos de demostración ya estaban cargados.");
@@ -189,6 +292,7 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
         await ProduccionAsync(ct);
         await DigitalizacionAsync(ct);
         await TransparenciaAsync(ct);
+        await PermisosEntesAsync(ct);
         await DescripcionAsync(ct);
         await FlujosAsync(ct);
         await NotificacionesAsync(ct);
@@ -457,6 +561,46 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
             c.BloqueadaHasta = null;
             if (d.Firma && c.CedulaFirma is null) { c.CedulaFirma = d.Identificacion; c.FirmaVinculadaEn = _ahora.AddDays(-40); }
         }
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Todos los gobiernos locales como entes externos (se agregan los que falten en cada arranque).</summary>
+    private async Task GobiernosLocalesAsync(CancellationToken ct)
+    {
+        var nombres = (await db.EntesExternos.Select(e => e.Nombre).ToListAsync(ct)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var (provincia, canton, nombre) in GobiernosLocales)
+        {
+            if (!nombres.Add(nombre)) continue;
+            var concejo = nombre.StartsWith("Concejo", StringComparison.Ordinal);
+            db.EntesExternos.Add(new EnteExterno
+            {
+                Nombre = nombre, Tipo = concejo ? TiposEnteExterno.ConcejoDistrito : TiposEnteExterno.Municipalidad, Provincia = provincia, Canton = canton,
+                Contacto = concejo ? "Intendencia" : "Alcaldía municipal", Cargo = concejo ? "Intendente" : "Alcalde",
+            });
+        }
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// Expedientes de Finanzas ligados a municipalidades y el permiso que la jefatura de Finanzas dio a la funcionaria de la
+    /// Municipalidad de Cartago (ver y descargar, todos los expedientes de su municipalidad, seis meses).
+    /// </summary>
+    private async Task PermisosEntesAsync(CancellationToken ct)
+    {
+        var entes = await db.EntesExternos.Where(e => e.Nombre == "Municipalidad de Cartago" || e.Nombre == "Municipalidad de Heredia").ToDictionaryAsync(e => e.Nombre, ct);
+        if (entes.Count < 2) return;
+        var cartago = entes["Municipalidad de Cartago"];
+        _exp["E09"].EnteExternoId = cartago.Id;
+        _exp["E25"].EnteExternoId = cartago.Id;
+        _exp["E04"].EnteExternoId = entes["Municipalidad de Heredia"].Id;
+        var cuenta = await db.CuentasCiudadanas.FirstAsync(c => c.Correo == "carolina.vargas@correo-demo.example", ct);
+        db.PermisosEntes.Add(new PermisoEnteExterno
+        {
+            Codigo = $"PEE-{_ahora.Year}-0001", CuentaCiudadanaId = cuenta.Id, EnteExternoId = cartago.Id, UnidadId = _un["FIN"].Id,
+            Cargo = "Encargada de presupuesto", Desde = _hoy.AddDays(-20), Hasta = _hoy.AddDays(160), PermiteDescarga = true, TodosLosExpedientes = true,
+            Motivo = "Seguimiento del convenio de cooperación con la Municipalidad de Cartago: revisión de presupuestos y liquidaciones.",
+            OtorgadoPor = _u["mariela.jimenez"].Id,
+        });
         await db.SaveChangesAsync(ct);
     }
 
@@ -1910,6 +2054,9 @@ public sealed class SemillaDemo(SgdiDbContext db, ServicioContrasenas contrasena
                 "La persona desistió: actualizó el dato por el portal de clientes.", null, 0, "SCL", null),
             (TipoSolicitud.Cancelacion, "Jorge Luis Sánchez Mora", "Eliminación de sus datos de la lista de mercadeo",
                 "Solicito que eliminen mis datos de las listas de mercadeo.", EstadoSolicitud.EnTramite, 2, "POR", null, null, null, 0, "SCL", "paola.herrera"),
+            (TipoSolicitud.InformacionPublica, "Municipalidad de Cartago", "Detalle de transferencias a la Municipalidad de Cartago",
+                "Solicito el detalle de las transferencias giradas a la Municipalidad de Cartago en el último año, para la liquidación presupuestaria.", EstadoSolicitud.Atendida, -10, "POR",
+                ResultadoSolicitud.Concedida, "Se entregó el detalle de transferencias; los expedientes de presupuesto quedan disponibles en el portal con el permiso otorgado.", null, 0, "FIN", "mariela.jimenez"),
         ];
         var n = 0;
         foreach (var (tipo, nombre, asunto, detalle, estado, restantes, canal, resultado, respuesta, fundamento, prorroga, unidad, asignado) in lista)

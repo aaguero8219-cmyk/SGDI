@@ -627,6 +627,7 @@ public sealed class Semilla(SgdiDbContext db, ServicioContrasenas contrasenas, I
         ("solicitudes", "Solicitudes de información", GruposMenu.Transparencia, "/solicitudes", "message-square-text", Permisos.SolicitudesGestionar + "|" + Permisos.SolicitudesAtender, false),
         ("tramites_portal", "Trámites del portal", GruposMenu.Transparencia, "/tramites-portal", "list-checks", Permisos.SolicitudesGestionar, false),
         ("accesos_municipales", "Accesos de municipalidades", GruposMenu.Transparencia, "/accesos-municipales", "landmark", Permisos.ExpedientesVer + "|" + Permisos.SolicitudesGestionar, false),
+        ("permisos_entes", "Permisos de entes externos", GruposMenu.Transparencia, "/permisos-entes", "building-2", Permisos.ExpedientesVer + "|" + Permisos.SolicitudesGestionar, false),
         ("usuarios", "Usuarios", GruposMenu.Seguridad, "/usuarios", "users", Permisos.UsuariosVer, false),
         ("ingreso_firma", "Ingreso con firma digital", GruposMenu.Seguridad, "/ingreso-firma", "fingerprint", Permisos.ParametrosGestionar + "|" + Permisos.UsuariosGestionar, false),
         ("roles", "Roles y segregación", GruposMenu.Seguridad, "/roles", "shield-half", Permisos.RolesVer, false),

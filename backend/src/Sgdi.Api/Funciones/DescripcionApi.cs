@@ -643,9 +643,8 @@ public static class DescripcionApi
         var e = await db.Expedientes.AsNoTracking().FirstOrDefaultAsync(x => x.Codigo == codigo && x.Fase == FaseArchivo.Historico && x.NivelAcceso == NivelesAcceso.Publico, ct);
         if (e is null || !await db.Descripciones.AnyAsync(d => d.Nivel == NivelDescripcion.Expediente && d.EntidadId == e.Id && d.Publicada, ct)) return Respuestas.NoEncontrado("El expediente");
         var vista = await VistaAsync(NivelDescripcion.Expediente, e.Id, (await BaseAsync(NivelDescripcion.Expediente, e.Id, db, parametros, ct))!, db, ct);
-        // Solo la lista de documentos de acceso público (título, tipo y fecha); el contenido no se publica.
-        var docs = await db.Documentos.AsNoTracking().Where(d => d.ExpedienteId == e.Id && d.NivelAcceso == NivelesAcceso.Publico && d.Estado == EstadoDocumento.Registrado)
-            .OrderBy(d => d.Folio).Select(d => new { d.Folio, d.Titulo, d.TipoDocumental, d.FechaDocumento }).ToListAsync(ct);
+        // Los documentos de acceso público: se pueden ver y descargar (ArchivoPublicoApi).
+        var docs = await ArchivoPublicoApi.Dto(ArchivoPublicoApi.Publicos(db).Where(d => d.ExpedienteId == e.Id).OrderBy(d => d.Folio)).ToListAsync(ct);
         var serie = e.Serie is null ? null : await db.Clasificacion.AsNoTracking().Where(n => n.Codigo == e.Serie).Select(n => new { n.Codigo, n.Nombre }).FirstOrDefaultAsync(ct);
         return Results.Ok(new { descripcion = Publica(vista), serie, documentos = docs });
     }
@@ -681,6 +680,10 @@ public static class DescripcionApi
                     && (npg ? EF.Functions.ILike(e.Titulo, patron) || EF.Functions.ILike(e.Codigo, patron) || EF.Functions.ILike(d.AlcanceContenido ?? "", patron) || EF.Functions.ILike(d.Titulo ?? "", patron)
                             : e.Titulo.Contains(t) || e.Codigo.Contains(t) || (d.AlcanceContenido ?? "").Contains(t))))
             .OrderBy(e => e.Codigo).Take(50).Select(e => new { e.Codigo, e.Titulo, e.Serie }).ToListAsync(ct);
-        return Results.Ok(new { series, expedientes = exps });
+        var documentos = await ArchivoPublicoApi.Dto(ArchivoPublicoApi.Publicos(db)
+            .Where(d => npg ? EF.Functions.ILike(d.Titulo, patron) || EF.Functions.ILike(d.Codigo, patron) || EF.Functions.ILike(d.TipoDocumental ?? "", patron)
+                : d.Titulo.Contains(t) || d.Codigo.Contains(t))
+            .OrderByDescending(d => d.FechaDocumento).Take(50)).ToListAsync(ct);
+        return Results.Ok(new { series, expedientes = exps, documentos });
     }
 }

@@ -1,5 +1,5 @@
 import { HttpClient } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, DestroyRef, ViewEncapsulation, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, ViewEncapsulation, computed, inject, input, signal, viewChild } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { CiudadanoService } from '@core/ciudadano';
 import { ConfiguracionService } from '@core/configuracion.service';
@@ -19,39 +19,61 @@ import { Icono } from '@shared/icono';
   // Estilos del sitio público: src/estilos/portal.css (prefijo pt-).
   encapsulation: ViewEncapsulation.None,
   template: `
-    <a class="saltar" href="#contenido-portal">Ir al contenido</a>
-    <a class="salto" href="#contenido-portal">Saltar al contenido</a>
-    <header class="pt-barra" [class.abierta]="menu()">
+    <a class="saltar" href="#contenido-portal">Saltar al contenido</a>
+    <div class="pt-util">
+      <div class="pt-ancho pt-util-in">
+        <span class="pt-oficial"><app-icono nombre="shield-check" [tam]="15" />Sitio oficial de {{ config.empresa() }}</span>
+        <div class="pt-util-acc" role="group" aria-label="Opciones de accesibilidad">
+          <div class="pt-texto" role="group" aria-label="Tamaño del texto">
+            <app-icono nombre="a-large-small" [tam]="17" class="pt-texto-ico" />
+            <button type="button" (click)="escalar(nivel() - 1)" [disabled]="nivel() === 0" aria-label="Reducir el tamaño del texto">A−</button>
+            <button type="button" (click)="escalar(0)" [attr.aria-pressed]="nivel() === 0" aria-label="Tamaño de texto normal">A</button>
+            <button type="button" (click)="escalar(nivel() + 1)" [disabled]="nivel() === escalas.length - 1" aria-label="Aumentar el tamaño del texto">A+</button>
+          </div>
+          <button class="pt-util-btn" type="button" [attr.aria-pressed]="contraste()" (click)="alternarContraste()">
+            <app-icono nombre="contrast" [tam]="16" /><span>Alto contraste</span></button>
+          <button class="pt-util-btn" type="button" [attr.aria-pressed]="oscuro()" (click)="alternarTema()">
+            <app-icono [nombre]="oscuro() ? 'sun' : 'moon'" [tam]="16" /><span>{{ oscuro() ? 'Modo claro' : 'Modo oscuro' }}</span></button>
+          <a class="pt-util-btn" routerLink="/portal/accesibilidad"><app-icono nombre="accessibility" [tam]="16" /><span>Accesibilidad</span></a>
+        </div>
+      </div>
+    </div>
+    <header class="pt-barra" [class.abierta]="menu()" [class.con-sesion]="!!ciudadano.sesion()" (keydown.escape)="cerrarMenu(true)">
       <div class="pt-ancho pt-barra-in">
-        <a class="pt-marca" routerLink="/portal" (click)="menu.set(false)">
+        <a class="pt-marca" routerLink="/portal" (click)="menu.set(false)" [attr.aria-label]="config.empresa() + ', portal de consulta: inicio'">
           @if (config.logo(); as logo) { <img [src]="logo" alt="" /> }
-          @else { <span class="pt-monograma" aria-hidden="true"><app-icono nombre="landmark" [tam]="18" /></span> }
+          @else { <span class="pt-monograma" aria-hidden="true"><app-icono nombre="landmark" [tam]="22" /></span> }
           <span><b>{{ config.empresa() }}</b><small>Portal de consulta</small></span>
         </a>
-        <button class="pt-hamburguesa" type="button" [attr.aria-expanded]="menu()" aria-controls="pt-nav" aria-label="Menú" (click)="menu.update((v) => !v)">
-          <app-icono [nombre]="menu() ? 'x' : 'menu'" [tam]="20" />
+        <button #btnMenu class="pt-hamburguesa" type="button" [attr.aria-expanded]="menu()" aria-controls="pt-nav" (click)="menu.update((v) => !v)">
+          <app-icono [nombre]="menu() ? 'x' : 'menu'" [tam]="22" /><span>{{ menu() ? 'Cerrar' : 'Menú' }}</span>
         </button>
-        <nav id="pt-nav" class="pt-nav" aria-label="Portal">
-          <a routerLink="/portal" routerLinkActive="activo" [routerLinkActiveOptions]="{ exact: true }" (click)="menu.set(false)">Inicio</a>
-          @if (hayAcuerdos()) { <a routerLink="/portal/acuerdos" routerLinkActive="activo" (click)="menu.set(false)">Acuerdos</a> }
-          <a routerLink="/consulta" routerLinkActive="activo" (click)="menu.set(false)">Archivo histórico</a>
-          <a routerLink="/verificar" routerLinkActive="activo" (click)="menu.set(false)">Verificar documento</a>
+        <nav id="pt-nav" class="pt-nav" aria-label="Principal">
+          <a routerLink="/portal" routerLinkActive="activo" ariaCurrentWhenActive="page" [routerLinkActiveOptions]="{ exact: true }" (click)="menu.set(false)">
+            <app-icono nombre="house" [tam]="18" />Inicio</a>
+          @if (hayAcuerdos()) { <a routerLink="/portal/acuerdos" routerLinkActive="activo" ariaCurrentWhenActive="page" (click)="menu.set(false)"><app-icono nombre="gavel" [tam]="18" />Acuerdos</a> }
+          <a routerLink="/consulta" routerLinkActive="activo" ariaCurrentWhenActive="page" (click)="menu.set(false)"><app-icono nombre="archive" [tam]="18" />Archivo histórico</a>
+          <a routerLink="/verificar" routerLinkActive="activo" ariaCurrentWhenActive="page" (click)="menu.set(false)"><app-icono nombre="badge-check" [tam]="18" />Verificar documento</a>
           @if (ciudadano.sesion(); as s) {
-            <a routerLink="/portal/solicitudes" routerLinkActive="activo" (click)="menu.set(false)">Mis solicitudes</a>
-            <a routerLink="/portal/expedientes" routerLinkActive="activo" (click)="menu.set(false)">Expedientes</a>
-            <a routerLink="/portal/notificaciones" routerLinkActive="activo" (click)="menu.set(false)">Notificaciones</a>
+            <a routerLink="/portal/solicitudes" routerLinkActive="activo" ariaCurrentWhenActive="page" [routerLinkActiveOptions]="{ exact: true }" (click)="menu.set(false)"><app-icono nombre="inbox" [tam]="18" />Mis solicitudes</a>
+            <a routerLink="/portal/expedientes" routerLinkActive="activo" ariaCurrentWhenActive="page" (click)="menu.set(false)"><app-icono nombre="folder-open" [tam]="18" />Expedientes</a>
+            <a routerLink="/portal/notificaciones" routerLinkActive="activo" ariaCurrentWhenActive="page" (click)="menu.set(false)"><app-icono nombre="bell" [tam]="18" />Notificaciones</a>
+          }
+          <span class="pt-nav-sep" aria-hidden="true"></span>
+          @if (ciudadano.sesion(); as s) {
             <span class="pt-cuenta">
               <span class="pt-avatar" aria-hidden="true">{{ iniciales(s.nombre) }}</span>
               <span class="pt-cuenta-nombre">{{ s.nombre }}</span>
-              <button class="pt-salir" type="button" (click)="salir()" title="Cerrar sesión" aria-label="Cerrar sesión"><app-icono nombre="log-out" [tam]="16" /></button>
+              <button class="pt-salir" type="button" (click)="salir()" title="Cerrar sesión" aria-label="Cerrar sesión"><app-icono nombre="log-out" [tam]="18" /></button>
             </span>
           } @else {
-            <a routerLink="/portal/ingresar" routerLinkActive="activo" (click)="menu.set(false)">Ingresar</a>
+            <a class="pt-ingresar" routerLink="/portal/ingresar" routerLinkActive="activo" ariaCurrentWhenActive="page" (click)="menu.set(false)"><app-icono nombre="circle-user" [tam]="18" />Ingresar</a>
           }
-          <a class="pt-cta" routerLink="/portal/solicitudes/nueva" (click)="menu.set(false)"><app-icono nombre="send" [tam]="16" />Solicitar información</a>
+          <a class="pt-cta" routerLink="/portal/solicitudes/nueva" (click)="menu.set(false)"><app-icono nombre="send" [tam]="18" />Solicitar información</a>
         </nav>
       </div>
     </header>
+    @if (menu()) { <div class="pt-velo" [class.con-sesion]="!!ciudadano.sesion()" aria-hidden="true" (click)="cerrarMenu()"></div> }
     @if (ofrecerInstalar()) {
       <aside class="pt-instalar" aria-label="Instalar el portal en el celular">
         <app-icono nombre="smartphone" [tam]="20" />
@@ -124,6 +146,19 @@ export class PortalMarco {
     && (this.instalacion.disponible() || this.instalacion.ios()));
 
   constructor() {
+    // El sitio público usa una tipografía base más grande y sus propias preferencias de accesibilidad; al salir se devuelven las de la aplicación.
+    const raiz = document.documentElement;
+    const escalaAntes = raiz.style.getPropertyValue('--escala');
+    const contrasteAntes = raiz.classList.contains('alto-contraste');
+    raiz.classList.add('pt-sitio');
+    const nivel = Number(leer('sgdi.portal.texto') ?? 0);
+    if (nivel > 0) this.escalar(nivel); else raiz.style.setProperty('--escala', '1');
+    if (leer('sgdi.portal.contraste') === '1') this.alternarContraste();
+    inject(DestroyRef).onDestroy(() => {
+      raiz.classList.remove('pt-sitio', 'pt-contraste');
+      raiz.classList.toggle('alto-contraste', contrasteAntes);
+      if (escalaAntes) raiz.style.setProperty('--escala', escalaAntes); else raiz.style.removeProperty('--escala');
+    });
     manifiestoPara(location.pathname);
     // Al salir del portal (hacia la aplicación del personal) vuelve el manifiesto de esa aplicación.
     inject(DestroyRef).onDestroy(() => queueMicrotask(() => manifiestoPara(location.pathname)));
@@ -139,6 +174,40 @@ export class PortalMarco {
   protected verInstrucciones(): void {
     this.instalacion.oculto.set(false);
     scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  // ── Accesibilidad: tamaño del texto, alto contraste y tema, guardados en este navegador ──
+  protected readonly escalas = [1, 1.125, 1.25, 1.4];
+  protected readonly nivel = signal(0);
+  protected readonly contraste = signal(false);
+  protected readonly oscuro = computed(() => {
+    const t = this.config.tema();
+    return t === 'oscuro' || (t === 'sistema' && matchMedia('(prefers-color-scheme: dark)').matches);
+  });
+  private readonly btnMenu = viewChild<ElementRef<HTMLButtonElement>>('btnMenu');
+
+  protected escalar(n: number): void {
+    const nivel = Math.max(0, Math.min(this.escalas.length - 1, n));
+    this.nivel.set(nivel);
+    document.documentElement.style.setProperty('--escala', String(this.escalas[nivel]));
+    guardar('sgdi.portal.texto', String(nivel));
+  }
+
+  protected alternarContraste(): void {
+    this.contraste.update((v) => !v);
+    document.documentElement.classList.toggle('alto-contraste', this.contraste());
+    document.documentElement.classList.toggle('pt-contraste', this.contraste());
+    guardar('sgdi.portal.contraste', this.contraste() ? '1' : '0');
+  }
+
+  protected alternarTema(): void {
+    this.config.aplicarTema(this.oscuro() ? 'claro' : 'oscuro');
+  }
+
+  protected cerrarMenu(foco = false): void {
+    if (!this.menu()) return;
+    this.menu.set(false);
+    if (foco) this.btnMenu()?.nativeElement.focus();
   }
 
   protected abrirMenu(): void {
@@ -157,4 +226,12 @@ export class PortalMarco {
     this.menu.set(false);
     void this.router.navigateByUrl('/portal');
   }
+}
+
+function leer(clave: string): string | null {
+  try { return localStorage.getItem(clave); } catch { return null; }
+}
+
+function guardar(clave: string, valor: string): void {
+  try { localStorage.setItem(clave, valor); } catch { /* sin almacenamiento */ }
 }

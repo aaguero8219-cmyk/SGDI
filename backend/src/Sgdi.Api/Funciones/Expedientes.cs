@@ -21,13 +21,14 @@ public sealed record ExpedienteDetalleDto(Guid Id, string Codigo, string Titulo,
     Guid? ResponsableId, string? Responsable, EstadoExpediente Estado, DateTimeOffset CreadoEn, DateTimeOffset? CerradoEn, FaseArchivo Fase, DateTimeOffset? TransferidoEn,
     bool BloqueoLegal, string? MotivoBloqueo, string? NombreSerie, RetencionExpedienteDto? Retencion, bool PorPrestamo, IReadOnlyList<DocumentoListaDto> Documentos,
     NivelPermiso MiNivel, bool TieneFisico = false, string? Ubicacion = null, string? PrestadoA = null, Guid? IndiceDocumentoId = null,
-    Guid? AreaProductoraId = null, string? AreaProductora = null, Guid? ProcesoProductorId = null, string? ProcesoProductor = null, ValoracionDto? Valoracion = null);
+    Guid? AreaProductoraId = null, string? AreaProductora = null, Guid? ProcesoProductorId = null, string? ProcesoProductor = null, ValoracionDto? Valoracion = null,
+    Guid? EnteExternoId = null, string? EnteExterno = null);
 public sealed record RetencionExpedienteDto(int PlazoGestionAnios, int PlazoCentralAnios, DisposicionFinal Disposicion, DateTimeOffset? VenceGestion, DateTimeOffset? VenceCentral,
     string? Evento = null, DateOnly? FechaEvento = null, string? EventoNota = null, bool EsperaEvento = false);
 public sealed record SolicitudEvento(DateOnly? Fecha, [System.ComponentModel.DataAnnotations.MaxLength(500)] string? Nota);
 public sealed record SolicitudExpediente([Required, MaxLength(250)] string Titulo, [MaxLength(2000)] string? Descripcion, [MaxLength(60)] string? Serie,
     [Required, MaxLength(10)] string NivelAcceso, Guid? UnidadId, Guid? ResponsableId, Guid? AreaProductoraId = null, Guid? ProcesoProductorId = null,
-    [MaxLength(500)] string? Motivo = null, Guid? ModeloId = null);
+    [MaxLength(500)] string? Motivo = null, Guid? ModeloId = null, Guid? EnteExternoId = null);
 public sealed record OpcionExpediente(Guid Id, string Codigo, string Titulo, string NivelAcceso);
 
 public static class Expedientes
@@ -123,7 +124,8 @@ public static class Expedientes
             ubicaciones is null ? null : ArchivoFisico.Ruta(e.x.UbicacionId, ubicaciones), prestadoA, e.x.IndiceDocumentoId,
             e.x.AreaProductoraId, Ruta(e.x.AreaProductoraId), e.x.ProcesoProductorId, Ruta(e.x.ProcesoProductorId),
             new ValoracionDto(e.x.DeclaratoriaValor, e.x.DeclaratoriaNumero, e.x.DeclaratoriaFecha, serie?.DeclaratoriaValor == true, serie?.DeclaratoriaNumero,
-                serie?.DatosPersonales ?? DatosPersonales.Ninguno)));
+                serie?.DatosPersonales ?? DatosPersonales.Ninguno),
+            e.x.EnteExternoId, e.x.EnteExternoId is { } eid ? await db.EntesExternos.Where(x => x.Id == eid).Select(x => x.Nombre).FirstOrDefaultAsync(ct) : null));
     }
 
     private static async Task<IResult?> ValidarAsync(SolicitudExpediente s, SgdiDbContext db, Solicitante sol, CancellationToken ct)
@@ -134,6 +136,8 @@ public static class Expedientes
             return Respuestas.Validacion("nivelAcceso", "No puede clasificar como restringido sin el permiso correspondiente.");
         if (s.Serie is not null && !await db.Clasificacion.AnyAsync(n => n.Codigo == s.Serie && n.Activo && n.Tipo != TipoNodoClasificacion.Seccion, ct))
             return Respuestas.Validacion("serie", "Elija una serie o subserie activa del cuadro de clasificación.");
+        if (s.EnteExternoId is { } en && en != Guid.Empty && !await db.EntesExternos.AnyAsync(x => x.Id == en, ct))
+            return Respuestas.Validacion("enteExternoId", "El ente externo no existe.");
         return null;
     }
 
@@ -152,6 +156,7 @@ public static class Expedientes
             UnidadId = unidad, ResponsableId = s.ResponsableId ?? sol.UsuarioId, CreadoPor = sol.UsuarioId,
             AreaProductoraId = r.AreaId, ProcesoProductorId = r.ProcesoId,
             ModeloId = s.ModeloId is { } m && await db.ModelosExpediente.AnyAsync(x => x.Id == m && x.Activo, ct) ? m : null,
+            EnteExternoId = s.EnteExternoId is { } en && en != Guid.Empty ? en : null,
         };
         db.Expedientes.Add(e);
         await db.SaveChangesAsync(ct);
@@ -194,6 +199,8 @@ public static class Expedientes
         var antes = (e.AreaProductoraId, e.ProcesoProductorId);
         e.Titulo = s.Titulo.Trim(); e.Descripcion = s.Descripcion?.Trim(); e.Serie = s.Serie; e.NivelAcceso = s.NivelAcceso;
         e.UnidadId = unidad; e.ResponsableId = responsable;
+        // Ente externo: vacío es «sin cambio» y Guid.Empty lo quita.
+        if (s.EnteExternoId is { } ente) e.EnteExternoId = ente == Guid.Empty ? null : ente;
         e.AreaProductoraId = area; e.ProcesoProductorId = proceso;
         await db.SaveChangesAsync(ct);
         if (reclasifica)

@@ -117,6 +117,7 @@ public static class PortalCiudadanoApi
         g.MapPost("/solicitudes/{codigo}/adjuntos", AdjuntarConCuenta).DisableAntiforgery();
         // Gobiernos locales: acceso a expedientes (lista de municipalidades, solicitud, consulta).
         AccesosMunicipalesApi.MapearPortal(p, g);
+        PermisosEntesApi.MapearPortal(g);
         PortalBuzonApi.Mapear(g);
     }
 

@@ -20,7 +20,7 @@ import { Productor } from '@shared/productor';
 import { Declaratoria } from '@shared/declaratoria';
 import { Agrupacion, Explorador, SeleccionGrupo } from '@shared/explorador';
 import { OpcionProductor, ProductorService, seriesPorProductor } from '@core/estructura';
-import { Selector } from '@shared/selector';
+import { OpcionSel, Selector } from '@shared/selector';
 import { ResumenExpedienteIa } from './resumen-expediente';
 import { opcionDe, opcionesSeries, FuentesService } from '@core/fuentes';
 
@@ -34,6 +34,8 @@ interface Requisitos { modeloId: string | null; modelo: string | null; requisito
 interface FormExpediente {
   modeloId?: string;
   id: string | null; titulo: string; descripcion: string; serie: string; nivelAcceso: string; unidadId: string;
+  /** Organización externa a la que pertenece el asunto (sus personas autorizadas lo ven en el portal). */
+  enteExternoId?: string;
   areaProductoraId: string; procesoProductorId: string; actuales: OpcionProductor[];
   /** Valores al abrir la edición: cambiar nivel o unidad es una reclasificación (Administrar y motivo). */
   nivelOriginal?: string; unidadOriginal?: string; motivo?: string;
@@ -53,6 +55,9 @@ abstract class ConFormulario {
   protected readonly seriesAgr = computed(() => seriesPorProductor(this.series(), this.productorSrv.opciones(), this.form()?.areaProductoraId ?? '', this.form()?.procesoProductorId ?? ''));
   protected readonly optSeriesAgr = computed(() => opcionesSeries(this.seriesAgr()));
   protected readonly optUnidades = computed(() => this.unidades().map(opcionDe.unidad));
+  protected readonly entes = signal<{ id: string; nombre: string; tipo: string | null; provincia: string | null; canton: string | null }[]>([]);
+  protected readonly optEntes = computed<OpcionSel[]>(() => this.entes().map((e) => ({ id: e.id, etiqueta: e.nombre, icono: 'building-2',
+    detalle: [e.canton, e.provincia].filter(Boolean).join(', ') || null })));
   protected readonly errores = signal<Record<string, string>>({});
   protected readonly modelos = signal<ModeloExpediente[]>([]);
   protected abstract readonly dlg: () => ElementRef<HTMLDialogElement> | undefined;
@@ -62,6 +67,8 @@ abstract class ConFormulario {
     void this.catalogos.lista('nivel_acceso').then((l) => this.niveles.set(l.filter((n) => n.codigo !== 'RES' || this.sesion.tiene('documentos.restringidos'))));
     void firstValueFrom(this.http.get<Unidad[]>('/api/unidades')).then((u) => this.unidades.set(u.filter((x) => x.activa)));
     void firstValueFrom(this.http.get<ModeloExpediente[]>('/api/modelos-expediente')).then((m) => this.modelos.set(m)).catch(() => undefined);
+    void firstValueFrom(this.http.get<{ id: string; nombre: string; tipo: string | null; provincia: string | null; canton: string | null }[]>('/api/entes-externos?activos=true'))
+      .then((l) => this.entes.set(l)).catch(() => undefined);
   }
 
   /** Al elegir un modelo para un expediente nuevo se proponen su serie y su nivel de acceso. */
@@ -108,6 +115,8 @@ abstract class ConFormulario {
       titulo: f.titulo, descripcion: f.descripcion || null, serie: f.serie || null, nivelAcceso: f.nivelAcceso, unidadId: f.unidadId || null, responsableId: null,
       areaProductoraId: f.areaProductoraId || null, procesoProductorId: f.procesoProductorId || null, motivo: f.motivo?.trim() || null,
       modeloId: f.modeloId || null,
+      // Vacío al editar quita el ente (el servidor lo entiende como Guid vacío); al abrir, simplemente no lleva.
+      enteExternoId: f.enteExternoId || (f.id ? '00000000-0000-0000-0000-000000000000' : null),
     };
     try {
       let id = f.id;
@@ -158,6 +167,10 @@ const PLANTILLA_FORM = `
           <label class="campo"><span>Unidad</span>
             <app-selector name="unidad" [opciones]="optUnidades()" placeholder="La mía" [ngModel]="f.unidadId" (ngModelChange)="campo('unidadId', $event)" /></label>
         </div>
+        <label class="campo"><span>Organización externa (ente)</span>
+          <app-selector name="ente" [opciones]="optEntes()" placeholder="Ninguna" [ngModel]="f.enteExternoId ?? ''" (ngModelChange)="campo('enteExternoId', $event)" />
+          @if (errores()['enteExternoId']) { <small class="error-campo">{{ errores()['enteExternoId'] }}</small> }
+          @else { <small class="ayuda">Municipalidad u otra organización dueña del asunto. La jefatura del área puede dar a sus personas permiso para verlo en el portal.</small> }</label>
         @if (f.id && (f.nivelAcceso !== f.nivelOriginal || f.unidadId !== f.unidadOriginal)) {
           <label class="campo"><span>Motivo de la reclasificación <em>*</em></span>
             <textarea name="motivo" rows="2" maxlength="500" [ngModel]="f.motivo" (ngModelChange)="campo('motivo', $event)" [attr.aria-invalid]="!!errores()['motivo']"></textarea>
@@ -895,7 +908,7 @@ export class Expediente extends ConFormulario {
     this.abrirFormulario({
       id: e.id, titulo: e.titulo, descripcion: e.descripcion ?? '', serie: e.serie ?? '', nivelAcceso: e.nivelAcceso, unidadId: e.unidadId ?? '',
       areaProductoraId: e.areaProductoraId ?? '', procesoProductorId: e.procesoProductorId ?? '', actuales,
-      nivelOriginal: e.nivelAcceso, unidadOriginal: e.unidadId ?? '', motivo: '',
+      nivelOriginal: e.nivelAcceso, unidadOriginal: e.unidadId ?? '', motivo: '', enteExternoId: e.enteExternoId ?? '',
     });
   }
 

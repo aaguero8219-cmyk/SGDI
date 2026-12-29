@@ -94,6 +94,7 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
     public DbSet<ModeloPersonal> ModelosPersonales => Set<ModeloPersonal>();
     public DbSet<SolicitudAccesoExpediente> AccesosExpediente => Set<SolicitudAccesoExpediente>();
     public DbSet<AporteMunicipal> AportesMunicipales => Set<AporteMunicipal>();
+    public DbSet<PermisoEnteExterno> PermisosEntes => Set<PermisoEnteExterno>();
     public DbSet<Firma> Firmas => Set<Firma>();
     public DbSet<ContenidoTexto> Contenidos => Set<ContenidoTexto>();
     public DbSet<Notificacion> Notificaciones => Set<Notificacion>();
@@ -496,6 +497,9 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
         {
             e.ToTable("entes_externos");
             e.Property(x => x.Nombre).HasMaxLength(200);
+            e.Property(x => x.Tipo).HasMaxLength(30);
+            e.Property(x => x.Provincia).HasMaxLength(60);
+            e.Property(x => x.Canton).HasMaxLength(80);
             e.Property(x => x.Siglas).HasMaxLength(30);
             e.Property(x => x.Identificacion).HasMaxLength(30);
             e.Property(x => x.Contacto).HasMaxLength(160);
@@ -552,6 +556,8 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
         {
             e.ToTable("expedientes");
             e.Property(x => x.Codigo).HasMaxLength(30);
+            e.HasOne(x => x.EnteExterno).WithMany().HasForeignKey(x => x.EnteExternoId).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(x => x.EnteExternoId);
             e.Property(x => x.Titulo).HasMaxLength(250);
             e.Property(x => x.Descripcion).HasMaxLength(2000);
             e.Property(x => x.Serie).HasMaxLength(60);
@@ -905,6 +911,27 @@ public sealed class SgdiDbContext(DbContextOptions<SgdiDbContext> opciones) : Db
             e.HasIndex(x => new { x.ExpedienteId, x.Estado });
             e.HasIndex(x => x.AccesoId);
             e.HasOne(x => x.Acceso).WithMany().HasForeignKey(x => x.AccesoId).OnDelete(DeleteBehavior.Cascade);
+        });
+        m.Entity<PermisoEnteExterno>(e =>
+        {
+            e.ToTable("permisos_entes");
+            e.Property(x => x.Codigo).HasMaxLength(30);
+            e.HasIndex(x => x.Codigo).IsUnique();
+            e.Property(x => x.Cargo).HasMaxLength(150);
+            e.Property(x => x.Motivo).HasMaxLength(2000);
+            e.Property(x => x.MotivoRevocacion).HasMaxLength(1000);
+            e.HasIndex(x => new { x.CuentaCiudadanaId, x.Hasta });
+            e.HasIndex(x => new { x.EnteExternoId, x.UnidadId });
+            e.HasOne(x => x.Cuenta).WithMany().HasForeignKey(x => x.CuentaCiudadanaId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Ente).WithMany().HasForeignKey(x => x.EnteExternoId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Unidad).WithMany().HasForeignKey(x => x.UnidadId).OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(x => x.Expedientes).WithOne().HasForeignKey(x => x.PermisoId).OnDelete(DeleteBehavior.Cascade);
+        });
+        m.Entity<PermisoEnteExpediente>(e =>
+        {
+            e.ToTable("permisos_entes_expedientes");
+            e.HasKey(x => new { x.PermisoId, x.ExpedienteId });
+            e.HasOne(x => x.Expediente).WithMany().HasForeignKey(x => x.ExpedienteId).OnDelete(DeleteBehavior.Cascade);
         });
         m.Entity<SolicitudAccesoExpediente>(e =>
         {

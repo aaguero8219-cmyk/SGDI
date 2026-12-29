@@ -77,10 +77,33 @@ public sealed class EnteExterno : Entidad, IAuditable, IConFechas
     public string? Correo { get; set; }
     public string? Telefono { get; set; }
     public string? Direccion { get; set; }
+    /// <summary>Clase de ente (ver <see cref="TiposEnteExterno"/>): municipalidad, concejo municipal de distrito, institución pública…</summary>
+    public string? Tipo { get; set; }
+    public string? Provincia { get; set; }
+    public string? Canton { get; set; }
     public bool Activo { get; set; } = true;
     public DateTimeOffset CreadoEn { get; set; }
     public DateTimeOffset? ModificadoEn { get; set; }
 
     /// <summary>Cómo se escribe como remitente o destinatario: «Contacto, Cargo, Organización».</summary>
     public string Texto() => string.Join(", ", new[] { Contacto, Cargo, Nombre }.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim()));
+}
+
+/// <summary>Clases de ente externo. Los gobiernos locales (municipalidades y concejos municipales de distrito) pueden recibir permisos de lectura en el portal.</summary>
+public static class TiposEnteExterno
+{
+    public const string Municipalidad = "municipalidad";
+    public const string ConcejoDistrito = "concejo_distrito";
+    public const string InstitucionPublica = "institucion_publica";
+    public const string Empresa = "empresa";
+    public const string Organizacion = "organizacion";
+    public const string Persona = "persona";
+
+    public static readonly IReadOnlyDictionary<string, string> Nombres = new Dictionary<string, string>
+    {
+        [Municipalidad] = "Municipalidad", [ConcejoDistrito] = "Concejo municipal de distrito", [InstitucionPublica] = "Institución pública",
+        [Empresa] = "Empresa", [Organizacion] = "Organización sin fines de lucro", [Persona] = "Persona física",
+    };
+
+    public static bool Valido(string? t) => t is null || Nombres.ContainsKey(t);
 }

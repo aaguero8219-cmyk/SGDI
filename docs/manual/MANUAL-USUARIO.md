@@ -404,6 +404,36 @@ Las personas de gobiernos locales (las 84 municipalidades y los concejos municip
 - **Firma digital:** si el PDF trae firma, se valida contra la jerarquía nacional de certificadores (Ley 8454). Una firma no válida (vencida, revocada, alterada o de un certificador no reconocido) impide subirlo; con firma válida se recibe y se anota quién firmó; sin firma también se recibe y queda anotado «Sin firma digital», a la vista del responsable antes de incorporarlo.
 - **La lista de municipalidades** se mantiene en **Parametrización › Catálogos › Municipalidades y gobiernos locales** (agregar, renombrar o desactivar).
 
+### Permisos de lectura para entes externos
+
+La jefatura de un área puede darle a una persona de una organización externa (una municipalidad, un concejo municipal de
+distrito, otra institución) acceso de lectura a los expedientes de esa organización. La persona los ve en el portal, sin
+tener que pedir expediente por expediente.
+
+- **Entes externos:** se mantienen en **Parametrización › Entes externos**, con su tipo (municipalidad, concejo municipal de
+  distrito, institución pública, empresa, organización o persona), provincia y cantón. Se pueden filtrar por tipo («Gobiernos
+  locales» reúne municipalidades y concejos) y por provincia.
+- **Ligar el expediente a su organización:** al crear o editar un expediente, campo **Organización externa (ente)**.
+- **Otorgar el permiso:** **Transparencia › Permisos de entes externos › Otorgar permiso**. Se indica:
+  - la organización y el área que custodia los expedientes (la jefatura solo ve sus áreas; la administración, todas);
+  - el correo con que la persona se registró en el portal (la cuenta debe tener el correo confirmado) y su cargo;
+  - la **vigencia**, desde y hasta (máximo un año; al vencer deja de verlos sin que nadie haga nada);
+  - si puede **solo ver** los documentos en pantalla o **ver y descargarlos**;
+  - si son **todos los expedientes** del ente en esa área (también los que se abran después) o **solo los que elija**;
+  - el **motivo o fundamento** (convenio, trámite, auditoría…).
+- **Qué ve la persona:** en el portal, **Expedientes › Expedientes de su organización**, cada expediente con sus documentos
+  registrados de acceso público o interno. Los expedientes **confidenciales y restringidos nunca** se incluyen.
+- **Control:** el permiso se puede **revocar** en cualquier momento con un motivo. La persona recibe un correo al otorgarlo y al
+  revocarlo. Cada consulta y cada descarga queda en la bitácora con el código del permiso.
+
+### Documentos públicos del archivo histórico
+
+En el portal, **Archivo histórico** (`/consulta`) muestra la sección **Documentos públicos**: los documentos de acceso público y
+registrados de los expedientes de conservación permanente que el archivo publicó. Cualquiera puede buscarlos por título, código
+o tipo, **verlos** en el navegador o **descargarlos**, sin crear una cuenta. También aparecen dentro de cada expediente y en los
+resultados de búsqueda. El archivo se entrega solo si pasa la verificación de integridad (huella SHA-256) y cada consulta o
+descarga queda en la bitácora.
+
 ## 13. Trámites con plazo legal, notificaciones y copias certificadas
 
 ### Prevención de una solicitud (Ley 10554)

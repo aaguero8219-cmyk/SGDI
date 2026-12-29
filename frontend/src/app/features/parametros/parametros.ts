@@ -24,7 +24,16 @@ type Pestana = 'parametros' | 'catalogos' | 'numeracion' | 'menu' | 'unidades' |
 interface EnteExterno {
   id: string; nombre: string; siglas: string | null; identificacion: string | null; contacto: string | null; cargo: string | null;
   correo: string | null; telefono: string | null; direccion: string | null; activo: boolean; texto: string; modificadoEn: string | null;
+  tipo: string | null; provincia: string | null; canton: string | null;
 }
+
+/** Clases de ente externo (las mismas del servidor). */
+export const TIPOS_ENTE: { codigo: string; nombre: string }[] = [
+  { codigo: 'municipalidad', nombre: 'Municipalidad' }, { codigo: 'concejo_distrito', nombre: 'Concejo municipal de distrito' },
+  { codigo: 'institucion_publica', nombre: 'Institución pública' }, { codigo: 'empresa', nombre: 'Empresa' },
+  { codigo: 'organizacion', nombre: 'Organización sin fines de lucro' }, { codigo: 'persona', nombre: 'Persona física' },
+];
+export const PROVINCIAS = ['San José', 'Alajuela', 'Cartago', 'Heredia', 'Guanacaste', 'Puntarenas', 'Limón'];
 
 const sinTildes = (t: string | null | undefined) => (t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
@@ -100,11 +109,20 @@ export class Parametros {
   protected readonly entes = signal<EnteExterno[]>([]);
   protected readonly textoEntes = signal('');
   protected readonly verInactivos = signal(false);
+  protected readonly tipoEntes = signal('');
+  protected readonly provinciaEntes = signal('');
+  protected readonly tiposEnte = TIPOS_ENTE;
+  protected readonly provincias = PROVINCIAS;
   protected readonly entesVisibles = computed(() => {
     const t = sinTildes(this.textoEntes());
+    const tipo = this.tipoEntes();
+    const prov = this.provinciaEntes();
     return this.entes().filter((e) => (this.verInactivos() || e.activo)
-      && (!t || sinTildes([e.nombre, e.siglas, e.contacto, e.cargo, e.correo, e.identificacion].join(' ')).includes(t)));
+      && (!tipo || (tipo === 'gobierno_local' ? e.tipo === 'municipalidad' || e.tipo === 'concejo_distrito' : e.tipo === tipo))
+      && (!prov || e.provincia === prov)
+      && (!t || sinTildes([e.nombre, e.siglas, e.contacto, e.cargo, e.correo, e.identificacion, e.canton].join(' ')).includes(t)));
   });
+  protected nombreTipo(t: string | null): string { return TIPOS_ENTE.find((x) => x.codigo === t)?.nombre ?? ''; }
   protected readonly ente = signal<Partial<EnteExterno> | null>(null);
   protected readonly erroresEnte = signal<Record<string, string>>({});
   protected readonly puedeEntes = computed(() => this.sesion.tiene('catalogos.gestionar'));
@@ -356,7 +374,8 @@ export class Parametros {
     if (!e) return;
     const v = (x: string | null | undefined) => (x ?? '').trim() || null;
     const cuerpo = { nombre: (e.nombre ?? '').trim(), siglas: v(e.siglas), identificacion: v(e.identificacion), contacto: v(e.contacto), cargo: v(e.cargo),
-      correo: v(e.correo), telefono: v(e.telefono), direccion: v(e.direccion), activo: e.activo ?? true };
+      correo: v(e.correo), telefono: v(e.telefono), direccion: v(e.direccion), activo: e.activo ?? true,
+      tipo: v(e.tipo), provincia: v(e.provincia), canton: v(e.canton) };
     if (!cuerpo.nombre) { this.erroresEnte.set({ nombre: 'Indique el nombre de la institución, empresa o persona.' }); return; }
     try {
       if (e.id) await firstValueFrom(this.http.put(`/api/entes-externos/${e.id}`, cuerpo));

@@ -12,7 +12,7 @@ import {
   Paperclip, BellRing, MessageSquareQuote,
   HeartPulse, GraduationCap, Rocket, WandSparkles, Gauge, Leaf, TrendingUp, Activity, Timer, MailCheck, SquareCheck,
   Folder, Bookmark, Share2,
-  DoorOpen, User, Camera, Crop, RotateCw, Mic, Square,
+  DoorOpen, User, Camera, Crop, RotateCw, Mic, Square, Contrast, ALargeSmall,
   createElement, type IconNode,
 } from 'lucide';
 
@@ -23,6 +23,7 @@ import {
 export const ICONOS: Record<string, IconNode> = {
   'heart-pulse': HeartPulse, 'graduation-cap': GraduationCap, 'rocket': Rocket, 'wand-sparkles': WandSparkles, 'gauge': Gauge, 'leaf': Leaf, 'trending-up': TrendingUp, 'activity': Activity, 'timer': Timer, 'mail-check': MailCheck, 'square-check': SquareCheck,
   folder: Folder, bookmark: Bookmark, 'share-2': Share2,
+  contrast: Contrast, 'a-large-small': ALargeSmall,
   'door-open': DoorOpen, user: User, camera: Camera, crop: Crop, 'rotate-cw': RotateCw,
   accessibility: Accessibility, archive: Archive, 'arrow-right-left': ArrowRightLeft, 'calendar-clock': CalendarClock, 'circle-x': CircleX,
   'file-down': FileDown, 'folder-tree': FolderTree, gavel: Gavel, landmark: Landmark, 'mail-plus': MailPlus, 'package-check': PackageCheck,

@@ -94,6 +94,17 @@ Todas usan la contraseña de `Demo:Contrasena` (por defecto `Demo-SGDI-2026!`), 
 Además hay cinco personas ficticias **sin acceso** (no tienen contraseña) que aparecen como responsables, destinatarios e integrantes
 del comité: Gabriela Ureña Pacheco y Esteban Murillo Vindas (comité), Paola Herrera Lobo, Kevin Araya Monge y Andrea Salas Fonseca.
 
+### Cuenta del portal con permiso de ente externo
+
+En el portal (`/portal/ingresar`, botones de ingreso rápido de la demo) está **Carolina Vargas Montero**
+(`carolina.vargas@correo-demo.example`, «Funcionaria municipal con permiso»), encargada de presupuesto de la Municipalidad
+de Cartago. Tiene el permiso `PEE-<año>-0001` que le otorgó `mariela.jimenez` (jefatura de Finanzas): **ver y descargar** todos
+los expedientes de Finanzas ligados a la Municipalidad de Cartago (dos expedientes), vigente unos cinco meses. En
+**Expedientes** del portal le aparecen en «Expedientes de su organización».
+
+Para probar el otorgamiento: `mariela.jimenez` › **Transparencia › Permisos de entes externos** › **Otorgar permiso**, con la
+Municipalidad de Heredia y el correo de otra cuenta demo del portal (tiene un expediente de Finanzas ligado).
+
 ### Para probar el comité completo
 
 1. `sofia.campos` (secretaría) abre la sesión convocada y registra la asistencia de al menos tres integrantes (quórum 3).
@@ -127,6 +138,8 @@ Fechas repartidas en los últimos tres años, relativas a la fecha del arranque 
 | Tablas de plazos | Propuesta aprobada en sesión con aval externo y **historial de versiones** de la serie; otra **en revisión** (en la agenda) y otra en borrador. |
 | Transferencias | Cronograma de este año y del siguiente: cumplidas (ligadas al acta), atrasada y pendientes. |
 | Transparencia | 17 días no hábiles en un año típico (feriados de Costa Rica como ejemplo y Semana Santa de tres años); 9 solicitudes: recibida en plazo, por vencer, **vencida**, **con prórroga**, atendidas (una con la versión pública entregada y una de acceso a datos personales), rechazada y desistida. |
+| Entes externos | Los **93 gobiernos locales** de Costa Rica (84 municipalidades y los concejos municipales de distrito) con su tipo, provincia y cantón, en *Parametrización › Entes externos*. Tres expedientes de Finanzas ligados a una municipalidad (dos a Cartago y uno a Heredia) y un permiso de lectura vigente para la cuenta del portal de Carolina Vargas. |
+| Archivo histórico | Los documentos de acceso público de los expedientes históricos publicados se pueden ver y descargar en `/consulta`, sin cuenta. |
 | Avisos | 18 notificaciones para las cuentas demo (leídas y sin leer). |
 | Bitácora | La generan las operaciones de la carga (como cualquier cambio del sistema). |
 

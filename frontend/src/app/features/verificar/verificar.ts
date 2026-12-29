@@ -8,22 +8,26 @@ import { mensajeError } from '@core/interceptor';
 import { VerificacionPades, VerificacionPublica } from '@core/produccion';
 import { FechaPipe } from '@shared/comunes';
 import { Icono } from '@shared/icono';
+import { PortalMarco } from '@features/portal/marco';
 import { ResultadoFirmas } from '@shared/resultado-firmas';
 import { VerificacionPdf } from '@core/firma-digital';
 
 /** Página pública (sin sesión) para verificar la firma de un documento con su código y, opcionalmente, el archivo. */
 @Component({
   selector: 'app-verificar',
-  imports: [FormsModule, Icono, FechaPipe, ResultadoFirmas],
+  imports: [FormsModule, Icono, FechaPipe, ResultadoFirmas, PortalMarco],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <main class="verificar">
-      <header class="verificar-cab">
-        <span class="ico-c"><app-icono nombre="shield-check" [tam]="22" /></span>
-        <div><b>{{ config.nombreSistema() }} · {{ config.empresa() }}</b><small>Verificación de documentos firmados</small></div>
+    <app-portal-marco>
+    <div class="verificar">
+      <header class="pt-cab">
+        <div>
+          <h1>Verificar un documento firmado</h1>
+          <p>Compruebe que un documento emitido por {{ config.empresa() }} es auténtico y no fue modificado.</p>
+        </div>
       </header>
       <section class="tarjeta pila">
-        <h1 style="font-size:1.35rem">Verificar un documento</h1>
+        <h2 style="font-size:1.2rem">Con el código de verificación</h2>
         <p class="tenue">Escriba el código impreso en el bloque de firma (formato XXXX-XXXX-XXXX).</p>
         <form class="fila-form" (ngSubmit)="buscar()" novalidate>
           <label class="campo" style="flex:1"><span class="sr">Código</span>
@@ -71,7 +75,8 @@ import { VerificacionPdf } from '@core/firma-digital';
         @if (errorPdf()) { <div class="aviso-banda error" role="alert"><app-icono nombre="circle-alert" /><div>{{ errorPdf() }}</div></div> }
         <app-resultado-firmas [r]="resultadoPdf()" />
       </section>
-    </main>
+    </div>
+    </app-portal-marco>
   `,
 })
 export class Verificar {

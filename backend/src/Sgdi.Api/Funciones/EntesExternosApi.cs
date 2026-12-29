@@ -8,12 +8,13 @@ using Sgdi.Infraestructura.Datos;
 namespace Sgdi.Api.Funciones;
 
 public sealed record EnteExternoDto(Guid Id, string Nombre, string? Siglas, string? Identificacion, string? Contacto, string? Cargo, string? Correo,
-    string? Telefono, string? Direccion, bool Activo, string Texto, DateTimeOffset? ModificadoEn);
+    string? Telefono, string? Direccion, bool Activo, string Texto, DateTimeOffset? ModificadoEn, string? Tipo = null, string? Provincia = null, string? Canton = null);
 
 public sealed record SolicitudEnteExterno(
     [Required, MaxLength(200)] string Nombre, [MaxLength(30)] string? Siglas, [MaxLength(30)] string? Identificacion,
     [MaxLength(160)] string? Contacto, [MaxLength(120)] string? Cargo, [MaxLength(254), EmailAddress] string? Correo,
-    [MaxLength(40)] string? Telefono, [MaxLength(400)] string? Direccion, bool Activo = true);
+    [MaxLength(40)] string? Telefono, [MaxLength(400)] string? Direccion, bool Activo = true, [MaxLength(30)] string? Tipo = null,
+    [MaxLength(60)] string? Provincia = null, [MaxLength(80)] string? Canton = null);
 
 /// <summary>Remitente o destinatario sugerido. <c>Valor</c> es el texto que queda en el documento.</summary>
 public sealed record CorresponsalDto(string Valor, string Etiqueta, string? Detalle, string Tipo);
@@ -28,6 +29,7 @@ public static class EntesExternosApi
     {
         var g = app.MapGroup("/api/entes-externos").WithTags("Parametrización");
         g.MapGet("/", Listar).RequireAuthorization();
+        g.MapGet("/tipos", () => Results.Ok(TiposEnteExterno.Nombres.Select(t => new { codigo = t.Key, nombre = t.Value }))).RequireAuthorization();
         // Quien registra o redacta puede agregar un ente que falte sin salir del formulario; editarlo es de parametrización.
         g.MapPost("/", Crear).RequiereAlgunPermiso(Permisos.CatalogosGestionar, Permisos.DocumentosCrear, Permisos.RecepcionGestionar);
         g.MapPut("/{id:guid}", Editar).RequierePermiso(Permisos.CatalogosGestionar);
@@ -37,7 +39,7 @@ public static class EntesExternosApi
     }
 
     private static EnteExternoDto Dto(EnteExterno e) => new(e.Id, e.Nombre, e.Siglas, e.Identificacion, e.Contacto, e.Cargo, e.Correo, e.Telefono, e.Direccion,
-        e.Activo, e.Texto(), e.ModificadoEn);
+        e.Activo, e.Texto(), e.ModificadoEn, e.Tipo, e.Provincia, e.Canton);
 
     private static IQueryable<EnteExterno> Filtrar(SgdiDbContext db, string? texto, bool soloActivos)
     {
@@ -52,8 +54,14 @@ public static class EntesExternosApi
             : q.Where(e => e.Nombre.Contains(t) || (e.Siglas ?? "").Contains(t) || (e.Contacto ?? "").Contains(t));
     }
 
-    private static async Task<IResult> Listar(SgdiDbContext db, CancellationToken ct, string? texto = null, bool activos = false)
-        => Results.Ok((await Filtrar(db, texto, activos).OrderBy(e => e.Nombre).ThenBy(e => e.Contacto).Take(500).ToListAsync(ct)).Select(Dto));
+    private static async Task<IResult> Listar(SgdiDbContext db, CancellationToken ct, string? texto = null, bool activos = false, string? tipo = null)
+    {
+        var q = Filtrar(db, texto, activos);
+        // «gobierno_local» agrupa municipalidades y concejos municipales de distrito.
+        if (tipo == "gobierno_local") q = q.Where(e => e.Tipo == TiposEnteExterno.Municipalidad || e.Tipo == TiposEnteExterno.ConcejoDistrito);
+        else if (!string.IsNullOrWhiteSpace(tipo)) q = q.Where(e => e.Tipo == tipo);
+        return Results.Ok((await q.OrderBy(e => e.Nombre).ThenBy(e => e.Contacto).Take(1000).ToListAsync(ct)).Select(Dto));
+    }
 
     private static string? Limpio(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
 
@@ -61,6 +69,7 @@ public static class EntesExternosApi
     {
         e.Nombre = s.Nombre.Trim(); e.Siglas = Limpio(s.Siglas); e.Identificacion = Limpio(s.Identificacion); e.Contacto = Limpio(s.Contacto);
         e.Cargo = Limpio(s.Cargo); e.Correo = Limpio(s.Correo)?.ToLowerInvariant(); e.Telefono = Limpio(s.Telefono); e.Direccion = Limpio(s.Direccion); e.Activo = s.Activo;
+        e.Tipo = Limpio(s.Tipo); e.Provincia = Limpio(s.Provincia); e.Canton = Limpio(s.Canton);
     }
 
     /// <summary>Mismo nombre y mismo contacto (sin distinguir mayúsculas) es el mismo ente.</summary>
@@ -74,6 +83,7 @@ public static class EntesExternosApi
     private static async Task<IResult> Crear(SolicitudEnteExterno s, SgdiDbContext db, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(s.Nombre)) return Respuestas.Validacion("nombre", "Indique el nombre de la institución, empresa o persona.");
+        if (!TiposEnteExterno.Valido(Limpio(s.Tipo))) return Respuestas.Validacion("tipo", "Tipo de ente no válido.");
         if (await RepetidoAsync(db, s, null, ct)) return Respuestas.Validacion("nombre", "Ese ente externo ya existe con el mismo contacto.");
         var e = new EnteExterno { Nombre = "" };
         Copiar(s, e);
@@ -87,6 +97,7 @@ public static class EntesExternosApi
         var e = await db.EntesExternos.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (e is null) return Respuestas.NoEncontrado("El ente externo");
         if (string.IsNullOrWhiteSpace(s.Nombre)) return Respuestas.Validacion("nombre", "Indique el nombre de la institución, empresa o persona.");
+        if (!TiposEnteExterno.Valido(Limpio(s.Tipo))) return Respuestas.Validacion("tipo", "Tipo de ente no válido.");
         if (await RepetidoAsync(db, s, id, ct)) return Respuestas.Validacion("nombre", "Ese ente externo ya existe con el mismo contacto.");
         Copiar(s, e);
         await db.SaveChangesAsync(ct);

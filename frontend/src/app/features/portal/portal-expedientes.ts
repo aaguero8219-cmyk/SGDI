@@ -19,6 +19,9 @@ const NOMBRE_APORTE: Record<string, string> = { Pendiente: 'En revisión', Incor
 const CLASE_APORTE: Record<string, string> = { Pendiente: 'curso', Incorporado: 'ok', Rechazado: 'mal' };
 interface DocumentoAcceso { id: string; codigo: string; titulo: string; tipoDocumental: string | null; fecha: string | null; folio: number | null; nombreArchivo: string | null; tamano: number; }
 
+interface ExpedienteOrg { id: string; codigo: string; titulo: string; descripcion: string | null; ente: string; unidad: string; estado: string; documentos: number; hasta: string; permiteDescarga: boolean; }
+interface OrganizacionPermiso { ente: string; area: string; cargo: string; desde: string; hasta: string; permiteDescarga: boolean; todosLosExpedientes: boolean; }
+
 const NOMBRE_ESTADO: Record<string, string> = { Pendiente: 'En revisión', Aprobada: 'Aprobada', Rechazada: 'Rechazada', Revocada: 'Revocada', Vencida: 'Vencida' };
 const CLASE_ESTADO: Record<string, string> = { Pendiente: 'curso', Aprobada: 'ok', Rechazada: 'mal', Revocada: 'mal', Vencida: 'neutro' };
 
@@ -37,6 +40,12 @@ const CLASE_ESTADO: Record<string, string> = { Pendiente: 'curso', Aprobada: 'ok
     .pt-doc { display: flex; gap: .8rem; align-items: center; justify-content: space-between; padding: .7rem .9rem; border: 1px solid var(--pt-borde, #e2e7f0); border-radius: 10px; background: #fff; }
     .pt-doc small { display: block; color: #64748b; }
     .pt-aviso-ok { display: flex; gap: .6rem; align-items: flex-start; padding: .8rem 1rem; border-radius: 10px; background: #ecfdf5; color: #065f46; }
+    .org { display: grid; gap: .6rem; margin-bottom: 1.6rem; }
+    .org h2, .org-sub { margin: 0; font-size: 1.2rem; }
+    .org-sub { margin-bottom: .8rem; }
+    .org > p { margin: 0; }
+    .org-permisos { list-style: none; margin: 0; padding: 0; display: grid; gap: .35rem; }
+    .org-permisos li { display: flex; gap: .5rem; align-items: flex-start; }
     .pt-aviso-mal { display: flex; gap: .6rem; align-items: flex-start; padding: .8rem 1rem; border-radius: 10px; background: #fef2f2; color: #991b1b; }
   `,
   template: `
@@ -49,6 +58,30 @@ const CLASE_ESTADO: Record<string, string> = { Pendiente: 'curso', Aprobada: 'ok
               La jefatura a cargo lo revisa y, si lo aprueba, lo consulta aquí hasta la fecha que le indiquen.</p></div>
             <a class="btn" routerLink="/portal/expedientes/nueva"><app-icono nombre="plus" [tam]="16" />Solicitar acceso</a>
           </div>
+          @if (organizaciones().length) {
+            <section class="org" aria-labelledby="tit-org">
+              <h2 id="tit-org">Expedientes de su organización</h2>
+              <p class="tenue">Por permiso de la institución puede consultar estos expedientes@if (algunaDescarga()) { y descargar sus documentos }.</p>
+              <ul class="org-permisos">
+                @for (o of organizaciones(); track o.ente + o.area) {
+                  <li><app-icono nombre="building-2" [tam]="16" /><span><b>{{ o.ente }}</b> · {{ o.cargo }} · {{ o.area }} · hasta el {{ o.hasta | date: 'dd/MM/yyyy' }} ·
+                    {{ o.permiteDescarga ? 'ver y descargar' : 'solo ver' }}</span></li>
+                }
+              </ul>
+              @if (expedientesOrg().length) {
+                <div class="pt-lista">
+                  @for (x of expedientesOrg(); track x.id) {
+                    <a class="pt-fila" [routerLink]="['/portal/expedientes/org', x.id]">
+                      <div><span class="pt-cod">{{ x.codigo }} · {{ x.ente }}</span><b>{{ x.titulo }}</b>
+                        <span class="pt-meta"><span>{{ x.unidad }}</span><span>{{ x.documentos }} documento(s)</span><span>{{ x.permiteDescarga ? 'Ver y descargar' : 'Solo ver' }}</span></span></div>
+                      <span [class]="'pt-estado ' + (x.estado === 'Abierto' ? 'ok' : 'neutro')">{{ x.estado }}</span>
+                    </a>
+                  }
+                </div>
+              } @else { <p class="tenue">Todavía no hay expedientes de su organización disponibles.</p> }
+            </section>
+            <h2 class="org-sub">Sus solicitudes de acceso</h2>
+          }
           @if (cargando()) { <p class="tenue">Cargando…</p> }
           @else if (!lista().length) {
             <div class="pt-vacio"><span class="pt-ico"><app-icono nombre="folder-open" [tam]="26" /></span><h2>Aún no ha pedido acceso a un expediente</h2>
@@ -94,6 +127,29 @@ const CLASE_ESTADO: Record<string, string> = { Pendiente: 'curso', Aprobada: 'ok
             <div class="fila-btn"><button class="btn" type="submit" [disabled]="ocupado() || !listo()"><app-icono nombre="send" [tam]="16" />{{ ocupado() ? 'Enviando…' : 'Enviar solicitud' }}</button>
               <a class="btn fantasma" routerLink="/portal/expedientes">Cancelar</a></div>
           </form>
+        }
+        @case ('organizacion') {
+          <nav class="pt-migas" aria-label="Ruta"><a routerLink="/portal/expedientes">Acceso a expedientes</a> › Expediente de su organización</nav>
+          @if (expOrg(); as e) {
+            <div class="pt-cab"><div><span class="pt-cod">{{ e.codigo }} · {{ e.ente }} · {{ e.unidad }}</span>
+              <h1>{{ e.titulo }}</h1>@if (e.descripcion) { <p>{{ e.descripcion }}</p> }</div>
+              <span [class]="'pt-estado ' + (e.estado === 'Abierto' ? 'ok' : 'neutro')">{{ e.estado }}</span></div>
+            <div class="pt-aviso-ok"><app-icono nombre="circle-check" [tam]="18" /><span>Puede consultarlo hasta el <b>{{ e.hasta | date: 'dd/MM/yyyy' }}</b>.
+              {{ e.permiteDescarga ? 'Puede ver y descargar sus documentos.' : 'Su permiso es para ver los documentos en pantalla, sin descargarlos.' }} Cada consulta queda registrada.</span></div>
+            <h2 style="margin:1rem 0 .5rem;font-size:1.05rem">Documentos del expediente ({{ documentos().length }})</h2>
+            @if (!documentos().length) { <p class="tenue">El expediente todavía no tiene documentos que pueda consultar.</p> }
+            <div class="pt-docs">
+              @for (x of documentos(); track x.id) {
+                <div class="pt-doc"><div><b>{{ x.titulo }}</b><small><span class="mono">{{ x.codigo }}</span>@if (x.tipoDocumental) { · {{ x.tipoDocumental }} }@if (x.folio) { · folio {{ x.folio }} }@if (x.fecha) { · {{ x.fecha | date: 'dd/MM/yyyy' }} }</small></div>
+                  <div class="fila-btn">
+                    <button class="btn sec chico" type="button" (click)="abrirOrg(x, false)" [disabled]="abriendo() === x.id" [attr.aria-label]="'Ver ' + x.titulo"><app-icono nombre="eye" [tam]="14" />Ver</button>
+                    @if (e.permiteDescarga) { <button class="btn chico" type="button" (click)="abrirOrg(x, true)" [disabled]="abriendo() === x.id" [attr.aria-label]="'Descargar ' + x.titulo"><app-icono nombre="download" [tam]="14" />Descargar</button> }
+                  </div></div>
+              }
+            </div>
+            @if (error()) { <div class="pt-aviso-mal" role="alert" style="margin-top:.8rem"><app-icono nombre="circle-alert" [tam]="18" /><span>{{ error() }}</span></div> }
+          } @else if (error()) { <div class="pt-aviso-mal" role="alert"><app-icono nombre="circle-alert" [tam]="18" /><span>{{ error() }}</span></div> }
+          @else { <p class="tenue">Cargando…</p> }
         }
         @case ('detalle') {
           <nav class="pt-migas" aria-label="Ruta"><a routerLink="/portal/expedientes">Acceso a expedientes</a> › {{ codigo() }}</nav>
@@ -163,7 +219,12 @@ export class PortalExpedientes {
   private readonly router = inject(Router);
   private readonly ruta = inject(ActivatedRoute);
   protected readonly ciudadano = inject(CiudadanoService);
-  protected readonly vista = signal<'lista' | 'nueva' | 'detalle'>(this.ruta.snapshot.data['vista'] ?? 'lista');
+  protected readonly vista = signal<'lista' | 'nueva' | 'detalle' | 'organizacion'>(this.ruta.snapshot.data['vista'] ?? 'lista');
+  protected readonly idOrg = this.ruta.snapshot.paramMap.get('id') ?? '';
+  protected readonly organizaciones = signal<OrganizacionPermiso[]>([]);
+  protected readonly expedientesOrg = signal<ExpedienteOrg[]>([]);
+  protected readonly algunaDescarga = computed(() => this.organizaciones().some((o) => o.permiteDescarga));
+  protected readonly expOrg = signal<ExpedienteOrg | null>(null);
   protected readonly codigo = signal(this.ruta.snapshot.paramMap.get('codigo') ?? '');
   protected readonly cargando = signal(true);
   protected readonly lista = signal<Acceso[]>([]);
@@ -208,7 +269,19 @@ export class PortalExpedientes {
   private async cargar(): Promise<void> {
     this.cargando.set(true);
     try {
-      if (this.vista() === 'lista') this.lista.set(await firstValueFrom(this.http.get<Acceso[]>('/api/ciudadano/accesos')));
+      if (this.vista() === 'lista') {
+        const [l, org] = await Promise.all([
+          firstValueFrom(this.http.get<Acceso[]>('/api/ciudadano/accesos')),
+          firstValueFrom(this.http.get<{ organizaciones: OrganizacionPermiso[]; expedientes: ExpedienteOrg[] }>('/api/ciudadano/organizacion/expedientes')).catch(() => null),
+        ]);
+        this.lista.set(l);
+        this.organizaciones.set(org?.organizaciones ?? []);
+        this.expedientesOrg.set(org?.expedientes ?? []);
+      } else if (this.vista() === 'organizacion') {
+        const r = await firstValueFrom(this.http.get<{ expediente: ExpedienteOrg; documentos: DocumentoAcceso[] }>(`/api/ciudadano/organizacion/expedientes/${encodeURIComponent(this.idOrg)}`));
+        this.expOrg.set(r.expediente);
+        this.documentos.set(r.documentos);
+      }
       else if (this.vista() === 'nueva') this.municipalidades.set(await firstValueFrom(this.http.get<Municipalidad[]>('/api/ciudadano/municipalidades')));
       else {
         const r = await firstValueFrom(this.http.get<{ solicitud: Acceso; documentos: DocumentoAcceso[]; aportes: AporteMio[] }>(`/api/ciudadano/accesos/${encodeURIComponent(this.codigo())}`));
@@ -280,6 +353,29 @@ export class PortalExpedientes {
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (e) {
+      this.error.set(mensajeError(e));
+    } finally {
+      this.abriendo.set('');
+    }
+  }
+
+  /** Documento de un expediente de la organización: se abre en otra pestaña o, si el permiso lo da, se descarga. */
+  protected async abrirOrg(x: DocumentoAcceso, descargar: boolean): Promise<void> {
+    const ventana = descargar ? null : window.open('', '_blank');
+    this.abriendo.set(x.id);
+    this.error.set('');
+    try {
+      const blob = await firstValueFrom(this.http.get(`/api/ciudadano/organizacion/expedientes/${encodeURIComponent(this.idOrg)}/documentos/${x.id}`,
+        { responseType: 'blob', params: descargar ? { descargar: 'true' } : {} }));
+      const url = URL.createObjectURL(blob);
+      if (descargar) {
+        const a = document.createElement('a');
+        a.href = url; a.download = x.nombreArchivo || `${x.codigo}.pdf`;
+        a.click();
+      } else if (ventana) ventana.location.href = url; else window.open(url, '_blank');
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (e) {
+      ventana?.close();
       this.error.set(mensajeError(e));
     } finally {
       this.abriendo.set('');
