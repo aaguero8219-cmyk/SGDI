@@ -59,6 +59,11 @@ interface EnteCorreo { id: string; nombre: string; correo: string | null; contac
  * envía directamente; ella lo emite y firma o lo devuelve. Al firmarse sale solo a sus destinos. Las acciones van en una
  * barra fija al pie.
  */
+/** El borrador es de una minuta de reunión: quién cambia el cuerpo y en qué va la revisión de los participantes. */
+interface InfoMinuta {
+  actaId: string; cuerpoLibre: boolean; pendientes: number; circulada: boolean; puedeCircular: boolean; participantes: number; observacionesHasta: string | null;
+}
+
 @Component({
   selector: 'app-borrador-formulario',
   imports: [FormsModule, RouterLink, Icono, FechaPipe, Productor, Selector, Corresponsales, EditorTexto, Visor, AgenteFirma, HistorialRevision],
@@ -105,6 +110,26 @@ interface EnteCorreo { id: string; nombre: string; correo: string | null; contac
             @else if (b.enviadoDestinosEn) { Enviado a sus destinos el {{ b.enviadoDestinosEn | fecha }}. }
             @else if (destinosTotales() > 0) { El envío tiene destinos pendientes. }
             <a [routerLink]="['/documentos', b.documentoId]">Ver el documento</a></div></div>
+      }
+      @if (minuta(); as mn) {
+        @if (mn.puedeCircular && !mn.circulada) {
+          <div class="aviso-banda aviso rev-minuta" style="margin-bottom:1rem"><app-icono nombre="users" />
+            <div><b>Envíe la minuta a revisión de los participantes.</b>
+              @if (mn.participantes) { Las {{ mn.participantes }} persona(s) del personal que participaron tendrán 3 días hábiles para proponer ajustes; la jefatura los aprueba o los descarta antes de firmar. }
+              @else { Todavía no hay personas del personal entre los participantes: agréguelas en la minuta para que la revisen. }
+              <div class="fila-btn" style="margin-top:.5rem">
+                @if (mn.participantes) {
+                  <button class="btn chico" type="button" (click)="enviarARevision(mn.actaId, mn.participantes)" [disabled]="enviandoRevision()"><app-icono nombre="send" [tam]="14" />{{ enviandoRevision() ? 'Enviando…' : 'Enviar a revisión' }}</button>
+                }
+                <a class="btn sec chico" [routerLink]="['/actas-reunion', mn.actaId]" [queryParams]="{ paso: 1 }"><app-icono nombre="user-plus" [tam]="14" />Agregar participantes</a>
+              </div></div></div>
+        } @else if (mn.circulada && b.estado !== 'Emitido') {
+          <div class="aviso-banda info" style="margin-bottom:1rem"><app-icono nombre="message-square-text" />
+            <div><b>La minuta está en revisión de los participantes</b>@if (mn.observacionesHasta) { hasta el {{ mn.observacionesHasta | fecha: false }}}.
+              @if (mn.pendientes) { Hay {{ mn.pendientes }} observación(es) por resolver. }
+              <a [routerLink]="['/actas-reunion', mn.actaId, 'revision']">Abrir la revisión</a>
+              @if (mn.puedeCircular) { · <a [routerLink]="['/actas-reunion', mn.actaId]" [queryParams]="{ paso: 1 }">Agregar participantes</a> }</div></div>
+        }
       }
       @if (rubrica(); as r) {
         <div class="aviso-banda info pequeno" style="margin-bottom:1rem"><app-icono nombre="refresh-cw" [class.giro]="r.estado === 'Pendiente'" />
@@ -516,7 +541,8 @@ export class BorradorFormulario {
   /** Quien firma pidió corregirlo: puede cambiar todo antes de aprobarlo. */
   protected readonly corrigiendo = signal(false);
   /** Si el borrador es de una minuta: el cuerpo solo lo cambia su jefatura (las demás personas proponen observaciones). */
-  protected readonly minuta = signal<{ actaId: string; cuerpoLibre: boolean; pendientes: number } | null>(null);
+  protected readonly minuta = signal<InfoMinuta | null>(null);
+  protected readonly enviandoRevision = signal(false);
   protected readonly cuerpoEditable = computed(() => this.editable() && (this.minuta()?.cuerpoLibre ?? true));
   protected readonly editable = computed(() => (this.esAutor() && (this.b()?.estado === 'Borrador' || this.b()?.estado === 'Devuelto'))
     || (this.firmanteRecibe() && this.corrigiendo()));
@@ -698,13 +724,26 @@ export class BorradorFormulario {
   protected tipo = (c: string) => this.tipos()[c]?.nombre ?? c;
   protected valor = (c: CampoPlantilla) => this.f().campos[c.clave] ?? '';
 
+  /** Envía la minuta a revisión de los participantes (3 días hábiles) y abre la revisión. */
+  protected async enviarARevision(actaId: string, n: number): Promise<void> {
+    if (!await preguntar(`¿Enviar la minuta a revisión de ${n} participante(s) del personal? Tendrán 3 días hábiles para proponer ajustes; la jefatura los aprueba o los descarta.`, { aceptar: 'Enviar a revisión' })) return;
+    if (this.sucio() && !(await this.guardar())) return;
+    this.enviandoRevision.set(true);
+    try {
+      await firstValueFrom(this.http.post(`/api/actas-reunion/${actaId}/circular`, {}));
+      this.avisos.ok('Se envió a revisión: los participantes recibieron el aviso y la minuta les aparece en «Para su revisión».');
+      await this.router.navigate(['/actas-reunion', actaId, 'revision']);
+    } catch (e) { this.avisos.error(mensajeError(e)); }
+    finally { this.enviandoRevision.set(false); }
+  }
+
   private async cargar(inicial = false): Promise<void> {
     try {
       const b = await firstValueFrom(this.http.get<ModeloBorrador>(`/api/borradores/${this.id()}`));
       this.b.set(b);
       if (b.tipoDocumental === 'MIN') {
-        this.http.get<{ minuta: boolean; actaId: string; cuerpoLibre: boolean; pendientes: number }>(`/api/actas-reunion/de-borrador/${b.id}`).subscribe({
-          next: (m) => this.minuta.set(m.minuta ? { actaId: m.actaId, cuerpoLibre: m.cuerpoLibre, pendientes: m.pendientes } : null),
+        this.http.get<InfoMinuta & { minuta: boolean }>(`/api/actas-reunion/de-borrador/${b.id}`).subscribe({
+          next: (m) => this.minuta.set(m.minuta ? m : null),
           error: () => this.minuta.set(null),
         });
       } else this.minuta.set(null);

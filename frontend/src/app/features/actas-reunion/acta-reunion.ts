@@ -25,7 +25,7 @@ interface Acta {
   expediente: { id: string; codigo: string; titulo: string } | null; documento: { id: string; codigo: string } | null;
   grabacion: { nombre: string | null; tipo: string | null; tamano: number } | null; partes: number; consentimientoEn: string | null;
   hablantes: Record<string, string>; turnos: Turno[]; propuesta: Propuesta | null; porIa: boolean; servicios: Servicios;
-  circuladaEn: string | null; observacionesHasta: string | null; observacionesPendientes: number;
+  circuladaEn: string | null; observacionesHasta: string | null; observacionesPendientes: number; creadoPor: string;
 }
 interface PersonaBuscada { id: string; nombre: string; cargo: string | null; unidad: string | null; miUnidad: boolean; firma: boolean; }
 
@@ -44,6 +44,9 @@ const PASOS = [
  * transcripción), revisar la propuesta de la IA junto a la transcripción con su audio, y elegir quiénes firman antes de
  * pasarla al documento, que sigue la revisión y las firmas de siempre y al emitirse se archiva con sus anexos.
  */
+/** Respuesta al guardar los datos de la minuta. */
+interface ResultadoGuardar { documentoActualizado: boolean | null; avisados: number; observacionesHasta: string | null; }
+
 @Component({
   selector: 'app-acta-reunion',
   imports: [FormsModule, RouterLink, Icono],
@@ -139,8 +142,17 @@ const PASOS = [
           <div>La minuta quedó emitida y archivada en su expediente, con la grabación y la transcripción como anexos confidenciales. Los participantes del personal recibieron aviso y acceso.</div></div>
       } @else if (a.estado === 'EnDocumento') {
         <div class="aviso-banda info"><app-icono nombre="info" />
-          <div>La propuesta ya está en el documento de la minuta. Revísela ahí, envíela a firma y, cuando se emita, se archiva sola con sus anexos.
-            @if (a.circuladaEn) { Ya se envió a los participantes: sus observaciones las aprueba o descarta la jefatura en la revisión. } @else if (a.estadoBorrador === 'Borrador' || a.estadoBorrador === 'Devuelto') { Si necesita rehacerla, puede volver a pasar la propuesta (reemplaza el cuerpo). }</div></div>
+          <div>La propuesta ya está en el documento de la minuta.
+            @if (a.circuladaEn) { Está en revisión de los participantes@if (a.observacionesHasta) { hasta el {{ fechaCorta(a.observacionesHasta) }}}: sus observaciones las aprueba o descarta la jefatura.
+              <a [routerLink]="['/actas-reunion', a.id, 'revision']">Abrir la revisión</a> }
+            @else if (!bloqueada()) { El siguiente paso es <b>enviarla a revisión de los participantes</b>: tienen 3 días hábiles para proponer ajustes y la jefatura los aprueba o los descarta antes de firmar. }
+            @if (!bloqueada() && !a.circuladaEn) {
+              <div class="fila-btn" style="margin-top:.5rem">
+                <button class="btn chico" type="button" (click)="circular()" [disabled]="circulando() || !internos().length"><app-icono nombre="send" [tam]="14" />{{ circulando() ? 'Enviando…' : 'Enviar a revisión' }}</button>
+                @if (!internos().length) { <span class="tenue pequeno">Agregue en el paso 1 a las personas del personal que participaron.</span> }
+              </div>
+            }
+            Los participantes se pueden agregar o quitar en el paso 1: la lista del documento se actualiza sola.</div></div>
       }
 
       <ol class="pasos-acta" aria-label="Pasos de la minuta">
@@ -259,8 +271,12 @@ const PASOS = [
             <p class="tenue pequeno" style="margin:.4rem 0 0">Consejo: puede pegar una lista (un punto por línea) y se agregan todos.</p>
           }
         </section>
-        <div class="ar-pie-paso"><span></span>
-          <button class="btn" type="button" (click)="irA(2)" [disabled]="guardando()">Siguiente: grabar<app-icono nombre="arrow-right" [tam]="16" /></button></div>
+        <div class="ar-pie-paso">
+          @if (a.estado === 'EnDocumento' && !bloqueada()) {
+            <button class="btn" type="button" (click)="guardarParticipantes()" [disabled]="guardando() || !sucio()"><app-icono nombre="save" [tam]="16" />
+              {{ guardando() ? 'Guardando…' : 'Guardar y actualizar el documento' }}</button>
+          } @else { <span></span> }
+          <button class="btn" [class.sec]="a.estado === 'EnDocumento'" type="button" (click)="irA(2)" [disabled]="guardando()">Siguiente: grabar<app-icono nombre="arrow-right" [tam]="16" /></button></div>
       }
 
       <!-- ── 2. Grabar ── -->
@@ -473,7 +489,7 @@ const PASOS = [
                 propuesto. Si alguien no responde en el plazo, la jefatura puede enviarla a firma con el texto vigente.</p>
               <div class="ar-circular">
                 <button class="btn" type="button" (click)="circular()" [disabled]="bloqueada() || circulando() || !internos().length">
-                  <app-icono nombre="send" [tam]="16" />{{ circulando() ? 'Enviando…' : 'Enviar a los participantes' }}</button>
+                  <app-icono nombre="send" [tam]="16" />{{ circulando() ? 'Enviando…' : 'Enviar a revisión' }}</button>
                 <a class="btn fantasma" [routerLink]="['/actas-reunion', a.id, 'revision']">Ver la revisión</a>
               </div>
             }
@@ -504,7 +520,8 @@ export class ActaReunion {
   private readonly avisos = inject(NotificacionesService);
   protected readonly grab = inject(Grabadora);
   private readonly reproductor = viewChild<ElementRef<HTMLAudioElement>>('reproductor');
-  private readonly id = inject(ActivatedRoute).snapshot.paramMap.get('id')!;
+  private readonly ruta = inject(ActivatedRoute).snapshot;
+  private readonly id = this.ruta.paramMap.get('id')!;
 
   protected readonly pasos = PASOS;
   protected readonly asistencias: Asistencia[] = ['Presente', 'Ausente', 'Justificada'];
@@ -593,7 +610,9 @@ export class ActaReunion {
       }
       if (!this.propuestaSucia()) { this.propuesta.set(a.propuesta); this.hablantes.set(a.hablantes ?? {}); }
       if (inicial) {
-        this.paso.set(a.estado === 'EnDocumento' || a.estado === 'Archivada' ? 4 : a.propuesta && a.estado === 'Lista' ? 3 : a.estado === 'Preparacion' && !a.agenda.length ? 1 : 2);
+        const pedido = Number(this.ruta.queryParamMap.get('paso'));
+        this.paso.set(pedido >= 1 && pedido <= 4 ? pedido
+          : a.estado === 'EnDocumento' || a.estado === 'Archivada' ? 4 : a.propuesta && a.estado === 'Lista' ? 3 : a.estado === 'Preparacion' && !a.agenda.length ? 1 : 2);
         if (a.estado === 'Grabando' && this.grab.estado() === 'inactiva') this.pendienteLocal.set(await this.grab.pendiente(a.id));
       }
       this.vigilar();
@@ -621,16 +640,29 @@ export class ActaReunion {
   protected async guardar(): Promise<boolean> {
     this.guardando.set(true);
     try {
-      await firstValueFrom(this.http.put(`/api/actas-reunion/${this.id}`, {
+      const r = await firstValueFrom(this.http.put<ResultadoGuardar | null>(`/api/actas-reunion/${this.id}`, {
         titulo: this.titulo().trim(), fecha: this.fecha(), horaInicio: this.horaInicio() || null, horaFin: this.horaFin() || null, lugar: this.lugar().trim() || null,
         modalidad: this.modalidad(), literal: this.literal(), participantes: this.participantes().filter((p) => p.nombre.trim()), agenda: this.agenda().filter((x) => x.trim()),
         firmantes: this.firmantes(), firmaEnOrden: this.firmaEnOrden(),
       }));
       this.sucio.set(false);
+      this.ultimoGuardado = r;
       await this.cargar();
       return true;
     } catch (e) { this.avisos.error(mensajeError(e)); return false; }
     finally { this.guardando.set(false); }
+  }
+
+  private ultimoGuardado: ResultadoGuardar | null = null;
+
+  /** Con la minuta en el documento: guarda y la lista de participantes del documento se actualiza sola. */
+  protected async guardarParticipantes(): Promise<void> {
+    if (!(await this.guardar())) return;
+    const r = this.ultimoGuardado;
+    if (r?.documentoActualizado === false) this.avisos.aviso('Se guardó, pero el documento no tiene la tabla de participantes: la jefatura debe agregarla en el cuerpo.');
+    else this.avisos.ok(r?.avisados
+      ? `Se actualizó el documento y se envió la minuta a ${r.avisados} persona(s) nueva(s) para su revisión (hasta el ${this.fechaCorta(r.observacionesHasta!)}).`
+      : 'Se guardó y se actualizó la lista de participantes en el documento.');
   }
 
   // ── Participantes y agenda ──
@@ -903,8 +935,9 @@ export class ActaReunion {
   }
 
   protected async circular(): Promise<void> {
-    const n = this.internos().length;
-    if (!(await preguntar(`¿Enviar la minuta a ${n} participante(s) del personal? Tendrán 3 días hábiles para revisarla y enviar sus observaciones.`, { aceptar: 'Enviar' }))) return;
+    const yo = this.acta()?.creadoPor;
+    const n = this.internos().filter((p) => p.usuarioId !== yo).length;
+    if (!(await preguntar(`¿Enviar la minuta a revisión de ${n} participante(s) del personal? Tendrán 3 días hábiles para proponer ajustes; la jefatura los aprueba o los descarta.`, { aceptar: 'Enviar' }))) return;
     this.circulando.set(true);
     try {
       await firstValueFrom(this.http.post(`/api/actas-reunion/${this.id}/circular`, {}));

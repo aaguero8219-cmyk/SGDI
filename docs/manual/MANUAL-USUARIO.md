@@ -239,7 +239,8 @@ reuniones de unidades, comisiones y equipos; las sesiones de Junta Directiva o C
 **Observaciones de los participantes.** El cuerpo de la minuta lo modifica directamente **solo la jefatura** de la
 unidad. Las demás personas proponen sus ajustes y la jefatura decide:
 
-1. En el paso 4, quien preparó la minuta (o la jefatura) pulsa **Enviar a los participantes**. Desde ese momento tienen
+1. Quien preparó la minuta (o la jefatura) pulsa **Enviar a revisión**. El botón aparece en el aviso amarillo de la
+   pantalla del documento, en el encabezado de la minuta y en su paso 4. Desde ese momento los participantes tienen
    **3 días hábiles** para revisarla (sin fines de semana ni feriados); la revisión muestra hasta qué día y cuántos días
    quedan. El último día, quien no ha respondido recibe un recordatorio. Los participantes del personal reciben un aviso con el enlace a la **revisión de la minuta**. También la encuentran
    en **Minutas de reunión › Para su revisión**.
@@ -260,6 +261,12 @@ unidad. Las demás personas proponen sus ajustes y la jefatura decide:
    aparece **Enviar a firma**. Quien no respondió en el plazo se entiende sin observaciones. Vencido el plazo ya no se
    reciben observaciones. La minuta **nunca se envía a firma ni se emite** con observaciones pendientes, ni antes de
    haberla enviado a los participantes. Una vez enviada a firma, ya no recibe observaciones.
+
+**Agregar participantes después.** Con la minuta ya en el documento se pueden agregar o quitar participantes en el
+paso 1 (**Agregar participantes** desde el documento). Al pulsar **Guardar y actualizar el documento**, la tabla de
+participantes y los datos de la reunión se actualizan solos en el cuerpo, sin tocar lo demás. Si la minuta ya estaba
+en revisión, las personas agregadas reciben el aviso y, si hace falta, el plazo se amplía para que también tengan sus
+3 días hábiles.
 
 En la redacción del documento, el editor del cuerpo aparece bloqueado para quien no es jefatura, con un enlace a la
 revisión. Si la unidad no tiene jefatura vigente, quien preparó la minuta hace sus veces.

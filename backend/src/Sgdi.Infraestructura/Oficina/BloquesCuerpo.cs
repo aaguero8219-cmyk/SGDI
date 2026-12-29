@@ -45,6 +45,54 @@ public static partial class BloquesCuerpo
         return string.Join("\n", lineas).Trim();
     }
 
+    /// <summary>
+    /// Actualiza en el cuerpo los datos generados de la minuta sin tocar lo demás: la tabla cuyo encabezado coincide con
+    /// <paramref name="encabezados"/> se reemplaza por <paramref name="tablaNueva"/> (o se quita si viene vacía) y el párrafo que empieza
+    /// con <paramref name="prefijoDatos"/> se reemplaza por <paramref name="datosNuevos"/>. Si falta la tabla, se inserta después de ese
+    /// párrafo. Devuelve null si no encontró dónde ponerla.
+    /// </summary>
+    public static string? ActualizarDatosMinuta(string? html, string[] encabezados, string tablaNueva, string prefijoDatos, string datosNuevos)
+    {
+        if (string.IsNullOrWhiteSpace(html)) return null;
+        var doc = Analizador.ParseDocument($"<!DOCTYPE html><html><body>{html}</body></html>");
+        var cuerpo = doc.Body!;
+        var esperado = encabezados.Select(Normalizar).ToList();
+        var tabla = cuerpo.QuerySelectorAll("table").FirstOrDefault(t =>
+            t.QuerySelector("tr") is { } fila && fila.Children.Select(c => Normalizar(Texto(c))).SequenceEqual(esperado));
+        var datos = cuerpo.QuerySelectorAll("p").FirstOrDefault(x => Normalizar(Texto(x)).StartsWith(prefijoDatos, StringComparison.Ordinal));
+        if (tabla is null && datos is null) return null;
+        if (datos is not null && datosNuevos.Length > 0) datos = Reemplazar(doc, datos, datosNuevos) ?? datos;
+        if (tabla is not null)
+        {
+            if (tablaNueva.Length == 0) tabla.Remove();
+            else Reemplazar(doc, tabla, tablaNueva);
+        }
+        else if (tablaNueva.Length > 0 && datos is not null)
+        {
+            var nuevo = Fragmento(doc, tablaNueva);
+            var referencia = datos.NextSibling;
+            foreach (var n in nuevo) datos.Parent!.InsertBefore(n, referencia);
+        }
+        else if (tablaNueva.Length > 0) return null;
+        return cuerpo.InnerHtml;
+    }
+
+    private static List<INode> Fragmento(IDocument doc, string html)
+    {
+        var contenedor = doc.CreateElement("div");
+        contenedor.InnerHtml = html;
+        return contenedor.ChildNodes.ToList();
+    }
+
+    /// <summary>Reemplaza el elemento por el HTML dado; devuelve el primer elemento nuevo.</summary>
+    private static IElement? Reemplazar(IDocument doc, IElement viejo, string html)
+    {
+        var nuevos = Fragmento(doc, html);
+        foreach (var n in nuevos) viejo.Parent!.InsertBefore(n, viejo);
+        viejo.Remove();
+        return nuevos.OfType<IElement>().FirstOrDefault();
+    }
+
     /// <summary>Para comparar: sin diferencias de espacios ni de saltos de línea.</summary>
     public static string Normalizar(string? texto) => Espacios().Replace(texto ?? "", " ").Trim();
 

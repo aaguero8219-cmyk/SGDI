@@ -160,7 +160,7 @@ public static partial class ActasReunionApi
         var observacionesPendientes = await db.ObservacionesMinuta.CountAsync(o => o.ActaId == a.Id && o.Estado == EstadoObservacionMinuta.Pendiente, ct);
         return Results.Ok(new
         {
-            conFirma, a.CirculadaEn, a.ObservacionesHasta, observacionesPendientes,
+            conFirma, a.CirculadaEn, a.ObservacionesHasta, observacionesPendientes, a.CreadoPor,
             a.Id, a.Titulo, a.Fecha, a.HoraInicio, a.HoraFin, a.Lugar, a.Modalidad, a.Literal, a.Estado, a.Error, a.DuracionSegundos, a.BorradorId,
             participantes = Participantes(a), agenda = Agenda(a),
             firmantes = firmantes.Select(f => nombres.FirstOrDefault(n => n.Id == f) is { } n ? new { id = f, nombre = n.NombreCompleto, cargo = n.Cargo } : new { id = f, nombre = "(persona sin acceso)", cargo = (string?)null }),
@@ -218,7 +218,8 @@ public static partial class ActasReunionApi
         return Results.Created($"/api/actas-reunion/{acta.Id}", new { acta.Id, borradorId = b.Id, aviso = avisoExpediente });
     }
 
-    private static async Task<IResult> Guardar(Guid id, SolicitudActa s, HttpContext http, SgdiDbContext db, TimeProvider reloj, CancellationToken ct)
+    private static async Task<IResult> Guardar(Guid id, SolicitudActa s, HttpContext http, SgdiDbContext db, ServicioNotificaciones avisos,
+        IRegistroBitacora bitacora, TimeProvider reloj, CancellationToken ct)
     {
         var (a, error) = await CargarAsync(id, http, db, ct);
         if (a is null) return error!;
@@ -253,6 +254,7 @@ public static partial class ActasReunionApi
             }
         }
 
+        var antes = Participantes(a).Where(p => p.UsuarioId is not null).Select(p => p.UsuarioId!.Value).ToHashSet();
         a.Titulo = s.Titulo.Trim(); a.Fecha = s.Fecha; a.HoraInicio = Vacio(s.HoraInicio); a.HoraFin = Vacio(s.HoraFin); a.Lugar = Vacio(s.Lugar?.Trim());
         a.Modalidad = s.Modalidad; a.Literal = s.Literal;
         a.Participantes = JsonSerializer.Serialize(participantes.Select(p => p with { Nombre = p.Nombre.Trim(), Cargo = Vacio(p.Cargo?.Trim()), Entidad = Vacio(p.Entidad?.Trim()) }).ToList(), Json);
@@ -265,8 +267,50 @@ public static partial class ActasReunionApi
         b.Revision++;
         // Quien firma debe poder agregar la minuta al expediente de minutas de la unidad.
         if (b.ExpedienteId is { } eid) await DarAccesoExpedienteAsync(db, eid, firmantes, a.CreadoPor, "Firma minutas de reunión de la unidad", reloj, ct);
+
+        // Con la minuta ya en el documento, la lista de participantes y los datos de la reunión se actualizan solos en el cuerpo
+        // (sin tocar lo demás ni lo que ya aprobó la jefatura).
+        var enDocumento = a.Estado == EstadoActaReunion.EnDocumento && b.CuerpoHtml is not null;
+        bool? documentoActualizado = null;
+        if (enDocumento && b.CuerpoWord is null)
+        {
+            var bloques = ContenidoBloques(a, Propuesta(a) ?? new PropuestaActaReunion(null, [], [], [], []));
+            var html = BloquesCuerpo.ActualizarDatosMinuta(b.CuerpoHtml, ["Nombre", "Cargo o entidad", "Asistencia"], bloques["minuta_participantes"],
+                "Fecha:", bloques["minuta_datos"]);
+            documentoActualizado = html is not null;
+            if (html is not null && CuerpoHtml.Depurar(html) is var limpio && limpio != b.CuerpoHtml && limpio.Length <= RedaccionFormulario.MaximoHtml)
+            {
+                var plano = CuerpoHtml.Texto(limpio);
+                b.CuerpoHtml = limpio;
+                b.Cuerpo = plano.Length > 100000 ? plano[..100000] : plano;
+            }
+        }
+        // Si ya se envió a revisión, las personas del personal que se agregan reciben la minuta y el plazo se amplía para que
+        // también tengan sus tres días hábiles.
+        var nuevos = internos.Where(u => !antes.Contains(u) && u != a.CreadoPor).ToList();
+        var avisar = enDocumento && a.CirculadaEn is not null && nuevos.Count > 0;
+        if (avisar)
+        {
+            var hasta = CalendarioHabil.Sumar(Hoy(reloj), DiasRevision, await db.Feriados.AsNoTracking().ToListAsync(ct));
+            if (a.ObservacionesHasta is null || hasta > a.ObservacionesHasta)
+            {
+                a.ObservacionesHasta = hasta;
+                a.PlazoAvisadoEn = null;
+                a.RecordatorioEn = null;
+            }
+        }
         await db.SaveChangesAsync(ct);
-        return Results.NoContent();
+        if (avisar)
+        {
+            var yo = http.User.IdObligatorio();
+            await avisos.AUsuariosAsync(nuevos, new Aviso("acta_reunion.observaciones", $"Minuta para sus observaciones: {a.Titulo}",
+                $"Lo agregaron a los participantes. Revise el texto y proponga ajustes si hace falta: la jefatura los aprueba antes de que pasen al documento. Tiene hasta el {a.ObservacionesHasta:dd/MM/yyyy}.",
+                Enlace(a.Id)), yo, ct);
+            await bitacora.RegistrarAsync(new NuevoEvento(CategoriasBitacora.Datos, "acta_reunion.participantes",
+                Descripcion: $"Se agregaron {nuevos.Count} participante(s) a la minuta «{a.Titulo}» durante la revisión; el plazo va hasta el {a.ObservacionesHasta:dd/MM/yyyy}.",
+                EntidadTipo: "ActaReunion", EntidadId: a.Id.ToString()), ct);
+        }
+        return Results.Ok(new { documentoActualizado, avisados = avisar ? nuevos.Count : 0, a.ObservacionesHasta });
     }
 
     // ── Grabación ──

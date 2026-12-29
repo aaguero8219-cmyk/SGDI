@@ -55,6 +55,14 @@ en su expediente.
    hábiles** para revisarla, contados desde el día siguiente al envío, sin sábados, domingos ni los días no hábiles del
    calendario institucional. Cada reenvío abre un plazo nuevo. Vencido el plazo ya no se reciben observaciones ni
    conformidades. Una vez enviada, ya no se puede «volver a pasar la propuesta», porque reemplazaría lo aprobado.
+   El botón **Enviar a revisión** está en la pantalla del documento (aviso destacado), en el encabezado de la minuta y en
+   su paso 4.
+   - **Participantes que se agregan después.** Con la minuta en el documento y en redacción se pueden agregar o quitar
+     participantes; al guardar, la tabla de participantes (encabezado «Nombre · Cargo o entidad · Asistencia») y el
+     párrafo de datos («Fecha: …») se reemplazan en el cuerpo sin tocar lo demás. Si la tabla no está, se inserta
+     después de los datos; si no hay ninguno de los dos, se avisa que la jefatura debe agregarla. Si ya se envió a
+     revisión, las personas del personal agregadas reciben el aviso y el plazo se amplía, si hace falta, a 3 días
+     hábiles desde ese día.
 3. **Tipos de observación.**
    - Reescribir un párrafo, un punto de lista o una celda.
    - Agregar un párrafo o un punto después de otro (no dentro de una tabla).

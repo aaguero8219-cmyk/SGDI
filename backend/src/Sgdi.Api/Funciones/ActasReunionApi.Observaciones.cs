@@ -227,7 +227,16 @@ public static partial class ActasReunionApi
         if (!rol.Alguno && !await db.Borradores.AnyAsync(b => b.Id == borradorId && (b.AutorId == yo || b.Remitentes != null && b.Remitentes.Contains(yo.ToString())), ct))
             return Results.Ok(new { minuta = false });
         var pendientes = await db.ObservacionesMinuta.CountAsync(o => o.ActaId == a.Id && o.Estado == EstadoObservacionMinuta.Pendiente, ct);
-        return Results.Ok(new { minuta = true, actaId = a.Id, cuerpoLibre = rol.Jefatura, circulada = a.CirculadaEn is not null, pendientes });
+        var b = await db.Borradores.AsNoTracking().FirstAsync(x => x.Id == borradorId, ct);
+        var enRedaccion = EnRedaccion(a, b);
+        var jefaturas = await JefaturasMinutaAsync(db, a, reloj.GetUtcNow(), ct);
+        return Results.Ok(new
+        {
+            minuta = true, actaId = a.Id, cuerpoLibre = rol.Jefatura, circulada = a.CirculadaEn is not null, pendientes,
+            puedeCircular = enRedaccion && (rol.Creador || rol.Jefatura),
+            participantes = Participantes(a).Count(p => p.UsuarioId is { } u && u != a.CreadoPor && !jefaturas.Contains(u)),
+            observacionesHasta = a.CirculadaEn is null ? (DateOnly?)null : a.ObservacionesHasta,
+        });
     }
 
     private static async Task<IResult> VerRevision(Guid id, HttpContext http, SgdiDbContext db, TimeProvider reloj, CancellationToken ct)
