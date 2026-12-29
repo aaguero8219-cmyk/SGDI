@@ -83,6 +83,10 @@ Todas usan la contraseña de `Demo:Contrasena` (por defecto `Demo-SGDI-2026!`), 
 | `daniel.quiros` | Daniel Quirós Arias | Gestor documental | Archivo Central | Expedientes, documentos, recepción y distribución, digitalización, versiones públicas; un borrador aprobado listo para firmar. |
 | `mariela.jimenez` | Mariela Jiménez Brenes | Jefatura | Finanzas | Revisión de borradores (uno en su bandeja de revisión), firma, bandeja con pendientes. |
 | `jose.chaves` | José Chaves Ulate | Colaborador | Finanzas | Registro y consulta, borradores propios (borrador y devuelto), bandeja con un trámite vencido, préstamos. |
+| `andrea.salas` | Andrea Salas Monge | Colaborador | Finanzas | Participante para probar la revisión de minutas: propone ajustes que aprueba la jefatura. |
+| `pablo.herrera` | Pablo Herrera Vega | Colaborador | Finanzas | Otro participante de Finanzas: varias personas revisando la misma minuta (observaciones, conformidad, plazo). |
+| `monica.araya` | Mónica Araya Fallas | Colaborador | Tesorería | Participante de otra unidad en una minuta de Finanzas. |
+| `esteban.picado` | Esteban Picado León | Jefatura | Tesorería | En una minuta de Finanzas revisa como cualquier participante; en las de Tesorería aprueba o descarta las observaciones. |
 | `sofia.campos` | Sofía Campos Rojas | Archivista | Archivo Central | Cuadro de clasificación, retención y actas, préstamos por aprobar, archivo físico, secretaría del comité (sesión convocada). |
 | `ricardo.alfaro` | Ricardo Alfaro Céspedes | Comité de disposición | Asesoría Legal | Presidencia del comité: vota en la sesión convocada; bloqueos legales. |
 | `valeria.soto` | Valeria Soto Méndez | Oficial de acceso a la información | Gerencia General | Solicitudes en todos los estados, prórroga, versión pública. |
